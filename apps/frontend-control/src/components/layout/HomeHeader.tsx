@@ -1,16 +1,20 @@
-import { useMutation } from '@apollo/client'
+import { useApolloClient, useMutation } from '@apollo/client'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { LogoutUserDocument } from '@klicker-uzh/graphql/dist/ops'
 import { Button, Select, toast } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { isNativeControl, logoutNativeSession } from '../../lib/nativeSession'
+import { useLocale, useTranslations } from 'next-intl'
 import { iconButtonClass } from '../common/styles'
 import PageContainer from './PageContainer'
 
 function HomeHeader() {
   const t = useTranslations()
   const router = useRouter()
+  const client = useApolloClient()
+  const locale = useLocale()
   const { pathname, asPath, query } = router
   const [logoutUser, { loading: loggingOut }] = useMutation(LogoutUserDocument)
 
@@ -28,20 +32,33 @@ function HomeHeader() {
         </span>
         <Select
           basic
-          value={router.locale}
+          value={locale}
           items={[
             { value: 'de', label: 'DE', data: { cy: 'language-de' } },
             { value: 'en', label: 'EN', data: { cy: 'language-en' } },
           ]}
-          onChange={(newValue: string) =>
+          onChange={(newValue: string) => {
+            if (process.env.NEXT_PUBLIC_CONTROL_BUNDLE === 'true') {
+              router.push(nativeRoute(router.asPath, newValue))
+              return
+            }
             router.push({ pathname, query }, asPath, { locale: newValue })
-          }
+          }}
           className={{ trigger: 'text-ctrl-ink-2 h-9 w-max text-sm' }}
           data={{ cy: 'language-select' }}
         />
         <Button
           disabled={loggingOut}
           onClick={async () => {
+            if (isNativeControl()) {
+              const { storageCleared } = await logoutNativeSession()
+              await client.clearStore()
+              await router.replace(
+                nativeRoute('/login', locale) +
+                  (storageCleared ? '' : '&storage=unavailable')
+              )
+              return
+            }
             try {
               const result = await logoutUser()
               if (!result.data?.logoutUser) throw new Error('logout failed')

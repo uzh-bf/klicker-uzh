@@ -6579,6 +6579,21 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     },
     accessibility: {
       signIn: 'Sign in',
+      notFound: 'This page could not be found.',
+      notFoundHint: 'Return to your courses to select an available quiz.',
+      backHome: 'Back to courses',
+      expired: 'Your session expired. Sign in again to continue.',
+      storageClearFailed:
+        'Secure device storage could not be cleared. Please try again.',
+      handoffUnconfirmed:
+        'Sign-in stopped. Cleanup of the sign-in attempt could not be confirmed.',
+      storageUnavailable:
+        'Secure device storage is unavailable. Please reopen the app.',
+      signInFailed: 'Sign-in failed. Please try again.',
+      connectionFailed:
+        'Unable to connect. Check your connection and try again.',
+      retry: 'Try again',
+      loading: 'Loading…',
     },
   },
 }

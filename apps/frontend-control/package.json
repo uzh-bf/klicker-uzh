@@ -4,7 +4,9 @@
   "version": "3.4.0-alpha.89",
   "license": "AGPL-3.0",
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
     "@apollo/client": "3.13.8",
+    "@capacitor/core": "8.5.2",
     "@ducanh2912/next-pwa": "10.2.9",
     "@fortawesome/fontawesome-svg-core": "6.7.2",
     "@fortawesome/free-regular-svg-icons": "6.7.2",
@@ -17,6 +19,7 @@
     "@klicker-uzh/prisma": "workspace:*",
     "@klicker-uzh/shared-components": "workspace:*",
     "@klicker-uzh/types": "workspace:*",
+    "@klicker-uzh/util": "workspace:*",
     "@socialgouv/matomo-next": "1.9.1",
     "@uzh-bf/design-system": "4.1.8",
     "cross-env": "7.0.3",

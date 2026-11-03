@@ -1,11 +1,13 @@
 import { faArrowLeftLong, faHouse } from '@fortawesome/free-solid-svg-icons'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
+import { nativeRoute } from '../../lib/nativeRoute'
 import MenuButton from './MenuButton'
 
 function MobileMenuBar() {
   const t = useTranslations()
   const router = useRouter()
+  const locale = useLocale()
 
   return (
     <div className="fixed bottom-0 h-12 w-full bg-slate-800">
@@ -19,7 +21,7 @@ function MobileMenuBar() {
         </MenuButton>
         <MenuButton
           icon={faHouse}
-          onClick={() => router.push('/')}
+          onClick={() => router.push(nativeRoute('/', locale))}
           data={{ cy: 'home-button' }}
         >
           {t('shared.generic.home')}

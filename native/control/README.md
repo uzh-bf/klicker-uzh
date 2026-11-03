@@ -1,36 +1,83 @@
-# KlickerUZH Control — native shell (prototype)
+# KlickerUZH Control — iOS app
 
-Capacitor 8 iOS shell that loads the controller web app
-(`apps/frontend-control`) in a WebView instead of bundling it. Native features
-(push notifications, offline storage, …) are added as Capacitor plugins.
+Control can bundle the existing Next.js UI inside Capacitor 8. The bundled app
+uses the system authentication browser for lecturer login and keeps its signed
+credential in device-only Keychain storage. It calls the existing GraphQL API;
+courses, responses and quiz state still require connectivity.
 
-This package lives outside the pnpm workspace globs and has its own lockfile,
-because the iOS build runs on the macOS host (Xcode), not in the devcontainer.
+The native package has a separate pnpm lockfile because Xcode runs on macOS.
+Android generation, physical-device edu-ID qualification and store distribution
+remain later milestones in the [mobile release plan](../../project/2026-10-23-control-mobile-release-plan.md).
 
-## Prerequisites (host)
+## Build the bundled UI
 
-- Xcode (App Store) with an iOS Simulator runtime, selected as the active
-  developer directory: `sudo xcode-select -s /Applications/Xcode.app`
-- The local stack running: `devrouter ensure .` from the repo root
-- The simulator trusting the devrouter mkcert CA (once per simulator):
-
-  ```bash
-  xcrun simctl keychain booted add-root-cert "$(mkcert -CAROOT)/rootCA.pem"
-  ```
-
-## Run
+Use the repository's exact managed runtime and install the standalone native
+package without joining the main pnpm workspace:
 
 ```bash
-cd native/control
-pnpm install --ignore-workspace
-npx cap sync ios
-npx cap run ios        # or: npx cap open ios (then Run in Xcode)
+devrouter exec . -- pnpm --dir native/control install --ignore-workspace --frozen-lockfile
 ```
 
-The shell loads `https://control.klicker.localhost` by default; the auth app
-(`auth.klicker.localhost`) stays inside the WebView via `allowNavigation`. To
-target another deployment, set `CAP_SERVER_URL` before `cap sync`:
+Run the export inside that container, from the repository root:
 
 ```bash
-CAP_SERVER_URL=https://control.klicker.uzh.ch npx cap sync ios
+devrouter exec . -- env NODE_ENV=production NEXT_PUBLIC_CONTROL_BUNDLE=true \
+  CONTROL_NATIVE_DEVELOPMENT=true \
+  CONTROL_NATIVE_AUTH_ORIGIN=https://auth.klicker.localhost \
+  CONTROL_NATIVE_API_URL=https://api.klicker.localhost/api/graphql \
+  pnpm --filter @klicker-uzh/frontend-control build
+
+devrouter exec . -- sh -c 'cd native/control && \
+  CAP_STATIC_BUNDLE=true CAP_NATIVE_DEVELOPMENT=true \
+  CAP_AUTH_ORIGIN=https://auth.klicker.localhost pnpm exec cap sync ios'
 ```
+
+Use the exact routed auth/API hosts for a linked worktree. Next exports into
+`apps/frontend-control/.next-native`. The root HTML dispatches screens through
+`route`, `id` and `locale` query parameters, so course and quiz IDs discovered
+after the build work without exported dynamic pages. Hosted Control keeps its
+existing paths and localization.
+
+For a production bundle, omit the two development flags and local endpoint
+overrides. The UI and native bridge then use fixed production auth/API endpoints.
+Keep `NEXT_PUBLIC_CONTROL_BUNDLE=true` and `CAP_STATIC_BUNDLE=true`. The matching
+auth/backend implementation must be deployed separately before that build can
+sign in. UI changes require a rebuilt, synchronized native app; this milestone
+adds no OTA updater.
+
+## Unsigned iOS verification
+
+Keep the complete committed native project and synchronize the bundle before
+compiling. Xcode runs on the host and reads the standalone package's installed
+Swift dependencies. Select the existing full SDK for each command without
+changing the machine-wide developer directory:
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+xcodebuild -project native/control/ios/App/App.xcodeproj -scheme App \
+  -configuration Release -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath project/_local/control-native-unsigned \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
+```
+
+An unsigned device archive uses `-sdk iphoneos`,
+`-destination 'generic/platform=iOS'` and a separate ignored archive path with
+the same signing restrictions. Inspect the embedded Capacitor configuration,
+canonical auth/API endpoints, assets, dependency privacy manifests and absence
+of source maps. Unsigned compilation does not establish native system-browser,
+Keychain, institutional login or physical-device acceptance.
+
+## Local modes and acceptance
+
+Bundled Control uses only the fixed native callback and stores credentials in
+non-synchronizing device-only Keychain storage. Logout clears local credentials;
+there is no separate refresh or server session registry. The system browser
+confirms an existing account before returning to the app.
+
+The legacy remote shell remains a development mode when `CAP_STATIC_BUNDLE` is
+unset. Its `CAP_SERVER_URL` and optional navigation hosts are not the bundled
+release configuration. Android, signing or provisioning changes, installation,
+store submission and distribution require separate qualification and authority.
+See [the authentication contract](../../docs/adr/0057-share-nextauth-policy-with-native-control.md)
+and [the release plan](../../project/2026-10-23-control-mobile-release-plan.md).
