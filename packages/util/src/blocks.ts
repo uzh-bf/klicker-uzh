@@ -12,9 +12,13 @@ import {
   type ElementResultsOpen,
   type ElementResultsSelection,
 } from '@klicker-uzh/types'
-import { Redis } from 'ioredis'
+import type { Redis } from 'ioredis'
 import { omitBy } from 'remeda'
 import { getInitialInstanceResults } from './elements.js'
+import {
+  closeEscapeRoomResponseGate,
+  reopenEscapeRoomResponseGate,
+} from './escapeRoomResponseGate.js'
 
 export async function getCachedBlockResults({
   redisExec,
@@ -351,7 +355,10 @@ export async function updateLiveQuizBlockResultsFromCache({
       // only the target block is needed (its elements can be large)
       blocks: {
         where: { id: blockId },
-        include: { elements: { orderBy: { order: 'asc' } } },
+        include: {
+          elements: { orderBy: { order: 'asc' } },
+          escapeRoomConfig: { select: { id: true } },
+        },
       },
     },
   })
@@ -373,13 +380,38 @@ export async function updateLiveQuizBlockResultsFromCache({
   }
 
   const staleClosure = new Error('The live quiz block execution changed')
+
+  // Only a closure drains and blocks escape room responses. The gate outlives a
+  // successful closure, so re-aggregating the closed block must not claim it.
+  const gateEscapeRoomResponses =
+    closeBlock && !quiz.isAssessmentEnabled && block.escapeRoomConfig != null
+  let responseGateToken: string | null = null
+  const reopenResponseGate = async () => {
+    if (!gateEscapeRoomResponses) return
+    await reopenEscapeRoomResponseGate({
+      redis: redisExec,
+      blockId,
+      token: responseGateToken,
+    })
+  }
+
   try {
+    if (gateEscapeRoomResponses) {
+      responseGateToken = await closeEscapeRoomResponseGate({
+        redis: redisExec,
+        blockId,
+      })
+    }
+
     const cachedResults = await getCachedBlockResults({
       redisExec: quiz.isAssessmentEnabled ? redisAssessmentExec : redisExec,
       activeBlock: block,
     })
 
-    if (!cachedResults) return null
+    if (!cachedResults) {
+      await reopenResponseGate()
+      return null
+    }
 
     const {
       instanceResults,
@@ -671,10 +703,14 @@ export async function updateLiveQuizBlockResultsFromCache({
         })
       : await prisma.liveQuiz.update(updateArgs)
 
-    if (!updatedQuiz) return null
+    if (!updatedQuiz) {
+      await reopenResponseGate()
+      return null
+    }
 
     return { updatedQuiz, activeInstanceIds }
   } catch (e) {
+    await reopenResponseGate()
     if (e === staleClosure) return null
     throw e
   }
