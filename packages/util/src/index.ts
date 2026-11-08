@@ -53,3 +53,6 @@ export * from './chatbotCustomModeConfig.js'
 // export everything from the eLearning chat handoff module
 export * from './elearningChatHandoff.js'
 export * from './participantAccountDataUse.js'
+
+// export QR scan code helpers
+export * from './qrScan.js'

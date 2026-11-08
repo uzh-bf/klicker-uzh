@@ -55,6 +55,7 @@ import useValidationSchema from './useValidationSchema'
 function ElementEditForm({
   isTemplate = false,
   inputsDisabled = false,
+  canPrintQrCodes = false,
   templateId,
   preserveDraftOnDismiss = false,
   tagInput,
@@ -82,6 +83,8 @@ function ElementEditForm({
 }: {
   // flag to disable inputs (edit mode and read permissions)
   inputsDisabled?: boolean
+  // QR codes are answer material and remain exact-owner-only.
+  canPrintQrCodes?: boolean
   // flag to highlight template mode
   isTemplate?: boolean
   templateId?: string
@@ -341,6 +344,29 @@ function ElementEditForm({
                         setFieldValue={setFieldValue}
                       />
                       {supplementaryContent}
+
+                      {values.type === ElementType.QrScan &&
+                        mode === ElementEditMode.EDIT &&
+                        elementId != null &&
+                        canPrintQrCodes &&
+                        !inputsDisabled && (
+                          <Button
+                            type="button"
+                            className={{ root: 'mt-4' }}
+                            data={{ cy: 'open-qr-print-view' }}
+                            onClick={() =>
+                              window.open(
+                                `/elements/${elementId}/qr-print`,
+                                '_blank',
+                                'noopener,noreferrer'
+                              )
+                            }
+                          >
+                            <Button.Label>
+                              {t('manage.elements.qrPrintOpen')}
+                            </Button.Label>
+                          </Button>
+                        )}
 
                       {/* scoring section */}
                       {!isTemplate &&
