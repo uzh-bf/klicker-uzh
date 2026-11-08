@@ -1686,7 +1686,10 @@ export async function submitGroupActivityDecisions(
     groupActivityInstance.group.participants.length === 0 ||
     groupActivityInstance.group.courseId !==
       groupActivityInstance.groupActivity.courseId ||
-    !!groupActivityInstance.decisionsSubmittedAt ||
+    // Escape rooms check submitted decisions themselves: a completed attempt
+    // still accepts its bonus answer.
+    (!!groupActivityInstance.decisionsSubmittedAt &&
+      !groupActivityInstance.groupActivity.escapeRoomConfig) ||
     groupActivityInstance.groupActivity.status === DB.PublicationStatus.DRAFT ||
     groupActivityInstance.groupActivity.status ===
       DB.PublicationStatus.SCHEDULED ||
