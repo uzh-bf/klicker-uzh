@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import ActivityCreation from '../components/activities/ActivityCreation'
+import { getActivityAcceptedElementTypes } from '../components/activities/creation/activityAcceptedElementTypes'
 import SuspendedCreationButtons from '../components/activities/creation/SuspendedCreationButtons'
 import Pagination, {
   isPaginationPageSize,
@@ -122,6 +123,10 @@ function Index() {
     toggleAnswerFeedbackFilter,
   } = useSortingAndFiltering(storedFiltering)
 
+  const acceptedTypes = creationMode
+    ? getActivityAcceptedElementTypes(creationMode)
+    : undefined
+
   const handleResetCleanURL = useCallback(() => {
     // if a filtering by activity / course is set through the URL, reset it
     if (router.query.filterByActivity || router.query.filterByCourse) {
@@ -143,6 +148,7 @@ function Index() {
     variables: {
       status: filters.status,
       type: filters.type,
+      elementTypes: acceptedTypes,
       hasSampleSolution: filters.sampleSolution,
       hasAnswerFeedbacks: filters.answerFeedbacks,
       searchString: searchString.trim() || undefined,
@@ -166,6 +172,10 @@ function Index() {
   const refetchElementsForChildren = useCallback(async () => {
     await refetchElements()
   }, [refetchElements])
+
+  const visibleElements = acceptedTypes
+    ? elements.filter((element) => acceptedTypes.includes(element.type))
+    : elements
 
   // on change, store new page size in local storage
   useEffect(() => {
@@ -220,6 +230,9 @@ function Index() {
 
   // when the shown elements change, make sure the selected elements are still valid
   useEffect(() => {
+    // Opening a wizard narrows the element types and refetches the list; an
+    // in-flight result is empty and must not discard a restored selection.
+    if (loadingElements) return
     setSelectedElements((prev) => {
       const updatedSelection = { ...prev }
       let changed = false
@@ -235,7 +248,7 @@ function Index() {
       // only update state if something actually changed to avoid render loop
       return changed ? updatedSelection : prev
     })
-  }, [elements])
+  }, [elements, loadingElements])
 
   // on initial render, preload the pages that might be visited next
   useEffect((): void => {
@@ -258,13 +271,16 @@ function Index() {
       if (!!creationMode) {
         return Object.fromEntries(
           Object.entries(selection).filter(
-            ([, question]) => question?.isManager ?? false
+            ([, question]) =>
+              (question?.isManager ?? false) &&
+              question?.type !== undefined &&
+              acceptedTypes?.includes(question.type)
           )
         )
       }
       return selection
     })
-  }, [creationMode])
+  }, [acceptedTypes, creationMode])
 
   // if passed through the query arguments, open the element editing dialog
   useEffect(() => {
@@ -406,7 +422,7 @@ function Index() {
             <div className="flex flex-none flex-row content-center items-end justify-between pb-2.5">
               <div className="flex min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
                 <ElementListSelectAllCheckbox
-                  elements={elements}
+                  elements={visibleElements}
                   selectedElements={selectedElements}
                   setSelectedElements={setSelectedElements}
                   creationMode={creationMode}
@@ -499,7 +515,7 @@ function Index() {
                   <ElementList
                     filtersActive={filtersActiveExceptCourse}
                     activityWizardOpen={!!creationMode}
-                    elements={elements}
+                    elements={visibleElements}
                     selectedElements={selectedElements}
                     triggerSuccessToast={() =>
                       toast({

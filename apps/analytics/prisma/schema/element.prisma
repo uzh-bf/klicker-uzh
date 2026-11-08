@@ -16,6 +16,7 @@ enum ElementType {
   FLASHCARD
   SELECTION
   CASE_STUDY
+  QR_SCAN
 }
 
 model Element {
@@ -42,6 +43,10 @@ model Element {
 
   // Optional reviewed AI difficulty on generated assessment questions.
   difficultyLevel Int?
+
+  // Opaque authoring/print secret for QR_SCAN elements. It is deliberately
+  // stored outside the participant-facing elementData JSON snapshot.
+  qrScanCode String? @unique
 
   tags Tag[]
 
