@@ -109,8 +109,9 @@ function ManageFeatureFlagProvider({
     // a shared-cache update before this query succeeds.
     fetchPolicy: 'no-cache',
     errorPolicy: 'all',
-    // HMAC evaluation links are public. An identity query on those links would
-    // trigger Apollo's global Unauthorized redirect before the page can load.
+    // HMAC evaluation links and the escape-room projector are public. An
+    // identity query on those pages would trigger Apollo's global Unauthorized
+    // redirect before the page can load.
     skip: skipUserProfile,
   })
   // Never carry a cached profile into a new or failed authentication state.
