@@ -1050,8 +1050,17 @@ export const Query = builder.queryType({
       // author link (`https://{publisher origin}/a/{uuid}`).
       artifactAssignmentDraft: t.field({
         type: 'AssignmentPayload',
-        args: { instanceId: t.arg.int({ required: true }) },
-        resolve: (_, args, ctx) => assignmentDraft(args.instanceId, ctx),
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          includeSource: t.arg.boolean(),
+        },
+        resolve: (_, args, ctx) =>
+          assignmentDraft(
+            args.instanceId,
+            ctx,
+            ctx.prisma,
+            args.includeSource === true
+          ),
       }),
       artifactAssignmentAnswers: t.withAuth(asUserFullAccess).field({
         type: 'AssignmentPayload',

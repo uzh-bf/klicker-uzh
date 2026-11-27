@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { GraphQLError } from 'graphql'
 import type {
   ArtifactAssignmentAnswer,
+  AssignmentModel,
   HedgingExercise,
 } from '@klicker-uzh/types'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
@@ -76,27 +77,44 @@ async function authorizedStarter(
   }
 }
 
-function readModel(raw: unknown): HedgingExercise {
+function readModel(raw: unknown): AssignmentModel {
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'kind' in raw &&
+    raw.kind === 'html-document' &&
+    'title' in raw &&
+    typeof raw.title === 'string' &&
+    raw.title.length > 0 &&
+    raw.title.length <= 100 &&
+    'html' in raw &&
+    typeof raw.html === 'string' &&
+    raw.html.trim() &&
+    Buffer.byteLength(raw.html) <= 100000
+  )
+    return { kind: raw.kind, title: raw.title, html: raw.html }
+
   const model = validateActivityArtifactExercise(raw)
   if (!model || !('kind' in model)) denied()
   return model
 }
 
 function proposedModel(
-  current: HedgingExercise,
+  current: AssignmentModel,
   discount: string | null,
   content: unknown
-): HedgingExercise | null {
+): AssignmentModel | null {
   const parts = Array.isArray(content) ? content : []
   const result = parts.find(
     (part) =>
       part?.type === 'tool-call' &&
-      part.toolName === 'proposeHedgeEdit' &&
+      ['proposeArtifactRevision', 'proposeHedgeEdit'].includes(part.toolName) &&
       !part.isError &&
       part.result?.model
   )?.result
   if (result) return readModel(result.model)
   if (
+    current.kind === 'liability-hedge-v1' &&
     (discount === 'flat' || discount === 'spot') &&
     discount !== current.discount
   )
@@ -107,7 +125,8 @@ function proposedModel(
 export async function assignmentDraft(
   instanceId: number,
   ctx: Context,
-  db: PrismaTransactionClient = ctx.prisma
+  db: PrismaTransactionClient = ctx.prisma,
+  includeSource = false
 ) {
   const { participantId, pin, model, activity } = await authorizedStarter(
     instanceId,
@@ -133,12 +152,13 @@ export async function assignmentDraft(
       id: string
       baseRevision: string
       discount: string | null
+      prompts: string[]
       content: unknown
       threadId: string
       chatbotId: string
     }>
   >`
-    SELECT t.id, t."baseRevision", t.discount, m.content, m."threadId", h."chatbotId"
+    SELECT t.id, t."baseRevision", t.discount,t.prompts, m.content, m."threadId", h."chatbotId"
     FROM "ArtifactAssignmentTurn" t
     JOIN "ChatMessage" m ON m.id=t.id
     JOIN "ChatThread" h ON h.id=m."threadId"
@@ -154,7 +174,18 @@ export async function assignmentDraft(
     lastTurn.baseRevision === (latest?.id ?? pin.revisionId)
       ? { id: lastTurn.id, base: lastTurn.baseRevision, model: proposal }
       : null
+  const editable = pending?.model ?? current
+  const sourceHtml = !includeSource
+    ? undefined
+    : editable.kind === 'html-document'
+      ? editable.html
+      : await ctx.activityArtifactRuntime?.getAssignmentSource?.(
+          pin,
+          latest || pending ? editable : undefined
+        )
   const display = {
+    sourceHtml,
+    editPrompts: includeSource && pending ? lastTurn?.prompts : undefined,
     courseId: activity.courseId,
     pending,
     threadId: lastTurn?.threadId ?? null,
@@ -213,6 +244,8 @@ export async function assignmentTurn(
   turnId?: string
 ) {
   const draft = await assignmentDraft(args.instanceId, ctx, db)
+  if (draft.model.kind !== 'liability-hedge-v1')
+    throw Error('Open this revision in course chat.')
   if (draft.revisionId !== args.baseRevision)
     throw new Error('The draft changed. Reopen the preview.')
   const participantId = ctx.user!.sub
@@ -393,7 +426,8 @@ export async function acceptAssignmentEdit(
       : null
     const next = turn
       ? proposedModel(current, turn.discount, content)
-      : args.manualDiscount === 'flat' || args.manualDiscount === 'spot'
+      : current.kind === 'liability-hedge-v1' &&
+          (args.manualDiscount === 'flat' || args.manualDiscount === 'spot')
         ? { ...current, discount: args.manualDiscount }
         : null
     if (!next) denied()

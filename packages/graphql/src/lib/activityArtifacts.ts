@@ -411,6 +411,10 @@ export interface ActivityArtifactRuntime {
   readonly serviceUrl: string
   // Fixed trusted renderer route; the host never derives it from a response.
   readonly frameOrigin: string
+  getAssignmentSource?(
+    pin: ActivityArtifactPin,
+    legacy?: ActivityArtifactExercise
+  ): Promise<string>
   getLatest(input: {
     subject: string
     artifactId: string
@@ -621,6 +625,35 @@ export function createActivityArtifactRuntime({
     publisherOrigin,
     serviceUrl,
     frameOrigin: publisherOrigin,
+    async getAssignmentSource(pin, legacy) {
+      const { status, body } = await requestJson(
+        fetchImpl,
+        serviceUrl + '/v1/assignment-source',
+        {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + serviceToken,
+            'content-type': 'application/json',
+            'x-artifact-subject': pin.subject,
+          },
+          body: JSON.stringify({
+            artifactId: pin.artifactId,
+            revisionId: pin.revisionId,
+            digest: pin.digest,
+            legacy,
+          }),
+        }
+      )
+      if (
+        status !== 200 ||
+        !isRecord(body) ||
+        typeof body.html !== 'string' ||
+        !body.html ||
+        body.html.length > 100000
+      )
+        throw new ActivityArtifactRequestError('Assignment source unavailable')
+      return body.html
+    },
     getLatest: ({ subject, artifactId }) =>
       readRevision({ subject, artifactId }),
     getRevision: ({ subject, artifactId, revisionId, run }) =>

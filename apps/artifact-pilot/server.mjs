@@ -289,6 +289,28 @@ async function publishRevision(req, res) {
   )
 }
 
+async function assignmentSource(req, res) {
+  if (
+    !authorized(req.headers.authorization, klickerKey) ||
+    req.headers['x-artifact-subject'] !== lecturerKlicker
+  )
+    fail(403, 'Forbidden')
+  const {
+    artifactId,
+    revisionId,
+    digest: expected,
+    legacy,
+  } = await readBody(req, 8192)
+  if (
+    !new RegExp('^' + uuid + '$').test(artifactId) ||
+    !new RegExp('^' + uuid + '$').test(revisionId)
+  )
+    fail(422, 'Invalid pin')
+  const row = await readRevision(pool, lecturer, artifactId, revisionId)
+  if (!row || row.digest !== expected) fail(404, 'Revision unavailable')
+  json(res, 200, { html: legacy ? sourceFor(legacy) : row.html })
+}
+
 async function assignRevision(req, res) {
   if (
     !authorized(req.headers.authorization, klickerKey) ||
@@ -353,6 +375,7 @@ const routes = new Map([
   ['POST /v1/author', authorExercise],
   ['POST /v1/revisions', publishRevision],
   ['POST /v1/assignments', assignRevision],
+  ['POST /v1/assignment-source', assignmentSource],
 ])
 
 function matchRoute(req) {

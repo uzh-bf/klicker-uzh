@@ -136,15 +136,17 @@ export default function ArtifactAssignment({
           Adapt in course chat
         </button>
       )}
-      <details>
-        <summary>Edit the discount rule manually</summary>
-        <button type="button" onClick={() => accept('spot')}>
-          Use maturity-specific spot rates
-        </button>
-        <button type="button" onClick={() => accept('flat')}>
-          Use one flat rate
-        </button>
-      </details>
+      {model.kind === 'liability-hedge-v1' && (
+        <details>
+          <summary>Edit the discount rule manually</summary>
+          <button type="button" onClick={() => accept('spot')}>
+            Use maturity-specific spot rates
+          </button>
+          <button type="button" onClick={() => accept('flat')}>
+            Use one flat rate
+          </button>
+        </details>
+      )}
       {!submitted && (
         <>
           <p>

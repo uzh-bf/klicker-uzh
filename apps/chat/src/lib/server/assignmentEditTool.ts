@@ -1,5 +1,5 @@
 import { prisma } from '@klicker-uzh/prisma'
-import type { HedgingExercise } from '@klicker-uzh/types'
+import type { AssignmentModel, SourceArtifact } from '@klicker-uzh/types'
 import { tool } from 'ai'
 import type { NextRequest } from 'next/server'
 import { z } from 'zod'
@@ -24,7 +24,7 @@ export async function readAssignmentForChat(
     },
     body: JSON.stringify({
       query:
-        'query AssignmentForChat($i:Int!){artifactAssignmentDraft(instanceId:$i)}',
+        'query AssignmentForChat($i:Int!){artifactAssignmentDraft(instanceId:$i, includeSource:true)}',
       variables: { i: instanceId },
     }),
   })
@@ -33,14 +33,17 @@ export async function readAssignmentForChat(
     | {
         courseId: string
         revisionId: string
-        model: HedgingExercise
+        model: AssignmentModel
+        sourceHtml: string
+        editPrompts?: string[]
         prompts: string[]
       }
     | undefined
   if (
     !draft ||
     draft.courseId !== courseId ||
-    draft.model.kind !== 'liability-hedge-v1'
+    typeof draft.sourceHtml !== 'string' ||
+    !draft.sourceHtml
   )
     throw Error('Assignment unavailable')
   return draft
@@ -55,24 +58,55 @@ export function assignmentEditTool(
 ) {
   return tool({
     description:
-      'Propose a change to the student’s current hedge for preview. Use for a requested change of typography or discounting. Preserve fields the student did not ask to change. Selection belongs to the student.',
+      'Propose a complete self-contained HTML app revision. Replace the whole document or use exact, unique text replacements against the current source. HTML, inline CSS and JS are editable. The student chooses whether to accept.',
     inputSchema: z
       .object({
-        font: z.enum(['comic-sans', 'course']).optional(),
-        discount: z.enum(['spot', 'flat']).optional(),
+        title: z.string().trim().min(1).max(100).optional(),
+        html: z.string().min(1).max(100000).optional(),
+        edits: z
+          .array(
+            z.object({ find: z.string().min(1), replace: z.string() }).strict()
+          )
+          .min(1)
+          .max(24)
+          .optional(),
       })
       .strict(),
-    execute: async ({ font, discount }) => {
-      const model = { ...draft.model }
-      if (font === 'course') delete model.font
-      else if (font) model.font = font
-      if (discount) model.discount = discount
-      if (
-        model.font === draft.model.font &&
-        model.discount === draft.model.discount
-      )
+    toModelOutput: ({ output }) => ({
+      type: 'text',
+      value:
+        typeof output === 'object' &&
+        output !== null &&
+        'changed' in output &&
+        output.changed
+          ? 'Revision available for preview.'
+          : 'The source is unchanged.',
+    }),
+    execute: async ({ title, html, edits }) => {
+      if ((html === undefined) === (edits === undefined))
+        throw Error('Supply either html or edits.')
+      let source = html ?? draft.sourceHtml
+      for (const edit of edits ?? []) {
+        const start = source.indexOf(edit.find)
+        if (start === -1 || start !== source.lastIndexOf(edit.find))
+          throw Error(
+            'The edit must match exactly once. Try a more specific edit.'
+          )
+        source =
+          source.slice(0, start) +
+          edit.replace +
+          source.slice(start + edit.find.length)
+      }
+      if (!source.trim() || Buffer.byteLength(source) > 100000)
+        throw Error('The proposed document is empty or exceeds 100 KB.')
+      const model: SourceArtifact = {
+        kind: 'html-document',
+        title: title ?? draft.model.title,
+        html: source,
+      }
+      if (source === draft.sourceHtml && model.title === draft.model.title)
         return { changed: false }
-      const prompts = [...draft.prompts, prompt]
+      const prompts = [...(draft.editPrompts ?? draft.prompts), prompt]
       if (!prompt.trim() || prompt.length > 2000 || prompts.length > 40)
         throw Error('Assignment prompt limit exceeded')
       const turn = await prisma.artifactAssignmentTurn.upsert({

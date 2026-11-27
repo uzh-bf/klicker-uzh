@@ -3633,7 +3633,7 @@ type Query {
   activityArtifactForInstance(elementInstanceId: Int!): ActivityArtifactInstanceResult
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
   artifactAssignmentAnswers(instanceId: Int!): AssignmentPayload!
-  artifactAssignmentDraft(instanceId: Int!): AssignmentPayload!
+  artifactAssignmentDraft(includeSource: Boolean, instanceId: Int!): AssignmentPayload!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage

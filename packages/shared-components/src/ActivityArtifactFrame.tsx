@@ -1,11 +1,14 @@
-import type { ActivityArtifactExercise } from '@klicker-uzh/types'
+import type {
+  ActivityArtifactExercise,
+  SourceArtifact,
+} from '@klicker-uzh/types'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 
 interface ActivityArtifactFrameProps {
   frameUrl: string
   canonicalUrl: string
   title: string
-  exercise: ActivityArtifactExercise
+  exercise: ActivityArtifactExercise | SourceArtifact
   className?: string
 }
 
@@ -109,6 +112,24 @@ function ActivityArtifactFrame({
   }, [exercisePayload, sendExercise])
 
   if (!frameSrc) return null
+  if ('kind' in exercise && exercise.kind === 'html-document') {
+    const policy =
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'"
+    return (
+      <iframe
+        title={title}
+        className={className}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        srcDoc={
+          '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+          policy +
+          '">' +
+          exercise.html
+        }
+      />
+    )
+  }
 
   return (
     <iframe

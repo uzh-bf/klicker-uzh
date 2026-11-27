@@ -490,7 +490,7 @@ export type SingleQuestionResponseContent = {
 export type ArtifactAssignmentAnswer = {
   revisionId: string
   digest: string
-  model: HedgingExercise
+  model: AssignmentModel
   reflection: string
   prompts: string[]
 }
@@ -638,6 +638,12 @@ export type HedgingExercise = {
   title: string
   discount: 'spot' | 'flat'
 }
+export type SourceArtifact = {
+  kind: 'html-document'
+  title: string
+  html: string
+}
+export type AssignmentModel = HedgingExercise | SourceArtifact
 export type AssignmentCanvasSnapshot = {
   instanceId: number
   title: string
@@ -645,9 +651,9 @@ export type AssignmentCanvasSnapshot = {
   frameUrl: string
   revisionId: string
   starterId: string
-  current: HedgingExercise
+  current: AssignmentModel
   threadId: string | null
-  pending: { id: string; base: string; model: HedgingExercise } | null
+  pending: { id: string; base: string; model: AssignmentModel } | null
 }
 export type ActivityArtifactExercise = HedgingExercise | BondExercise
 export type BondExercise = {
