@@ -85,3 +85,9 @@ export const ContentArtifactInput = builder.inputType('ContentArtifactInput', {
     revisionId: t.string({ required: true }),
   }),
 })
+
+// Pothos cannot infer the object shape of a Json scalar from an async resolver.
+// Give the assignment payload its concrete object type before serialization.
+export const AssignmentPayload = builder.scalarType('AssignmentPayload', {
+  serialize: (value) => value,
+})

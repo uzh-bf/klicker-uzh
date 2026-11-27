@@ -89,7 +89,10 @@ export function processElementData(
       id: `${element.id}-v${element.version}`,
       elementId: element.id,
     }
-  } else if (element.type === PrismaElementType.CONTENT) {
+  } else if (
+    element.type === PrismaElementType.CONTENT ||
+    element.type === 'ARTIFACT_ASSIGNMENT'
+  ) {
     // Content elements snapshot the attached activity artifact with the
     // activity, so a later element upgrade cannot change a published run.
     const contentOptions = (element.options ?? {}) as ElementOptionsContent
@@ -222,7 +225,10 @@ export function getInitialInstanceResults(
       responses: {},
       total: 0,
     }
-  } else if (elementData.type === PrismaElementType.CONTENT) {
+  } else if (
+    elementData.type === PrismaElementType.CONTENT ||
+    elementData.type === 'ARTIFACT_ASSIGNMENT'
+  ) {
     return {
       total: 0,
     }
@@ -396,6 +402,16 @@ export function getActivityInstanceConnectOrCreate({
   userId: string
   additionalInstanceOptions?: Record<string, any>
 }) {
+  if (instanceType !== PrismaElementInstanceType.MICROLEARNING) {
+    const requestedType =
+      instance.existingInstanceId != null
+        ? [...persistentInstances, ...duplicationInstances].find(
+            (item) => item.id === instance.existingInstanceId
+          )?.elementType
+        : elementMap[instance.elementId!]?.type
+    if (requestedType === PrismaElementType.ARTIFACT_ASSIGNMENT)
+      throw new Error('Artifact assignments require a Microlearning')
+  }
   // ! Case 1: (edit mode) keep existing instance without modification
   if (instance.existingInstanceId !== null && !instance.duplicateInstance) {
     // verify that the instance is well-defined and will be connected

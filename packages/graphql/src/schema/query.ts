@@ -5,6 +5,10 @@ import builder from '../builder.js'
 import * as AiFeatureGateService from '../lib/manageAiFeatureGate.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivityService from '../services/activities.js'
+import {
+  assignmentDraft,
+  assignmentAnswers,
+} from '../services/artifactAssignments.js'
 import * as ActivityArtifactService from '../services/activityArtifacts.js'
 import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
@@ -1044,6 +1048,16 @@ export const Query = builder.queryType({
 
       // Lecturer lookup of the latest authorized revision behind a canonical
       // author link (`https://{publisher origin}/a/{uuid}`).
+      artifactAssignmentDraft: t.field({
+        type: 'AssignmentPayload',
+        args: { instanceId: t.arg.int({ required: true }) },
+        resolve: (_, args, ctx) => assignmentDraft(args.instanceId, ctx),
+      }),
+      artifactAssignmentAnswers: t.withAuth(asUserFullAccess).field({
+        type: 'AssignmentPayload',
+        args: { instanceId: t.arg.int({ required: true }) },
+        resolve: (_, args, ctx) => assignmentAnswers(args.instanceId, ctx),
+      }),
       previewActivityArtifact: t.withAuth(asUserFullAccess).field({
         nullable: true,
         type: ActivityArtifactRevision,

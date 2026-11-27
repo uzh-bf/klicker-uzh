@@ -151,7 +151,7 @@ export interface ElementFormTypesFlashcard extends SharedQuestionFormProps {
 }
 
 export interface ElementFormTypesContent extends SharedQuestionFormProps {
-  type: ElementType.Content
+  type: ElementType.Content | ElementType.ArtifactAssignment
   hasActivityArtifact?: boolean
   currentActivityArtifact?: ActivityArtifactPinSummary | null
   pendingActivityArtifact?: ActivityArtifactFormValue

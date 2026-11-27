@@ -36,6 +36,12 @@ export type CaseStudyStudentResponseType = {
 
 export type InstanceStackStudentResponseType =
   | {
+      type: ElementType.ArtifactAssignment
+      response?: { revisionId: string; reflection: string }
+      valid?: boolean
+      evaluation?: InstanceEvaluation
+    }
+  | {
       type: ElementType.Flashcard
       response?: FlashcardCorrectness
       valid?: boolean

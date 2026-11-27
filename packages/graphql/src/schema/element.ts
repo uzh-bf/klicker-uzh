@@ -923,6 +923,7 @@ export const Element = builder.unionType('Element', {
         return FreeTextElement
       case DB.ElementType.FLASHCARD:
         return FlashcardElement
+      case DB.ElementType.ARTIFACT_ASSIGNMENT:
       case DB.ElementType.CONTENT:
         return ContentElement
       case DB.ElementType.SELECTION:

@@ -804,6 +804,12 @@ export default {
       text: 'Bitte eine Zahl eingeben.',
       richtext: 'Bitte eine <b>Zahl</b> eingeben.',
     },
+    ARTIFACT_ASSIGNMENT: {
+      short: 'AA',
+      typeLabel: 'Artefaktaufgabe',
+      description:
+        'Ein ausführbares Modell anpassen und die eigene Arbeit beschreiben.',
+    },
     CONTENT: {
       short: 'CT',
       typeLabel: 'Inhalt (CT)',
@@ -1163,6 +1169,7 @@ export default {
       SELECTION: 'Auswahl Frage',
       CASE_STUDY: 'Fallstudie',
       FLASHCARD: 'Lernkarte',
+      ARTIFACT_ASSIGNMENT: 'Artefaktaufgabe',
       CONTENT: 'Inhaltselement',
     },
     short: {

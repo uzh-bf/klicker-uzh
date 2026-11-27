@@ -30,6 +30,7 @@ import {
 } from 'react'
 import useComponentVisibleCounter from '../hooks/useComponentVisibleCounter'
 import useStackElementFeedbacks from '../hooks/useStackElementFeedbacks'
+import ArtifactAssignment from '../microLearning/ArtifactAssignment'
 import ActivityArtifactInstance from '../microLearning/ActivityArtifactInstance'
 import Bookmark from './Bookmark'
 import type { EmbedQuizNavigationState } from './embed'
@@ -397,6 +398,14 @@ function ElementStack({
         stackAnswerTime: timeRef.current,
         responses: Object.entries(studentResponse).map(
           ([instanceId, value]) => {
+            if (value.type === ElementType.ArtifactAssignment) {
+              return {
+                instanceId: Number(instanceId),
+                type: value.type,
+                artifactRevisionId: value.response?.revisionId,
+                artifactReflection: value.response?.reflection,
+              }
+            }
             if (value.type === ElementType.Flashcard) {
               let responseValue: FlashcardCorrectnessType
               if (value.response === FlashcardCorrectness.Correct) {
@@ -518,6 +527,9 @@ function ElementStack({
             ...acc,
             [key]: {
               ...value,
+              ...(value.type === ElementType.ArtifactAssignment
+                ? { response: undefined }
+                : {}),
               evaluation: result.data!.respondToElementStack!.evaluations?.find(
                 (evaluation) => evaluation.instanceId === parseInt(key)
               ),
@@ -681,32 +693,51 @@ function ElementStack({
                         : undefined
                     }
                   />
-                  <StudentElement
-                    element={element}
-                    elementIx={elementIx}
-                    studentResponse={studentResponse}
-                    setStudentResponse={setStudentResponse}
-                    stackStorage={stackStorage}
-                    renderActivityArtifact={
-                      stack.type === ElementStackType.Microlearning &&
-                      withParticipant &&
-                      !previewOnly &&
-                      element.checkActivityArtifact
-                        ? (elementInstanceId) => (
-                            <ActivityArtifactInstance
-                              elementInstanceId={elementInstanceId}
-                            />
-                          )
-                        : undefined
-                    }
-                    preview={
-                      embedded &&
-                      (focusedPresentation
-                        ? hostNavigationState.phase !== 'feedback' ||
-                          CHOICES_ELEMENT_TYPES.includes(element.elementType)
-                        : !openEvaluations.has(element.id))
-                    }
-                  />
+                  {element.elementType === ElementType.ArtifactAssignment ? (
+                    <ArtifactAssignment
+                      key={element.id}
+                      instanceId={element.id}
+                      handedIn={!!stackStorage}
+                      content={element.elementData.content}
+                      onAnswer={(revisionId, reflection) =>
+                        setStudentResponse((current) => ({
+                          ...current,
+                          [element.id]: {
+                            type: ElementType.ArtifactAssignment,
+                            response: { revisionId, reflection },
+                            valid: !!revisionId && !!reflection.trim(),
+                          },
+                        }))
+                      }
+                    />
+                  ) : (
+                    <StudentElement
+                      element={element}
+                      elementIx={elementIx}
+                      studentResponse={studentResponse}
+                      setStudentResponse={setStudentResponse}
+                      stackStorage={stackStorage}
+                      renderActivityArtifact={
+                        stack.type === ElementStackType.Microlearning &&
+                        withParticipant &&
+                        !previewOnly &&
+                        element.checkActivityArtifact
+                          ? (elementInstanceId) => (
+                              <ActivityArtifactInstance
+                                elementInstanceId={elementInstanceId}
+                              />
+                            )
+                          : undefined
+                      }
+                      preview={
+                        embedded &&
+                        (focusedPresentation
+                          ? hostNavigationState.phase !== 'feedback' ||
+                            CHOICES_ELEMENT_TYPES.includes(element.elementType)
+                          : !openEvaluations.has(element.id))
+                      }
+                    />
+                  )}
                 </div>
               )
             })}

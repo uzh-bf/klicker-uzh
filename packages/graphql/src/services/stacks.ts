@@ -66,6 +66,8 @@ import type {
   CaseStudyElementOptions,
   ResponseInput,
 } from '../ops.js'
+import { recordAssignment } from './artifactAssignments.js'
+import { isParticipantFeatureFlagEnabled } from '../lib/featureFlags.js'
 import { upsertDailyTimelineEntry } from './participants.js'
 
 type ExistingInstanceType = DB.ElementInstance & {
@@ -691,7 +693,7 @@ async function respondToFlashcard(
   const answerPartial = response === FlashcardCorrectness.PARTIAL
   const answerIncorrect = response === FlashcardCorrectness.INCORRECT
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await responseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateFlashcardInstance({
       prisma,
       id,
@@ -1042,7 +1044,7 @@ async function respondToContent(
     return result
   }
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await responseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateContentInstance({
       prisma,
       id,
@@ -2617,7 +2619,7 @@ export async function respondToQuestion(
   },
   ctx: Context
 ) {
-  const result = await ctx.prisma.$transaction(async (prisma) => {
+  const result = await responseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateElementInstance({
       prisma,
       id,
@@ -2872,7 +2874,21 @@ export async function respondToQuestion(
 
 // ! Element & Stack Response & Combination Logic
 // #region
+type ResponseContext = Context & {
+  responseTransaction?: PrismaTransactionClient
+}
+function responseTransaction<T>(
+  ctx: ResponseContext,
+  write: (db: PrismaTransactionClient) => Promise<T>
+) {
+  return ctx.responseTransaction
+    ? write(ctx.responseTransaction)
+    : ctx.prisma.$transaction(write)
+}
+
 interface ElementResponseInput {
+  artifactRevisionId?: string | null
+  artifactReflection?: string | null
   instanceId: number
   type: DB.ElementType
   flashcardResponse?: FlashcardCorrectness | null
@@ -3171,6 +3187,101 @@ export async function respondToElementStack(
   }: RespondToElementStackInput,
   ctx: Context
 ) {
+  const assignment = await ctx.prisma.elementInstance.findFirst({
+    where: { elementStackId: stackId, elementType: 'ARTIFACT_ASSIGNMENT' },
+    select: { id: true },
+  })
+  if (assignment) {
+    if (
+      isOwner ||
+      ctx.user?.role !== 'PARTICIPANT' ||
+      !isParticipantFeatureFlagEnabled(ctx, 'activity-artifacts')
+    )
+      return null
+    const participantId = ctx.user.sub
+    return ctx.prisma.$transaction(async (db) => {
+      await db.$queryRaw`SELECT id FROM "ElementStack" WHERE id = ${stackId} FOR UPDATE`
+      const elements = await db.elementInstance.findMany({
+        where: { elementStackId: stackId },
+        select: {
+          id: true,
+          elementType: true,
+          responses: { where: { participantId }, select: { id: true } },
+        },
+      })
+      if (elements.some((e) => e.responses.length)) return null
+      if (
+        !Number.isSafeInteger(stackAnswerTime) ||
+        stackAnswerTime < 0 ||
+        elements.length !== responses.length ||
+        !elements.every((e) =>
+          responses.some(
+            (r) => r.instanceId === e.id && r.type === e.elementType
+          )
+        )
+      )
+        throw new Error('Invalid stack answers')
+      const time = Math.round(stackAnswerTime / responses.length)
+      let status = StackFeedbackStatus.UNANSWERED
+      let score: number | undefined
+      const evaluations: InstanceEvaluation[] = []
+      const context: ResponseContext = { ...ctx, responseTransaction: db }
+      for (const r of responses) {
+        if (r.type === 'ARTIFACT_ASSIGNMENT') {
+          const award = await recordAssignment(
+            {
+              instanceId: r.instanceId,
+              revisionId: r.artifactRevisionId,
+              reflection: r.artifactReflection,
+              stackId,
+              courseId,
+              time,
+              basePoints: POINTS_PER_INSTANCE,
+            },
+            ctx,
+            db
+          )
+          await updateLeaderboardOnQuestionResponse({
+            prisma: db,
+            participantId,
+            courseId,
+            pointsAwarded: award.pointsAwarded,
+          })
+          await upsertDailyTimelineEntry({
+            prisma: db,
+            participantId,
+            courseId,
+            pointsAwarded: award.pointsAwarded,
+            xpAwarded: 0,
+          })
+          score = (score ?? 0) + award.pointsAwarded
+        } else {
+          const result = await respondToElement({
+            ctx: context,
+            response: r,
+            courseId,
+            answerTime: time,
+          })
+          if (!result.grading) throw new Error('Invalid neighboring response')
+          status = combineStackStatus({
+            prevStatus: status,
+            newStatus: result.grading,
+          })
+          if (result.score !== null) score = (score ?? 0) + result.score
+          if (result.evaluation) evaluations.push(result.evaluation)
+        }
+      }
+      return {
+        id: stackId,
+        status:
+          status === StackFeedbackStatus.UNANSWERED
+            ? StackFeedbackStatus.COMPLETED
+            : status,
+        score,
+        evaluations,
+      }
+    })
+  }
   // if the element stack is part of a microlearning and the student has already responses to it, ignore this submission
   if (ctx.user?.sub && ctx.user.role === DB.UserRole.PARTICIPANT) {
     const stack = await ctx.prisma.elementStack.findUnique({
@@ -3813,7 +3924,10 @@ function computeInstanceEvaluation({
       anonymousResults: instance.anonymousResults,
       common: commonInstanceData,
     })
-  } else if (instanceType === DB.ElementType.CONTENT) {
+  } else if (
+    instanceType === DB.ElementType.CONTENT ||
+    instanceType === 'ARTIFACT_ASSIGNMENT'
+  ) {
     return computeContentEvaluation({
       results: instance.results,
       anonymousResults: instance.anonymousResults,
@@ -4246,6 +4360,11 @@ export async function getPreviousStackEvaluation(
         return acc
       }
 
+      if (element.elementType === DB.ElementType.ARTIFACT_ASSIGNMENT) {
+        acc.stackScore =
+          (acc.stackScore ?? 0) + (element.responses[0].totalPointsAwarded ?? 0)
+        return acc
+      }
       if (element.elementData.type === DB.ElementType.FLASHCARD) {
         const { evaluation, newStatus } = getPreviousEvaluationFlashcard({
           instanceId: element.id,
@@ -4415,7 +4534,15 @@ export async function getPreviousStackEvaluation(
 
   return {
     id: stack.id,
-    status: stackFeedback,
+    status:
+      stackFeedback === StackFeedbackStatus.UNANSWERED &&
+      stack.elements.some(
+        (element) =>
+          element.elementType === DB.ElementType.ARTIFACT_ASSIGNMENT &&
+          element.responses.length
+      )
+        ? StackFeedbackStatus.COMPLETED
+        : stackFeedback,
     score: stackScore,
     evaluations,
   }

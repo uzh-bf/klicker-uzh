@@ -209,7 +209,9 @@ export async function assertActivityArtifactPinsAccessible(
 ) {
   const instances = await prisma.elementInstance.findMany({
     where: {
-      elementType: DB.ElementType.CONTENT,
+      elementType: {
+        in: [DB.ElementType.CONTENT, DB.ElementType.ARTIFACT_ASSIGNMENT],
+      },
       elementStack: { microLearningId },
       elementData: {
         path: ['options', 'activityArtifact'],
@@ -307,7 +309,8 @@ export function hasActivityArtifactPin(
 ) {
   return instances.some(
     ({ elementType, elementData }) =>
-      elementType === DB.ElementType.CONTENT &&
+      (elementType === DB.ElementType.CONTENT ||
+        elementType === DB.ElementType.ARTIFACT_ASSIGNMENT) &&
       sanitizeActivityArtifactPin(
         (
           elementData as {
@@ -336,7 +339,11 @@ export async function getActivityArtifactCheckInstanceIds(
   }[] = []
 
   for (const instance of instances) {
-    if (instance.elementType !== DB.ElementType.CONTENT) continue
+    if (
+      instance.elementType !== DB.ElementType.CONTENT &&
+      instance.elementType !== DB.ElementType.ARTIFACT_ASSIGNMENT
+    )
+      continue
 
     const pin = sanitizeActivityArtifactPin(
       (
@@ -452,7 +459,9 @@ async function loadActivityArtifactPinsForPublication(
 ): Promise<ActivityArtifactPublicationBinding[]> {
   const instances = await prisma.elementInstance.findMany({
     where: {
-      elementType: DB.ElementType.CONTENT,
+      elementType: {
+        in: [DB.ElementType.CONTENT, DB.ElementType.ARTIFACT_ASSIGNMENT],
+      },
       elementStack: { microLearningId },
       elementData: {
         path: ['options', 'activityArtifact'],

@@ -1,5 +1,6 @@
 import type {
   ActivityArtifactExercise,
+  BondExercise,
   ActivityArtifactPin,
 } from '@klicker-uzh/types'
 
@@ -140,6 +141,18 @@ export function parseCanonicalArtifactUrl(
 export function validateActivityArtifactExercise(
   value: unknown
 ): ActivityArtifactExercise | null {
+  if (
+    isRecord(value) &&
+    value.kind === 'liability-hedge-v1' &&
+    Object.keys(value).length === 3 &&
+    typeof value.title === 'string' &&
+    value.title.trim().length > 0 &&
+    value.title.length <= MAX_EXERCISE_TITLE_LENGTH &&
+    !UNSAFE_EXERCISE_TITLE.test(value.title) &&
+    (value.discount === 'spot' || value.discount === 'flat')
+  ) {
+    return { kind: value.kind, title: value.title, discount: value.discount }
+  }
   if (!isRecord(value) || !hasExactKeys(value, EXERCISE_KEYS)) return null
 
   const title = value.title
@@ -175,7 +188,7 @@ export function validateActivityArtifactExercise(
     return null
   }
 
-  const validatedCashflows: ActivityArtifactExercise['cashflows'] = []
+  const validatedCashflows: BondExercise['cashflows'] = []
   for (const cashflow of cashflows) {
     if (!isRecord(cashflow) || !hasExactKeys(cashflow, CASHFLOW_KEYS)) {
       return null

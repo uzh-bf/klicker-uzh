@@ -207,7 +207,10 @@ function useElementFormInitialValues({
     } else if (question.__typename === 'ContentElement') {
       return {
         ...sharedAttributes,
-        type: ElementType.Content,
+        type:
+          question.type === ElementType.ArtifactAssignment
+            ? ElementType.ArtifactAssignment
+            : ElementType.Content,
         hasActivityArtifact:
           !isDuplication && Boolean(question.hasActivityArtifact),
         // Duplicated elements are created without a pin, so they start

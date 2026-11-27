@@ -165,6 +165,7 @@ function ElementEditModal({
       onSubmitElement={async (values) => {
         try {
           switch (values.type) {
+            case ElementType.ArtifactAssignment:
             case ElementType.Content: {
               const args = prepareContentArgs({
                 elementId,
@@ -173,7 +174,10 @@ function ElementEditModal({
               })
 
               const result = await manipulateContentElement({
-                variables: args,
+                variables: {
+                  ...args,
+                  assignment: values.type === ElementType.ArtifactAssignment,
+                },
                 refetchQueries: [{ query: GetUserTagsDocument }],
               })
               await refetchElements()

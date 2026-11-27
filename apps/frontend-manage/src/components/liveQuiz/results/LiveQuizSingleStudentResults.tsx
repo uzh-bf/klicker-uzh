@@ -51,6 +51,10 @@ const CorrectnessIconMap: Record<
     icon: faCircleXmark,
     className: 'text-red-600',
   },
+  [ResponseCorrectness.Ungraded]: {
+    icon: faCircleMinus,
+    className: 'text-muted-foreground',
+  },
   UNSET: {
     icon: faCircleMinus,
     className: 'text-muted-foreground',

@@ -1,0 +1,374 @@
+import { createHash } from 'node:crypto'
+import { GraphQLError } from 'graphql'
+import type {
+  ArtifactAssignmentAnswer,
+  HedgingExercise,
+} from '@klicker-uzh/types'
+import type { PrismaTransactionClient } from '@klicker-uzh/util'
+import type { Context, ContextWithUser } from '../lib/context.js'
+import {
+  sanitizeActivityArtifactPin,
+  validateActivityArtifactExercise,
+} from '../lib/activityArtifacts.js'
+import {
+  isParticipantFeatureFlagEnabled,
+  requireFeatureFlagAccess,
+} from '../lib/featureFlags.js'
+
+function denied(): never {
+  throw new GraphQLError('Assignment unavailable', {
+    extensions: { code: 'FORBIDDEN' },
+  })
+}
+
+async function authorizedStarter(
+  instanceId: number,
+  ctx: Context,
+  db: PrismaTransactionClient
+) {
+  if (
+    ctx.user?.role !== 'PARTICIPANT' ||
+    !isParticipantFeatureFlagEnabled(ctx, 'activity-artifacts')
+  )
+    denied()
+  const now = new Date()
+  const instance = await db.elementInstance.findFirst({
+    where: {
+      id: instanceId,
+      type: 'MICROLEARNING',
+      elementType: 'ARTIFACT_ASSIGNMENT',
+      elementStack: {
+        microLearning: {
+          isDeleted: false,
+          status: 'PUBLISHED',
+          scheduledStartAt: { lte: now },
+          scheduledEndAt: { gte: now },
+          course: {
+            deletionRequestedAt: null,
+            participations: {
+              some: { participantId: ctx.user.sub, isActive: true },
+            },
+          },
+        },
+      },
+    },
+    include: { elementStack: { include: { microLearning: true } } },
+  })
+  const activity = instance?.elementStack?.microLearning
+  const pin = sanitizeActivityArtifactPin(
+    (instance?.elementData.options as { activityArtifact?: unknown })
+      ?.activityArtifact
+  )
+  if (
+    !instance ||
+    !activity ||
+    !pin ||
+    !('kind' in pin.exercise) ||
+    activity.ownerId !== pin.subject
+  )
+    denied()
+  return {
+    pin,
+    model: pin.exercise,
+    activity,
+    instance,
+    participantId: ctx.user.sub,
+  }
+}
+
+function readModel(raw: unknown): HedgingExercise {
+  const model = validateActivityArtifactExercise(raw)
+  if (!model || !('kind' in model)) denied()
+  return model
+}
+
+export async function assignmentDraft(instanceId: number, ctx: Context) {
+  const { participantId, pin, model } = await authorizedStarter(
+    instanceId,
+    ctx,
+    ctx.prisma
+  )
+  const latest = await ctx.prisma.artifactAssignmentRevision.findFirst({
+    where: { instanceId, participantId, starterId: pin.revisionId },
+    orderBy: { sequence: 'desc' },
+  })
+  const response = await ctx.prisma.questionResponse.findUnique({
+    where: {
+      participantId_elementInstanceId: {
+        participantId,
+        elementInstanceId: instanceId,
+      },
+    },
+    select: { id: true, firstResponse: true },
+  })
+  const display = {
+    url: pin.url,
+    starterId: pin.revisionId,
+    starter: model,
+    frameUrl: ctx.activityArtifactRuntime
+      ? ctx.activityArtifactRuntime.frameOrigin + '/frame'
+      : null,
+    submitted: response
+      ? { receipt: response.id, answer: response.firstResponse }
+      : null,
+  }
+  return latest
+    ? {
+        ...display,
+        revisionId: latest.id,
+        model: readModel(latest.model),
+        prompts: latest.prompts,
+      }
+    : { ...display, revisionId: pin.revisionId, model, prompts: [] }
+}
+
+export async function assignmentTurn(
+  args: {
+    instanceId: number
+    baseRevision: string
+    prompt: string
+    previous?: string | null
+  },
+  ctx: Context
+) {
+  const draft = await assignmentDraft(args.instanceId, ctx)
+  if (draft.revisionId !== args.baseRevision)
+    throw new Error('The draft changed. Reopen the preview.')
+  const participantId = ctx.user!.sub
+  const { instanceId, baseRevision, prompt } = args
+  if (!prompt.trim() || prompt.length > 2000)
+    throw new Error('Enter a modelling question or change.')
+  const previous = args.previous
+    ? await ctx.prisma.artifactAssignmentTurn.findFirst({
+        where: {
+          id: args.previous,
+          instanceId,
+          participantId,
+          baseRevision,
+          discount: null,
+        },
+      })
+    : null
+  if (args.previous && !previous) denied()
+  const prompts = [...(previous?.prompts ?? draft.prompts), prompt]
+  if (prompts.length > 40)
+    throw new Error('This assignment supports up to 40 prompts per revision.')
+  // This bounded local tutor demonstrates the edit contract without a model endpoint.
+  const requestEdit =
+    /\b(add|change|use|switch|replace|compare|discount each)\b/i.test(prompt)
+  const discount =
+    requestEdit && /flat|single rate/i.test(prompt)
+      ? 'flat'
+      : requestEdit && /spot|maturit|twist|steepen/i.test(prompt)
+        ? 'spot'
+        : null
+  const turn = await ctx.prisma.artifactAssignmentTurn.create({
+    data: { instanceId, participantId, baseRevision, prompts, discount },
+  })
+  return {
+    turnId: turn.id,
+    prompts,
+    model: discount ? { ...draft.model, discount } : null,
+    message: discount
+      ? 'Preview the discount rule before selecting this revision.'
+      : 'The initial hedge fixes the two bond notionals. How should each cash flow be discounted when the curve twists?',
+  }
+}
+
+export async function acceptAssignmentEdit(
+  args: {
+    instanceId: number
+    baseRevision: string
+    turnId?: string | null
+    manualDiscount?: string | null
+  },
+  ctx: Context
+) {
+  return ctx.prisma.$transaction(async (db) => {
+    const { participantId, pin, model } = await authorizedStarter(
+      args.instanceId,
+      ctx,
+      db
+    )
+    const where = {
+      instanceId: args.instanceId,
+      participantId,
+      starterId: pin.revisionId,
+    }
+    const latest = await db.artifactAssignmentRevision.findFirst({
+      where,
+      orderBy: { sequence: 'desc' },
+    })
+    if (args.baseRevision !== (latest?.id ?? pin.revisionId))
+      throw new Error('The draft changed. Reopen the preview.')
+    if (!!args.turnId === !!args.manualDiscount)
+      throw new Error('Select one edit.')
+    const turn = args.turnId
+      ? await db.artifactAssignmentTurn.findFirst({
+          where: {
+            id: args.turnId,
+            instanceId: args.instanceId,
+            participantId,
+            baseRevision: args.baseRevision,
+          },
+        })
+      : null
+    const discount = args.turnId ? turn?.discount : args.manualDiscount
+    if (discount !== 'flat' && discount !== 'spot') denied()
+    const next = { ...model, discount }
+    const digest = createHash('sha256')
+      .update(JSON.stringify(next))
+      .digest('hex')
+    const row = await db.artifactAssignmentRevision.create({
+      data: {
+        ...where,
+        model: next,
+        digest,
+        sequence: (latest?.sequence ?? 0) + 1,
+        prompts: turn?.prompts ?? latest?.prompts ?? [],
+      },
+    })
+    return { revisionId: row.id, digest, model: next, prompts: row.prompts }
+  })
+}
+
+export async function recordAssignment(
+  input: {
+    instanceId: number
+    revisionId?: string | null
+    reflection?: string | null
+    stackId: number
+    courseId: string
+    time: number
+    basePoints: number
+  },
+  ctx: Context,
+  db: PrismaTransactionClient
+) {
+  const { instance, activity, pin, participantId } = await authorizedStarter(
+    input.instanceId,
+    ctx,
+    db
+  )
+  if (
+    instance.elementStackId !== input.stackId ||
+    activity.courseId !== input.courseId
+  )
+    denied()
+  if (
+    !input.reflection?.trim() ||
+    input.reflection.length > 8000 ||
+    !input.revisionId
+  )
+    throw new Error('Select a revision and describe your work.')
+  const revision = await db.artifactAssignmentRevision.findFirst({
+    where: {
+      id: input.revisionId,
+      instanceId: instance.id,
+      participantId,
+      starterId: pin.revisionId,
+    },
+  })
+  if (!revision) denied()
+  const answer: ArtifactAssignmentAnswer = {
+    revisionId: revision.id,
+    digest: revision.digest,
+    model: readModel(revision.model),
+    reflection: input.reflection,
+    prompts: revision.prompts,
+  }
+  const participation = await db.participation.findUniqueOrThrow({
+    where: {
+      courseId_participantId: { courseId: activity.courseId, participantId },
+    },
+  })
+  const ids = {
+    elementInstanceId: instance.id,
+    participationId: participation.id,
+    participantId,
+    microLearningId: activity.id,
+  }
+  const points = instance.options.pointsMultiplier ?? 1
+  const pointsAwarded = input.basePoints * points
+  const receipt = await db.questionResponse.create({
+    data: {
+      ...ids,
+      courseId: activity.courseId,
+      trialsCount: 1,
+      totalScore: pointsAwarded,
+      totalPointsAwarded: pointsAwarded,
+      lastAwardedAt: new Date(),
+      averageTimeSpent: input.time,
+      lastAnsweredAt: new Date(),
+      firstResponse: answer,
+      lastResponse: answer,
+      firstResponseCorrectness: 'UNGRADED',
+      lastResponseCorrectness: 'UNGRADED',
+    },
+  })
+  await db.questionResponseDetail.create({
+    data: {
+      ...ids,
+      response: answer,
+      score: pointsAwarded,
+      pointsAwarded,
+      timeSpent: input.time,
+    },
+  })
+  await db.instanceStatistics.upsert({
+    where: { elementInstanceId: instance.id },
+    create: { elementInstanceId: instance.id, uniqueParticipantCount: 1 },
+    update: { uniqueParticipantCount: { increment: 1 } },
+  })
+  const total = await db.questionResponse.count({
+    where: { elementInstanceId: instance.id },
+  })
+  await db.elementInstance.update({
+    where: { id: instance.id },
+    data: { results: { total } },
+  })
+  return { receipt: receipt.id, pointsAwarded, participantId }
+}
+
+export async function assignmentAnswers(
+  instanceId: number,
+  ctx: ContextWithUser
+) {
+  if (ctx.user.role !== 'USER' && ctx.user.role !== 'ADMIN') denied()
+  await requireFeatureFlagAccess(ctx, 'activity-artifacts')
+  const instance = await ctx.prisma.elementInstance.findFirst({
+    where: {
+      id: instanceId,
+      elementType: 'ARTIFACT_ASSIGNMENT',
+      elementStack: {
+        microLearning: {
+          ownerId: ctx.user.sub,
+          isDeleted: false,
+          status: { in: ['PUBLISHED', 'ENDED'] },
+          course: { deletionRequestedAt: null },
+        },
+      },
+    },
+  })
+  if (!instance) denied()
+  const pin = sanitizeActivityArtifactPin(
+    (instance.elementData.options as { activityArtifact?: unknown })
+      ?.activityArtifact
+  )
+  if (!pin) denied()
+  return (
+    await ctx.prisma.questionResponse.findMany({
+      where: { elementInstanceId: instanceId },
+      select: { id: true, firstResponse: true },
+      orderBy: { id: 'asc' },
+    })
+  ).map((row) => ({
+    receipt: row.id,
+    answer: row.firstResponse,
+    starter: pin.exercise,
+    url: pin.url,
+    frameUrl: ctx.activityArtifactRuntime
+      ? ctx.activityArtifactRuntime.frameOrigin + '/frame'
+      : null,
+  }))
+}

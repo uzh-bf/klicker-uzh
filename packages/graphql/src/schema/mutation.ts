@@ -1,9 +1,14 @@
+import { requireFeatureFlagAccess } from '../lib/featureFlags.js'
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
 import { z } from 'zod'
 import builder from '../builder.js'
 import * as AccountService from '../services/accounts.js'
+import {
+  assignmentTurn,
+  acceptAssignmentEdit,
+} from '../services/artifactAssignments.js'
 import * as ActivityArtifactService from '../services/activityArtifacts.js'
 import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
@@ -352,6 +357,26 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      artifactAssignmentTurn: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          prompt: t.arg.string({ required: true }),
+          previous: t.arg.string(),
+        },
+        resolve: (_, args, ctx) => assignmentTurn(args, ctx),
+      }),
+      acceptArtifactAssignmentEdit: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          turnId: t.arg.string(),
+          manualDiscount: t.arg.string(),
+        },
+        resolve: (_, args, ctx) => acceptAssignmentEdit(args, ctx),
+      }),
       respondToElementStack: t.field({
         nullable: true,
         type: StackFeedback,
@@ -1170,6 +1195,7 @@ export const Mutation = builder.mutationType({
           tags: t.arg.stringList({ required: false }),
           // Only an explicit attach or upgrade sends the reviewed revision.
           // Ordinary edits omit it and keep the stored pin unchanged.
+          assignment: t.arg.boolean({ required: false }),
           activityArtifact: t.arg({
             type: ContentArtifactInput,
             required: false,
@@ -1192,7 +1218,24 @@ export const Mutation = builder.mutationType({
             }
           }
 
-          const { activityArtifact, ...elementArgs } = args
+          const { activityArtifact, assignment, ...elementArgs } = args
+          const type = assignment
+            ? DB.ElementType.ARTIFACT_ASSIGNMENT
+            : DB.ElementType.CONTENT
+          if (assignment)
+            await requireFeatureFlagAccess(ctx, 'activity-artifacts')
+          if (assignment && !args.id && !activityArtifact)
+            throw new Error('Confirm a starter revision first.')
+          if (
+            args.id &&
+            (
+              await ctx.prisma.element.findUnique({
+                where: { id: args.id },
+                select: { type: true },
+              })
+            )?.type !== type
+          )
+            return null
           const options = activityArtifact
             ? {
                 activityArtifact:
@@ -1203,8 +1246,24 @@ export const Mutation = builder.mutationType({
               }
             : undefined
 
+          if (
+            assignment &&
+            options &&
+            !('kind' in options.activityArtifact.exercise)
+          )
+            throw new Error('Select a hedging assignment starter.')
           return await ElementService.manipulateElement(
-            { ...elementArgs, type: DB.ElementType.CONTENT, options },
+            {
+              ...elementArgs,
+              type,
+              options,
+              ...(assignment
+                ? {
+                    basePoints: true,
+                    pointsMultiplier: args.pointsMultiplier ?? 1,
+                  }
+                : {}),
+            },
             ctx
           )
         },

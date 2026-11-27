@@ -318,6 +318,28 @@ type AppliedPointCorrection {
   pointCorrection: PointCorrection!
 }
 
+type ArtifactAssignmentElementData {
+  basePoints: Boolean!
+  content: String!
+  elementId: Int!
+  explanation: String
+  id: ID!
+  name: String!
+  pointsMultiplier: Int!
+  type: ElementType!
+}
+
+type ArtifactAssignmentEvaluation {
+  content: String!
+  explanation: String
+  hasAnswerFeedbacks: Boolean!
+  hasSampleSolution: Boolean!
+  id: Int!
+  name: String!
+  results: ContentElementResults!
+  type: ElementType!
+}
+
 type AssessmentParticipant {
   email: String!
   id: String!
@@ -445,6 +467,8 @@ type AssessmentResultsLiveQuiz {
   quizCorrectnessPoints: Float!
   studentResults: [StudentAssessmentResultsItem!]!
 }
+
+scalar AssignmentPayload
 
 type AvatarSettings {
   accessory: String!
@@ -1508,7 +1532,7 @@ enum ElementBlockStatus {
   SCHEDULED
 }
 
-union ElementData = CaseStudyElementData | ChoicesElementData | ContentElementData | FlashcardElementData | FreeTextElementData | NumericalElementData | SelectionElementData
+union ElementData = ArtifactAssignmentElementData | CaseStudyElementData | ChoicesElementData | ContentElementData | FlashcardElementData | FreeTextElementData | NumericalElementData | SelectionElementData
 
 enum ElementDisplayMode {
   GRID
@@ -1818,7 +1842,7 @@ type ElementInstance {
   type: ElementInstanceType!
 }
 
-union ElementInstanceEvaluation = CaseStudyActivityEvaluationData | ChoicesActivityEvaluationData | ContentActivityEvaluationData | FlashcardActivityEvaluationData | FreeTextActivityEvaluationData | NumericalActivityEvaluationData | SelectionActivityEvaluationData
+union ElementInstanceEvaluation = ArtifactAssignmentEvaluation | CaseStudyActivityEvaluationData | ChoicesActivityEvaluationData | ContentActivityEvaluationData | FlashcardActivityEvaluationData | FreeTextActivityEvaluationData | NumericalActivityEvaluationData | SelectionActivityEvaluationData
 
 input ElementInstanceInput {
   duplicateInstance: Boolean!
@@ -1911,6 +1935,7 @@ type ElementSummary {
 }
 
 enum ElementType {
+  ARTIFACT_ASSIGNMENT
   CASE_STUDY
   CONTENT
   FLASHCARD
@@ -2928,6 +2953,7 @@ type MicroLearning {
 }
 
 type Mutation {
+  acceptArtifactAssignmentEdit(baseRevision: String!, instanceId: Int!, manualDiscount: String, turnId: String): AssignmentPayload!
   activateLiveQuizBlock(blockId: Int!, quizId: String!): LiveQuiz
   activateParticipantAccount(token: String!): ID
   addActivityMessage(message: String!, objectId: String!, objectType: ObjectType!): ActivityLogEntry
@@ -2941,6 +2967,7 @@ type Mutation {
   approveChatbotRevision(expectedRevisionVersion: Int!, id: String!): Chatbot
   approveObjectSharingRequest(permissionLevel: PermissionLevel!, propagation: Boolean!, requestId: Int!, userId: String!): Boolean!
   approveResponseExample(id: String!): ResponseExampleSet
+  artifactAssignmentTurn(baseRevision: String!, instanceId: Int!, previous: String, prompt: String!): AssignmentPayload!
   attachKbToChatbot(chatbotId: ID!, kbId: ID!): KBChatbotBinding!
   bookmarkElementStack(bookmarked: Boolean!, courseId: String!, stackId: Int!): [Int!]
   cancelLiveQuiz(id: String!): LiveQuiz
@@ -3054,7 +3081,7 @@ type Mutation {
   logoutUser: ID
   manipulateCaseStudyQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsCaseStudyInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateChoicesQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsChoicesInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!], type: ElementType!): Element
-  manipulateContentElement(activityArtifact: ContentArtifactInput, basePoints: Boolean, content: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
+  manipulateContentElement(activityArtifact: ContentArtifactInput, assignment: Boolean, basePoints: Boolean, content: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateFlashcardElement(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateFreeTextQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsFreeTextInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateNumericalQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsNumericalInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
@@ -3604,6 +3631,8 @@ type PushSubscription {
 type Query {
   activityArtifactForInstance(elementInstanceId: Int!): ActivityArtifactInstanceResult
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
+  artifactAssignmentAnswers(instanceId: Int!): AssignmentPayload!
+  artifactAssignmentDraft(instanceId: Int!): AssignmentPayload!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage
@@ -3783,6 +3812,7 @@ type ReducedActivityInfo {
 enum ResponseCorrectness {
   CORRECT
   PARTIAL
+  UNGRADED
   WRONG
 }
 
@@ -4080,6 +4110,7 @@ type StackFeedback {
 }
 
 enum StackFeedbackStatus {
+  completed
   correct
   incorrect
   manuallyGraded
@@ -4088,6 +4119,8 @@ enum StackFeedbackStatus {
 }
 
 input StackResponseInput {
+  artifactReflection: String
+  artifactRevisionId: String
   caseStudyResponse: [CaseStudyCaseResponse!]
   choicesResponse: [ChoicesResponse!]
   contentReponse: Boolean

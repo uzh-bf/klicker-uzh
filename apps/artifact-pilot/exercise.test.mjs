@@ -144,3 +144,27 @@ test('isolated frame carries only a fixed program and constrains its parents', (
   )
   assert.ok(!html.includes(baseExercise.title))
 })
+
+test('fixed hedge notionals survive a maturity-specific shock and template round trip', async () => {
+  const { hedgeValues } = await import('./hedging.mjs')
+  const model = {
+    kind: 'liability-hedge-v1',
+    title: 'Test portfolio',
+    discount: 'spot',
+  }
+  const saved = parseSource(sourceFor(model))
+  const shortFace = 500 / 1.05 ** 3
+  const longFace = 500 * 1.05 ** 3
+  for (const rates of [
+    [4, 5, 6],
+    [6, 5, 4],
+    [3.75, 5.23, 5.44],
+  ]) {
+    const expected =
+      shortFace / (1 + rates[0] / 100) ** 2 +
+      longFace / (1 + rates[2] / 100) ** 8 -
+      1000 / (1 + rates[1] / 100) ** 5
+    assert.ok(Math.abs(hedgeValues(saved, rates).surplus - expected) < 1e-9)
+  }
+  assert.throws(() => sourceFor({ ...model, script: 'unused' }))
+})

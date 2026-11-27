@@ -2,6 +2,7 @@ enum ResponseCorrectness {
   CORRECT
   PARTIAL
   WRONG
+  UNGRADED
 }
 
 model QuestionResponse {
@@ -280,4 +281,34 @@ model TimelineEntry {
   @@index([courseId, type, timestamp])
   @@index([participationId, type, timestamp])
   @@index([type, timestamp])
+}
+
+// Accepted edits form an immutable linear history for this learner and instance.
+// Each row keeps the exact assignment prompts up to this revision.
+model ArtifactAssignmentRevision {
+  id            String @id @default(uuid()) @db.Uuid
+  instanceId    Int
+  participantId String @db.Uuid
+  sequence      Int
+  starterId     String @db.Uuid
+  digest        String
+  model         Json
+  prompts       String[]
+  instance      ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, participantId, sequence])
+}
+
+model ArtifactAssignmentTurn {
+  id            String @id @default(uuid()) @db.Uuid
+  instanceId    Int
+  participantId String @db.Uuid
+  baseRevision  String @db.Uuid
+  prompts       String[]
+  discount      String?
+  instance      ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, participantId])
 }

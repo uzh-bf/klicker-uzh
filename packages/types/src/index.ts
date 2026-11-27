@@ -289,6 +289,8 @@ export type StackResponseInput = {
   instanceId: number
   type: ElementType
   flashcardResponse?: FlashcardCorrectness | null
+  artifactRevisionId?: string | null
+  artifactReflection?: string | null
   contentReponse?: boolean | null
   choicesResponse?: ChoicesResponse[] | null
   numericalResponse?: number | null
@@ -443,6 +445,7 @@ export enum ResponseCorrectness {
 }
 
 export enum StackFeedbackStatus {
+  COMPLETED = 'completed',
   UNANSWERED = 'unanswered',
   MANUALLY_GRADED = 'manuallyGraded',
   CORRECT = 'correct',
@@ -484,7 +487,16 @@ export type SingleQuestionResponseContent = {
   viewed: boolean
 }
 
+export type ArtifactAssignmentAnswer = {
+  revisionId: string
+  digest: string
+  model: HedgingExercise
+  reflection: string
+  prompts: string[]
+}
+
 export type SingleQuestionResponse =
+  | ArtifactAssignmentAnswer
   | SingleQuestionResponseChoices
   | SingleQuestionResponseValue
   | SingleQuestionResponseFlashcard
@@ -620,7 +632,13 @@ export type ActivityArtifactCashflow = {
  * host validates exactly these fields before handing the definition to the
  * isolated renderer.
  */
-export type ActivityArtifactExercise = {
+export type HedgingExercise = {
+  kind: 'liability-hedge-v1'
+  title: string
+  discount: 'spot' | 'flat'
+}
+export type ActivityArtifactExercise = HedgingExercise | BondExercise
+export type BondExercise = {
   title: string
   years: number
   face: number
@@ -708,6 +726,7 @@ export type ElementData =
   | NumericalElementData
   | FlashcardElementData
   | ContentElementData
+  | IElementData<'ARTIFACT_ASSIGNMENT', ElementOptionsContent>
   | SelectionElementData
   | CaseStudyElementData
 

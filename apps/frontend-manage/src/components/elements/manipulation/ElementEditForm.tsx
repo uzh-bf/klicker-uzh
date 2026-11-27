@@ -336,7 +336,9 @@ function ElementEditForm({
                         values={values}
                         setFieldValue={setFieldValue}
                       />
-                      {values.type === ElementType.Content && !isTemplate ? (
+                      {(values.type === ElementType.Content ||
+                        values.type === ElementType.ArtifactAssignment) &&
+                      !isTemplate ? (
                         <ActivityArtifactAttachment
                           elementId={elementId}
                           disabled={inputsDisabled}

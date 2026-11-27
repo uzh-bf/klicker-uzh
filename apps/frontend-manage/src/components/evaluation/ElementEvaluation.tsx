@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import LiveQuizCountdown from '../liveQuiz/cockpit/LiveQuizCountdown'
 import { ActivityEvaluationType } from './ActivityEvaluation'
+import ArtifactAssignmentEvaluation from './elements/ArtifactAssignmentEvaluation'
 import ChoicesEvaluation from './elements/ChoicesEvaluation'
 import CSEvaluation from './elements/CSEvaluation'
 import CTEvaluation from './elements/CTEvaluation'
@@ -232,6 +233,12 @@ function ElementEvaluation({
         )}
 
         {/* content included in content evaluation component */}
+        {currentInstance.__typename === 'ArtifactAssignmentEvaluation' && (
+          <ArtifactAssignmentEvaluation
+            instanceId={currentInstance.id}
+            total={currentInstance.results.totalAnswers}
+          />
+        )}
         {currentInstance.__typename === 'ContentActivityEvaluationData' && (
           <CTEvaluation
             key={currentInstance.id}

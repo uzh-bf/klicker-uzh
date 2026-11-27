@@ -1,3 +1,4 @@
+import { validateHedge, hedgeLibrary } from './hedging.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { artifactClasses, artifactRootClass } from './starter-style.mjs'
@@ -128,7 +129,20 @@ const standalone =
   '\nmount(validate(JSON.parse(document.getElementById("exercise").textContent)))'
 const suffix = closeData + '<script>' + standalone + '</script></body></html>'
 
+const hedgeOpening = opening
+  .replace('artifact="1"', 'artifact="2"')
+  .replace('Bond calculator', 'Liability hedging')
+const hedgeSuffix =
+  closeData +
+  '<script>const artifactClasses = ' +
+  JSON.stringify(artifactClasses) +
+  ';\n' +
+  hedgeLibrary +
+  '\nmountHedge(validateHedge(JSON.parse(document.getElementById("exercise").textContent)))</script></body></html>'
+
 export function sourceFor(exercise) {
+  if (exercise?.kind === 'liability-hedge-v1')
+    return hedgeOpening + JSON.stringify(validateHedge(exercise)) + hedgeSuffix
   return opening + JSON.stringify(validate(exercise)) + suffix
 }
 
@@ -138,6 +152,18 @@ export function parseSource(html, { strict = true } = {}) {
     typeof html === 'string'
       ? html.indexOf(closeData, dataStart + dataOpening.length)
       : -1
+  if (
+    typeof html === 'string' &&
+    Buffer.byteLength(html) <= 65536 &&
+    html.startsWith(hedgeOpening) &&
+    html.endsWith(hedgeSuffix)
+  ) {
+    const model = validateHedge(
+      JSON.parse(html.slice(hedgeOpening.length, -hedgeSuffix.length))
+    )
+    if (html !== sourceFor(model)) throw new Error('Noncanonical hedging model')
+    return model
+  }
   if (
     typeof html !== 'string' ||
     Buffer.byteLength(html) > 65536 ||
@@ -155,7 +181,10 @@ export function parseSource(html, { strict = true } = {}) {
   )
   if (json.includes('<'))
     throw new Error('Unexpected markup in exercise definition')
-  return validate(JSON.parse(json))
+  const model = JSON.parse(json)
+  if (!strict && model?.kind === 'liability-hedge-v1')
+    return validateHedge(model)
+  return validate(model)
 }
 
 export const baseExercise = {
@@ -185,11 +214,15 @@ function frameProgram(allowedParents) {
       pendingPorts.add(channel.port1)
 
       try {
-        const exercise = validate(event.data.exercise)
+        const hedging = event.data.exercise?.kind === 'liability-hedge-v1'
+        const exercise = hedging
+          ? validateHedge(event.data.exercise)
+          : validate(event.data.exercise)
         const serialized = JSON.stringify(exercise)
         if (serialized === lastExercise) return
         lastExercise = serialized
-        mount(exercise)
+        if (hedging) mountHedge(exercise)
+        else mount(exercise)
       } catch {
         lastExercise = null
         document.querySelector('main').replaceChildren()
@@ -206,6 +239,8 @@ function frameProgram(allowedParents) {
 export function frame(parents) {
   const script =
     library +
+    '\n' +
+    hedgeLibrary +
     '\nconst parents = ' +
     JSON.stringify(parents) +
     ';\n(' +

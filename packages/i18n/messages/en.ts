@@ -786,6 +786,11 @@ export default {
       text: 'Please enter a number.',
       richtext: 'Please enter a <b>number</b>.',
     },
+    ARTIFACT_ASSIGNMENT: {
+      short: 'AA',
+      typeLabel: 'Artifact assignment',
+      description: 'Adapt a runnable model and describe your work.',
+    },
     CONTENT: {
       short: 'CT',
       typeLabel: 'Content (CT)',
@@ -1143,6 +1148,7 @@ export default {
       SELECTION: 'Selection Question',
       CASE_STUDY: 'Case Study',
       FLASHCARD: 'Flashcard',
+      ARTIFACT_ASSIGNMENT: 'Artifact assignment',
       CONTENT: 'Content Element',
     },
     short: {

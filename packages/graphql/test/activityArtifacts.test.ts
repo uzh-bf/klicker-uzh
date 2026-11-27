@@ -946,6 +946,8 @@ describe('activity artifact participant access', () => {
   })
 
   it('compares canonical exercise fields while preserving cashflow order', async () => {
+    if (!('cashflows' in clientRevision.exercise))
+      throw new Error('Expected the bond fixture')
     const orderedExercise = {
       ...clientRevision.exercise,
       cashflows: [
@@ -1354,7 +1356,9 @@ describe('activity artifact placement access', () => {
     expect(findInstances).toHaveBeenCalledTimes(1)
     expect(findInstances).toHaveBeenCalledWith({
       where: {
-        elementType: ElementType.CONTENT,
+        elementType: {
+          in: [ElementType.CONTENT, ElementType.ARTIFACT_ASSIGNMENT],
+        },
         elementStack: { microLearningId: 'microlearning-1' },
         elementData: {
           path: ['options', 'activityArtifact'],

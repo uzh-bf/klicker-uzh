@@ -372,6 +372,12 @@ export const ContentElementData = builder
     }),
   })
 
+const ArtifactAssignmentElementData = builder
+  .objectRef<IContentElementData>('ArtifactAssignmentElementData')
+  .implement({
+    fields: (t) => ({ ...sharedElementData(t) }),
+  })
+
 export const ElementData = builder.unionType('ElementData', {
   types: [
     ChoicesElementData,
@@ -379,6 +385,7 @@ export const ElementData = builder.unionType('ElementData', {
     FreeTextElementData,
     FlashcardElementData,
     ContentElementData,
+    ArtifactAssignmentElementData,
     SelectionElementData,
     CaseStudyElementData,
   ],
@@ -398,6 +405,8 @@ export const ElementData = builder.unionType('ElementData', {
         return CaseStudyElementData
       case DB.ElementType.FLASHCARD:
         return FlashcardElementData
+      case 'ARTIFACT_ASSIGNMENT':
+        return ArtifactAssignmentElementData
       case DB.ElementType.CONTENT:
         return ContentElementData
     }

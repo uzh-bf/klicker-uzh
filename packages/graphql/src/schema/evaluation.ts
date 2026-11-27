@@ -696,6 +696,15 @@ export const ContentActivityEvaluationData =
     }),
   })
 
+export const ArtifactAssignmentEvaluation = builder
+  .objectRef<IContentActivityEvaluationData>('ArtifactAssignmentEvaluation')
+  .implement({
+    fields: (t) => ({
+      ...sharedElementEvaluation(t),
+      results: t.expose('results', { type: ContentElementResults }),
+    }),
+  })
+
 export const ContentElementResultsRef =
   builder.objectRef<IContentElementEvaluationResults>('ContentElementResults')
 export const ContentElementResults = ContentElementResultsRef.implement({
@@ -717,6 +726,7 @@ export const ElementInstanceEvaluation = builder.unionType(
       FreeTextActivityEvaluationData,
       FlashcardActivityEvaluationData,
       ContentActivityEvaluationData,
+      ArtifactAssignmentEvaluation,
       SelectionActivityEvaluationData,
       CaseStudyActivityEvaluationData,
     ],
@@ -732,6 +742,8 @@ export const ElementInstanceEvaluation = builder.unionType(
           return FreeTextActivityEvaluationData
         case DB.ElementType.FLASHCARD:
           return FlashcardActivityEvaluationData
+        case 'ARTIFACT_ASSIGNMENT':
+          return ArtifactAssignmentEvaluation
         case DB.ElementType.CONTENT:
           return ContentActivityEvaluationData
         case DB.ElementType.SELECTION:

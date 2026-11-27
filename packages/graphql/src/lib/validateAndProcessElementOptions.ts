@@ -123,6 +123,7 @@ function validateAndProcessElementOptions(
       }
     }
 
+    case DB.ElementType.ARTIFACT_ASSIGNMENT:
     case DB.ElementType.CONTENT: {
       const artifactPin =
         options && 'activityArtifact' in options

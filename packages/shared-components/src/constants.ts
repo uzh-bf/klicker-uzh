@@ -134,6 +134,9 @@ export const ACTIVE_CHART_TYPES: Record<
     { label: 'manage.evaluation.barChart', value: ChartType.BAR_CHART },
     { label: 'manage.evaluation.table', value: ChartType.TABLE },
   ],
+  [ElementType.ArtifactAssignment]: [
+    { label: 'manage.evaluation.unset', value: ChartType.UNSET },
+  ],
   [ElementType.Content]: [
     { label: 'manage.evaluation.unset', value: ChartType.UNSET },
   ],

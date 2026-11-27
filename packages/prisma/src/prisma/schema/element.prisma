@@ -16,6 +16,7 @@ enum ElementType {
   FLASHCARD
   SELECTION
   CASE_STUDY
+  ARTIFACT_ASSIGNMENT
 }
 
 model Element {
@@ -95,6 +96,8 @@ model ElementInstance {
 
   isVersionOutdated Boolean @default(false) // flag to indicate if the element version has changed since the instance was created
 
+  artifactTurns       ArtifactAssignmentTurn[]
+  artifactRevisions   ArtifactAssignmentRevision[]
   responses           QuestionResponse[]
   detailResponses     QuestionResponseDetail[]
   liveQuizResponses   LiveQuizResponse[]
