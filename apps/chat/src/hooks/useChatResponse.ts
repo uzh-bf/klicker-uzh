@@ -10,6 +10,7 @@ import {
   type ImageSupport,
   withoutPageReview,
 } from '../lib/attachments/documentText'
+import { submitTurn } from '../lib/client/assignment'
 import { authedFetch } from '../lib/client/authedFetch'
 import type { ReasoningEffort } from '../lib/config/reasoning'
 import { historyTextFromParts } from '../lib/feedback'
@@ -45,58 +46,22 @@ async function submitAssignmentPrompt(
   },
   signal: AbortSignal
 ): Promise<Response> {
-  const origin = process.env.NEXT_PUBLIC_PWA_URL
-  if (!origin || window.parent === window)
-    throw new Error('Open this assignment from the course.')
-  const channel = new MessageChannel()
-  try {
-    const text = await new Promise<string>((resolve, reject) => {
-      const finish = (cb: () => void) => {
-        clearTimeout(timeout)
-        signal.removeEventListener('abort', abort)
-        cb()
-      }
-      const abort = () =>
-        finish(() => reject(new Error('Assignment request cancelled')))
-      const timeout = setTimeout(
-        () => finish(() => reject(new Error('The assignment did not respond'))),
-        12000
-      )
-      channel.port1.onmessage = (e) =>
-        finish(() =>
-          typeof e.data?.message === 'string'
-            ? resolve(e.data.message)
-            : reject(new Error('Could not save the assignment turn'))
-        )
-      signal.addEventListener('abort', abort, { once: true })
-      if (signal.aborted) {
-        abort()
-        return
-      }
-      window.parent.postMessage(
-        { type: 'klicker:assignment-turn', ...input },
-        new URL(origin).origin,
-        [channel.port2]
-      )
-    })
-    return new Response(
-      'data: ' +
-        JSON.stringify({ type: 'text-delta', delta: text }) +
-        '\n\ndata: ' +
-        JSON.stringify({
-          type: 'finish',
-          messageMetadata: {
-            finishReason: 'stop',
-            creditsUsed: 0,
-            chatMode: 'tutor',
-          },
-        }) +
-        '\n\ndata: [DONE]\n\n',
-      { headers: { 'Content-Type': 'text/event-stream' } }
-    )
-  } finally {
-    channel.port1.close()
-  }
+  const text = await submitTurn(input, signal)
+  return new Response(
+    'data: ' +
+      JSON.stringify({ type: 'text-delta', delta: text }) +
+      '\n\ndata: ' +
+      JSON.stringify({
+        type: 'finish',
+        messageMetadata: {
+          finishReason: 'stop',
+          creditsUsed: 0,
+          chatMode: 'tutor',
+        },
+      }) +
+      '\n\ndata: [DONE]\n\n',
+    { headers: { 'Content-Type': 'text/event-stream' } }
+  )
 }
 
 type GenerateChatResponseOptions = {
@@ -342,12 +307,9 @@ export function useChatResponse(
 
         // send request to API with streaming enabled
         const handoffSource = readHandoffSource()
-        const assignmentId =
-          requestChatContext?.source === 'pwa' &&
-          requestChatContext.surface === 'microlearning' &&
-          requestChatContext.question?.type === 'ARTIFACT_ASSIGNMENT'
-            ? requestChatContext.question.elementInstanceId
-            : undefined
+        const assignmentId = Number(
+          new URLSearchParams(window.location.search).get('assignment')
+        )
         const response =
           assignmentId && resolvedTriggerMessage?.id
             ? await submitAssignmentPrompt(

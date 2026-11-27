@@ -47,7 +47,20 @@ export default function ArtifactAssignment({
     }
     const channel = new BroadcastChannel('klicker-assignment-' + instanceId)
     // Cross-tab messages only invalidate the cache; the API rechecks the student and pin.
-    channel.onmessage = () => void refetch()
+    const url = new URL(window.location.href)
+    const returning =
+      url.searchParams.get('returnAssignment') === String(instanceId)
+    channel.onmessage = (event) => {
+      if (event.data === 'returned' && !returning) {
+        void refetch()
+        channel.postMessage('activity-open')
+      } else if (event.data === 'activity-open' && returning) window.close()
+    }
+    if (returning) {
+      channel.postMessage('returned')
+      url.searchParams.delete('returnAssignment')
+      window.history.replaceState(window.history.state, '', url)
+    }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {

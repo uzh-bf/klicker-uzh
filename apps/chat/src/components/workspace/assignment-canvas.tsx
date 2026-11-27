@@ -2,109 +2,97 @@
 
 import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityArtifactFrame'
 import type { AssignmentCanvasSnapshot } from '@klicker-uzh/types'
-import { useEffect, useRef, useState } from 'react'
-import { useChatContextStore } from '../../stores/chatContextStore'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { readAssignment, selectAssignment } from '../../lib/client/assignment'
 import {
   useChatWorkspace,
   WORKSPACE_SPLIT_QUERY,
 } from './chat-workspace-context'
 
-function pwaOrigin() {
-  const url = process.env.NEXT_PUBLIC_PWA_URL
-  return url ? new URL(url).origin : null
-}
-
 export function AssignmentCanvasLauncher() {
-  const context = useChatContextStore((state) => state.context)
-  const instanceId =
-    context?.source === 'pwa' &&
-    context.surface === 'microlearning' &&
-    context.question?.type === 'ARTIFACT_ASSIGNMENT'
-      ? context.question.elementInstanceId
-      : undefined
+  const params = useSearchParams()
+  const instanceId = Number(params.get('assignment'))
+  const path = params.get('activityPath')
+  const pwa = process.env.NEXT_PUBLIC_PWA_URL
+  const back =
+    path &&
+    /^\/(?:[a-z]{2}\/)?course\/[a-f0-9-]+\/microLearnings\/[a-f0-9-]+\/\d+$/.test(
+      path
+    ) &&
+    pwa
+      ? new URL(path, pwa)
+      : null
+  if (back) back.searchParams.set('returnAssignment', String(instanceId))
   const {
     artifacts: { active, open, register },
-    chatbotId,
   } = useChatWorkspace()
   const [snapshot, setSnapshot] = useState<AssignmentCanvasSnapshot | null>(
     null
   )
+  const [error, setError] = useState('')
   useEffect(() => {
-    const origin = pwaOrigin()
-    if (!instanceId || !origin || window.parent === window) return
+    if (!Number.isSafeInteger(instanceId) || instanceId < 1) return
     let previous = '',
-      restored = false
-    let unregister: (() => void) | undefined
-    const receive = (event: MessageEvent) => {
-      if (
-        event.source !== window.parent ||
-        event.origin !== origin ||
-        event.data?.type !== 'klicker:assignment-canvas'
-      )
-        return
-      const next: AssignmentCanvasSnapshot = event.data.snapshot
-      if (
-        next?.instanceId !== instanceId ||
-        next.current?.kind !== 'liability-hedge-v1' ||
-        typeof next.revisionId !== 'string'
-      )
-        return
-      if (!restored) {
-        restored = true
-        if (
-          next.threadId &&
-          /^[-a-f0-9]{36}$/i.test(next.threadId) &&
-          location.pathname === '/' + chatbotId
-        ) {
-          const url = new URL(location.href)
-          url.pathname += '/threads/' + next.threadId
-          window.history.replaceState(null, '', url)
-        }
+      unregister: (() => void) | undefined,
+      request: AbortController
+    const refresh = async () => {
+      request?.abort()
+      request = new AbortController()
+      try {
+        const next = await readAssignment(instanceId, request.signal)
+        const key = next.revisionId + ':' + (next.pending?.id ?? '')
+        if (key === previous) return
+        const first = !previous
+        previous = key
+        setSnapshot(next)
+        setError('')
+        unregister?.()
+        unregister = register('assignment', String(instanceId), next)
+        if (!first || next.pending || matchMedia(WORKSPACE_SPLIT_QUERY).matches)
+          open('assignment', String(instanceId), next)
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') return
+        previous = ''
+        unregister?.()
+        setSnapshot(null)
+        setError('Assignment unavailable.')
       }
-      const key = next.revisionId + ':' + (next.pending?.id ?? '')
-      if (key === previous) return
-      const first = !previous
-      previous = key
-      setSnapshot(next)
-      unregister?.()
-      unregister = register('assignment', String(instanceId), next)
-      if (!first || next.pending || matchMedia(WORKSPACE_SPLIT_QUERY).matches)
-        open('assignment', String(instanceId), next)
     }
-    window.addEventListener('message', receive)
-    window.parent.postMessage(
-      { type: 'klicker:assignment-canvas-ready' },
-      origin
-    )
+    void refresh()
+    window.addEventListener('klicker:assignment-updated', refresh)
     return () => {
-      window.removeEventListener('message', receive)
+      request?.abort()
       unregister?.()
+      window.removeEventListener('klicker:assignment-updated', refresh)
     }
-  }, [chatbotId, instanceId, open, register])
-  if (
-    !snapshot ||
-    instanceId !== snapshot.instanceId ||
-    active?.kind === 'assignment'
-  )
-    return null
+  }, [instanceId, open, register])
+  if (!instanceId) return null
   return (
     <div
-      className="border-b px-3 py-2"
+      className="flex flex-wrap justify-between border-b px-3 py-2"
       data-canvas-artifact="assignment"
       data-canvas-artifact-id={String(instanceId)}
     >
-      <button
-        type="button"
-        data-canvas-artifact-open
-        className="text-primary font-medium underline"
-        onClick={() => open('assignment', String(instanceId), snapshot)}
-      >
-        View model
-      </button>
+      {back && (
+        <a href={back.href} className="text-primary underline">
+          Return to Microlearning
+        </a>
+      )}
+      {error && <span role="alert">{error}</span>}
+      {snapshot?.instanceId === instanceId && active?.kind !== 'assignment' && (
+        <button
+          type="button"
+          data-canvas-artifact-open
+          className="text-primary font-medium underline"
+          onClick={() => open('assignment', String(instanceId), snapshot)}
+        >
+          View model
+        </button>
+      )}
     </div>
   )
 }
-
 export function AssignmentCanvasContent({
   item,
 }: {
@@ -118,43 +106,15 @@ export function AssignmentCanvasContent({
   const model = proposed ? pending.model : item.current
   const label = (rule: string) =>
     rule === 'spot' ? 'Maturity-specific spot rates' : 'One flat rate'
-  const request = useRef<MessagePort | null>(null)
-  useEffect(
-    () => () => {
-      request.current?.close()
-    },
-    []
-  )
   async function select() {
-    const origin = pwaOrigin()
-    if (!pending || !origin || busy) return
+    if (!pending || busy) return
     setBusy(true)
     setError('')
-    const channel = new MessageChannel()
-    request.current = channel.port1
     try {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(Error()), 12000)
-        channel.port1.onmessage = (e) => {
-          clearTimeout(timeout)
-          if (e.data?.selected) resolve()
-          else reject(Error())
-        }
-        window.parent.postMessage(
-          {
-            type: 'klicker:select-assignment-revision',
-            instanceId: item.instanceId,
-            turnId: pending.id,
-            baseRevision: pending.base,
-          },
-          origin,
-          [channel.port2]
-        )
-      })
+      await selectAssignment(item)
     } catch {
       setError('Reopen the workspace to check the latest version.')
     } finally {
-      channel.port1.close()
       setBusy(false)
     }
   }
