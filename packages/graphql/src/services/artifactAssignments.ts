@@ -82,12 +82,34 @@ function readModel(raw: unknown): HedgingExercise {
   return model
 }
 
+function proposedModel(
+  current: HedgingExercise,
+  discount: string | null,
+  content: unknown
+): HedgingExercise | null {
+  const parts = Array.isArray(content) ? content : []
+  const result = parts.find(
+    (part) =>
+      part?.type === 'tool-call' &&
+      part.toolName === 'proposeHedgeEdit' &&
+      !part.isError &&
+      part.result?.model
+  )?.result
+  if (result) return readModel(result.model)
+  if (
+    (discount === 'flat' || discount === 'spot') &&
+    discount !== current.discount
+  )
+    return { ...current, discount }
+  return null
+}
+
 export async function assignmentDraft(
   instanceId: number,
   ctx: Context,
   db: PrismaTransactionClient = ctx.prisma
 ) {
-  const { participantId, pin, model } = await authorizedStarter(
+  const { participantId, pin, model, activity } = await authorizedStarter(
     instanceId,
     ctx,
     db
@@ -111,11 +133,12 @@ export async function assignmentDraft(
       id: string
       baseRevision: string
       discount: string | null
+      content: unknown
       threadId: string
       chatbotId: string
     }>
   >`
-    SELECT t.id, t."baseRevision", t.discount, m."threadId", h."chatbotId"
+    SELECT t.id, t."baseRevision", t.discount, m.content, m."threadId", h."chatbotId"
     FROM "ArtifactAssignmentTurn" t
     JOIN "ChatMessage" m ON m.id=t.id
     JOIN "ChatThread" h ON h.id=m."threadId"
@@ -123,18 +146,16 @@ export async function assignmentDraft(
       AND h."participantId"=${participantId}::uuid
     ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1`
   const current = latest ? readModel(latest.model) : model
+  const proposal =
+    lastTurn && proposedModel(current, lastTurn.discount, lastTurn.content)
   const pending =
     lastTurn &&
-    lastTurn.baseRevision === (latest?.id ?? pin.revisionId) &&
-    (lastTurn.discount === 'spot' || lastTurn.discount === 'flat') &&
-    lastTurn.discount !== current.discount
-      ? {
-          id: lastTurn.id,
-          base: lastTurn.baseRevision,
-          model: { ...current, discount: lastTurn.discount },
-        }
+    proposal &&
+    lastTurn.baseRevision === (latest?.id ?? pin.revisionId)
+      ? { id: lastTurn.id, base: lastTurn.baseRevision, model: proposal }
       : null
   const display = {
+    courseId: activity.courseId,
     pending,
     threadId: lastTurn?.threadId ?? null,
     chatbotId: lastTurn?.chatbotId ?? null,
@@ -357,9 +378,25 @@ export async function acceptAssignmentEdit(
           },
         })
       : null
-    const discount = args.turnId ? turn?.discount : args.manualDiscount
-    if (discount !== 'flat' && discount !== 'spot') denied()
-    const next = { ...model, discount }
+    const current = latest ? readModel(latest.model) : model
+    const content = turn
+      ? (
+          await db.chatMessage.findFirst({
+            where: {
+              id: turn.id,
+              role: 'assistant',
+              thread: { participantId },
+            },
+            select: { content: true },
+          })
+        )?.content
+      : null
+    const next = turn
+      ? proposedModel(current, turn.discount, content)
+      : args.manualDiscount === 'flat' || args.manualDiscount === 'spot'
+        ? { ...current, discount: args.manualDiscount }
+        : null
+    if (!next) denied()
     const digest = createHash('sha256')
       .update(JSON.stringify(next))
       .digest('hex')

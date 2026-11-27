@@ -164,7 +164,20 @@ export function AssignmentCanvasContent({
       </div>
       <p className="shrink-0 border-b px-3 py-2 text-sm">
         {pending
-          ? label(item.current.discount) + ' → ' + label(pending.model.discount)
+          ? [
+              item.current.font !== pending.model.font
+                ? pending.model.font
+                  ? 'Use Comic Sans MS throughout'
+                  : 'Restore course typography'
+                : '',
+              item.current.discount !== pending.model.discount
+                ? label(item.current.discount) +
+                  ' → ' +
+                  label(pending.model.discount)
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
           : label(model.discount)}
       </p>
       {error && <p role="alert">{error}</p>}

@@ -55,31 +55,6 @@ export async function readAssignment(
   }
 }
 
-export async function submitTurn(
-  input: {
-    instanceId: number
-    chatbotId: string
-    threadId: string
-    messageId: string
-    replyId: string
-    parentId?: string | null
-    prompt: string
-  },
-  signal: AbortSignal
-) {
-  const draft = await readAssignment(input.instanceId, signal)
-  const result = await operation<{
-    courseChatAssignmentTurn: { message: string }
-  }>(
-    'NativeCourseChatTurn',
-    `mutation NativeCourseChatTurn($instanceId:Int!,$baseRevision:String!,$chatbotId:String!,$threadId:String!,$messageId:String!,$replyId:String!,$parentId:String,$prompt:String!){courseChatAssignmentTurn(instanceId:$instanceId,baseRevision:$baseRevision,chatbotId:$chatbotId,threadId:$threadId,messageId:$messageId,replyId:$replyId,parentId:$parentId,prompt:$prompt)}`,
-    { ...input, baseRevision: draft.revisionId },
-    signal
-  )
-  window.dispatchEvent(new Event('klicker:assignment-updated'))
-  return result.courseChatAssignmentTurn.message
-}
-
 export async function selectAssignment(item: AssignmentCanvasSnapshot) {
   if (!item.pending) throw new Error('Select a proposal first.')
   await operation(

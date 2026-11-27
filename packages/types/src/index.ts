@@ -634,6 +634,7 @@ export type ActivityArtifactCashflow = {
  */
 export type HedgingExercise = {
   kind: 'liability-hedge-v1'
+  font?: 'comic-sans' | null
   title: string
   discount: 'spot' | 'flat'
 }

@@ -10,7 +10,6 @@ import {
   type ImageSupport,
   withoutPageReview,
 } from '../lib/attachments/documentText'
-import { submitTurn } from '../lib/client/assignment'
 import { authedFetch } from '../lib/client/authedFetch'
 import type { ReasoningEffort } from '../lib/config/reasoning'
 import { historyTextFromParts } from '../lib/feedback'
@@ -33,36 +32,6 @@ import {
   useSettingsStore,
 } from '../stores/settingsStore'
 import { requestFreshElearningChatContext } from './useEmbeddedChatContext'
-
-async function submitAssignmentPrompt(
-  input: {
-    instanceId: number
-    chatbotId: string
-    threadId: string
-    messageId: string
-    replyId: string
-    parentId?: string | null
-    prompt: string
-  },
-  signal: AbortSignal
-): Promise<Response> {
-  const text = await submitTurn(input, signal)
-  return new Response(
-    'data: ' +
-      JSON.stringify({ type: 'text-delta', delta: text }) +
-      '\n\ndata: ' +
-      JSON.stringify({
-        type: 'finish',
-        messageMetadata: {
-          finishReason: 'stop',
-          creditsUsed: 0,
-          chatMode: 'tutor',
-        },
-      }) +
-      '\n\ndata: [DONE]\n\n',
-    { headers: { 'Content-Type': 'text/event-stream' } }
-  )
-}
 
 type GenerateChatResponseOptions = {
   allowRegeneration?: boolean
@@ -310,71 +279,55 @@ export function useChatResponse(
         const assignmentId = Number(
           new URLSearchParams(window.location.search).get('assignment')
         )
-        const response =
-          assignmentId && resolvedTriggerMessage?.id
-            ? await submitAssignmentPrompt(
-                {
-                  instanceId: assignmentId,
-                  chatbotId,
-                  threadId,
-                  messageId: resolvedTriggerMessage.id,
-                  replyId: assistantMessageId,
-                  parentId,
-                  prompt: serializeMessageContent(resolvedTriggerMessage),
-                },
-                abortController.signal
+        const response = await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: abortController.signal,
+          body: JSON.stringify({
+            // Assistant turns that carry no text — stopped-before-output or
+            // error-only turns hold just a data marker part — would serialize
+            // to empty assistant messages, which some upstream models reject
+            // and none benefit from.
+            messages: resolvedMessagesToSend
+              .filter(
+                (m) =>
+                  m.role !== 'assistant' ||
+                  serializeMessageContent(m).trim() !== ''
               )
-            : await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                signal: abortController.signal,
-                body: JSON.stringify({
-                  // Assistant turns that carry no text — stopped-before-output or
-                  // error-only turns hold just a data marker part — would serialize
-                  // to empty assistant messages, which some upstream models reject
-                  // and none benefit from.
-                  messages: resolvedMessagesToSend
-                    .filter(
-                      (m) =>
-                        m.role !== 'assistant' ||
-                        serializeMessageContent(m).trim() !== ''
-                    )
-                    .map((m) => ({
-                      id: m.id,
-                      role: m.role,
-                      content: serializeMessageContent(m),
-                    })),
-                  threadId,
-                  selectedModel,
-                  selectedMode,
-                  reasoningEffort: selectedReasoningEffort,
-                  answerStyle,
-                  answerTone,
-                  chatContext: requestChatContext ?? undefined,
-                  parentId: parentId || undefined,
-                  // A branch (edit) keeps the original question's learning context
-                  // instead of the page that happens to be live now.
-                  sourceMessageId:
-                    resolvedTriggerMessage?.attachmentSourceMessageId ||
-                    undefined,
-                  assistantMessageId,
-                  ...(options.allowRegeneration
-                    ? { allowRegeneration: true }
-                    : {}),
-                  ...(handoffSource ? { handoffSource } : {}),
-                  images: (resolvedTriggerMessage?.imageAttachments ?? [])
-                    .filter(
-                      (
-                        attachment
-                      ): attachment is {
-                        type: 'image'
-                        imageBase64: string
-                      } => typeof attachment.imageBase64 === 'string'
-                    )
-                    .map((attachment) => attachment.imageBase64),
-                  ...(documentPages.length > 0 ? { documentPages } : {}),
-                }),
-              })
+              .map((m) => ({
+                id: m.id,
+                role: m.role,
+                content: serializeMessageContent(m),
+              })),
+            threadId,
+            assignmentInstanceId: assignmentId || undefined,
+            selectedModel,
+            selectedMode,
+            reasoningEffort: selectedReasoningEffort,
+            answerStyle,
+            answerTone,
+            chatContext: requestChatContext ?? undefined,
+            parentId: parentId || undefined,
+            // A branch (edit) keeps the original question's learning context
+            // instead of the page that happens to be live now.
+            sourceMessageId:
+              resolvedTriggerMessage?.attachmentSourceMessageId || undefined,
+            assistantMessageId,
+            ...(options.allowRegeneration ? { allowRegeneration: true } : {}),
+            ...(handoffSource ? { handoffSource } : {}),
+            images: (resolvedTriggerMessage?.imageAttachments ?? [])
+              .filter(
+                (
+                  attachment
+                ): attachment is {
+                  type: 'image'
+                  imageBase64: string
+                } => typeof attachment.imageBase64 === 'string'
+              )
+              .map((attachment) => attachment.imageBase64),
+            ...(documentPages.length > 0 ? { documentPages } : {}),
+          }),
+        })
 
         if (!response.ok) {
           // raw server-provided error detail is console-only; the student sees a
@@ -1010,6 +963,8 @@ export function useChatResponse(
           updateThreadRunOutcome('error')
         }
       } finally {
+        if (new URLSearchParams(window.location.search).has('assignment'))
+          window.dispatchEvent(new Event('klicker:assignment-updated'))
         updateThreadRunning(false)
         abortControllerRef.current = null
 

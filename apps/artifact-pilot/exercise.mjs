@@ -129,7 +129,12 @@ const standalone =
   '\nmount(validate(JSON.parse(document.getElementById("exercise").textContent)))'
 const suffix = closeData + '<script>' + standalone + '</script></body></html>'
 
+const hedgeStyles =
+  stylesheet +
+  '\n.hedge-comic, .hedge-comic * {font-family:"Comic Sans MS",cursive;}'
+const hedgeStyleElement = '<style>' + hedgeStyles + '</style>'
 const hedgeOpening = opening
+  .replace(styleElement, hedgeStyleElement)
   .replace('artifact="1"', 'artifact="2"')
   .replace('Bond calculator', 'Liability hedging')
 const hedgeSuffix =
@@ -250,7 +255,7 @@ export function frame(parents) {
   return {
     html:
       '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Activity calculator</title>' +
-      styleElement +
+      hedgeStyleElement +
       '</head><body class="' +
       bodyClass +
       '"><main class="' +
@@ -260,7 +265,7 @@ export function frame(parents) {
       '</script></body></html>',
     policy:
       "default-src 'none'; style-src 'sha256-" +
-      styleHash +
+      createHash('sha256').update(hedgeStyles).digest('base64') +
       "'; script-src 'sha256-" +
       hash +
       "'; form-action 'none'; base-uri 'none'; frame-ancestors " +

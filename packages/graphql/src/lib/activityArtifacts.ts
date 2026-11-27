@@ -144,14 +144,22 @@ export function validateActivityArtifactExercise(
   if (
     isRecord(value) &&
     value.kind === 'liability-hedge-v1' &&
-    Object.keys(value).length === 3 &&
+    Object.keys(value).every((key) =>
+      ['kind', 'title', 'discount', 'font'].includes(key)
+    ) &&
+    (value.font == null || value.font === 'comic-sans') &&
     typeof value.title === 'string' &&
     value.title.trim().length > 0 &&
     value.title.length <= MAX_EXERCISE_TITLE_LENGTH &&
     !UNSAFE_EXERCISE_TITLE.test(value.title) &&
     (value.discount === 'spot' || value.discount === 'flat')
   ) {
-    return { kind: value.kind, title: value.title, discount: value.discount }
+    return {
+      kind: value.kind,
+      title: value.title,
+      discount: value.discount,
+      ...(value.font === 'comic-sans' ? { font: value.font } : {}),
+    }
   }
   if (!isRecord(value) || !hasExactKeys(value, EXERCISE_KEYS)) return null
 

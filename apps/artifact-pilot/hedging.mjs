@@ -3,7 +3,10 @@
 export function validateHedge(model) {
   if (
     !model ||
-    Object.keys(model).sort().join(',') !== 'discount,kind,title' ||
+    Object.keys(model).some(
+      (key) => !['discount', 'kind', 'title', 'font'].includes(key)
+    ) ||
+    (model.font != null && model.font !== 'comic-sans') ||
     model.kind !== 'liability-hedge-v1' ||
     !['flat', 'spot'].includes(model.discount) ||
     typeof model.title !== 'string' ||
@@ -12,7 +15,12 @@ export function validateHedge(model) {
     /[<>&\p{Cc}]/u.test(model.title)
   )
     throw new Error('Invalid hedging model')
-  return { kind: model.kind, title: model.title, discount: model.discount }
+  return {
+    kind: model.kind,
+    title: model.title,
+    discount: model.discount,
+    ...(model.font ? { font: model.font } : {}),
+  }
 }
 
 export function hedgeValues(model, curve) {
@@ -34,6 +42,7 @@ export function hedgeValues(model, curve) {
 }
 
 export function mountHedge(model) {
+  document.body.classList.toggle('hedge-comic', model.font === 'comic-sans')
   const main = document.querySelector('main')
   const heading = document.createElement('h1')
   heading.className = artifactClasses.heading

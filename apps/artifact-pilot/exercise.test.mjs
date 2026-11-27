@@ -102,7 +102,7 @@ test('standalone and frame share the generated offline UZH starter styles', () =
   const bodyClass = artifactRootClass + ' ' + artifactClasses.body
 
   assert.equal(standalone.split(styleElement).length, 2)
-  assert.equal(framed.split(styleElement).length, 2)
+  assert.ok(framed.includes(stylesheet))
   assert.ok(standalone.includes('<body class="' + bodyClass + '">'))
   assert.ok(framed.includes('<body class="' + bodyClass + '">'))
   assert.ok(
@@ -135,7 +135,14 @@ test('isolated frame carries only a fixed program and constrains its parents', (
   assert.match(policy, /sandbox allow-scripts$/)
   assert.match(policy, /frame-ancestors https:\/\/course\.example;/)
   assert.match(policy, /default-src 'none';/)
-  assert.ok(policy.includes("style-src 'sha256-" + styleHash + "'"))
+  const frameCss = html.match(/<style>([\s\S]*?)<\/style>/)[1]
+  assert.ok(
+    policy.includes(
+      "style-src 'sha256-" +
+        createHash('sha256').update(frameCss).digest('base64') +
+        "'"
+    )
+  )
   assert.doesNotMatch(policy, /font-src|data:/)
   assert.ok(!policy.includes('unsafe-inline'))
   assert.equal(
@@ -166,5 +173,10 @@ test('fixed hedge notionals survive a maturity-specific shock and template round
       1000 / (1 + rates[1] / 100) ** 5
     assert.ok(Math.abs(hedgeValues(saved, rates).surplus - expected) < 1e-9)
   }
+  assert.deepEqual(parseSource(sourceFor({ ...model, font: 'comic-sans' })), {
+    ...model,
+    font: 'comic-sans',
+  })
+  assert.throws(() => sourceFor({ ...model, font: 'url(remote)' }))
   assert.throws(() => sourceFor({ ...model, script: 'unused' }))
 })
