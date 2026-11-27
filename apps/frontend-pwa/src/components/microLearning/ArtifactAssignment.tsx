@@ -9,16 +9,6 @@ const draftQuery = gql`
     artifactAssignmentDraft(instanceId: $i)
   }
 `
-const turnMutation = gql`
-  mutation ModelTurn($i: Int!, $b: String!, $p: String!, $previous: String) {
-    artifactAssignmentTurn(
-      instanceId: $i
-      baseRevision: $b
-      prompt: $p
-      previous: $previous
-    )
-  }
-`
 const acceptMutation = gql`
   mutation SelectModel($i: Int!, $b: String!, $turn: String, $manual: String) {
     acceptArtifactAssignmentEdit(
@@ -35,7 +25,9 @@ export default function ArtifactAssignment({
   content,
   handedIn,
   onAnswer,
+  onOpenCourseChat,
 }: {
+  onOpenCourseChat?: (instanceId: number) => void
   instanceId: number
   content: string
   handedIn: boolean
@@ -50,100 +42,43 @@ export default function ArtifactAssignment({
   })
   const draft = data?.artifactAssignmentDraft
   const [reflection, setReflection] = useState('')
-  const [chat, setChat] = useState(false)
-  const [turn, setTurn] = useState<{
-    turnId: string
-    model: any
-    message: string
-    prompts: string[]
-  } | null>(null)
   const [error, setError] = useState('')
-  const [selected, setSelected] = useState('')
-  const [acceptedPrompts, setAcceptedPrompts] = useState<string[]>([])
-  const iframe = useRef<HTMLIFrameElement>(null)
-  const launcher = useRef<HTMLButtonElement>(null)
-  const busy = useRef(false)
-  const base = useRef('')
-  const chatUrl = process.env.NEXT_PUBLIC_CHAT_URL
-  const chatOrigin = chatUrl ? new URL(chatUrl).origin : null
+  const onAnswerRef = useRef(onAnswer)
+  useEffect(() => {
+    onAnswerRef.current = onAnswer
+  }, [onAnswer])
+  const revision =
+    enabled && draft && draft.revisionId !== draft.starterId
+      ? draft.revisionId
+      : ''
+  useEffect(() => {
+    if (enabled && !handedIn) onAnswerRef.current(revision, reflection)
+  }, [enabled, revision, reflection, handedIn])
   const submitted = draft?.submitted
   useEffect(() => {
     if (handedIn && enabled) void refetch()
   }, [handedIn, enabled, refetch])
-  useEffect(() => {
-    if (!enabled || !chat || !chatOrigin || !draft) return
-    const listener = async (event: MessageEvent) => {
-      if (
-        event.source !== iframe.current?.contentWindow ||
-        event.origin !== chatOrigin ||
-        event.data?.type !== 'assignment-prompt' ||
-        typeof event.data.prompt !== 'string' ||
-        busy.current
-      )
-        return
-      busy.current = true
-      try {
-        const result = await client.mutate({
-          mutation: turnMutation,
-          variables: {
-            i: instanceId,
-            b: base.current,
-            p: event.data.prompt,
-            previous: turn?.model ? null : turn?.turnId,
-          },
-        })
-        const next = result.data.artifactAssignmentTurn
-        setTurn(next)
-        iframe.current?.contentWindow?.postMessage(
-          { type: 'assignment-reply', text: next.message },
-          chatOrigin
-        )
-      } catch {
-        setError('The draft changed or access expired. Reopen course chat.')
-        iframe.current?.contentWindow?.postMessage(
-          {
-            type: 'assignment-reply',
-            text: 'Please reopen course chat to refresh the assignment.',
-          },
-          chatOrigin
-        )
-      } finally {
-        busy.current = false
-      }
-    }
-    window.addEventListener('message', listener)
-    return () => window.removeEventListener('message', listener)
-  }, [chat, chatOrigin, client, draft, enabled, instanceId, turn])
   if (!enabled || !draft) return <p>Assignment unavailable.</p>
-  const revision =
-    selected || (draft.revisionId !== draft.starterId ? draft.revisionId : '')
   async function accept(manual?: string) {
     try {
       const response = await client.mutate({
         mutation: acceptMutation,
         variables: {
           i: instanceId,
-          b: chat ? base.current : draft.revisionId,
-          turn: manual ? null : turn?.turnId,
+          b: draft.revisionId,
+          turn: null,
           manual,
         },
       })
-      const next = response.data.acceptArtifactAssignmentEdit
-      setSelected(next.revisionId)
-      setAcceptedPrompts(next.prompts)
-      onAnswer(next.revisionId, reflection)
-      setChat(false)
-      setTurn(null)
+      if (response.data?.acceptArtifactAssignmentEdit) await refetch()
       setError('')
-      await refetch()
-      launcher.current?.focus()
     } catch {
       setError(
         'The draft changed or access expired. Reopen the assignment before selecting a revision.'
       )
     }
   }
-  const model = turn?.model ?? draft.model
+  const model = draft.model
   return (
     <section className="space-y-3">
       <DynamicMarkdown content={content} withProse />
@@ -163,42 +98,11 @@ export default function ArtifactAssignment({
         />
       )}
       {error && <p role="alert">{error}</p>}
-      {chat && chatOrigin ? (
-        <section aria-label="Course chat" className="space-y-2">
-          <iframe
-            title="Course chat"
-            ref={iframe}
-            src={chatOrigin + '/artifact-assignment'}
-            className="h-96 w-full"
-          />
-          {turn?.model && (
-            <button type="button" onClick={() => accept()}>
-              Use this version
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setChat(false)
-              setTurn(null)
-              launcher.current?.focus()
-            }}
-          >
-            Close chat
-          </button>
-        </section>
-      ) : (
+      {onOpenCourseChat && (
         <button
           type="button"
-          ref={launcher}
-          onClick={async () => {
-            const fresh = (await refetch()).data.artifactAssignmentDraft
-            base.current = fresh.revisionId
-            setTurn(null)
-            setChat(true)
-            setError('')
-          }}
-          disabled={!chatOrigin}
+          className="rounded border px-3 py-2 font-medium"
+          onClick={() => onOpenCourseChat(instanceId)}
         >
           Adapt in course chat
         </button>
@@ -228,18 +132,15 @@ export default function ArtifactAssignment({
               value={reflection}
               onChange={(e) => {
                 setReflection(e.target.value)
-                onAnswer(revision, e.target.value)
               }}
             />
           </label>
           <details>
             <summary>Prompts included in your response</summary>
             <ol>
-              {(selected ? acceptedPrompts : draft.prompts).map(
-                (p: string, i: number) => (
-                  <li key={i}>{p}</li>
-                )
-              )}
+              {draft.prompts.map((p: string, i: number) => (
+                <li key={i}>{p}</li>
+              ))}
             </ol>
           </details>
         </>

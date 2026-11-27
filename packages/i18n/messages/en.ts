@@ -787,6 +787,8 @@ export default {
       richtext: 'Please enter a <b>number</b>.',
     },
     ARTIFACT_ASSIGNMENT: {
+      chatInstruction:
+        'Describe the change you want to make to the model’s discount rule. You can preview it before choosing a version.',
       short: 'AA',
       typeLabel: 'Artifact assignment',
       description: 'Adapt a runnable model and describe your work.',

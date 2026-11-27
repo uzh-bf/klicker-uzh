@@ -805,6 +805,8 @@ export default {
       richtext: 'Bitte eine <b>Zahl</b> eingeben.',
     },
     ARTIFACT_ASSIGNMENT: {
+      chatInstruction:
+        'Beschreibe, wie du die Diskontierungsregel im Modell ändern möchtest. Du kannst die Änderung prüfen, bevor du eine Version auswählst.',
       short: 'AA',
       typeLabel: 'Artefaktaufgabe',
       description:

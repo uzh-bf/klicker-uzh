@@ -6,6 +6,7 @@ import { z } from 'zod'
 import builder from '../builder.js'
 import * as AccountService from '../services/accounts.js'
 import {
+  courseChatAssignmentTurn,
   assignmentTurn,
   acceptAssignmentEdit,
 } from '../services/artifactAssignments.js'
@@ -357,6 +358,20 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      courseChatAssignmentTurn: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          chatbotId: t.arg.string({ required: true }),
+          threadId: t.arg.string({ required: true }),
+          messageId: t.arg.string({ required: true }),
+          replyId: t.arg.string({ required: true }),
+          parentId: t.arg.string(),
+          prompt: t.arg.string({ required: true }),
+        },
+        resolve: (_, args, ctx) => courseChatAssignmentTurn(args, ctx),
+      }),
       artifactAssignmentTurn: t.field({
         type: 'AssignmentPayload',
         args: {

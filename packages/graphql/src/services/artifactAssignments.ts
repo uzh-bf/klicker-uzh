@@ -82,17 +82,21 @@ function readModel(raw: unknown): HedgingExercise {
   return model
 }
 
-export async function assignmentDraft(instanceId: number, ctx: Context) {
+export async function assignmentDraft(
+  instanceId: number,
+  ctx: Context,
+  db: PrismaTransactionClient = ctx.prisma
+) {
   const { participantId, pin, model } = await authorizedStarter(
     instanceId,
     ctx,
-    ctx.prisma
+    db
   )
-  const latest = await ctx.prisma.artifactAssignmentRevision.findFirst({
+  const latest = await db.artifactAssignmentRevision.findFirst({
     where: { instanceId, participantId, starterId: pin.revisionId },
     orderBy: { sequence: 'desc' },
   })
-  const response = await ctx.prisma.questionResponse.findUnique({
+  const response = await db.questionResponse.findUnique({
     where: {
       participantId_elementInstanceId: {
         participantId,
@@ -129,9 +133,11 @@ export async function assignmentTurn(
     prompt: string
     previous?: string | null
   },
-  ctx: Context
+  ctx: Context,
+  db: PrismaTransactionClient = ctx.prisma,
+  turnId?: string
 ) {
-  const draft = await assignmentDraft(args.instanceId, ctx)
+  const draft = await assignmentDraft(args.instanceId, ctx, db)
   if (draft.revisionId !== args.baseRevision)
     throw new Error('The draft changed. Reopen the preview.')
   const participantId = ctx.user!.sub
@@ -139,7 +145,7 @@ export async function assignmentTurn(
   if (!prompt.trim() || prompt.length > 2000)
     throw new Error('Enter a modelling question or change.')
   const previous = args.previous
-    ? await ctx.prisma.artifactAssignmentTurn.findFirst({
+    ? await db.artifactAssignmentTurn.findFirst({
         where: {
           id: args.previous,
           instanceId,
@@ -162,8 +168,15 @@ export async function assignmentTurn(
       : requestEdit && /spot|maturit|twist|steepen/i.test(prompt)
         ? 'spot'
         : null
-  const turn = await ctx.prisma.artifactAssignmentTurn.create({
-    data: { instanceId, participantId, baseRevision, prompts, discount },
+  const turn = await db.artifactAssignmentTurn.create({
+    data: {
+      id: turnId,
+      instanceId,
+      participantId,
+      baseRevision,
+      prompts,
+      discount,
+    },
   })
   return {
     turnId: turn.id,
@@ -173,6 +186,87 @@ export async function assignmentTurn(
       ? 'Preview the discount rule before selecting this revision.'
       : 'The initial hedge fixes the two bond notionals. How should each cash flow be discounted when the curve twists?',
   }
+}
+
+export async function courseChatAssignmentTurn(
+  args: {
+    instanceId: number
+    baseRevision: string
+    chatbotId: string
+    threadId: string
+    messageId: string
+    replyId: string
+    parentId?: string | null
+    prompt: string
+  },
+  ctx: Context
+) {
+  return ctx.prisma.$transaction(async (db) => {
+    const { activity, participantId } = await authorizedStarter(
+      args.instanceId,
+      ctx,
+      db
+    )
+    const thread = await db.chatThread.findFirst({
+      where: {
+        id: args.threadId,
+        participantId,
+        chatbotId: args.chatbotId,
+        chatbot: { courseId: activity.courseId, status: 'PUBLISHED' },
+      },
+    })
+    if (!thread) denied()
+    if (
+      args.parentId &&
+      !(await db.chatMessage.findFirst({
+        where: { id: args.parentId, threadId: thread.id },
+      }))
+    )
+      denied()
+    const prior = args.parentId
+      ? await db.artifactAssignmentTurn.findFirst({
+          where: {
+            id: args.parentId,
+            instanceId: args.instanceId,
+            participantId,
+            baseRevision: args.baseRevision,
+            discount: null,
+          },
+        })
+      : null
+    const turn = await assignmentTurn(
+      { ...args, previous: prior?.id },
+      ctx,
+      db,
+      args.replyId
+    )
+    await db.chatMessage.create({
+      data: {
+        id: args.messageId,
+        threadId: thread.id,
+        parentId: args.parentId,
+        role: 'user',
+        chatMode: 'tutor',
+        content: [{ type: 'text', text: args.prompt }],
+      },
+    })
+    await db.chatMessage.create({
+      data: {
+        id: args.replyId,
+        threadId: thread.id,
+        parentId: args.messageId,
+        role: 'assistant',
+        chatMode: 'tutor',
+        creditsUsed: 0,
+        content: [{ type: 'text', text: turn.message }],
+      },
+    })
+    await db.chatThread.update({
+      where: { id: thread.id },
+      data: { updatedAt: new Date() },
+    })
+    return turn
+  })
 }
 
 export async function acceptAssignmentEdit(

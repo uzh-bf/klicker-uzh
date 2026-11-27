@@ -45,6 +45,7 @@ const CHOICES_ELEMENT_TYPES = [
 ]
 
 interface ElementStackProps {
+  onOpenCourseChat?: (instanceId: number) => void
   parentId: string
   courseId: string
   embedded?: boolean
@@ -74,6 +75,7 @@ interface ElementStackProps {
 }
 
 function ElementStack({
+  onOpenCourseChat,
   parentId,
   courseId,
   embedded = false,
@@ -695,6 +697,7 @@ function ElementStack({
                   />
                   {element.elementType === ElementType.ArtifactAssignment ? (
                     <ArtifactAssignment
+                      onOpenCourseChat={onOpenCourseChat}
                       key={element.id}
                       instanceId={element.id}
                       handedIn={!!stackStorage}

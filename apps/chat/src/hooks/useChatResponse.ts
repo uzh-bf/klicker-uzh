@@ -33,6 +33,72 @@ import {
 } from '../stores/settingsStore'
 import { requestFreshElearningChatContext } from './useEmbeddedChatContext'
 
+async function submitAssignmentPrompt(
+  input: {
+    instanceId: number
+    chatbotId: string
+    threadId: string
+    messageId: string
+    replyId: string
+    parentId?: string | null
+    prompt: string
+  },
+  signal: AbortSignal
+): Promise<Response> {
+  const origin = process.env.NEXT_PUBLIC_PWA_URL
+  if (!origin || window.parent === window)
+    throw new Error('Open this assignment from the course.')
+  const channel = new MessageChannel()
+  try {
+    const text = await new Promise<string>((resolve, reject) => {
+      const finish = (cb: () => void) => {
+        clearTimeout(timeout)
+        signal.removeEventListener('abort', abort)
+        cb()
+      }
+      const abort = () =>
+        finish(() => reject(new Error('Assignment request cancelled')))
+      const timeout = setTimeout(
+        () => finish(() => reject(new Error('The assignment did not respond'))),
+        12000
+      )
+      channel.port1.onmessage = (e) =>
+        finish(() =>
+          typeof e.data?.message === 'string'
+            ? resolve(e.data.message)
+            : reject(new Error('Could not save the assignment turn'))
+        )
+      signal.addEventListener('abort', abort, { once: true })
+      if (signal.aborted) {
+        abort()
+        return
+      }
+      window.parent.postMessage(
+        { type: 'klicker:assignment-turn', ...input },
+        new URL(origin).origin,
+        [channel.port2]
+      )
+    })
+    return new Response(
+      'data: ' +
+        JSON.stringify({ type: 'text-delta', delta: text }) +
+        '\n\ndata: ' +
+        JSON.stringify({
+          type: 'finish',
+          messageMetadata: {
+            finishReason: 'stop',
+            creditsUsed: 0,
+            chatMode: 'tutor',
+          },
+        }) +
+        '\n\ndata: [DONE]\n\n',
+      { headers: { 'Content-Type': 'text/event-stream' } }
+    )
+  } finally {
+    channel.port1.close()
+  }
+}
+
 type GenerateChatResponseOptions = {
   allowRegeneration?: boolean
 }
@@ -276,54 +342,77 @@ export function useChatResponse(
 
         // send request to API with streaming enabled
         const handoffSource = readHandoffSource()
-        const response = await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: abortController.signal,
-          body: JSON.stringify({
-            // Assistant turns that carry no text — stopped-before-output or
-            // error-only turns hold just a data marker part — would serialize
-            // to empty assistant messages, which some upstream models reject
-            // and none benefit from.
-            messages: resolvedMessagesToSend
-              .filter(
-                (m) =>
-                  m.role !== 'assistant' ||
-                  serializeMessageContent(m).trim() !== ''
+        const assignmentId =
+          requestChatContext?.source === 'pwa' &&
+          requestChatContext.surface === 'microlearning' &&
+          requestChatContext.question?.type === 'ARTIFACT_ASSIGNMENT'
+            ? requestChatContext.question.elementInstanceId
+            : undefined
+        const response =
+          assignmentId && resolvedTriggerMessage?.id
+            ? await submitAssignmentPrompt(
+                {
+                  instanceId: assignmentId,
+                  chatbotId,
+                  threadId,
+                  messageId: resolvedTriggerMessage.id,
+                  replyId: assistantMessageId,
+                  parentId,
+                  prompt: serializeMessageContent(resolvedTriggerMessage),
+                },
+                abortController.signal
               )
-              .map((m) => ({
-                id: m.id,
-                role: m.role,
-                content: serializeMessageContent(m),
-              })),
-            threadId,
-            selectedModel,
-            selectedMode,
-            reasoningEffort: selectedReasoningEffort,
-            answerStyle,
-            answerTone,
-            chatContext: requestChatContext ?? undefined,
-            parentId: parentId || undefined,
-            // A branch (edit) keeps the original question's learning context
-            // instead of the page that happens to be live now.
-            sourceMessageId:
-              resolvedTriggerMessage?.attachmentSourceMessageId || undefined,
-            assistantMessageId,
-            ...(options.allowRegeneration ? { allowRegeneration: true } : {}),
-            ...(handoffSource ? { handoffSource } : {}),
-            images: (resolvedTriggerMessage?.imageAttachments ?? [])
-              .filter(
-                (
-                  attachment
-                ): attachment is {
-                  type: 'image'
-                  imageBase64: string
-                } => typeof attachment.imageBase64 === 'string'
-              )
-              .map((attachment) => attachment.imageBase64),
-            ...(documentPages.length > 0 ? { documentPages } : {}),
-          }),
-        })
+            : await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal: abortController.signal,
+                body: JSON.stringify({
+                  // Assistant turns that carry no text — stopped-before-output or
+                  // error-only turns hold just a data marker part — would serialize
+                  // to empty assistant messages, which some upstream models reject
+                  // and none benefit from.
+                  messages: resolvedMessagesToSend
+                    .filter(
+                      (m) =>
+                        m.role !== 'assistant' ||
+                        serializeMessageContent(m).trim() !== ''
+                    )
+                    .map((m) => ({
+                      id: m.id,
+                      role: m.role,
+                      content: serializeMessageContent(m),
+                    })),
+                  threadId,
+                  selectedModel,
+                  selectedMode,
+                  reasoningEffort: selectedReasoningEffort,
+                  answerStyle,
+                  answerTone,
+                  chatContext: requestChatContext ?? undefined,
+                  parentId: parentId || undefined,
+                  // A branch (edit) keeps the original question's learning context
+                  // instead of the page that happens to be live now.
+                  sourceMessageId:
+                    resolvedTriggerMessage?.attachmentSourceMessageId ||
+                    undefined,
+                  assistantMessageId,
+                  ...(options.allowRegeneration
+                    ? { allowRegeneration: true }
+                    : {}),
+                  ...(handoffSource ? { handoffSource } : {}),
+                  images: (resolvedTriggerMessage?.imageAttachments ?? [])
+                    .filter(
+                      (
+                        attachment
+                      ): attachment is {
+                        type: 'image'
+                        imageBase64: string
+                      } => typeof attachment.imageBase64 === 'string'
+                    )
+                    .map((attachment) => attachment.imageBase64),
+                  ...(documentPages.length > 0 ? { documentPages } : {}),
+                }),
+              })
 
         if (!response.ok) {
           // raw server-provided error detail is console-only; the student sees a
