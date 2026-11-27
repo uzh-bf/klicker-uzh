@@ -1,7 +1,10 @@
 'use client'
 
 import type { KnowledgeGraphFocusRequest } from '@klicker-uzh/shared-components/src/knowledgeGraph/KnowledgeGraphViewer'
-import type { KnowledgeGraphResponse } from '@klicker-uzh/types'
+import type {
+  AssignmentCanvasSnapshot,
+  KnowledgeGraphResponse,
+} from '@klicker-uzh/types'
 import { usePathname } from 'next/navigation'
 import {
   createContext,
@@ -21,14 +24,21 @@ import {
  */
 export type ChatCanvasArtifactData = {
   explanation: { title: string; html: string }
+  assignment: AssignmentCanvasSnapshot
 }
 
 export type ChatCanvasArtifactType = keyof ChatCanvasArtifactData
 
 /** An artifact of a message, identified by its type and tool call id. */
+type RegisteredArtifact = {
+  [K in ChatCanvasArtifactType]: {
+    kind: K
+    id: string
+  } & ChatCanvasArtifactData[K]
+}[ChatCanvasArtifactType]
 export type ChatCanvasArtifact<
   K extends ChatCanvasArtifactType = ChatCanvasArtifactType,
-> = { [T in K]: { kind: T; id: string } & ChatCanvasArtifactData[T] }[K]
+> = Extract<RegisteredArtifact, { kind: K }>
 
 /**
  * The docked workspace beside the conversation shows one item at a time: the
@@ -52,6 +62,7 @@ const ARTIFACT_OPEN_SIZE: Record<
   Exclude<ChatWorkspaceSize, 'fullscreen'>
 > = {
   explanation: 'expanded',
+  assignment: 'expanded',
 }
 
 type PendingFocus = 'composer' | 'opener' | null
@@ -68,6 +79,13 @@ export const canvasArtifactCardSelector = (
 
 const artifactOpenerSelector = (kind: ChatCanvasArtifactType, id: string) =>
   `${canvasArtifactCardSelector(kind, id)} [data-canvas-artifact-open]`
+
+function isArtifactKind<K extends ChatCanvasArtifactType>(
+  artifact: ChatCanvasArtifact | undefined,
+  kind: K
+): artifact is ChatCanvasArtifact<K> {
+  return artifact?.kind === kind
+}
 
 const registryKey = (kind: ChatCanvasArtifactType, id: string) =>
   `${kind}:${id}`
@@ -282,7 +300,7 @@ export function ChatWorkspaceProvider({
         const artifact = registry.current.get(
           registryKey(kind, element.dataset.canvasArtifactId ?? '')
         )
-        return artifact ? [artifact as ChatCanvasArtifact<K>] : []
+        return isArtifactKind(artifact, kind) ? [artifact] : []
       }),
     []
   )

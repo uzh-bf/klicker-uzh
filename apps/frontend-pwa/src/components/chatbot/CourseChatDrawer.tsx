@@ -1,4 +1,4 @@
-import { gql, useApolloClient, useQuery } from '@apollo/client'
+import { useQuery } from '@apollo/client'
 import {
   faArrowUpRightFromSquare,
   faComments,
@@ -9,9 +9,6 @@ import {
   GetCourseChatbotsDocument,
   type GetCourseChatbotsQuery,
 } from '@klicker-uzh/graphql/dist/ops'
-import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
-import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityArtifactFrame'
-import type { HedgingExercise } from '@klicker-uzh/types'
 import FloatingPanelResizeHandles from '@klicker-uzh/shared-components/src/FloatingPanelResizeHandles'
 import type { KlickerChatContext } from '@klicker-uzh/types'
 import { useTranslations } from 'next-intl'
@@ -32,14 +29,8 @@ type CourseChatbot = NonNullable<
   GetCourseChatbotsQuery['courseChatbots']
 >[number]
 
-const assignmentDraftQuery = gql`query DrawerAssignmentDraft($id:Int!){artifactAssignmentDraft(instanceId:$id)}`
-const assignmentTurnMutation = gql`mutation NativeCourseChatTurn($i:Int!,$b:String!,$bot:String!,$thread:String!,$user:String!,$reply:String!,$parent:String,$prompt:String!){
-  courseChatAssignmentTurn(instanceId:$i,baseRevision:$b,chatbotId:$bot,threadId:$thread,messageId:$user,replyId:$reply,parentId:$parent,prompt:$prompt)}`
-const selectRevision = gql`mutation SelectCourseChatRevision($i:Int!,$base:String!,$turn:String!){acceptArtifactAssignmentEdit(instanceId:$i,baseRevision:$base,turnId:$turn)}`
-
 type CourseChatDrawerProps = {
-  assignmentEnabled?: boolean
-  assignmentOpenRequest?: number
+  workspaceHref?: string
   courseId: string
   context: KlickerChatContext
   enabled?: boolean
@@ -51,33 +42,13 @@ const CHAT_CONTEXT_ACK_MESSAGE_TYPE = 'klicker:chat-context-ack'
 const PWA_APP_ROOT_ID = '__next'
 const COURSE_CHAT_DIALOG_ID = 'course-chatbot-dialog'
 
-export function AssignmentCourseChatDrawer(props: CourseChatDrawerProps) {
-  const enabled = useFeatureFlag('activity-artifacts')
-  return <CourseChatDrawer {...props} assignmentEnabled={enabled} />
-}
-
 export function CourseChatDrawer({
   courseId,
   context,
-  assignmentOpenRequest,
-  assignmentEnabled = false,
+  workspaceHref,
   enabled = true,
   embedded = false,
 }: CourseChatDrawerProps) {
-  const client = useApolloClient()
-  const instanceId =
-    assignmentEnabled &&
-    context.surface === 'microlearning' &&
-    context.question?.type === 'ARTIFACT_ASSIGNMENT'
-      ? context.question.elementInstanceId
-      : undefined
-  const [proposal, setProposal] = useState<{
-    id: string
-    base: string
-    model: HedgingExercise
-  } | null>(null)
-  const [reviewError, setReviewError] = useState('')
-  const [ackInstance, setAckInstance] = useState<number | null>(null)
   const t = useTranslations()
   const router = useRouter()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -111,14 +82,13 @@ export function CourseChatDrawer({
   const chatOrigin = useMemo(() => getChatOrigin(), [])
 
   const contextLabel = useMemo(() => {
-    if (instanceId) return t('shared.ARTIFACT_ASSIGNMENT.typeLabel')
     const { currentStep, totalSteps } = context.question ?? {}
     if (currentStep != null && totalSteps != null && totalSteps > 0) {
       return t('pwa.chatbot.questionContext', { currentStep, totalSteps })
     }
 
     return t('pwa.chatbot.activeContext')
-  }, [context.question, instanceId, t])
+  }, [context.question, t])
 
   const localePrefix = router.locale ? `/${router.locale}` : ''
   const chatbotPath = selectedChatbot
@@ -135,24 +105,9 @@ export function CourseChatDrawer({
     }
   }, [chatbots, selectedChatbotId])
 
-  const { data: assignmentData } = useQuery(assignmentDraftQuery, {
-    variables: { id: instanceId },
-    skip: !open || !instanceId,
-    fetchPolicy: 'network-only',
-  })
-  const draft = assignmentData?.artifactAssignmentDraft
-  useEffect(() => {
-    if (assignmentOpenRequest && instanceId && available) setOpen(true)
-  }, [assignmentOpenRequest, instanceId, available])
-  useEffect(() => {
-    setProposal(null)
-    setReviewError('')
-  }, [instanceId, open])
-
   const closeWidget = useCallback(() => {
     shouldRestoreFocusRef.current = true
     setOpen(false)
-    setAckInstance(null)
     setFrameLoaded(false)
     ackedMessageIdRef.current = 0
   }, [])
@@ -262,65 +217,10 @@ export function CourseChatDrawer({
         )
         return
       }
-      if (
-        event.data?.type === 'klicker:assignment-turn' &&
-        event.ports.length === 1
-      ) {
-        const port = event.ports[0]!
-        const request = event.data
-        if (
-          !instanceId ||
-          request.instanceId !== instanceId ||
-          !draft ||
-          request.chatbotId !== selectedChatbot?.id
-        ) {
-          port.postMessage({
-            error: 'Assignment unavailable. Reopen course chat.',
-          })
-          port.close()
-          return
-        }
-        void client
-          .mutate({
-            mutation: assignmentTurnMutation,
-            variables: {
-              i: instanceId,
-              b: draft.revisionId,
-              bot: selectedChatbot.id,
-              thread: request.threadId,
-              user: request.messageId,
-              reply: request.replyId,
-              parent: request.parentId,
-              prompt: request.prompt,
-            },
-          })
-          .then(({ data }) => {
-            const result = data.courseChatAssignmentTurn
-            setProposal(
-              result.model
-                ? {
-                    id: result.turnId,
-                    base: draft.revisionId,
-                    model: result.model,
-                  }
-                : null
-            )
-            port.postMessage({ message: result.message })
-          })
-          .catch(() =>
-            port.postMessage({
-              error: 'This turn could not be saved. Reopen the assignment.',
-            })
-          )
-          .finally(() => port.close())
-        return
-      }
 
       if (isContextAckMessage(event.data)) {
         const messageId = event.data.payload.messageId
         if (typeof messageId === 'number') {
-          if (messageId === nextMessageIdRef.current && instanceId)
-            setAckInstance(instanceId)
           ackedMessageIdRef.current = Math.max(
             ackedMessageIdRef.current,
             messageId
@@ -331,15 +231,7 @@ export function CourseChatDrawer({
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [
-    chatOrigin,
-    open,
-    client,
-    instanceId,
-    draft,
-    selectedChatbot?.id,
-    context,
-  ])
+  }, [chatOrigin, context, open])
 
   useEffect(() => {
     if (!open || !frameLoaded || !chatOrigin || !iframeRef.current) return
@@ -375,6 +267,10 @@ export function CourseChatDrawer({
           aria-haspopup="dialog"
           aria-label={t('pwa.chatbot.openCourseChat')}
           onClick={() => {
+            if (workspaceHref) {
+              window.open(workspaceHref, '_blank', 'noopener')
+              return
+            }
             setFrameLoaded(false)
             ackedMessageIdRef.current = 0
             setOpen(true)
@@ -404,7 +300,7 @@ export function CourseChatDrawer({
             tabIndex={-1}
             className={twMerge(
               'fixed z-[60] flex flex-col overflow-hidden border-gray-200 bg-white shadow-2xl focus:outline-none',
-              'inset-x-0 bottom-0 h-[min(85dvh,44rem)] min-h-0 max-h-dvh [@media(max-height:32rem)]:h-dvh border-t md:inset-x-auto md:bottom-6 md:right-4 md:h-[min(42rem,calc(100dvh-3rem))] md:w-[27rem] md:rounded-md md:border',
+              'inset-x-0 bottom-0 h-[min(85dvh,44rem)] min-h-0 max-h-dvh border-t md:inset-x-auto md:bottom-6 md:right-4 md:h-[min(42rem,calc(100dvh-3rem))] md:w-[27rem] md:rounded-md md:border',
               panelSize &&
                 'md:min-h-0 md:w-[min(var(--course-chat-width),calc(100vw-3rem))] md:h-[min(var(--course-chat-height),calc(100dvh-3rem))]'
             )}
@@ -486,22 +382,12 @@ export function CourseChatDrawer({
               </button>
             </div>
 
-            <div className="relative min-h-0 flex-1 bg-white">
-              {instanceId && (ackInstance !== instanceId || !draft) && (
-                <p role="status" className="absolute inset-0 p-3">
-                  Opening the assignment in course chat…
-                </p>
-              )}
+            <div className="min-h-0 flex-1 bg-white">
               {iframeSrc && (
                 <iframe
                   key={selectedChatbot?.id}
                   ref={iframeRef}
                   src={iframeSrc}
-                  style={
-                    instanceId && (ackInstance !== instanceId || !draft)
-                      ? { visibility: 'hidden' }
-                      : undefined
-                  }
                   title={t('pwa.chatbot.courseChat')}
                   className="block h-full min-h-0 w-full border-0"
                   data-cy="course-chatbot-frame"
@@ -511,49 +397,6 @@ export function CourseChatDrawer({
                 />
               )}
             </div>
-            {instanceId && draft && proposal && (
-              <section className="flex max-h-[40%] min-h-0 shrink-0 flex-col items-start border-t bg-white p-3">
-                <details className="min-h-0 w-full overflow-y-auto">
-                  <summary className="cursor-pointer font-medium">
-                    Preview model change
-                  </summary>
-                  {draft.frameUrl && (
-                    <ActivityArtifactFrame
-                      canonicalUrl={draft.url}
-                      frameUrl={draft.frameUrl}
-                      exercise={proposal.model}
-                      title="Proposed model"
-                      className="h-48 w-full"
-                    />
-                  )}
-                </details>
-                <button
-                  className="mt-2 shrink-0 rounded bg-blue-800 px-3 py-2 text-white"
-                  onClick={async () => {
-                    try {
-                      await client.mutate({
-                        mutation: selectRevision,
-                        variables: {
-                          i: instanceId,
-                          base: proposal.base,
-                          turn: proposal.id,
-                        },
-                        refetchQueries: ['AssignmentDraft'],
-                        awaitRefetchQueries: true,
-                      })
-                      closeWidget()
-                    } catch {
-                      setReviewError(
-                        'The draft changed. Reopen the assignment to try again.'
-                      )
-                    }
-                  }}
-                >
-                  Use this version
-                </button>
-                {reviewError && <p role="alert">{reviewError}</p>}
-              </section>
-            )}
           </div>,
           document.body
         )}

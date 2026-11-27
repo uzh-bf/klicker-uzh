@@ -37,6 +37,10 @@ import {
   type ChatWorkspaceSize,
   useChatWorkspace,
 } from './chat-workspace-context'
+import {
+  AssignmentCanvasContent,
+  AssignmentCanvasLauncher,
+} from './assignment-canvas'
 import { PanelIconButton } from './panel-icon-button'
 
 const PANEL_MIN_WIDTH = 320
@@ -174,6 +178,38 @@ function ExplanationPanel({
  * artifact type. A panel passes its title, actions and content to the shared
  * shell; switching kinds mounts the other panel.
  */
+function AssignmentPanel({ item }: { item: ChatCanvasArtifact<'assignment'> }) {
+  const t = useTranslations('chat.thread.explanation')
+  return (
+    <WorkspacePanel
+      config={{
+        id: 'chat-assignment-panel',
+        testId: 'chat-assignment-panel',
+        testIdPrefix: 'assignment-panel',
+        storageKey: 'klicker-chat-assignment-panel-width',
+        dockedClassName: 'lg:w-[55%] lg:min-w-[30rem]',
+        labels: {
+          region: item.title,
+          enlarge: t('enlarge'),
+          shrink: t('shrink'),
+          fullscreen: t('fullscreen'),
+          restore: t('restore'),
+          close: t('closePanel'),
+          resize: t('resize'),
+          resizeHint: t('resizeHint'),
+        },
+        title: <h2 className="truncate font-semibold">{item.title}</h2>,
+        content: (
+          <AssignmentCanvasContent
+            key={item.pending?.id ?? item.revisionId}
+            item={item}
+          />
+        ),
+      }}
+    />
+  )
+}
+
 const WORKSPACE_PANELS: {
   [K in ChatWorkspaceItem['kind']]: ComponentType<{
     item: Extract<ChatWorkspaceItem, { kind: K }>
@@ -181,6 +217,7 @@ const WORKSPACE_PANELS: {
 } = {
   graph: GraphPanel,
   explanation: ExplanationPanel,
+  assignment: AssignmentPanel,
 }
 
 /**
@@ -224,6 +261,7 @@ export function ChatWorkspaceLayout({ children }: { children: ReactNode }) {
         data-cy="chat-conversation-pane"
       >
         <ChatGraphConceptContext.Provider value={conceptContext}>
+          <AssignmentCanvasLauncher />
           {children}
         </ChatGraphConceptContext.Provider>
       </div>

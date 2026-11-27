@@ -105,7 +105,39 @@ export async function assignmentDraft(
     },
     select: { id: true, firstResponse: true },
   })
+  // Assignment turns share their IDs with the authenticated course-chat replies.
+  const [lastTurn] = await db.$queryRaw<
+    Array<{
+      id: string
+      baseRevision: string
+      discount: string | null
+      threadId: string
+      chatbotId: string
+    }>
+  >`
+    SELECT t.id, t."baseRevision", t.discount, m."threadId", h."chatbotId"
+    FROM "ArtifactAssignmentTurn" t
+    JOIN "ChatMessage" m ON m.id=t.id
+    JOIN "ChatThread" h ON h.id=m."threadId"
+    WHERE t."participantId"=${participantId}::uuid AND t."instanceId"=${instanceId}
+      AND h."participantId"=${participantId}::uuid
+    ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1`
+  const current = latest ? readModel(latest.model) : model
+  const pending =
+    lastTurn &&
+    lastTurn.baseRevision === (latest?.id ?? pin.revisionId) &&
+    (lastTurn.discount === 'spot' || lastTurn.discount === 'flat') &&
+    lastTurn.discount !== current.discount
+      ? {
+          id: lastTurn.id,
+          base: lastTurn.baseRevision,
+          model: { ...current, discount: lastTurn.discount },
+        }
+      : null
   const display = {
+    pending,
+    threadId: lastTurn?.threadId ?? null,
+    chatbotId: lastTurn?.chatbotId ?? null,
     url: pin.url,
     starterId: pin.revisionId,
     starter: model,
@@ -124,6 +156,28 @@ export async function assignmentDraft(
         prompts: latest.prompts,
       }
     : { ...display, revisionId: pin.revisionId, model, prompts: [] }
+}
+
+export function requestedHedgeRule(
+  prompt: string
+): HedgingExercise['discount'] | null {
+  if (
+    !/\b(add|change|use|switch|replace|compare|discount each)\b/i.test(prompt)
+  )
+    return null
+  const [requested = ''] = prompt.split(
+    /\b(?:instead of|rather than|as opposed to)\b/i
+  )
+  const target =
+    requested.match(
+      /\b(?:replace|switch|change)\b.+?\b(?:with|to)\b(.+)/i
+    )?.[1] ?? requested
+  const flat = /flat|(?:one|single) rate/i.test(target)
+  const spot =
+    /spot|maturity-specific|at (?:its|each) maturity/i.test(target) ||
+    (!flat && /maturit|twist|steepen/i.test(target))
+  if (flat === spot) return null
+  return flat ? 'flat' : 'spot'
 }
 
 export async function assignmentTurn(
@@ -160,14 +214,7 @@ export async function assignmentTurn(
   if (prompts.length > 40)
     throw new Error('This assignment supports up to 40 prompts per revision.')
   // This bounded local tutor demonstrates the edit contract without a model endpoint.
-  const requestEdit =
-    /\b(add|change|use|switch|replace|compare|discount each)\b/i.test(prompt)
-  const discount =
-    requestEdit && /flat|single rate/i.test(prompt)
-      ? 'flat'
-      : requestEdit && /spot|maturit|twist|steepen/i.test(prompt)
-        ? 'spot'
-        : null
+  const discount = requestedHedgeRule(prompt)
   const turn = await db.artifactAssignmentTurn.create({
     data: {
       id: turnId,
@@ -182,9 +229,12 @@ export async function assignmentTurn(
     turnId: turn.id,
     prompts,
     model: discount ? { ...draft.model, discount } : null,
-    message: discount
-      ? 'Preview the discount rule before selecting this revision.'
-      : 'The initial hedge fixes the two bond notionals. How should each cash flow be discounted when the curve twists?',
+    message:
+      discount === draft.model.discount
+        ? 'Your current model already uses that rule.'
+        : discount
+          ? 'Compare the proposed discount rule with your current model in the canvas, then choose the version you want to use.'
+          : 'The initial hedge fixes the two bond notionals. How should each cash flow be discounted when the curve twists?',
   }
 }
 

@@ -79,7 +79,9 @@ export function mountHedge(model) {
     main.append(label)
   }
   const scenarios = document.createElement('table')
+  scenarios.className = 'mt-6 w-full'
   const caption = document.createElement('caption')
+  caption.className = 'py-2 font-medium'
   caption.textContent = 'Scenario comparison at fixed bond notionals (CHF)'
   scenarios.append(caption)
   const header = scenarios.createTHead().insertRow()
@@ -90,6 +92,7 @@ export function mountHedge(model) {
     'Surplus',
   ]) {
     const cell = document.createElement('th')
+    cell.className = 'py-2'
     cell.scope = 'col'
     cell.textContent = label
     header.append(cell)
@@ -102,7 +105,9 @@ export function mountHedge(model) {
     [6, 5, 4],
   ]) {
     const row = body.insertRow()
-    row.insertCell().textContent = curve.join(' / ') + ' %'
+    const rates = row.insertCell()
+    rates.className = 'py-2'
+    rates.textContent = curve.join(' / ') + ' %'
     const values = hedgeValues(model, curve)
     for (const key of ['assets', 'liability', 'surplus'])
       row.insertCell().textContent = values[key].toFixed(2)

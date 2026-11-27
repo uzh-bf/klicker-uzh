@@ -29,6 +29,8 @@ const publicOrigin = origin('ARTIFACT_PUBLIC_ORIGIN')
 const manage = origin('ARTIFACT_MANAGE_ORIGIN')
 const pwa = origin('ARTIFACT_PWA_ORIGIN')
 const parents = [manage, pwa]
+if (process.env.ARTIFACT_CHAT_ORIGIN)
+  parents.push(origin('ARTIFACT_CHAT_ORIGIN'))
 if (parents.includes(publicOrigin))
   throw new Error('Viewer requires its own origin')
 const lcKey = config('ARTIFACT_LC_TOKEN')

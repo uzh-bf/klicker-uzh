@@ -637,6 +637,17 @@ export type HedgingExercise = {
   title: string
   discount: 'spot' | 'flat'
 }
+export type AssignmentCanvasSnapshot = {
+  instanceId: number
+  title: string
+  url: string
+  frameUrl: string
+  revisionId: string
+  starterId: string
+  current: HedgingExercise
+  threadId: string | null
+  pending: { id: string; base: string; model: HedgingExercise } | null
+}
 export type ActivityArtifactExercise = HedgingExercise | BondExercise
 export type BondExercise = {
   title: string

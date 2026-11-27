@@ -1,3 +1,4 @@
+import { requestedHedgeRule } from '../src/services/artifactAssignments.js'
 import { createRequire } from 'node:module'
 import {
   ElementStatus,
@@ -2294,5 +2295,17 @@ describe('activity artifact configuration', () => {
 
     expect(runtime?.frameOrigin).toBe(publisherOrigin)
     expect(runtime?.serviceUrl).toBe(serviceUrl)
+  })
+})
+
+describe('hedge edit requests', () => {
+  it.each([
+    ['Use the spot rate at each maturity instead of one flat rate.', 'spot'],
+    ['Replace the spot rates with a single rate.', 'flat'],
+    ['Use one flat rate for all maturities.', 'flat'],
+    ['Compare spot and flat rates.', null],
+    ['Why does the curve twist matter?', null],
+  ])('selects only the requested discount convention', (prompt, expected) => {
+    expect(requestedHedgeRule(prompt!)).toBe(expected)
   })
 })

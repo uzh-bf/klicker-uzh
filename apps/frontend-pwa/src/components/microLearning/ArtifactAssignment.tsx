@@ -40,6 +40,22 @@ export default function ArtifactAssignment({
     skip: !enabled,
     fetchPolicy: 'network-only',
   })
+  useEffect(() => {
+    if (!enabled) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refetch()
+    }
+    const channel = new BroadcastChannel('klicker-assignment-' + instanceId)
+    // Cross-tab messages only invalidate the cache; the API rechecks the student and pin.
+    channel.onmessage = () => void refetch()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      channel.close()
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [enabled, instanceId, refetch])
   const draft = data?.artifactAssignmentDraft
   const [reflection, setReflection] = useState('')
   const [error, setError] = useState('')
