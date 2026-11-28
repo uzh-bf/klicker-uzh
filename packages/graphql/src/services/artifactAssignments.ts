@@ -545,7 +545,7 @@ export async function recordAssignment(
   return { receipt: receipt.id, pointsAwarded, participantId }
 }
 
-export async function assignmentAnswers(
+export async function assignmentReviewPin(
   instanceId: number,
   ctx: ContextWithUser
 ) {
@@ -571,19 +571,56 @@ export async function assignmentAnswers(
       ?.activityArtifact
   )
   if (!pin) denied()
-  return (
-    await ctx.prisma.questionResponse.findMany({
-      where: { elementInstanceId: instanceId },
-      select: { id: true, firstResponse: true },
-      orderBy: { id: 'asc' },
-    })
-  ).map((row) => ({
-    receipt: row.id,
-    answer: row.firstResponse,
-    starter: pin.exercise,
-    url: pin.url,
-    frameUrl: ctx.activityArtifactRuntime
-      ? ctx.activityArtifactRuntime.frameOrigin + '/frame'
-      : null,
-  }))
+  return pin
+}
+
+export function lecturerRunAllowed(
+  answer: ArtifactAssignmentAnswer,
+  approvals: string | undefined
+) {
+  const model = readModel(answer.model)
+  if (model.kind !== 'html-document') return true
+  const digest = createHash('sha256').update(model.html, 'utf8').digest('hex')
+  return (approvals ?? '')
+    .split(',')
+    .some((entry) => entry.trim() === answer.revisionId + ':' + digest)
+}
+
+export async function assignmentAnswers(
+  instanceId: number,
+  ctx: ContextWithUser,
+  receipt?: number | null,
+  includeRunnable = false
+) {
+  const pin = await assignmentReviewPin(instanceId, ctx)
+  if (includeRunnable && !receipt) denied()
+  const rows = await ctx.prisma.questionResponse.findMany({
+    where: { elementInstanceId: instanceId, id: receipt ?? undefined },
+    select: { id: true, firstResponse: true },
+    orderBy: { id: 'asc' },
+  })
+  return rows.map((row) => {
+    const answer = row.firstResponse as unknown as ArtifactAssignmentAnswer
+    const allowed = lecturerRunAllowed(
+      answer,
+      process.env.ARTIFACT_REVIEW_APPROVED_REVISIONS
+    )
+    if (includeRunnable && !allowed) denied()
+    return {
+      receipt: row.id,
+      answer: {
+        revisionId: answer.revisionId,
+        digest: answer.digest,
+        prompts: answer.prompts,
+        reflection: answer.reflection,
+        ...(includeRunnable ? { model: readModel(answer.model) } : {}),
+      },
+      runAllowed: allowed,
+      starter: pin.exercise,
+      url: pin.url,
+      frameUrl: ctx.activityArtifactRuntime
+        ? ctx.activityArtifactRuntime.frameOrigin + '/frame'
+        : null,
+    }
+  })
 }

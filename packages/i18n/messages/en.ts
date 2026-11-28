@@ -4653,6 +4653,61 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Please confirm that the active block should be closed. After your confirmation, the system will not accept any further answers from the students and the complete evaluation (including sample solution) can be displayed.',
     },
     evaluation: {
+      artifactReview: {
+        promptHelp:
+          'Student messages included with this revision, in the order they were sent.',
+        privateTab: 'Opens private review in a new tab',
+        analysisLanguage: 'Analysis in English',
+
+        title: 'Artifact variants',
+        present: 'Present variants',
+        exit: 'Exit presentation',
+        coverage: '{analyzed} of {total} submissions analyzed',
+        submitted: '{total} submitted',
+        loading: 'Loading variant overview…',
+        unavailable: 'Variant overview unavailable.',
+        empty: 'No saved analysis yet.',
+        stale:
+          'New submissions are available. The groups reflect the previous analysis.',
+        overlap: 'A submission may appear in more than one variant.',
+        discussion: 'Discussion question',
+        inspect:
+          '{count, plural, one {Inspect # submission} other {Inspect # submissions}}',
+        all: 'All submissions',
+        analyze: 'Analyze with Luna',
+        refresh: 'Refresh with Luna',
+        analyzing: 'Analyzing…',
+        private: 'Private submission review',
+        response: 'Response {id}',
+        previous: 'Previous page',
+        next: 'Next page',
+        noReview: 'Submission review unavailable.',
+        pending: 'Loading submissions…',
+        loadResponse: 'Loading response…',
+        noItems: 'No submissions in this group.',
+        reflection: 'Reflection or description',
+        model: 'Submitted model',
+        assigned: 'Assigned model',
+        revision: 'Submitted revision',
+        run: 'Run submission',
+        compare: 'Compare assigned version',
+        stop: 'Close preview',
+        ready: 'This revision has been approved for an isolated preview.',
+        blocked:
+          'This revision is awaiting a code review. You can read the reflection and prompts.',
+        runFailed:
+          'Preview unavailable. Reload the response to check its approval.',
+        history: 'Student prompts',
+        student: 'Student',
+        noPrompts: 'No prompts recorded.',
+        allLabel: 'All submissions',
+        unclassified: 'Unclassified',
+        unclassifiedText: 'No supported approach was identified.',
+        presentLabel: 'Artifact variants presentation',
+        awaitPreview: 'Opening preview…',
+        error:
+          'Could not load this review. Reopen it from the variant overview.',
+      },
       evaluationNotYetAvailable:
         'The evaluation for this question cannot be displayed yet. If you want to embed this page somewhere, e.g. via the PowerPoint plugin, the evaluation will be displayed automatically after starting the question.',
       noSignedInStudents:

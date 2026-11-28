@@ -1,4 +1,8 @@
-import { requestedHedgeRule } from '../src/services/artifactAssignments.js'
+import { createHash } from 'node:crypto'
+import {
+  lecturerRunAllowed,
+  requestedHedgeRule,
+} from '../src/services/artifactAssignments.js'
 import { createRequire } from 'node:module'
 import {
   ElementStatus,
@@ -2307,5 +2311,37 @@ describe('hedge edit requests', () => {
     ['Why does the curve twist matter?', null],
   ])('selects only the requested discount convention', (prompt, expected) => {
     expect(requestedHedgeRule(prompt!)).toBe(expected)
+  })
+})
+
+describe('lecturer execution approval', () => {
+  it('binds the reviewed source bytes to the submitted revision', () => {
+    const model = {
+      kind: 'html-document' as const,
+      title: 'Example',
+      html: '<p>Test document</p>',
+    }
+    const answer = {
+      revisionId: 'synthetic-revision',
+      digest: '',
+      reflection: '',
+      prompts: [],
+      model,
+    }
+    const approval =
+      answer.revisionId +
+      ':' +
+      createHash('sha256').update(model.html).digest('hex')
+    expect(lecturerRunAllowed(answer, undefined)).toBe(false)
+    expect(lecturerRunAllowed(answer, approval)).toBe(true)
+    expect(
+      lecturerRunAllowed({ ...answer, revisionId: 'other' }, approval)
+    ).toBe(false)
+    expect(
+      lecturerRunAllowed(
+        { ...answer, model: { ...model, html: model.html + ' ' } },
+        approval
+      )
+    ).toBe(false)
   })
 })

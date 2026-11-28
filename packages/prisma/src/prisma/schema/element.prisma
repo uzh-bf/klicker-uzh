@@ -96,6 +96,7 @@ model ElementInstance {
 
   isVersionOutdated Boolean @default(false) // flag to indicate if the element version has changed since the instance was created
 
+  artifactVariants    ArtifactVariantAnalysis?
   artifactTurns       ArtifactAssignmentTurn[]
   artifactRevisions   ArtifactAssignmentRevision[]
   responses           QuestionResponse[]
@@ -241,3 +242,12 @@ model Tag {
 }
 
 // #endregion
+
+// Frozen, server-owned cohort analysis. Membership belongs to submitted receipts.
+model ArtifactVariantAnalysis {
+  instanceId Int @id
+  fingerprint String
+  snapshot Json
+  updatedAt DateTime @updatedAt
+  instance ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+}

@@ -9,6 +9,7 @@ import {
   assignmentDraft,
   assignmentAnswers,
 } from '../services/artifactAssignments.js'
+import { assignmentVariants } from '../services/artifactVariants.js'
 import * as ActivityArtifactService from '../services/activityArtifacts.js'
 import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
@@ -1062,10 +1063,30 @@ export const Query = builder.queryType({
             args.includeSource === true
           ),
       }),
+      artifactAssignmentVariants: t.withAuth(asUserFullAccess).field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          group: t.arg.string(),
+          after: t.arg.int(),
+          snapshot: t.arg.string(),
+        },
+        resolve: (_, args, ctx) => assignmentVariants(args, ctx),
+      }),
       artifactAssignmentAnswers: t.withAuth(asUserFullAccess).field({
         type: 'AssignmentPayload',
-        args: { instanceId: t.arg.int({ required: true }) },
-        resolve: (_, args, ctx) => assignmentAnswers(args.instanceId, ctx),
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          receipt: t.arg.int(),
+          includeRunnable: t.arg.boolean(),
+        },
+        resolve: (_, args, ctx) =>
+          assignmentAnswers(
+            args.instanceId,
+            ctx,
+            args.receipt,
+            args.includeRunnable === true
+          ),
       }),
       previewActivityArtifact: t.withAuth(asUserFullAccess).field({
         nullable: true,

@@ -121,6 +121,7 @@ function ActivityArtifactFrame({
         className={className}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'"
         srcDoc={
           '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
           policy +

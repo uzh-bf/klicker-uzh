@@ -4757,6 +4757,61 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Bitte bestätigen Sie, dass der Block geschlossen werden soll. Ab diesem Zeitpunkt akzeptiert das System keine weiteren Antworten der Studierenden und die vollständige Auswertung (inkl. Musterlösung) kann eingesehen werden.',
     },
     evaluation: {
+      artifactReview: {
+        promptHelp:
+          'Mit dieser Version eingereichte Nachrichten der studierenden Person in zeitlicher Reihenfolge.',
+        privateTab: 'Öffnet die private Abgabeneinsicht in einem neuen Tab',
+        analysisLanguage: 'Analyse auf Englisch',
+
+        title: 'Artefaktvarianten',
+        present: 'Varianten präsentieren',
+        exit: 'Präsentation beenden',
+        coverage: '{analyzed} von {total} Abgaben analysiert',
+        submitted: '{total} abgegeben',
+        loading: 'Variantenübersicht wird geladen…',
+        unavailable: 'Variantenübersicht nicht verfügbar.',
+        empty: 'Noch keine Analyse gespeichert.',
+        stale:
+          'Neue Abgaben sind verfügbar. Die Gruppen zeigen den Stand der letzten Analyse.',
+        overlap: 'Eine Abgabe kann mehreren Varianten zugeordnet sein.',
+        discussion: 'Diskussionsfrage',
+        inspect:
+          '{count, plural, one {# Abgabe ansehen} other {# Abgaben ansehen}}',
+        all: 'Alle Abgaben',
+        analyze: 'Mit Luna analysieren',
+        refresh: 'Mit Luna aktualisieren',
+        analyzing: 'Analyse läuft…',
+        private: 'Private Abgabeneinsicht',
+        response: 'Antwort {id}',
+        previous: 'Vorherige Seite',
+        next: 'Nächste Seite',
+        noReview: 'Abgabeneinsicht nicht verfügbar.',
+        pending: 'Abgaben werden geladen…',
+        loadResponse: 'Antwort wird geladen…',
+        noItems: 'Keine Abgaben in dieser Gruppe.',
+        reflection: 'Reflexion oder Beschreibung',
+        model: 'Abgegebenes Modell',
+        assigned: 'Zugewiesenes Modell',
+        revision: 'Abgegebene Version',
+        run: 'Abgabe ausführen',
+        compare: 'Zugewiesene Version vergleichen',
+        stop: 'Vorschau schliessen',
+        ready: 'Diese Version wurde für die isolierte Vorschau freigegeben.',
+        blocked:
+          'Die Codeprüfung dieser Version steht noch aus. Reflexion und Prompts sind einsehbar.',
+        runFailed:
+          'Vorschau nicht verfügbar. Laden Sie die Antwort neu, um die Freigabe zu prüfen.',
+        history: 'Prompts der Studierenden',
+        student: 'Studierende Person',
+        noPrompts: 'Keine Prompts aufgezeichnet.',
+        allLabel: 'Alle Abgaben',
+        unclassified: 'Nicht zugeordnet',
+        unclassifiedText: 'Es konnte kein Ansatz zugeordnet werden.',
+        presentLabel: 'Präsentation der Artefaktvarianten',
+        awaitPreview: 'Vorschau wird geöffnet…',
+        error:
+          'Diese Einsicht konnte nicht geladen werden. Öffnen Sie sie erneut über die Variantenübersicht.',
+      },
       evaluationNotYetAvailable:
         'Die Evaluation zu dieser Frage kann leider (noch) nicht angezeigt werden. Sollten Sie diese Seite irgendwo einbinden wollen, beispielsweise über das PowerPoint-Plugin, wird die Evaluation automatisch nach Starten der Frage angezeigt.',
       noSignedInStudents:

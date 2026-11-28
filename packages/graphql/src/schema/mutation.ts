@@ -10,6 +10,7 @@ import {
   assignmentTurn,
   acceptAssignmentEdit,
 } from '../services/artifactAssignments.js'
+import { generateAssignmentVariants } from '../services/artifactVariants.js'
 import * as ActivityArtifactService from '../services/activityArtifacts.js'
 import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
@@ -358,6 +359,12 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      generateArtifactVariants: t.withAuth(asUserFullAccess).field({
+        type: 'AssignmentPayload',
+        args: { instanceId: t.arg.int({ required: true }) },
+        resolve: (_, args, ctx) =>
+          generateAssignmentVariants(args.instanceId, ctx),
+      }),
       courseChatAssignmentTurn: t.field({
         type: 'AssignmentPayload',
         args: {

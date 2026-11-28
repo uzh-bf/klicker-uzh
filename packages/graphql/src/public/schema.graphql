@@ -3055,6 +3055,7 @@ type Mutation {
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean
+  generateArtifactVariants(instanceId: Int!): AssignmentPayload!
   getFileUploadSas(contentType: String!, fileName: String!): FileUploadSAS
   gradeGroupActivitySubmission(gradingDecisions: GroupActivityGradingInput!, groupActivityId: String!, id: Int!): GroupActivityInstance
   grantPrivatePreviewAccess(email: String!): Int
@@ -3632,8 +3633,9 @@ type PushSubscription {
 type Query {
   activityArtifactForInstance(elementInstanceId: Int!): ActivityArtifactInstanceResult
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
-  artifactAssignmentAnswers(instanceId: Int!): AssignmentPayload!
+  artifactAssignmentAnswers(includeRunnable: Boolean, instanceId: Int!, receipt: Int): AssignmentPayload!
   artifactAssignmentDraft(includeSource: Boolean, instanceId: Int!): AssignmentPayload!
+  artifactAssignmentVariants(after: Int, group: String, instanceId: Int!, snapshot: String): AssignmentPayload!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage
