@@ -104,7 +104,7 @@ function pinnedWorkflowReader(root) {
     timeout: 60_000,
     maxBuffer: 1024 * 1024,
   }
-  const git = (...args) => execFileSync('git', args, options).trimEnd()
+  const git = (...args) => execFileSync('/usr/bin/git', args, options).trimEnd()
   let remoteRefs
   function hasCommit(ref) {
     try {
@@ -197,27 +197,26 @@ function generate(
       file.replace('.yml', '-execution.yml')
     )
     const expected = execution(source, terminal)
-    if (write) fs.writeFileSync(target, expected)
-    else {
-      const parsed = YAML.parse(expected)
-      if (
-        !isDeepStrictEqual(YAML.parse(fs.readFileSync(target, 'utf8')), parsed)
-      )
-        throw new Error('priority workflow parity is stale: ' + file)
-      const uses = YAML.parse(source).jobs['priority-execution']?.uses
-      const executor = file.replace('.yml', '-execution.yml')
-      const prefix = `uzh-bf/klicker-uzh/.github/workflows/${executor}@`
-      const ref =
-        typeof uses === 'string' && uses.startsWith(prefix)
-          ? uses.slice(prefix.length)
-          : ''
-      if (!/^[a-f0-9]{40}$/.test(ref))
-        throw new Error(
-          'priority workflow requires an exact executor SHA: ' + file
-        )
-      if (!isDeepStrictEqual(YAML.parse(readPinned(ref, executor)), parsed))
-        throw new Error('pinned priority workflow differs: ' + file)
+    if (write) {
+      fs.writeFileSync(target, expected)
+      continue
     }
+    const parsed = YAML.parse(expected)
+    if (!isDeepStrictEqual(YAML.parse(fs.readFileSync(target, 'utf8')), parsed))
+      throw new Error('priority workflow parity is stale: ' + file)
+    const uses = YAML.parse(source).jobs['priority-execution']?.uses
+    const executor = file.replace('.yml', '-execution.yml')
+    const prefix = `uzh-bf/klicker-uzh/.github/workflows/${executor}@`
+    const ref =
+      typeof uses === 'string' && uses.startsWith(prefix)
+        ? uses.slice(prefix.length)
+        : ''
+    if (!/^[a-f0-9]{40}$/.test(ref))
+      throw new Error(
+        'priority workflow requires an exact executor SHA: ' + file
+      )
+    if (!isDeepStrictEqual(YAML.parse(readPinned(ref, executor)), parsed))
+      throw new Error('pinned priority workflow differs: ' + file)
   }
 }
 if (require.main === module)
