@@ -1,3 +1,7 @@
+import type { Prisma } from '@klicker-uzh/prisma/client'
+import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
+import type { PersistedAssistantContentPart } from './persistedAssistantContent'
 import { prisma } from '@klicker-uzh/prisma'
 import type { AssignmentModel, SourceArtifact } from '@klicker-uzh/types'
 import { tool } from 'ai'
@@ -34,6 +38,8 @@ export async function readAssignmentForChat(
         courseId: string
         revisionId: string
         model: AssignmentModel
+        starterId: string
+        selectedSourceHtml: string
         sourceHtml: string
         editPrompts?: string[]
         prompts: string[]
@@ -127,6 +133,70 @@ export function assignmentEditTool(
       )
         throw Error('Assignment turn changed')
       return { changed: true, model }
+    },
+  })
+}
+
+export async function recordCourseArtifactHistory(
+  db: Prisma.TransactionClient,
+  draft: Awaited<ReturnType<typeof readAssignmentForChat>>,
+  instanceId: number,
+  participantId: string,
+  replyId: string,
+  prompt: string,
+  content: PersistedAssistantContentPart[]
+) {
+  const before = draft.selectedSourceHtml
+  if (!before || !prompt.trim() || prompt.length > 2000)
+    throw Error('Assignment history unavailable')
+  const part = content.find(
+    (p) =>
+      p.type === 'tool-call' &&
+      !p.isError &&
+      p.toolName === 'proposeArtifactRevision' &&
+      (p.result as { changed?: boolean } | undefined)?.changed
+  )
+  const result =
+    part?.type === 'tool-call'
+      ? (part.result as { model?: SourceArtifact })
+      : undefined
+  const proposed = result?.model?.html
+  async function store(source: string) {
+    const digest = createHash('sha256').update(source).digest('hex')
+    const key = { instanceId, participantId, digest }
+    await db.artifactHistoryState.upsert({
+      where: { instanceId_participantId_digest: key },
+      create: { ...key, source: new Uint8Array(gzipSync(source)) },
+      update: {},
+    })
+    return digest
+  }
+  const history = {
+    starterId: draft.starterId,
+    beforeHash: await store(before),
+    proposalHash: proposed ? await store(proposed) : null,
+  }
+  const old = await db.artifactAssignmentTurn.findUnique({
+    where: { id: replyId },
+  })
+  if (
+    old &&
+    (old.instanceId !== instanceId ||
+      old.participantId !== participantId ||
+      old.baseRevision !== draft.revisionId)
+  )
+    throw Error('Assignment turn changed')
+  if (old?.beforeHash) return
+  await db.artifactAssignmentTurn.upsert({
+    where: { id: replyId },
+    update: history,
+    create: {
+      id: replyId,
+      instanceId,
+      participantId,
+      baseRevision: draft.revisionId,
+      prompts: [prompt],
+      ...history,
     },
   })
 }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { GraphQLError } from 'graphql'
 import type {
   ArtifactAssignmentAnswer,
+  ArtifactHistoryTurn,
   AssignmentModel,
   HedgingExercise,
 } from '@klicker-uzh/types'
@@ -122,6 +123,89 @@ function proposedModel(
   return null
 }
 
+async function assignmentHistory(
+  db: PrismaTransactionClient,
+  instanceId: number,
+  participantId: string,
+  starterId: string
+): Promise<ArtifactHistoryTurn[]> {
+  const turns = await db.artifactAssignmentTurn.findMany({
+    where: { instanceId, participantId, starterId, beforeHash: { not: null } },
+    select: {
+      id: true,
+      prompts: true,
+      beforeHash: true,
+      proposalHash: true,
+      acceptedId: true,
+      dismissed: true,
+    },
+    orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
+  })
+  return turns.map((turn) => ({
+    id: turn.id,
+    prompt: turn.prompts.at(-1) ?? '',
+    before: turn.beforeHash!,
+    proposed: turn.proposalHash,
+    status: turn.acceptedId
+      ? 'applied'
+      : turn.dismissed
+        ? 'declined'
+        : turn.proposalHash
+          ? 'proposed'
+          : 'unchanged',
+  }))
+}
+
+async function historyPreview(
+  db: PrismaTransactionClient,
+  instanceId: number,
+  participantId: string,
+  history: ArtifactHistoryTurn[],
+  digest: string
+) {
+  if (
+    !/^[a-f0-9]{64}$/.test(digest) ||
+    !history.some((t) => t.before === digest || t.proposed === digest)
+  )
+    denied()
+  const row = await db.artifactHistoryState.findUnique({
+    where: {
+      instanceId_participantId_digest: { instanceId, participantId, digest },
+    },
+    select: { thumbnail: true },
+  })
+  return row?.thumbnail
+    ? 'data:image/webp;base64,' + Buffer.from(row.thumbnail).toString('base64')
+    : null
+}
+
+export async function assignmentStudentPreview(
+  instanceId: number,
+  digest: string,
+  ctx: Context
+) {
+  const { participantId, pin } = await authorizedStarter(
+    instanceId,
+    ctx,
+    ctx.prisma
+  )
+  const history = await assignmentHistory(
+    ctx.prisma,
+    instanceId,
+    participantId,
+    pin.revisionId
+  )
+  return {
+    thumbnail: await historyPreview(
+      ctx.prisma,
+      instanceId,
+      participantId,
+      history,
+      digest
+    ),
+  }
+}
+
 export async function assignmentDraft(
   instanceId: number,
   ctx: Context,
@@ -132,6 +216,12 @@ export async function assignmentDraft(
     instanceId,
     ctx,
     db
+  )
+  const history = await assignmentHistory(
+    db,
+    instanceId,
+    participantId,
+    pin.revisionId
   )
   const latest = await db.artifactAssignmentRevision.findFirst({
     where: { instanceId, participantId, starterId: pin.revisionId },
@@ -152,18 +242,21 @@ export async function assignmentDraft(
       id: string
       baseRevision: string
       discount: string | null
+      dismissed: boolean
       prompts: string[]
       content: unknown
       threadId: string
       chatbotId: string
     }>
   >`
-    SELECT t.id, t."baseRevision", t.discount,t.prompts, m.content, m."threadId", h."chatbotId"
+    SELECT t.id, t."baseRevision", t.discount,t.prompts,t.dismissed, m.content, m."threadId", h."chatbotId"
     FROM "ArtifactAssignmentTurn" t
     JOIN "ChatMessage" m ON m.id=t.id
     JOIN "ChatThread" h ON h.id=m."threadId"
     WHERE t."participantId"=${participantId}::uuid AND t."instanceId"=${instanceId}
       AND h."participantId"=${participantId}::uuid
+      AND (t."starterId" IS NULL OR t."starterId"=${pin.revisionId}::uuid)
+      AND (t."beforeHash" IS NULL OR t."proposalHash" IS NOT NULL)
     ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1`
   const current = latest ? readModel(latest.model) : model
   const proposal =
@@ -171,6 +264,7 @@ export async function assignmentDraft(
   const pending =
     lastTurn &&
     proposal &&
+    !lastTurn.dismissed &&
     lastTurn.baseRevision === (latest?.id ?? pin.revisionId)
       ? { id: lastTurn.id, base: lastTurn.baseRevision, model: proposal }
       : null
@@ -185,6 +279,16 @@ export async function assignmentDraft(
         )
   const display = {
     sourceHtml,
+    history,
+    selectedSourceHtml:
+      includeSource && pending
+        ? current.kind === 'html-document'
+          ? current.html
+          : await ctx.activityArtifactRuntime?.getAssignmentSource?.(
+              pin,
+              latest ? current : undefined
+            )
+        : sourceHtml,
     editPrompts: includeSource && pending ? lastTurn?.prompts : undefined,
     courseId: activity.courseId,
     pending,
@@ -378,6 +482,7 @@ export async function acceptAssignmentEdit(
     instanceId: number
     baseRevision: string
     turnId?: string | null
+    dismiss?: boolean | null
     manualDiscount?: string | null
   },
   ctx: Context
@@ -411,6 +516,15 @@ export async function acceptAssignmentEdit(
           },
         })
       : null
+    if (args.dismiss) {
+      if (!turn || turn.acceptedId) denied()
+      const changed = await db.artifactAssignmentTurn.updateMany({
+        where: { id: turn.id, acceptedId: null },
+        data: { dismissed: true },
+      })
+      if (!changed.count) denied()
+      return { dismissed: true }
+    }
     const current = latest ? readModel(latest.model) : model
     const content = turn
       ? (
@@ -430,7 +544,7 @@ export async function acceptAssignmentEdit(
           (args.manualDiscount === 'flat' || args.manualDiscount === 'spot')
         ? { ...current, discount: args.manualDiscount }
         : null
-    if (!next) denied()
+    if (!next || turn?.dismissed) denied()
     const digest = createHash('sha256')
       .update(JSON.stringify(next))
       .digest('hex')
@@ -443,6 +557,13 @@ export async function acceptAssignmentEdit(
         prompts: turn?.prompts ?? latest?.prompts ?? [],
       },
     })
+    if (turn) {
+      const changed = await db.artifactAssignmentTurn.updateMany({
+        where: { id: turn.id, dismissed: false, acceptedId: null },
+        data: { acceptedId: row.id },
+      })
+      if (!changed.count) denied()
+    }
     return { revisionId: row.id, digest, model: next, prompts: row.prompts }
   })
 }
@@ -491,6 +612,12 @@ export async function recordAssignment(
     model: readModel(revision.model),
     reflection: input.reflection,
     prompts: revision.prompts,
+    history: await assignmentHistory(
+      db,
+      instance.id,
+      participantId,
+      pin.revisionId
+    ),
   }
   const participation = await db.participation.findUniqueOrThrow({
     where: {
@@ -590,15 +717,33 @@ export async function assignmentAnswers(
   instanceId: number,
   ctx: ContextWithUser,
   receipt?: number | null,
-  includeRunnable = false
+  includeRunnable = false,
+  preview?: string | null
 ) {
   const pin = await assignmentReviewPin(instanceId, ctx)
-  if (includeRunnable && !receipt) denied()
+  if ((preview || includeRunnable) && !receipt) denied()
   const rows = await ctx.prisma.questionResponse.findMany({
     where: { elementInstanceId: instanceId, id: receipt ?? undefined },
-    select: { id: true, firstResponse: true },
+    select: { id: true, participantId: true, firstResponse: true },
     orderBy: { id: 'asc' },
   })
+  if (preview) {
+    const row = rows[0]
+    if (!row?.participantId) denied()
+    const saved = row.firstResponse as unknown as ArtifactAssignmentAnswer
+    return [
+      {
+        receipt: row.id,
+        thumbnail: await historyPreview(
+          ctx.prisma,
+          instanceId,
+          row.participantId,
+          saved.history ?? [],
+          preview
+        ),
+      },
+    ]
+  }
   return rows.map((row) => {
     const answer = row.firstResponse as unknown as ArtifactAssignmentAnswer
     const allowed = lecturerRunAllowed(
@@ -613,6 +758,7 @@ export async function assignmentAnswers(
         digest: answer.digest,
         prompts: answer.prompts,
         reflection: answer.reflection,
+        ...(receipt && answer.history ? { history: answer.history } : {}),
         ...(includeRunnable ? { model: readModel(answer.model) } : {}),
       },
       runAllowed: allowed,

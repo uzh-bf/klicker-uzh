@@ -4,7 +4,13 @@ import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityAr
 import type { AssignmentCanvasSnapshot } from '@klicker-uzh/types'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { readAssignment, selectAssignment } from '../../lib/client/assignment'
+import { useCallback } from 'react'
+import ArtifactHistoryView from '@klicker-uzh/shared-components/src/ArtifactHistoryView'
+import {
+  readAssignment,
+  readHistoryImage,
+  selectAssignment,
+} from '../../lib/client/assignment'
 import {
   useChatWorkspace,
   WORKSPACE_SPLIT_QUERY,
@@ -41,7 +47,11 @@ export function AssignmentCanvasLauncher() {
       request = new AbortController()
       try {
         const next = await readAssignment(instanceId, request.signal)
-        const key = next.revisionId + ':' + (next.pending?.id ?? '')
+        const key = JSON.stringify([
+          next.revisionId,
+          next.pending?.id,
+          next.history?.at(-1)?.id,
+        ])
         if (key === previous) return
         const first = !previous
         previous = key
@@ -106,12 +116,17 @@ export function AssignmentCanvasContent({
   const model = proposed ? pending.model : item.current
   const label = (rule: string) =>
     rule === 'spot' ? 'Maturity-specific spot rates' : 'One flat rate'
-  async function select() {
+  const loadImage = useCallback(
+    (digest: string, signal: AbortSignal) =>
+      readHistoryImage(item.instanceId, digest, signal),
+    [item.instanceId]
+  )
+  async function select(dismiss = false) {
     if (!pending || busy) return
     setBusy(true)
     setError('')
     try {
-      await selectAssignment(item)
+      await selectAssignment(item, dismiss)
     } catch {
       setError('Reopen the workspace to check the latest version.')
     } finally {
@@ -154,9 +169,19 @@ export function AssignmentCanvasContent({
         {pending && (
           <button
             type="button"
+            disabled={busy}
+            className="rounded border px-3 py-2"
+            onClick={() => void select(true)}
+          >
+            Keep current version
+          </button>
+        )}
+        {pending && (
+          <button
+            type="button"
             disabled={!proposed || busy}
             className="rounded bg-blue-800 px-3 py-2 text-white disabled:opacity-50"
-            onClick={select}
+            onClick={() => void select()}
           >
             Use this version
           </button>
@@ -170,6 +195,12 @@ export function AssignmentCanvasContent({
             : label(model.discount)}
       </p>
       {error && <p role="alert">{error}</p>}
+      {item.history?.length ? (
+        <details className="max-h-[50vh] shrink-0 overflow-auto border-b px-3 py-2">
+          <summary>Artifact history ({item.history.length})</summary>
+          <ArtifactHistoryView turns={item.history} load={loadImage} />
+        </details>
+      ) : null}
       <ActivityArtifactFrame
         title={proposed ? 'Proposed model' : 'Current model'}
         canonicalUrl={item.url}

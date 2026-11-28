@@ -49,6 +49,7 @@ export class ChatTurnConflictError extends Error {
 }
 
 export type FinalizeChatTurnInput = {
+  recordArtifactHistory?: (tx: Prisma.TransactionClient) => Promise<void>
   ownerId: string
   chatbotId: string
   participantId: string
@@ -465,6 +466,7 @@ export async function finalizeChatTurn(
       throw new ChatTurnConflictError()
     }
 
+    await input.recordArtifactHistory?.(tx)
     if (credits !== null) {
       const effectiveUsage = await getEffectiveChatAccountUsage(tx, {
         ownerId: input.ownerId,

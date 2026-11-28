@@ -235,6 +235,7 @@ function ElementEvaluation({
         {/* content included in content evaluation component */}
         {currentInstance.__typename === 'ArtifactAssignmentEvaluation' && (
           <ArtifactAssignmentEvaluation
+            textSize={textSize}
             instanceId={currentInstance.id}
             total={currentInstance.results.totalAnswers}
           />

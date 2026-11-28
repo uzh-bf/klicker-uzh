@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  assignmentAnswers,
   lecturerRunAllowed,
   requestedHedgeRule,
 } from '../src/services/artifactAssignments.js'
@@ -2343,5 +2344,57 @@ describe('lecturer execution approval', () => {
         approval
       )
     ).toBe(false)
+  })
+})
+
+describe('private artifact history images', () => {
+  it('checks the frozen receipt before reading a private image', async () => {
+    const findImage = vi
+      .fn()
+      .mockResolvedValue({ thumbnail: Buffer.from([1, 2, 3]) })
+    const submitted = 'a'.repeat(64)
+    const later = 'b'.repeat(64)
+    const ctx = {
+      user: { sub: 'lecturer-1', role: 'USER' },
+      featureFlags: { isEnabled: () => true },
+      prisma: {
+        user: { findUnique: async () => ({ betaEnabled: true }) },
+        elementInstance: {
+          findFirst: async () => ({ elementData: contentElementWithArtifact }),
+        },
+        questionResponse: {
+          findMany: async () => [
+            {
+              id: 7,
+              participantId: 'participant',
+              firstResponse: {
+                history: [{ before: submitted, proposed: null }],
+              },
+            },
+          ],
+        },
+        artifactHistoryState: { findUnique: findImage },
+      },
+    } as unknown as ContextWithUser
+    await expect(assignmentAnswers(11, ctx, 7, false, later)).rejects.toThrow()
+    await expect(
+      assignmentAnswers(11, ctx, undefined, false, submitted)
+    ).rejects.toThrow()
+    expect(findImage).not.toHaveBeenCalled()
+    await expect(
+      assignmentAnswers(11, ctx, 7, false, submitted)
+    ).resolves.toEqual([
+      { receipt: 7, thumbnail: 'data:image/webp;base64,AQID' },
+    ])
+    expect(findImage).toHaveBeenCalledWith({
+      where: {
+        instanceId_participantId_digest: {
+          instanceId: 11,
+          participantId: 'participant',
+          digest: submitted,
+        },
+      },
+      select: { thumbnail: true },
+    })
   })
 })

@@ -97,6 +97,7 @@ model ElementInstance {
   isVersionOutdated Boolean @default(false) // flag to indicate if the element version has changed since the instance was created
 
   artifactVariants    ArtifactVariantAnalysis?
+  artifactHistoryStates ArtifactHistoryState[]
   artifactTurns       ArtifactAssignmentTurn[]
   artifactRevisions   ArtifactAssignmentRevision[]
   responses           QuestionResponse[]

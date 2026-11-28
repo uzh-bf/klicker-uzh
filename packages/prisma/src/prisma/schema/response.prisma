@@ -305,10 +305,28 @@ model ArtifactAssignmentTurn {
   instanceId    Int
   participantId String @db.Uuid
   baseRevision  String @db.Uuid
+  starterId     String? @db.Uuid
+  beforeHash    String?
+  proposalHash  String?
+  acceptedId    String? @db.Uuid
+  dismissed     Boolean @default(false)
+  recordedAt    DateTime @default(now())
   prompts       String[]
   discount      String?
   instance      ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
   participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
 
   @@index([instanceId, participantId])
+}
+
+model ArtifactHistoryState {
+  instanceId Int
+  participantId String @db.Uuid
+  digest String
+  source Bytes
+  thumbnail Bytes?
+  instance ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([instanceId, participantId, digest])
 }

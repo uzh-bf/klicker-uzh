@@ -2,6 +2,7 @@ import { gql, useMutation, useQuery } from '@apollo/client'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import { useRef, useState } from 'react'
 import Link from 'next/link'
+import type { TextSizeType } from '../textSizes'
 import { Button } from '@uzh-bf/design-system'
 import { useLocale, useTranslations } from 'next-intl'
 
@@ -31,7 +32,9 @@ type Overview = {
 export default function ArtifactAssignmentEvaluation({
   instanceId,
   total,
+  textSize,
 }: {
+  textSize: TextSizeType
   instanceId: number
   total: number
 }) {
@@ -59,7 +62,7 @@ export default function ArtifactAssignmentEvaluation({
       className={
         projected
           ? 'mx-auto max-w-7xl space-y-5 px-8 py-5 text-lg md:px-12'
-          : 'mx-auto max-w-6xl space-y-4'
+          : 'w-full space-y-4 ' + textSize.text
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-uzh-grey-40 pb-3">
@@ -67,14 +70,14 @@ export default function ArtifactAssignmentEvaluation({
           className={
             projected
               ? 'text-3xl font-semibold text-uzh-blue'
-              : 'text-2xl font-semibold text-uzh-blue'
+              : textSize.text2Xl + ' font-semibold'
           }
         >
           {t('title')}
         </h2>
         {view?.ready && (
           <Button
-            basic={!projected}
+            basic={projected}
             onClick={() => {
               if (projected) dialog.current?.close()
               else {
@@ -99,43 +102,34 @@ export default function ArtifactAssignmentEvaluation({
         </p>
       ) : (
         <>
-          <div className="rounded-md bg-uzh-blue-20/50 px-5 py-4">
-            <div className="mb-1 text-sm font-semibold text-uzh-blue">
+          <div className="space-y-1">
+            <p className="max-w-[85ch]">{view.summary}</p>
+            <div className="text-sm text-slate-600">
               {t('coverage', {
                 analyzed: view.analyzed ?? 0,
                 total: view.total,
               })}{' '}
               · GPT-6 Luna {locale !== 'en' && <> · {t('analysisLanguage')}</>}
             </div>
-            <p className="max-w-prose text-pretty">{view.summary}</p>
           </div>
           {view.stale && <p role="status">{t('stale')}</p>}
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="divide-y divide-uzh-grey-40 border-y border-uzh-grey-40">
             {view.groups?.map((group) => (
               <article
                 key={group.key}
-                className="rounded-md border border-uzh-grey-40 bg-white px-5 py-3"
+                className="grid items-baseline gap-x-6 gap-y-1 py-3 md:grid-cols-[minmax(12rem,2fr)_minmax(15rem,3fr)_auto]"
               >
                 <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="text-lg font-semibold">
+                  <h3 className="font-semibold">
                     {group.key === 'unclassified'
                       ? t('unclassified')
                       : group.label}
                   </h3>
-                  <strong className="text-2xl tabular-nums text-uzh-blue">
+                  <strong className="tabular-nums text-uzh-blue">
                     {group.count}
                   </strong>
                 </div>
-                <div aria-hidden className="mt-1 h-1 rounded bg-uzh-grey-20">
-                  <div
-                    className="h-full rounded bg-uzh-blue-60"
-                    style={{
-                      width:
-                        (100 * group.count) / Math.max(view.total, 1) + '%',
-                    }}
-                  />
-                </div>
-                <p className="my-2">
+                <p>
                   {group.key === 'unclassified'
                     ? t('unclassifiedText')
                     : group.description}
@@ -200,7 +194,10 @@ export default function ArtifactAssignmentEvaluation({
     </div>
   )
   return (
-    <section className="overflow-auto p-4" data-cy="artifact-variant-overview">
+    <section
+      className="w-full overflow-auto p-4"
+      data-cy="artifact-variant-overview"
+    >
       {content(false)}
       <dialog
         ref={dialog}

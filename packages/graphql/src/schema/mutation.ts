@@ -396,6 +396,7 @@ export const Mutation = builder.mutationType({
           baseRevision: t.arg.string({ required: true }),
           turnId: t.arg.string(),
           manualDiscount: t.arg.string(),
+          dismiss: t.arg.boolean(),
         },
         resolve: (_, args, ctx) => acceptAssignmentEdit(args, ctx),
       }),

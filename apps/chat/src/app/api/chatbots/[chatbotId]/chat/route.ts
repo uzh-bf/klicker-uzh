@@ -47,6 +47,7 @@ import {
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
 import {
   assignmentEditTool,
+  recordCourseArtifactHistory,
   readAssignmentForChat,
 } from '@/src/lib/server/assignmentEditTool'
 import { withCalculatorTool } from '@/src/lib/server/calculatorTool'
@@ -1212,6 +1213,15 @@ export async function POST(
 
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null
   if (lastMessage?.role === 'user') {
+    if (
+      assignment &&
+      (!lastMessage.content.trim() || lastMessage.content.length > 2000)
+    ) {
+      return NextResponse.json(
+        { error: 'Assignment prompts must contain 1 to 2000 characters.' },
+        { status: 400 }
+      )
+    }
     userMessageId = lastMessage.id
   }
 
@@ -2331,6 +2341,24 @@ export async function POST(
     }) => {
       try {
         await finalizeChatTurn({
+          recordArtifactHistory:
+            phase === 'complete' &&
+            !firstError &&
+            hasMeaningfulAssistantContent(content) &&
+            assignment &&
+            parsed.assignmentInstanceId &&
+            lastMessage?.role === 'user'
+              ? (tx) =>
+                  recordCourseArtifactHistory(
+                    tx,
+                    assignment,
+                    parsed.assignmentInstanceId!,
+                    participantId,
+                    assistantMessageId,
+                    lastMessage.content,
+                    content
+                  )
+              : undefined,
           ownerId: chatbot.ownerId,
           chatbotId,
           participantId,

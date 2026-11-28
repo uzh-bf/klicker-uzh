@@ -52,15 +52,40 @@ export async function readAssignment(
     starterId: draft.starterId,
     pending: draft.pending,
     threadId: draft.threadId,
+    history: draft.history,
   }
 }
 
-export async function selectAssignment(item: AssignmentCanvasSnapshot) {
+export async function selectAssignment(
+  item: AssignmentCanvasSnapshot,
+  dismiss = false
+) {
   if (!item.pending) throw new Error('Select a proposal first.')
   await operation(
     'SelectCourseChatRevision',
-    'mutation SelectCourseChatRevision($i:Int!,$base:String!,$turn:String!){acceptArtifactAssignmentEdit(instanceId:$i,baseRevision:$base,turnId:$turn)}',
-    { i: item.instanceId, base: item.pending.base, turn: item.pending.id }
+    'mutation SelectCourseChatRevision($i:Int!,$base:String!,$turn:String!,$dismiss:Boolean!){acceptArtifactAssignmentEdit(instanceId:$i,baseRevision:$base,turnId:$turn,dismiss:$dismiss)}',
+    {
+      i: item.instanceId,
+      base: item.pending.base,
+      turn: item.pending.id,
+      dismiss,
+    }
   )
   window.dispatchEvent(new Event('klicker:assignment-updated'))
+}
+
+export async function readHistoryImage(
+  instanceId: number,
+  digest: string,
+  signal: AbortSignal
+) {
+  const result = await operation<{
+    artifactAssignmentDraft: { thumbnail: string | null }
+  }>(
+    'HistoryPreview',
+    'query HistoryPreview($id:Int!, $digest:String!){artifactAssignmentDraft(instanceId:$id,preview:$digest)}',
+    { id: instanceId, digest },
+    signal
+  )
+  return result.artifactAssignmentDraft.thumbnail
 }

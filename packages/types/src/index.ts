@@ -487,7 +487,16 @@ export type SingleQuestionResponseContent = {
   viewed: boolean
 }
 
+export type ArtifactHistoryTurn = {
+  id: string
+  prompt: string
+  before: string
+  proposed: string | null
+  status: 'applied' | 'proposed' | 'declined' | 'unchanged'
+}
+
 export type ArtifactAssignmentAnswer = {
+  history?: ArtifactHistoryTurn[]
   revisionId: string
   digest: string
   model: AssignmentModel
@@ -645,6 +654,7 @@ export type SourceArtifact = {
 }
 export type AssignmentModel = HedgingExercise | SourceArtifact
 export type AssignmentCanvasSnapshot = {
+  history?: ArtifactHistoryTurn[]
   instanceId: number
   title: string
   url: string

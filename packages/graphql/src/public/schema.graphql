@@ -2953,7 +2953,7 @@ type MicroLearning {
 }
 
 type Mutation {
-  acceptArtifactAssignmentEdit(baseRevision: String!, instanceId: Int!, manualDiscount: String, turnId: String): AssignmentPayload!
+  acceptArtifactAssignmentEdit(baseRevision: String!, dismiss: Boolean, instanceId: Int!, manualDiscount: String, turnId: String): AssignmentPayload!
   activateLiveQuizBlock(blockId: Int!, quizId: String!): LiveQuiz
   activateParticipantAccount(token: String!): ID
   addActivityMessage(message: String!, objectId: String!, objectType: ObjectType!): ActivityLogEntry
@@ -3633,8 +3633,8 @@ type PushSubscription {
 type Query {
   activityArtifactForInstance(elementInstanceId: Int!): ActivityArtifactInstanceResult
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
-  artifactAssignmentAnswers(includeRunnable: Boolean, instanceId: Int!, receipt: Int): AssignmentPayload!
-  artifactAssignmentDraft(includeSource: Boolean, instanceId: Int!): AssignmentPayload!
+  artifactAssignmentAnswers(includeRunnable: Boolean, instanceId: Int!, preview: String, receipt: Int): AssignmentPayload!
+  artifactAssignmentDraft(includeSource: Boolean, instanceId: Int!, preview: String): AssignmentPayload!
   artifactAssignmentVariants(after: Int, group: String, instanceId: Int!, snapshot: String): AssignmentPayload!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]

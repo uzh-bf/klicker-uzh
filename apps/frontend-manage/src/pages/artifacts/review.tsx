@@ -1,4 +1,4 @@
-import { gql, useQuery } from '@apollo/client'
+import { gql, useApolloClient, useQuery } from '@apollo/client'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityArtifactFrame'
 import type {
@@ -7,9 +7,9 @@ import type {
 } from '@klicker-uzh/types'
 import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Button } from '@uzh-bf/design-system'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -17,6 +17,7 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from '@assistant-ui/react'
+import ArtifactHistoryView from '@klicker-uzh/shared-components/src/ArtifactHistoryView'
 import Layout from '../../components/Layout'
 
 const members = gql`
@@ -55,7 +56,15 @@ type Response = {
   frameUrl: string | null
 }
 
-function PromptHistory({ prompts }: { prompts: string[] }) {
+function PromptHistory({
+  prompts,
+  select,
+  selected,
+}: {
+  prompts: string[]
+  select?: (i: number) => void
+  selected?: number
+}) {
   const t = useTranslations('manage.evaluation.artifactReview')
   const messages = useMemo<ThreadMessageLike[]>(
     () =>
@@ -93,7 +102,18 @@ function PromptHistory({ prompts }: { prompts: string[] }) {
                   {t('student')} · {message.id}
                 </span>
                 <div className="w-fit max-w-[min(95%,68ch)] whitespace-pre-wrap break-words rounded-xl rounded-tr-sm bg-uzh-blue-20/50 px-4 py-2 text-left">
-                  <MessagePrimitive.Content />
+                  {select ? (
+                    <button
+                      type="button"
+                      aria-pressed={selected === Number(message.id) - 1}
+                      className="text-left aria-pressed:font-semibold"
+                      onClick={() => select(Number(message.id) - 1)}
+                    >
+                      <MessagePrimitive.Content />
+                    </button>
+                  ) : (
+                    <MessagePrimitive.Content />
+                  )}
                 </div>
               </MessagePrimitive.Root>
             )}
@@ -140,7 +160,23 @@ function Review({
         (row) => row.receipt === receipt
       )
     : undefined
+  const client = useApolloClient()
+  const locale = useLocale()
+  const [turnIndex, setTurnIndex] = useState(0)
+  const loadImage = useCallback(
+    async (digest: string, signal: AbortSignal) => {
+      const { data } = await client.query({
+        query: gql`query ReceiptImage($i:Int!,$r:Int!,$d:String!){artifactAssignmentAnswers(instanceId:$i,receipt:$r,preview:$d)}`,
+        variables: { i: instance, r: receipt, d: digest },
+        fetchPolicy: 'no-cache',
+        context: { queryDeduplication: false, fetchOptions: { signal } },
+      })
+      return data?.artifactAssignmentAnswers?.[0]?.thumbnail ?? null
+    },
+    [client, instance, receipt]
+  )
   const goto = (id: number | undefined) => {
+    setTurnIndex(0)
     setChoice(id)
     setRun(null)
   }
@@ -279,13 +315,35 @@ function Review({
                   <h3 className="mb-3 font-semibold">
                     {t('history')}{' '}
                     <span className="ml-1 text-sm text-slate-600">
-                      {item.answer.prompts.length}
+                      {item.answer.history?.length ||
+                        item.answer.prompts.length}
                     </span>
                   </h3>
                   <p className="mb-3 text-sm text-slate-600">
                     {t('promptHelp')}
                   </p>
-                  <PromptHistory key={receipt} prompts={item.answer.prompts} />
+                  {item.answer.history?.length ? (
+                    <div className="grid items-start gap-4 lg:grid-cols-2">
+                      <PromptHistory
+                        key={receipt}
+                        prompts={item.answer.history.map((e) => e.prompt)}
+                        selected={turnIndex}
+                        select={setTurnIndex}
+                      />
+                      <ArtifactHistoryView
+                        key={String(receipt) + ':' + turnIndex}
+                        turns={item.answer.history}
+                        load={loadImage}
+                        locale={locale}
+                        selected={turnIndex}
+                      />
+                    </div>
+                  ) : (
+                    <PromptHistory
+                      key={receipt}
+                      prompts={item.answer.prompts}
+                    />
+                  )}
                 </div>
               </>
             ) : (

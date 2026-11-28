@@ -168,8 +168,15 @@ export default function ArtifactAssignment({
           </label>
           <details>
             <summary>Prompts included in your response</summary>
+            <p>
+              The lecturer can review your assignment prompts and proposed
+              versions through submission.
+            </p>
             <ol>
-              {draft.prompts.map((p: string, i: number) => (
+              {(draft.history?.length
+                ? draft.history.map((turn: { prompt: string }) => turn.prompt)
+                : draft.prompts
+              ).map((p: string, i: number) => (
                 <li key={i}>{p}</li>
               ))}
             </ol>

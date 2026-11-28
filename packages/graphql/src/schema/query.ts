@@ -7,6 +7,7 @@ import * as AccountService from '../services/accounts.js'
 import * as ActivityService from '../services/activities.js'
 import {
   assignmentDraft,
+  assignmentStudentPreview,
   assignmentAnswers,
 } from '../services/artifactAssignments.js'
 import { assignmentVariants } from '../services/artifactVariants.js'
@@ -1054,14 +1055,17 @@ export const Query = builder.queryType({
         args: {
           instanceId: t.arg.int({ required: true }),
           includeSource: t.arg.boolean(),
+          preview: t.arg.string(),
         },
         resolve: (_, args, ctx) =>
-          assignmentDraft(
-            args.instanceId,
-            ctx,
-            ctx.prisma,
-            args.includeSource === true
-          ),
+          args.preview
+            ? assignmentStudentPreview(args.instanceId, args.preview, ctx)
+            : assignmentDraft(
+                args.instanceId,
+                ctx,
+                ctx.prisma,
+                args.includeSource === true
+              ),
       }),
       artifactAssignmentVariants: t.withAuth(asUserFullAccess).field({
         type: 'AssignmentPayload',
@@ -1079,13 +1083,15 @@ export const Query = builder.queryType({
           instanceId: t.arg.int({ required: true }),
           receipt: t.arg.int(),
           includeRunnable: t.arg.boolean(),
+          preview: t.arg.string(),
         },
         resolve: (_, args, ctx) =>
           assignmentAnswers(
             args.instanceId,
             ctx,
             args.receipt,
-            args.includeRunnable === true
+            args.includeRunnable === true,
+            args.preview
           ),
       }),
       previewActivityArtifact: t.withAuth(asUserFullAccess).field({

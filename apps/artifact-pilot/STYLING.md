@@ -93,3 +93,16 @@ Commit only when exactly the verified row and its original debit are returned.
 Preserve its UUID, digest and reserved cents for deduplication and accounting.
 A separate operator decision may enable new requests within the original
 expiry and remaining allowance. Reconciliation never dispatches or retries.
+
+## Local assignment history previews
+
+Build the renderer from the repository root with
+`docker build -t klicker-artifact-history:local apps/artifact-pilot/preview`.
+With the local pilot's `DATABASE_URL` in the worker environment, run
+`node apps/artifact-pilot/preview/worker.mjs --watch`. Omit `--watch` to
+process the current backlog once. Restart the worker to retry failed captures.
+
+Only the worker reads the database. Each capture runs as an unprivileged user in
+a separate, network-disabled container with a read-only root and temporary
+profile. The worker sends the HTML on stdin and stores a WebP thumbnail beside
+the compressed source. A missing thumbnail leaves the prompt history readable.
