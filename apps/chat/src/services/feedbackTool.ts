@@ -1,5 +1,6 @@
 import { jsonSchema, tool } from 'ai'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { parseMessageDocuments } from '@/src/lib/attachments/documentText'
 import {
   CRITERION_STATUSES,
@@ -14,8 +15,13 @@ import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
 /** Standard modes in which learners ask for feedback on their own work. */
 const FEEDBACK_MODES = new Set(['tutor', 'quizzer', 'writing-coach'])
 
+/** Never offered in exam chats, whatever the deployment's opt-in says. */
 export function isFeedbackToolEnabled(chatMode: string): boolean {
-  return process.env.CHAT_FEEDBACK_TOOL === '1' && FEEDBACK_MODES.has(chatMode)
+  return (
+    !isAssessmentMode() &&
+    process.env.CHAT_FEEDBACK_TOOL === '1' &&
+    FEEDBACK_MODES.has(chatMode)
+  )
 }
 
 const quote = z.string().trim().max(200)
