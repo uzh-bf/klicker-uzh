@@ -205,6 +205,7 @@ function frameProgram(allowedParents) {
   const parents = new Set(allowedParents)
   const pendingPorts = new Set()
   let lastExercise = null
+  let resizeObserver
 
   for (const parentOrigin of parents) {
     const channel = new MessageChannel()
@@ -224,6 +225,18 @@ function frameProgram(allowedParents) {
           ? validateHedge(event.data.exercise)
           : validate(event.data.exercise)
         const serialized = JSON.stringify(exercise)
+        if (event.data.fitContent && !resizeObserver) {
+          const body = document.body
+          body.classList.remove('min-h-screen')
+          resizeObserver = new ResizeObserver(() => {
+            const height = Math.ceil(body.getBoundingClientRect().bottom)
+            parent.postMessage(
+              { type: 'activity-artifact-height', height },
+              parentOrigin
+            )
+          })
+          resizeObserver.observe(body)
+        }
         if (serialized === lastExercise) return
         lastExercise = serialized
         if (hedging) mountHedge(exercise)

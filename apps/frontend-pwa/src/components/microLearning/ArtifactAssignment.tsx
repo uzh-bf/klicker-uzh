@@ -1,21 +1,14 @@
 import { gql, useApolloClient, useQuery } from '@apollo/client'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityArtifactFrame'
-import ArtifactHistoryView from '@klicker-uzh/shared-components/src/ArtifactHistoryView'
 import type { ArtifactHistoryTurn } from '@klicker-uzh/types'
 import { Button } from '@uzh-bf/design-system'
-import { useLocale } from 'next-intl'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const draftQuery = gql`
   query AssignmentDraft($i: Int!) {
     artifactAssignmentDraft(instanceId: $i)
-  }
-`
-const previewQuery = gql`
-  query AssignmentTurnImage($i: Int!, $digest: String!) {
-    artifactAssignmentDraft(instanceId: $i, preview: $digest)
   }
 `
 const acceptMutation = gql`
@@ -44,23 +37,10 @@ export default function ArtifactAssignment({
 }) {
   const enabled = useFeatureFlag('activity-artifacts')
   const client = useApolloClient()
-  const locale = useLocale()
   const [comparison, setComparison] = useState<'starter' | 'selected' | null>(
     null
   )
   const [saving, setSaving] = useState(false)
-  const loadImage = useCallback(
-    async (digest: string, signal: AbortSignal) => {
-      const result = await client.query({
-        query: previewQuery,
-        variables: { i: instanceId, digest },
-        fetchPolicy: 'no-cache',
-        context: { queryDeduplication: false, fetchOptions: { signal } },
-      })
-      return result.data?.artifactAssignmentDraft?.thumbnail ?? null
-    },
-    [client, instanceId]
-  )
   const { data, refetch } = useQuery(draftQuery, {
     variables: { i: instanceId },
     skip: !enabled,
@@ -219,7 +199,8 @@ export default function ArtifactAssignment({
               model.title
             }
             exercise={model}
-            className="block h-[min(65vh,42rem)] min-h-64 w-full"
+            fitContent
+            className="block min-h-64 w-full"
           />
         )}
         {pending && !showingStarter && !showingSelected && (
@@ -237,12 +218,24 @@ export default function ArtifactAssignment({
         <section aria-label="What changed">
           <h3 className="font-semibold">What changed</h3>
           {turns.length > 0 ? (
-            <ArtifactHistoryView
-              key={submitted?.receipt ?? instanceId}
-              turns={turns}
-              load={loadImage}
-              locale={locale}
-            />
+            <ol className="list-decimal space-y-1 pl-5">
+              {turns.map((turn) => (
+                <li key={turn.id} className="break-words">
+                  {turn.prompt}{' '}
+                  <span className="text-sm text-slate-600">
+                    ·{' '}
+                    {
+                      {
+                        applied: 'Applied',
+                        declined: 'Declined',
+                        proposed: 'Proposed',
+                        unchanged: 'No change',
+                      }[turn.status]
+                    }
+                  </span>
+                </li>
+              ))}
+            </ol>
           ) : (submitted?.answer.prompts ?? draft.prompts).length > 0 ? (
             <ol className="list-decimal pl-5">
               {(submitted?.answer.prompts ?? draft.prompts).map(
