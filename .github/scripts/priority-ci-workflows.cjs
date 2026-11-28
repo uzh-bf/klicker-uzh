@@ -95,6 +95,23 @@ function execution(source, terminal) {
     )
   )
 }
+function resolveGitExecutable() {
+  if (process.env.GITHUB_ACTIONS === 'true') return '/usr/bin/git'
+  const executable = process.platform === 'win32' ? 'git.exe' : 'git'
+  for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!path.isAbsolute(directory)) continue
+    const candidate = path.join(directory, executable)
+    try {
+      if (!fs.statSync(candidate).isFile()) continue
+      fs.accessSync(candidate, fs.constants.X_OK)
+      return candidate
+    } catch {
+      // Check the next installed Git location.
+    }
+  }
+  throw new Error('Git was not found in an absolute directory on PATH')
+}
+
 function pinnedWorkflowReader(root) {
   const options = {
     cwd: root,
@@ -104,7 +121,11 @@ function pinnedWorkflowReader(root) {
     timeout: 60_000,
     maxBuffer: 1024 * 1024,
   }
-  const git = (...args) => execFileSync('/usr/bin/git', args, options).trimEnd()
+  let gitExecutable
+  const git = (...args) => {
+    gitExecutable ??= resolveGitExecutable()
+    return execFileSync(gitExecutable, args, options).trimEnd()
+  }
   let remoteRefs
   function hasCommit(ref) {
     try {

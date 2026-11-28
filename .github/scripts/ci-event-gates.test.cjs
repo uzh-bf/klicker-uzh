@@ -1645,6 +1645,37 @@ test('an executor pin survives a squash merge and deletion with remote retention
   assert.doesNotThrow(() => generate(checkout))
 })
 
+test('local pin validation finds Git in a nonstandard absolute PATH entry', {
+  skip: process.platform === 'win32',
+}, (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-git-'))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit 79\n', {
+    mode: 0o755,
+  })
+  const command = `
+      try {
+        require(process.argv[1]).generate(process.cwd())
+      } catch (error) {
+        process.exitCode = error.cause?.status ?? 1
+      }
+    `
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        ['-e', command, require.resolve('./priority-ci-workflows.cjs')],
+        {
+          cwd: root,
+          env: { ...process.env, PATH: bin, GITHUB_ACTIONS: '' },
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 10_000,
+        }
+      ),
+    (error) => error.status === 79
+  )
+})
+
 test('every discovered priority compute consumer honors the canary duration and existing defaults', () => {
   const files = Object.keys(PRIORITY_CONSUMERS)
   for (const file of files) {

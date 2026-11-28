@@ -1005,6 +1005,8 @@ is reachable from a protected remote integration branch (`v3`, `v3-ai`,
 the source branch is deleted. Use a full-history checkout for local validation
 when the pin relies on branch ancestry. Priority callers use the exact reviewed
 SHA for runner-group access.
+The validator uses system Git on GitHub runners. Local validation finds Git in
+the absolute directories on `PATH`.
 
 To update the executor and its caller in one PR, commit the generated executor
 first. With publication approval, publish a retention tag at that commit before
