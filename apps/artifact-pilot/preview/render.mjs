@@ -4,10 +4,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const source = readFileSync(0, 'utf8')
 if (Buffer.byteLength(source) > 100000)
   throw Error('Source exceeds the preview limit')
-const frame = source.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
+const frame = Buffer.from(source, 'utf8').toString('base64')
 writeFileSync(
   '/tmp/frame.html',
-  '<!doctype html><meta charset="utf-8"><style>*{margin:0;border:0}iframe{width:100vw;height:100vh}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="' +
+  '<!doctype html><meta charset="utf-8"><style>*{margin:0;border:0}iframe{width:100vw;height:100vh}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" src="data:text/html;charset=utf-8;base64,' +
     frame +
     '"></iframe>'
 )
