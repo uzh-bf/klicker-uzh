@@ -219,7 +219,12 @@ function boundMCPDiscoveryByDeadline(
         if (!expired) return resolve(handle)
         Promise.resolve()
           .then(() => handle.close())
-          .catch(() => {})
+          .catch((closeError: unknown) =>
+            console.warn(
+              'Failed to close MCP tools discovered after the turn deadline',
+              closeError
+            )
+          )
       },
       (error: unknown) => {
         clearTimeout(timer)
