@@ -1442,6 +1442,7 @@ test('draft qualification runs the whole draft suite with the binary it just bui
     require('node:test')('qualification witness', () => {
       const fs = require('node:fs')
       const assert = require('node:assert/strict')
+      assert.ok(!process.execArgv.some((arg) => /^--test-(name-pattern|skip-pattern|only|shard)(=|$)/.test(arg)))
       assert.equal(process.env.OCR_REQUIRE_DRAFT_BINARY, '1')
       assert.equal(fs.readFileSync(process.env.OCR_TEST_DRAFT_BINARY, 'utf8'), 'built draft binary')
       fs.writeFileSync('suite-ran', '1')
