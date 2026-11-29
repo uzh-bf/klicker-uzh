@@ -169,9 +169,11 @@ For donor changes, include the runtime and caller adoption in one PR:
 1. Commit the complete runtime and updated asset manifest. Record that commit's
    full SHA before changing the caller.
 2. Run `bash util/pin-ocr-runtime.sh` in the clean candidate checkout with the
-   workspace dependencies installed. It runs the repository's full formatting
-   check (including test files), verifies the release manifest, and changes only
-   the caller's SHA. Commit that pin on the same branch and push both commits.
+   workspace dependencies installed. Set `OCR_TEST_DRAFT_BINARY` to the absolute
+   path of the draft executable produced by `install-patched-ocr.cjs qualify-draft`
+   for this candidate. The command checks formatting across the checkout, runs
+   the complete draft suite with that executable, verifies the release manifest
+   and checks the proposed caller YAML before writing its SHA. Commit that pin on the same branch and push both commits.
 3. Qualify the selected release and compare its verified manifest with the final
    candidate's verified manifest. Equal manifests bind equal runtime assets;
    later runtime changes require another runtime commit and refreshed pin.

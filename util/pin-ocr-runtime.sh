@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 revision=$(git rev-parse --verify HEAD)
 pnpm run format:check
+: "${OCR_TEST_DRAFT_BINARY:?Set OCR_TEST_DRAFT_BINARY to the qualified draft executable}"
+OCR_REQUIRE_DRAFT_BINARY=1 node --test .github/scripts/ocr-draft-review.test.cjs
 
 checked_revision=$(git rev-parse --verify HEAD)
 changes=$(git status --porcelain --untracked-files=all)
