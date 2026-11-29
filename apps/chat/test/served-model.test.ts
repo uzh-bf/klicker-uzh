@@ -13,7 +13,7 @@ describe('readServedModelId', () => {
     expect(readServedModelId({})).toBeNull()
     expect(readServedModelId({ response: {} })).toBeNull()
     expect(readServedModelId({ response: { modelId: '  ' } })).toBeNull()
-    expect(readServedModelId({ response: { modelId: 42 } })).toBeNull()
+    expect(readServedModelId({ response: { modelId: 42 } } as never)).toBeNull()
   })
 
   it('bounds an unexpectedly long id', () => {

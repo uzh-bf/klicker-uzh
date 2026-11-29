@@ -5,15 +5,19 @@
 
 const MAX_SERVED_MODEL_ID_LENGTH = 200
 
+/** The part of an AI SDK step or stream result that names the response model. */
+export type ServedModelSource =
+  | { readonly response?: { readonly modelId?: string } }
+  | null
+  | undefined
+
 /**
  * Reads the response model id of an AI SDK step or stream result. Returns
  * null when the provider reported none, so callers keep an earlier value.
+ * The structural parameter type makes an SDK shape change fail the typecheck.
  */
-export function readServedModelId(source: unknown): string | null {
-  if (!source || typeof source !== 'object') return null
-  const response = (source as { response?: unknown }).response
-  if (!response || typeof response !== 'object') return null
-  const modelId = (response as { modelId?: unknown }).modelId
+export function readServedModelId(source: ServedModelSource): string | null {
+  const modelId = source?.response?.modelId
   if (typeof modelId !== 'string') return null
   const trimmed = modelId.trim()
   if (!trimmed) return null

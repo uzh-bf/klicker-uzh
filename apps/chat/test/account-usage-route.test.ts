@@ -207,6 +207,7 @@ type StreamCallbacks = {
     steps: Array<{
       content: unknown[]
       usage?: { inputTokens: number; outputTokens: number }
+      response?: { modelId?: string }
     }>
   }) => Promise<void>
   onError: (error: unknown) => Promise<void>
@@ -1500,6 +1501,24 @@ describe('account usage chat route', () => {
       usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
       steps: [{ content: [{ type: 'text', text: 'Answer' }] }],
       response: { modelId: 'gpt-6.2-sol-fallback' },
+    })
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ servedModelId: 'gpt-6.2-sol-fallback' })
+    )
+  })
+
+  test('keeps the served model of completed steps when the turn is aborted', async () => {
+    await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+    await streamCallbacks().onAbort({
+      steps: [
+        {
+          content: [{ type: 'text', text: 'Partial answer.' }],
+          usage: { inputTokens: 10, outputTokens: 5 },
+          response: { modelId: 'gpt-6.2-sol-fallback' },
+        },
+      ],
     })
     expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({ servedModelId: 'gpt-6.2-sol-fallback' })
