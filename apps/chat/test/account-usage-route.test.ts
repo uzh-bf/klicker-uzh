@@ -1969,6 +1969,26 @@ describe('assessment chat route', () => {
     }
   })
 
+  test('keeps the streamed text when an exam answer fails mid-stream', async () => {
+    const response = await POST(assessmentRequest(), params)
+    expect(response.status).toBe(200)
+
+    const callbacks = mocks.streamConfig as unknown as {
+      onChunk: (input: { chunk: { type: string; text?: string } }) => void
+      onError: (error: unknown) => Promise<void>
+    }
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'Partial ' } })
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'answer.' } })
+    await callbacks.onError(new Error('synthetic provider failure'))
+
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keepFailedMarker: true,
+        partialText: 'Partial answer.',
+      })
+    )
+  })
+
   test('records an exam answer without visible text as failed', async () => {
     const response = await POST(assessmentRequest(), params)
     expect(response.status).toBe(200)

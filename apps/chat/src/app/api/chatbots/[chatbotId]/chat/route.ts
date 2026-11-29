@@ -1385,14 +1385,15 @@ export async function POST(
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
   if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string) => {
+  const failAssistantClaim = async (phase: string, partialText?: string) => {
     try {
       await failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
-        // The export marks a broken exam answer as incomplete.
-        ...(assessment ? { keepFailedMarker: true } : {}),
+        // The export marks a broken exam answer as incomplete and keeps the
+        // text the student already saw.
+        ...(assessment ? { keepFailedMarker: true, partialText } : {}),
       })
     } catch (error) {
       console.error('Failed to mark assistant lifecycle attempt as failed:', {
@@ -2920,7 +2921,7 @@ export async function POST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
-          await failAssistantClaim('stream.error')
+          await failAssistantClaim('stream.error', partialContent)
         },
       })
     }
