@@ -31,6 +31,8 @@ describe('native graph retrieval queries', () => {
       'Forderung',
       'Aktie',
       'Aktien',
+      'Status',
+      'Preis',
     ].map((displayLabel, index) => ({
       id: String(index),
       displayLabel,
@@ -47,6 +49,9 @@ describe('native graph retrieval queries', () => {
     expect(ids('Aktie')).toEqual(['4'])
     // A different word that differs only by an umlaut is not a plural.
     expect(ids('Was ist eine Förderung?')).toEqual([])
+    // A different word that shares the folded key is not a form of the label.
+    expect(ids('Eine Statue hat Preise und statuses.')).toEqual(['6', '7'])
+    expect(ids('Statue')).toEqual([])
   })
 
   it('extracts bounded multilingual terms without adding query text to Cypher', () => {
@@ -113,18 +118,26 @@ describe('concept mentions in answer text', () => {
       ['0', 'Present values'],
       ['5', 'discount rates'],
     ])
-    const german = ['Zahlungsstrom', 'Bank', 'Forderung'].map(
-      (displayLabel, index) => ({ id: String(index), displayLabel })
-    ) as Parameters<typeof selectGraphMentions>[0]
+    const german = [
+      'Zahlungsstrom',
+      'Bank',
+      'Forderung',
+      'Status',
+      'Preis',
+    ].map((displayLabel, index) => ({
+      id: String(index),
+      displayLabel,
+    })) as Parameters<typeof selectGraphMentions>[0]
     expect(
       selectGraphMentions(
         german,
-        'Banken bewerten Zahlungsströme; eine Förderung ist keine Forderung.'
+        'Banken bewerten Zahlungsströme; eine Förderung ist keine Forderung. Die Statue hat Preise.'
       ).map(({ node, text }) => [node.id, text])
     ).toEqual([
       ['1', 'Banken'],
       ['0', 'Zahlungsströme'],
       ['2', 'Forderung'],
+      ['4', 'Preise'],
     ])
   })
 

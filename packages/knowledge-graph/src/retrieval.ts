@@ -23,21 +23,40 @@ function queryTokens(query: string): string[] {
 
 const MIN_FOLDED_STEM = 4
 
+/** Endings a regular German or English noun adds to its base form. */
+const WORD_FORM_ENDINGS = new Set([
+  'e',
+  'n',
+  's',
+  'en',
+  'es',
+  'se',
+  'sen',
+  'ses',
+  'nen',
+])
+
+/** Removes a plural umlaut and rewrites an English "-ies" plural to "-y". */
+function normalizeWordForm(word: string): string {
+  // Nouns ending in -ung form their plural without an umlaut, and pairs such
+  // as "Forderung" and "Förderung" are different words.
+  const plain = /ung(en)?$/.test(word)
+    ? word
+    : word.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u')
+  return plain.length > MIN_FOLDED_STEM && plain.endsWith('ies')
+    ? `${plain.slice(0, -3)}y`
+    : plain
+}
+
 /**
  * Reduces a word to a key that its German and English singular, plural and
- * case forms share, so "Banken" matches "Bank" and "Zahlungsströme" matches
- * "Zahlungsstrom". The key only compares words and is never displayed.
+ * case forms share, so "Banken" and "Bank" get one key, as do "Zahlungsströme"
+ * and "Zahlungsstrom". Unrelated words can share a key ("Status" and
+ * "Statue"), so a key only groups candidates for `isPhraseFormOf`.
  */
 function foldWordForm(word: string): string {
   if (STOP_WORDS.has(word)) return word
-  // Nouns ending in -ung form their plural without an umlaut, and pairs such
-  // as "Forderung" and "Förderung" are different words.
-  let stem = /ung(en)?$/.test(word)
-    ? word
-    : word.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u')
-  if (stem.length > MIN_FOLDED_STEM && stem.endsWith('ies')) {
-    stem = `${stem.slice(0, -3)}y`
-  }
+  let stem = normalizeWordForm(word)
   while (stem.length > MIN_FOLDED_STEM && /[ens]$/.test(stem)) {
     stem = stem.slice(0, -1)
   }
@@ -47,6 +66,28 @@ function foldWordForm(word: string): string {
 /** Folds every word of a normalized, space-separated phrase. */
 function foldPhrase(phrase: string): string {
   return phrase.split(' ').map(foldWordForm).join(' ')
+}
+
+/**
+ * Whether two normalized phrases differ only by regular noun endings: word by
+ * word, one form equals the other or adds a single ending to it.
+ */
+function isPhraseFormOf(phrase: string, other: string): boolean {
+  const words = phrase.split(' ').map(normalizeWordForm)
+  const otherWords = other.split(' ').map(normalizeWordForm)
+  return (
+    words.length === otherWords.length &&
+    words.every((word, index) => {
+      const otherWord = otherWords[index]!
+      const [base, form] =
+        word.length <= otherWord.length ? [word, otherWord] : [otherWord, word]
+      return (
+        form.startsWith(base) &&
+        (form.length === base.length ||
+          WORD_FORM_ENDINGS.has(form.slice(base.length)))
+      )
+    })
+  )
 }
 
 export function graphSearchTerms(query: string): string[] {
@@ -78,10 +119,15 @@ export function selectGraphSearchSeeds(
       if (!phrases.has(phrase)) phrases.set(phrase, { position, length })
     }
   }
-  const foldedPhrases = new Map<string, { position: number; length: number }>()
+  const foldedPhrases = new Map<
+    string,
+    { phrase: string; position: number; length: number }[]
+  >()
   for (const [phrase, match] of phrases) {
     const folded = foldPhrase(phrase)
-    if (!foldedPhrases.has(folded)) foldedPhrases.set(folded, match)
+    const sharing = foldedPhrases.get(folded) ?? []
+    sharing.push({ phrase, ...match })
+    foldedPhrases.set(folded, sharing)
   }
   const labelled = nodes.flatMap((node) => {
     if (
@@ -103,9 +149,21 @@ export function selectGraphSearchSeeds(
       // A folded form anchors only when it identifies a single concept.
       const match =
         foldedLabelCounts.get(folded) === 1
-          ? foldedPhrases.get(folded)
+          ? foldedPhrases
+              .get(folded)
+              ?.find(({ phrase }) => isPhraseFormOf(phrase, label))
           : undefined
-      return match ? [{ node, label, exact: false, ...match }] : []
+      return match
+        ? [
+            {
+              node,
+              label,
+              exact: false,
+              position: match.position,
+              length: match.length,
+            },
+          ]
+        : []
     })
     .sort(
       (a, b) =>
@@ -209,12 +267,13 @@ function mentionKey(value: string): string {
  * alias ("Net present value (NPV)" -> "net present value"), to exactly one
  * concept. A key shared by several concepts resolves to the concept whose full
  * label equals it, and is dropped when that is still ambiguous, so a link never
- * points at a guessed concept. `folded` maps the singular and plural forms of
- * those keys, and holds a form only when all keys sharing it name one concept.
+ * points at a guessed concept. `folded` maps the folded form of those keys to
+ * the concept and its keys, and holds a form only when all keys sharing it name
+ * one concept.
  */
 function mentionIndex(nodes: KnowledgeGraphNode[]): {
   exact: Map<string, KnowledgeGraphNode>
-  folded: Map<string, KnowledgeGraphNode>
+  folded: Map<string, { node: KnowledgeGraphNode; keys: string[] }>
 } {
   const candidates = new Map<
     string,
@@ -241,17 +300,24 @@ function mentionIndex(nodes: KnowledgeGraphNode[]): {
     const [only] = matches
     if (matches.length === 1 && only) index.set(key, only)
   }
-  const foldedCandidates = new Map<string, Set<KnowledgeGraphNode>>()
+  const foldedCandidates = new Map<
+    string,
+    { concepts: Set<KnowledgeGraphNode>; keys: string[] }
+  >()
   for (const [key, { full, head }] of candidates) {
     const foldedKey = foldPhrase(key)
-    const concepts = foldedCandidates.get(foldedKey) ?? new Set()
-    for (const node of [...full, ...head]) concepts.add(node)
-    foldedCandidates.set(foldedKey, concepts)
+    const entry = foldedCandidates.get(foldedKey) ?? {
+      concepts: new Set(),
+      keys: [],
+    }
+    for (const node of [...full, ...head]) entry.concepts.add(node)
+    entry.keys.push(key)
+    foldedCandidates.set(foldedKey, entry)
   }
-  const folded = new Map<string, KnowledgeGraphNode>()
-  for (const [key, concepts] of foldedCandidates) {
+  const folded = new Map<string, { node: KnowledgeGraphNode; keys: string[] }>()
+  for (const [foldedKey, { concepts, keys }] of foldedCandidates) {
     const [only] = concepts
-    if (concepts.size === 1 && only) folded.set(key, only)
+    if (concepts.size === 1 && only) folded.set(foldedKey, { node: only, keys })
   }
   return { exact: index, folded }
 }
@@ -294,11 +360,13 @@ export function selectGraphMentions(
         .slice(position, position + length)
         .map((token) => token.value)
         .join(' ')
-      const node =
-        index.exact.get(phrase) ??
-        (phrase.length < 3 || STOP_WORDS.has(phrase)
-          ? undefined
-          : index.folded.get(foldPhrase(phrase)))
+      let node = index.exact.get(phrase)
+      if (!node && phrase.length >= 3 && !STOP_WORDS.has(phrase)) {
+        const candidate = index.folded.get(foldPhrase(phrase))
+        if (candidate?.keys.some((key) => isPhraseFormOf(phrase, key))) {
+          node = candidate.node
+        }
+      }
       if (!node) continue
       matched = length
       if (!seen.has(node.id)) {

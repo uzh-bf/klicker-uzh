@@ -1349,8 +1349,9 @@ when more than 1,000 incident rows occur across the selected seeds. Both native
 queries retain 500ms execution budgets. These limits bound graph work but do not
 make this an indexed search. Queries over 100 tokens decline expansion; six-token
 phrases include internal stop words and late-query acronyms. Label matching
-folds regular German and English singular and plural endings, including a plural
-umlaut. It can still miss irregular plurals, other inflections, aliases and
+also accepts a label with one regular German or English noun ending added or
+removed, including a plural umlaut. It can still miss irregular plurals, plurals
+of words with four or fewer letters, other inflections, aliases and
 translations, so these cases use ordinary RAG.
 Graph descriptions and LightRAG extraction references never become citations.
 Stale graphs and optional graph/expansion failures retain document-only results.
