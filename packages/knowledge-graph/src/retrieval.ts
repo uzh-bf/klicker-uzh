@@ -21,13 +21,45 @@ function queryTokens(query: string): string[] {
   return tokens.length <= 100 ? tokens : []
 }
 
+const MIN_FOLDED_STEM = 4
+
+/**
+ * Reduces a word to a key that its German and English singular, plural and
+ * case forms share, so "Banken" matches "Bank" and "Zahlungsströme" matches
+ * "Zahlungsstrom". The key only compares words and is never displayed.
+ */
+function foldWordForm(word: string): string {
+  if (STOP_WORDS.has(word)) return word
+  // Nouns ending in -ung form their plural without an umlaut, and pairs such
+  // as "Forderung" and "Förderung" are different words.
+  let stem = /ung(en)?$/.test(word)
+    ? word
+    : word.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u')
+  if (stem.length > MIN_FOLDED_STEM && stem.endsWith('ies')) {
+    stem = `${stem.slice(0, -3)}y`
+  }
+  while (stem.length > MIN_FOLDED_STEM && /[ens]$/.test(stem)) {
+    stem = stem.slice(0, -1)
+  }
+  return stem
+}
+
+/** Folds every word of a normalized, space-separated phrase. */
+function foldPhrase(phrase: string): string {
+  return phrase.split(' ').map(foldWordForm).join(' ')
+}
+
 export function graphSearchTerms(query: string): string[] {
   return [...new Set(queryTokens(query))].filter(
     (term) => term.length >= 2 && !STOP_WORDS.has(term)
   )
 }
 
-/** Exact display-label anchors; no substring matches or inferred aliases. */
+/**
+ * Display-label anchors: a complete label phrase, or its singular or plural
+ * form when exactly one concept has that form. No substring matches or
+ * inferred aliases.
+ */
 export function selectGraphSearchSeeds(
   nodes: KnowledgeGraphNode[],
   query: string
@@ -46,20 +78,39 @@ export function selectGraphSearchSeeds(
       if (!phrases.has(phrase)) phrases.set(phrase, { position, length })
     }
   }
-  const matches = nodes
-    .flatMap((node) => {
-      if (
-        node.displayLabel.length > 100 ||
-        /^Concept \d+$/.test(node.displayLabel)
-      )
-        return []
-      const label = queryTokens(node.displayLabel).join(' ')
-      const match = phrases.get(label)
-      return match ? [{ node, label, ...match }] : []
+  const foldedPhrases = new Map<string, { position: number; length: number }>()
+  for (const [phrase, match] of phrases) {
+    const folded = foldPhrase(phrase)
+    if (!foldedPhrases.has(folded)) foldedPhrases.set(folded, match)
+  }
+  const labelled = nodes.flatMap((node) => {
+    if (
+      node.displayLabel.length > 100 ||
+      /^Concept \d+$/.test(node.displayLabel)
+    )
+      return []
+    const label = queryTokens(node.displayLabel).join(' ')
+    return [{ node, label, folded: foldPhrase(label) }]
+  })
+  const foldedLabelCounts = new Map<string, number>()
+  for (const { folded } of labelled) {
+    foldedLabelCounts.set(folded, (foldedLabelCounts.get(folded) ?? 0) + 1)
+  }
+  const matches = labelled
+    .flatMap(({ node, label, folded }) => {
+      const exact = phrases.get(label)
+      if (exact) return [{ node, label, exact: true, ...exact }]
+      // A folded form anchors only when it identifies a single concept.
+      const match =
+        foldedLabelCounts.get(folded) === 1
+          ? foldedPhrases.get(folded)
+          : undefined
+      return match ? [{ node, label, exact: false, ...match }] : []
     })
     .sort(
       (a, b) =>
         b.length - a.length ||
+        Number(b.exact) - Number(a.exact) ||
         b.label.length - a.label.length ||
         a.position - b.position ||
         (BigInt(a.node.id) < BigInt(b.node.id) ? -1 : 1)
@@ -158,11 +209,13 @@ function mentionKey(value: string): string {
  * alias ("Net present value (NPV)" -> "net present value"), to exactly one
  * concept. A key shared by several concepts resolves to the concept whose full
  * label equals it, and is dropped when that is still ambiguous, so a link never
- * points at a guessed concept.
+ * points at a guessed concept. `folded` maps the singular and plural forms of
+ * those keys, and holds a form only when all keys sharing it name one concept.
  */
-function mentionIndex(
-  nodes: KnowledgeGraphNode[]
-): Map<string, KnowledgeGraphNode> {
+function mentionIndex(nodes: KnowledgeGraphNode[]): {
+  exact: Map<string, KnowledgeGraphNode>
+  folded: Map<string, KnowledgeGraphNode>
+} {
   const candidates = new Map<
     string,
     { full: KnowledgeGraphNode[]; head: KnowledgeGraphNode[] }
@@ -188,13 +241,26 @@ function mentionIndex(
     const [only] = matches
     if (matches.length === 1 && only) index.set(key, only)
   }
-  return index
+  const foldedCandidates = new Map<string, Set<KnowledgeGraphNode>>()
+  for (const [key, { full, head }] of candidates) {
+    const foldedKey = foldPhrase(key)
+    const concepts = foldedCandidates.get(foldedKey) ?? new Set()
+    for (const node of [...full, ...head]) concepts.add(node)
+    foldedCandidates.set(foldedKey, concepts)
+  }
+  const folded = new Map<string, KnowledgeGraphNode>()
+  for (const [key, concepts] of foldedCandidates) {
+    const [only] = concepts
+    if (concepts.size === 1 && only) folded.set(key, only)
+  }
+  return { exact: index, folded }
 }
 
 /**
- * Finds concept labels named verbatim in a text. Longer phrases win over the
- * words inside them, each concept is reported once at its first occurrence,
- * and matches are returned in text order.
+ * Finds concept labels named in a text, verbatim or in their singular or plural
+ * form. Longer phrases win over the words inside them, a verbatim label wins
+ * over a folded form of the same length, each concept is reported once at its
+ * first occurrence, and matches are returned in text order.
  */
 export function selectGraphMentions(
   nodes: KnowledgeGraphNode[],
@@ -203,7 +269,7 @@ export function selectGraphMentions(
 ): KnowledgeGraphMention[] {
   const bounded = text.slice(0, GRAPH_MENTION_TEXT_LIMIT)
   const index = mentionIndex(nodes)
-  if (index.size === 0) return []
+  if (index.exact.size === 0) return []
   const tokens = [...bounded.matchAll(/[\p{L}\p{N}][\p{L}\p{N}-]*/gu)].map(
     (match) => ({
       value: match[0].toLowerCase(),
@@ -228,7 +294,11 @@ export function selectGraphMentions(
         .slice(position, position + length)
         .map((token) => token.value)
         .join(' ')
-      const node = index.get(phrase)
+      const node =
+        index.exact.get(phrase) ??
+        (phrase.length < 3 || STOP_WORDS.has(phrase)
+          ? undefined
+          : index.folded.get(foldPhrase(phrase)))
       if (!node) continue
       matched = length
       if (!seen.has(node.id)) {
