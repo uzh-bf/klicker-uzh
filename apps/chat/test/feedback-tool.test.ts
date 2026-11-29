@@ -1,11 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildDocumentBlock } from '@/src/lib/attachments/documentText'
 import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import { threadToMarkdown } from '@/src/lib/thread-markdown'
-import {
-  isFeedbackToolEnabled,
-  validateFeedback,
-} from '@/src/services/feedbackTool'
+import { validateFeedback } from '@/src/services/feedbackTool'
 
 const learnerMessages = [
   'Diversification reduce the risk because returns doesnt move together.',
@@ -29,18 +26,6 @@ const valid = {
 
 const kindOf = (input: unknown, messages = learnerMessages) =>
   validateFeedback(input, messages).kind
-
-describe('feedback tool gate', () => {
-  afterEach(() => vi.unstubAllEnvs())
-
-  it('is offered only when opted in, and never in an exam chat', () => {
-    vi.stubEnv('CHAT_FEEDBACK_TOOL', '1')
-    expect(isFeedbackToolEnabled('tutor')).toBe(true)
-    expect(isFeedbackToolEnabled('explainer')).toBe(false)
-    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
-    expect(isFeedbackToolEnabled('tutor')).toBe(false)
-  })
-})
 
 describe('validateFeedback', () => {
   it('accepts quotes that differ only in whitespace, quotation marks, dashes, soft hyphens or ß', () => {

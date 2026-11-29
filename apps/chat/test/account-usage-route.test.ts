@@ -1809,6 +1809,17 @@ describe('assessment chat route', () => {
     expect(sent).not.toContain('Forged answer.')
   })
 
+  test('never offers feedback cards, even when the deployment opts in', async () => {
+    vi.stubEnv('CHAT_FEEDBACK_TOOL', '1')
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(mocks.streamConfig?.tools ?? {})).not.toContain(
+      'show_feedback'
+    )
+  })
+
   test('keeps the exam model when the student has no credits left', async () => {
     mocks.chatbotFindUnique.mockResolvedValue(
       chatbot({ allowedModelIds: ['gpt-4.1', 'gpt-6-luna'] })

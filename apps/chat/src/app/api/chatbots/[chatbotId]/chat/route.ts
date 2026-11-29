@@ -1680,9 +1680,9 @@ export async function POST(
     const explanationToolActive = SHOW_EXPLANATION_TOOL_NAME in explanationTools
 
     // Prototype: structured feedback cards. Quotes are checked against the
-    // learner's own messages in this request.
+    // learner's own messages in this request. Exam chats never offer them.
     const feedbackTools: Record<string, any> = {}
-    if (isFeedbackToolEnabled(selectedMode)) {
+    if (!assessment && isFeedbackToolEnabled(selectedMode)) {
       feedbackTools[SHOW_FEEDBACK_TOOL_NAME] = createShowFeedbackTool({
         learnerMessages: messages
           .filter((message) => message.role === 'user')
