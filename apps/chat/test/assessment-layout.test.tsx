@@ -74,6 +74,18 @@ vi.mock('../src/components/knowledge-graph/ChatKnowledgeGraphPanel', () => ({
     focusConcept: () => {},
   }),
 }))
+// v3-ai moved the graph panel into a chat workspace. Both shapes are mocked
+// so this test holds before and after that change reaches this branch.
+vi.mock('../src/components/workspace/chat-workspace-context', () => ({
+  ChatWorkspaceProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+  useChatWorkspace: () => ({ graph: { open: false, toggle: () => {} } }),
+  useOptionalChatWorkspace: () => null,
+}))
+vi.mock('../src/components/workspace/chat-workspace-layout', () => ({
+  ChatWorkspaceLayout: ({ children }: { children: React.ReactNode }) =>
+    children,
+}))
 vi.mock('../src/app/RuntimeProvider', () => ({
   RuntimeProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
