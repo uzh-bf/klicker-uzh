@@ -268,12 +268,14 @@ chat:
 
   modelRegistry:
     # Auto is the global automatic-model primary, so chatbots using automatic
-    # model selection route through auto-router-v4, as on staging. Explicit
+    # model selection route through auto-router-v5, as on staging. Explicit
     # model selections remain respected. GPT-6 Luna is the participant-credit
     # fallback.
-    # "Auto" routes through the LiteLLM auto-router-v4, which self-selects the
-    # tier per request (SIMPLE=gpt-6.1-terra-low, MEDIUM=gpt-6.1-sol-low,
-    # COMPLEX=gpt-6.1-sol-medium, REASONING=gpt-6.1-sol-high), as on staging.
+    # "Auto" routes through the LiteLLM auto-router-v5, which self-selects the
+    # tier per request. Its tier map lives in the external LiteLLM config. It
+    # moved off auto-router-v4 so that GPT-6.1 Sol stays free for the exam
+    # chatbot, which selects it directly. The separate `auto-v5` entry below
+    # is retired once its chatbots are migrated to `auto`.
     # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
@@ -281,7 +283,7 @@ chat:
     # 50% Sol at GPT-6 list prices. Classifier overhead remains outside the
     # registry's selected-model token fields.
     - id: auto
-      deploymentId: klickeruzh/azure/auto-router-v4
+      deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
       description: Automatic model selection (routes to the best model per request)
       supportsImageAttachments: true
