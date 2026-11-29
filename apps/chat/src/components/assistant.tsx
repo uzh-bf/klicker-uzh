@@ -588,10 +588,12 @@ function SidebarMain({
                 open && 'md:hidden'
               )}
             >
-              <SidebarTrigger
-                className={toolbarIconButtonClassName}
-                aria-label={t('chat.sidebar.openSidebar')}
-              />
+              {assessment ? null : (
+                <SidebarTrigger
+                  className={toolbarIconButtonClassName}
+                  aria-label={t('chat.sidebar.openSidebar')}
+                />
+              )}
               {newChatButton}
             </div>
             {/* Below md the sidebar is a drawer, so the mode stays reachable
@@ -622,10 +624,15 @@ function SidebarMain({
             on screen at any given time. A flex row (not a fixed grid) keeps
             the title truncating in the remaining width when this trigger and
             the new-chat action are hidden. */}
-          <SidebarTrigger
-            className={twMerge(toolbarIconButtonClassName, open && 'md:hidden')}
-            aria-label={t('chat.sidebar.openSidebar')}
-          />
+          {assessment ? null : (
+            <SidebarTrigger
+              className={twMerge(
+                toolbarIconButtonClassName,
+                open && 'md:hidden'
+              )}
+              aria-label={t('chat.sidebar.openSidebar')}
+            />
+          )}
           {/* Persistent header identity (V3): name (+ avatar) stays visible
             here regardless of sidebar open/closed state, so the sidebar's own
             header no longer repeats it (see app-sidebar.tsx). */}
@@ -684,7 +691,8 @@ function SidebarMain({
   )
 }
 
-function AssistantLayout({
+// Exported for the exam layout test.
+export function AssistantLayout({
   chatbot,
   initialModeOptions,
   initialModeOptionsAreFallback,
@@ -710,7 +718,9 @@ function AssistantLayout({
   if (showSidebar) {
     return (
       <SidebarProvider className="h-dvh overflow-hidden">
-        <AppSidebar />
+        {/* The exam chat has one conversation and a fixed model, so the
+            sidebar would offer nothing to do. */}
+        {assessment ? null : <AppSidebar />}
         <SidebarMain
           chatbot={chatbot}
           knowledgeGraphVisible={knowledgeGraphVisible}

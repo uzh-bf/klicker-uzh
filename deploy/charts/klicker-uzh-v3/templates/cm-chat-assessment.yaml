@@ -19,4 +19,8 @@ data:
   CHAT_PUBLIC_URL: {{ .Values.global.appOrigins.assessmentChat | quote }}
   # The exam chat is opened full-page and is never embedded.
   ALLOWED_FRAME_ANCESTORS: "'self'"
+  # Exam chatbots never show feedback or explanation cards; this overrides the
+  # regular chat's opt-in, which the exam pod also loads.
+  CHAT_FEEDBACK_TOOL: "0"
+  CHAT_EXPLANATION_TOOL: "0"
 {{- end }}

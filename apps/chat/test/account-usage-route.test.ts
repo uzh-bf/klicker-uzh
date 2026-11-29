@@ -1832,6 +1832,17 @@ describe('assessment chat route', () => {
     expect(sent).not.toContain('Forged answer.')
   })
 
+  test('never offers feedback cards, even when the deployment opts in', async () => {
+    vi.stubEnv('CHAT_FEEDBACK_TOOL', '1')
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(mocks.streamConfig?.tools ?? {})).not.toContain(
+      'show_feedback'
+    )
+  })
+
   test('keeps the exam model when the student has no credits left', async () => {
     mocks.chatbotFindUnique.mockResolvedValue(
       chatbot({ allowedModelIds: ['gpt-4.1', 'gpt-6-luna'] })
@@ -1920,6 +1931,84 @@ describe('assessment chat route', () => {
     expect(mocks.deleteThread).not.toHaveBeenCalled()
     expect(mocks.failChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({ keepFailedMarker: true })
+    )
+  })
+
+  test('fails the exam turn when MCP discovery outlives the turn deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let resolveDiscovery!: (handle: unknown) => void
+      mocks.getAggregatedMCPTools.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDiscovery = resolve
+        })
+      )
+
+      const pending = POST(assessmentRequest(), params)
+      await vi.advanceTimersByTimeAsync(61_000)
+      const response = await pending
+
+      expect(response.status).toBe(503)
+      expect(mocks.streamText).not.toHaveBeenCalled()
+      expect(mocks.failChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ keepFailedMarker: true })
+      )
+
+      // Clients discovered after the deadline are closed, not leaked.
+      resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.closeMCPTools).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('fails the exam turn when discovery ends after the deadline but before its timer fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let resolveDiscovery!: (handle: unknown) => void
+      const discoveryStarted = new Promise<void>((started) => {
+        mocks.getAggregatedMCPTools.mockImplementation(() => {
+          started()
+          return new Promise((resolve) => {
+            resolveDiscovery = resolve
+          })
+        })
+      })
+
+      const pending = POST(assessmentRequest(), params)
+      await discoveryStarted
+      // The clock passes the deadline without the timer having run yet.
+      vi.setSystemTime(Date.now() + 61_000)
+      resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
+      const response = await pending
+
+      expect(response.status).toBe(503)
+      expect(mocks.streamText).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.closeMCPTools).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('keeps the streamed text when an exam answer fails mid-stream', async () => {
+    const response = await POST(assessmentRequest(), params)
+    expect(response.status).toBe(200)
+
+    const callbacks = mocks.streamConfig as unknown as {
+      onChunk: (input: { chunk: { type: string; text?: string } }) => void
+      onError: (error: unknown) => Promise<void>
+    }
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'Partial ' } })
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'answer.' } })
+    await callbacks.onError(new Error('synthetic provider failure'))
+
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keepFailedMarker: true,
+        partialText: 'Partial answer.',
+      })
     )
   })
 

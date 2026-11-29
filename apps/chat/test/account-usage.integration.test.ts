@@ -1144,11 +1144,16 @@ describePostgres('account usage PostgreSQL integration', () => {
         threadId,
         lifecycleAttemptId: second.lifecycleAttemptId,
         keepFailedMarker: true,
+        partialText: 'Partial answer.',
       })
       const failed = await prisma.chatMessage.findUniqueOrThrow({
         where: { id: a2 },
       })
       expect(failed.lifecycleStatus).toBe('FAILED')
+      // The student saw this text before the failure; the transcript keeps it.
+      expect(failed.content).toEqual([
+        { type: 'text', text: 'Partial answer.' },
+      ])
 
       const third = await examClaim(threadId, u3, a3)
       expect(third).toMatchObject({

@@ -514,12 +514,18 @@ export async function failChatTurn({
   threadId,
   lifecycleAttemptId,
   keepFailedMarker = false,
+  partialText,
 }: {
   assistantMessageId: string
   threadId: string
   lifecycleAttemptId: string | null
   /** Assessment mode: keep a FAILED row even without lifecycle writes. */
   keepFailedMarker?: boolean
+  /**
+   * Text the student already saw before the failure. It is stored with the
+   * FAILED marker, because the later finalize cannot update a FAILED row.
+   */
+  partialText?: string
 }): Promise<void> {
   if (lifecycleAttemptId === null && !keepFailedMarker) {
     await prisma.chatMessage.deleteMany({
@@ -542,7 +548,12 @@ export async function failChatTurn({
       lifecycleStatus: 'IN_PROGRESS',
       lifecycleAttemptId,
     },
-    data: { lifecycleStatus: 'FAILED' },
+    data: {
+      lifecycleStatus: 'FAILED',
+      ...(partialText?.trim()
+        ? { content: [{ type: 'text', text: partialText }] }
+        : {}),
+    },
   })
 }
 
