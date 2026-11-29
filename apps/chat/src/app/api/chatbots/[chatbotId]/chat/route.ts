@@ -216,7 +216,12 @@ function boundMCPDiscoveryByDeadline(
     discovery.then(
       (handle) => {
         clearTimeout(timer)
-        if (!expired) return resolve(handle)
+        // Timers can fire late, so also check the clock before accepting.
+        if (!expired && Date.now() < deadlineMs) return resolve(handle)
+        if (!expired) {
+          expired = true
+          reject(new MCPDiscoveryDeadlineError())
+        }
         Promise.resolve()
           .then(() => handle.close())
           .catch((closeError: unknown) =>

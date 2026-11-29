@@ -1940,6 +1940,35 @@ describe('assessment chat route', () => {
     }
   })
 
+  test('fails the exam turn when discovery ends after the deadline but before its timer fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let resolveDiscovery!: (handle: unknown) => void
+      const discoveryStarted = new Promise<void>((started) => {
+        mocks.getAggregatedMCPTools.mockImplementation(() => {
+          started()
+          return new Promise((resolve) => {
+            resolveDiscovery = resolve
+          })
+        })
+      })
+
+      const pending = POST(assessmentRequest(), params)
+      await discoveryStarted
+      // The clock passes the deadline without the timer having run yet.
+      vi.setSystemTime(Date.now() + 61_000)
+      resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
+      const response = await pending
+
+      expect(response.status).toBe(503)
+      expect(mocks.streamText).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.closeMCPTools).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('records an exam answer without visible text as failed', async () => {
     const response = await POST(assessmentRequest(), params)
     expect(response.status).toBe(200)
