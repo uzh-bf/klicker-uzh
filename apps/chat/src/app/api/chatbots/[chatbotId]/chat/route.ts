@@ -2461,7 +2461,9 @@ export async function POST(
             error,
           }
         )
-        await failAssistantClaim(`finalize.${phase}`)
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(`finalize.${phase}`, partialContent)
       }
     }
 
