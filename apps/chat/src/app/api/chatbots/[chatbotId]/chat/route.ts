@@ -2471,7 +2471,7 @@ export async function POST(
             error,
           }
         )
-        await failAssistantClaim(`finalize.${phase}`)
+        await failAssistantClaim(`finalize.${phase}`, undefined, servedModelId)
       }
     }
 
@@ -3038,7 +3038,11 @@ export async function POST(
           retryable: classification.retryable,
           suggestedAction: classification.suggestedAction,
         })
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
         finishLangfuseTrace('error', {
           errorClassification: classification.classification,
         })
