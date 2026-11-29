@@ -64,6 +64,8 @@ export type FinalizeChatTurnInput = {
   content: Prisma.InputJsonValue
   chatMode: string | null
   modelId: string | null
+  /** Model the gateway reports as having answered, when it reported one. */
+  servedModelId?: string | null
   reasoningEffort: string | null
   reasoningContent: string | null
   rawCreditsUsed: number | null
@@ -515,6 +517,7 @@ export async function failChatTurn({
   lifecycleAttemptId,
   keepFailedMarker = false,
   partialText,
+  servedModelId,
 }: {
   assistantMessageId: string
   threadId: string
@@ -526,6 +529,8 @@ export async function failChatTurn({
    * FAILED marker, because the later finalize cannot update a FAILED row.
    */
   partialText?: string
+  /** Model the gateway reported before the failure, when it reported one. */
+  servedModelId?: string | null
 }): Promise<void> {
   if (lifecycleAttemptId === null && !keepFailedMarker) {
     await prisma.chatMessage.deleteMany({
@@ -553,6 +558,7 @@ export async function failChatTurn({
       ...(partialText?.trim()
         ? { content: [{ type: 'text', text: partialText }] }
         : {}),
+      ...(servedModelId ? { servedModelId } : {}),
     },
   })
 }
@@ -611,6 +617,7 @@ export async function finalizeChatTurn(
       content: input.content,
       chatMode: input.chatMode,
       modelId: input.modelId,
+      ...(input.servedModelId ? { servedModelId: input.servedModelId } : {}),
       reasoningEffort: input.reasoningEffort,
       reasoningContent: input.reasoningContent,
       creditsUsed: credits,
