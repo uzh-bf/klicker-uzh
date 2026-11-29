@@ -1,3 +1,4 @@
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import type { AppLogger } from '@klicker-uzh/logging/node'
 import { RESPONSE_EXAMPLE_RECEIPT_MAX_TOKEN_CHARACTERS } from '@klicker-uzh/util/response-example-receipt'
 import { cookies } from 'next/headers'
@@ -48,6 +49,10 @@ async function handlePOST(
   { params }: { params: Promise<{ chatbotId: string }> },
   log: AppLogger
 ) {
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const { chatbotId } = await params
   const auth = await withOwnerPreviewAuth(chatbotId)
   if ('response' in auth) return auth.response
