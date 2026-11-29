@@ -96,7 +96,7 @@ function render() {
   return renderToStaticMarkup(
     React.createElement(AssistantLayout, {
       chatbot: { id: 'synthetic-chatbot', name: 'Synthetic chatbot' },
-      initialModeOptions: { tutor: 'Tutor' },
+      initialModeOptions: { tutor: { name: 'Tutor', description: 'Tutor' } },
       initialModeOptionsAreFallback: false,
       knowledgeGraphVisible: false,
     })
