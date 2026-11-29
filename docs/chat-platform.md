@@ -500,7 +500,7 @@ the target. It is read-only for account owners, and it does not expose
 internal funding or provider details.
 
 On staging and production, the deployed Klicker Auto option is the LiteLLM
-`auto-router-v5` endpoint (#7109); Klicker keeps a single `auto` registry id,
+`auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
 and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
 separate `auto-v5` id into it. The tier map described below is the earlier
 v2 record; confirm v5's map against the external LiteLLM config.
