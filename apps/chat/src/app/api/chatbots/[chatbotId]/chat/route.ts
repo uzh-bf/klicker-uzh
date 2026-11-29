@@ -231,10 +231,15 @@ function boundMCPDiscoveryByDeadline(
         }
         Promise.resolve()
           .then(() => handle.close())
-          .catch((closeError: unknown) =>
-            console.warn(
-              'Failed to close MCP tools discovered after the turn deadline',
-              closeError
+          .catch(() =>
+            logger.warn(
+              {
+                event: 'chat.mcp.deadline_close_failed',
+                err: toSafeError(
+                  'Failed to close MCP tools discovered after the turn deadline'
+                ),
+              },
+              'Failed to close MCP tools discovered after the turn deadline'
             )
           )
       },

@@ -133,7 +133,7 @@ export async function resolveParticipantIdentity(
   log: AppLogger = getRouteLogger()
 ): Promise<ParticipantIdentity | { response: NextResponse }> {
   if (isAssessmentMode()) {
-    return getParticipantIdFromToken(participantToken)
+    return getParticipantIdFromToken(participantToken, log)
   }
 
   if (chatGuestToken) {
