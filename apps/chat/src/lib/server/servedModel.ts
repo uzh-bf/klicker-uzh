@@ -14,7 +14,10 @@ export type ServedModelSource =
 /**
  * Reads the response model id of an AI SDK step or stream result. Returns
  * null when the provider reported none, so callers keep an earlier value.
- * The structural parameter type makes an SDK shape change fail the typecheck.
+ * The parameter type only catches `response.modelId` changing type. Because
+ * every field is optional, a rename or move in the SDK still typechecks and
+ * yields null, so the route test and an STG check of the real payload are the
+ * actual guard.
  */
 export function readServedModelId(source: ServedModelSource): string | null {
   const modelId = source?.response?.modelId
