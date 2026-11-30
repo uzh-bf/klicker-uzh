@@ -1399,22 +1399,36 @@ export async function POST(
     partialText?: string,
     servedModelId?: string | null
   ) => {
-    try {
-      await failChatTurn({
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
         // The export marks a broken exam answer as incomplete and keeps the
         // text the student already saw.
-        ...(assessment ? { keepFailedMarker: true, partialText } : {}),
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
         ...(servedModelId ? { servedModelId } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch (error) {
       console.error('Failed to mark assistant lifecycle attempt as failed:', {
         requestId,
         phase,
         error,
       })
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch (retryError) {
+        console.error('Failed to mark assistant lifecycle attempt as failed:', {
+          requestId,
+          phase: `${phase}.without_text`,
+          error: retryError,
+        })
+      }
     }
   }
 
@@ -2471,7 +2485,13 @@ export async function POST(
             error,
           }
         )
-        await failAssistantClaim(`finalize.${phase}`, undefined, servedModelId)
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
