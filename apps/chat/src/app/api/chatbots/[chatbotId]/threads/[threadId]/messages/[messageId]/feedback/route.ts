@@ -3,6 +3,7 @@ import { prisma } from '@klicker-uzh/prisma'
 import { ChatMessageRating } from '@klicker-uzh/prisma/client'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
 import { withRouteLogging } from '@/src/lib/server/requestLogging'
 
@@ -24,6 +25,11 @@ async function handlePOST(
   },
   log: AppLogger
 ) {
+  // The exam chat offers no answer ratings; refuse them like a missing route.
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const { chatbotId, threadId, messageId } = await params
   const authResult = await withChatbotAuth(req, chatbotId, log)
   if ('response' in authResult) {
