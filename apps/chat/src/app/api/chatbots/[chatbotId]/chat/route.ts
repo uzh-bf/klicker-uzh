@@ -1394,21 +1394,35 @@ export async function POST(
   if (turnClaim.history) messages = turnClaim.history
 
   const failAssistantClaim = async (phase: string, partialText?: string) => {
-    try {
-      await failChatTurn({
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
         // The export marks a broken exam answer as incomplete and keeps the
         // text the student already saw.
-        ...(assessment ? { keepFailedMarker: true, partialText } : {}),
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch (error) {
       console.error('Failed to mark assistant lifecycle attempt as failed:', {
         requestId,
         phase,
         error,
       })
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch (retryError) {
+        console.error('Failed to mark assistant lifecycle attempt as failed:', {
+          requestId,
+          phase: `${phase}.without_text`,
+          error: retryError,
+        })
+      }
     }
   }
 
