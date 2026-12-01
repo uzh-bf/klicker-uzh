@@ -308,7 +308,7 @@ export default {
       modelUnavailable: 'No model is available for this chatbot.',
       toolLimitsTitle: 'Preview limits',
       toolLimitsNotice:
-        'Preview supports document queries only. Attachments and other tools are unavailable.',
+        'Preview supports document queries and feedback cards. Attachments and other tools are unavailable.',
       loginTitle: 'Lecturer login required',
       loginMessage:
         'Sign in to KlickerUZH Manage with the account that owns this chatbot to open its preview.',
@@ -388,6 +388,8 @@ export default {
       dataProtectionTitle: 'Data Protection',
       dataProtectionText:
         'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. Conversations may be reviewed in anonymised form by the KlickerUZH team or your lecturers to improve chatbot quality and course content.',
+      dataProtectionTextAssessment:
+        'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. In this assessment, your conversations are stored together with your identity. Authorised lecturers and assessment staff receive them for grading, exam review and follow-up. Other participants cannot see them.',
       consentText:
         'By using the chatbot you acknowledge and accept these conditions. If you have feedback or concerns, please contact your lecturers.',
       decline: 'Decline',
@@ -498,6 +500,29 @@ export default {
         copy: 'Copy feedback',
         copied: 'Copied',
         status: { met: 'met', partial: 'partly met', missing: 'missing' },
+        rollup: '{met} of {total} met',
+        notes: 'Overall notes',
+        viewLabel: 'Feedback layout',
+        viewAnnotated: 'In your text',
+        viewList: 'As a list',
+        textGap: 'Part of your text is left out here',
+        markLabel: 'Remarks on: {text}',
+        comments: 'Remarks',
+        closeComment: 'Close remark',
+        previousComment: 'Previous remark',
+        nextComment: 'Next remark',
+        position: '{current} of {total}',
+        improvementNumber: 'Point {number}',
+        openInPanel: 'Open beside the chat',
+        close: 'Close',
+        shownInPanel: 'Feedback shown beside the chat',
+        closePanel: 'Close feedback panel',
+        enlarge: 'Enlarge feedback beside the chat',
+        shrink: 'Show feedback narrower',
+        fullscreen: 'Show feedback in fullscreen',
+        restore: 'Show the chat beside the feedback again',
+        resize: 'Resize feedback',
+        resizeHint: 'Drag to resize. The arrow keys also resize the feedback.',
       },
       learningContext: {
         refreshUnavailable:
@@ -703,6 +728,9 @@ export default {
         'You need to create a KlickerUZH account or log in before you can access this chatbot.',
       redirectNotice: 'After logging in, you will return to this chatbot.',
       loginButton: 'Go to KlickerUZH Login',
+      assessmentMessage:
+        'Sign in to the exam app with your Edu-ID, then open the chatbot link again.',
+      assessmentLoginButton: 'Go to exam login',
     },
     response: {
       errorLabel: 'Error',
@@ -710,6 +738,8 @@ export default {
         "I'm sorry, I couldn't reach the server. Please check your connection and try again.",
       genericError:
         "I'm sorry, something went wrong while processing your request. Please try again.",
+      turnInProgress:
+        'The previous answer is still being finished. Wait a moment, then send your message again.',
       connectionInterrupted:
         'Connection interrupted — response may be incomplete.',
       truncated:

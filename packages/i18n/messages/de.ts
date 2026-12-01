@@ -315,7 +315,7 @@ export default {
       modelUnavailable: 'Für diesen Chatbot ist kein Modell verfügbar.',
       toolLimitsTitle: 'Vorschau-Limits',
       toolLimitsNotice:
-        'Die Vorschau unterstützt nur Dokumentabfragen. Anhänge und andere Tools sind nicht verfügbar.',
+        'Die Vorschau unterstützt Dokumentabfragen und Feedbackkarten. Anhänge und andere Tools sind nicht verfügbar.',
       loginTitle: 'Anmeldung für Dozierende erforderlich',
       loginMessage:
         'Melde Dich in KlickerUZH Manage mit dem Konto an, dem dieser Chatbot gehört, um die Vorschau zu öffnen.',
@@ -396,6 +396,8 @@ export default {
       dataProtectionTitle: 'Datenschutz',
       dataProtectionText:
         'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. Unterhaltungen können in anonymisierter Form vom KlickerUZH-Team oder Deinen Dozierenden überprüft werden, um die Qualität des Chatbots und die Kursinhalte zu verbessern.',
+      dataProtectionTextAssessment:
+        'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. In diesem Assessment werden Deine Unterhaltungen zusammen mit Deiner Identität gespeichert. Berechtigte Dozierende und Assessment-Mitarbeitende erhalten sie zur Bewertung, Prüfungseinsicht und Nachbearbeitung. Andere Teilnehmende sehen sie nicht.',
       consentText:
         'Durch die Nutzung des Chatbots erkennst Du diese Bedingungen an und akzeptierst sie. Bei Feedback oder Bedenken wende Dich bitte an Deine Dozierenden.',
       decline: 'Ablehnen',
@@ -511,6 +513,30 @@ export default {
           partial: 'teilweise erfüllt',
           missing: 'fehlt',
         },
+        rollup: '{met} von {total} erfüllt',
+        notes: 'Allgemeine Hinweise',
+        viewLabel: 'Darstellung des Feedbacks',
+        viewAnnotated: 'In deinem Text',
+        viewList: 'Als Liste',
+        textGap: 'Hier ist ein Teil deines Textes ausgelassen',
+        markLabel: 'Hinweise zu: {text}',
+        comments: 'Hinweise',
+        closeComment: 'Hinweis schliessen',
+        previousComment: 'Vorheriger Hinweis',
+        nextComment: 'Nächster Hinweis',
+        position: '{current} von {total}',
+        improvementNumber: 'Punkt {number}',
+        openInPanel: 'Neben dem Chat öffnen',
+        close: 'Schliessen',
+        shownInPanel: 'Feedback wird neben dem Chat angezeigt',
+        closePanel: 'Feedback-Bereich schliessen',
+        enlarge: 'Feedback neben dem Chat vergrössern',
+        shrink: 'Feedback schmaler anzeigen',
+        fullscreen: 'Feedback im Vollbild anzeigen',
+        restore: 'Chat wieder neben dem Feedback anzeigen',
+        resize: 'Grösse des Feedbacks ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
       },
       learningContext: {
         refreshUnavailable:
@@ -720,6 +746,9 @@ export default {
         'Du musst ein KlickerUZH-Konto erstellen oder Dich anmelden, bevor Du auf diesen Chatbot zugreifen kannst.',
       redirectNotice: 'Nach der Anmeldung kehrst Du zu diesem Chatbot zurück.',
       loginButton: 'Zur KlickerUZH-Anmeldung',
+      assessmentMessage:
+        'Melde Dich mit Deiner Edu-ID in der Prüfungs-App an und öffne danach den Chatbot-Link erneut.',
+      assessmentLoginButton: 'Zur Prüfungsanmeldung',
     },
     response: {
       errorLabel: 'Fehler',
@@ -727,6 +756,8 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      turnInProgress:
+        'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:

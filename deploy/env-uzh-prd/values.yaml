@@ -14,6 +14,7 @@ global:
     control: 'https://control.klicker.uzh.ch'
     assessmentApi: 'https://assessment-api.klicker.uzh.ch'
     assessmentPwa: 'https://assessment.klicker.uzh.ch'
+    assessmentChat: 'https://assessment-chat.klicker.uzh.ch'
 
 podAnnotations:
   reloader.stakater.com/auto: 'true'
@@ -45,7 +46,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-general-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.97
+        tag: v3.4.0-alpha.101
       resources:
         # Near the per-pod CPU of a busy lecture, so a crowded node does not
         # throttle this tier first. Usage above the request is still allowed.
@@ -88,7 +89,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.97
+        tag: v3.4.0-alpha.101
       resources:
         requests:
           cpu: 25m
@@ -129,7 +130,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.97
+        tag: v3.4.0-alpha.101
       resources:
         requests:
           cpu: 50m
@@ -196,7 +197,7 @@ auth:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/auth-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   ingress:
     annotations:
@@ -233,9 +234,16 @@ chat:
     baseUrl: 'http://litellm.prd-litellm.svc.cluster.local:4000/v1'
     storeResponses: true
 
+  # Metadata-only Langfuse tracing of chat turns (no prompts, answers or tool
+  # arguments/results; see docs/chat-platform.md). It starts only when
+  # secret-chat also provides LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and
+  # LANGFUSE_BASE_URL; otherwise the pod logs a warning and stays untraced.
   telemetry:
-    enabled: false
+    enabled: true
     environment: 'production'
+    # The keys come from secret-chat; the base URL is not secret, so it is
+    # rendered into config-chat instead of an Infisical entry.
+    baseUrl: 'https://langfuse.df-app.ch'
 
   # Offers the Tutor and Explainer the interactive-explanation tool. A chatbot
   # still needs its own setting and the owner's `interactive-explanations`
@@ -259,22 +267,33 @@ chat:
     primaryId: auto
     fallbackId: gpt-6-luna
 
+  # GPT-6.1 Sol is the tested exam model. Only the exam chat serves it, so its
+  # Azure deployment and quota stay free for exam chatbots; a regular chatbot
+  # that still names it falls back to GPT-6 Luna.
+  assessmentOnlyModelIds:
+    - gpt-6.1-sol
+
   modelRegistry:
     # Auto is the global automatic-model primary, so chatbots using automatic
-    # model selection route through auto-router-v4, as on staging. Explicit
+    # model selection route through auto-router-v5, as on staging. Explicit
     # model selections remain respected. GPT-6 Luna is the participant-credit
     # fallback.
-    # "Auto" routes through the LiteLLM auto-router-v4, which self-selects the
-    # tier per request (SIMPLE=gpt-6.1-terra-low, MEDIUM=gpt-6.1-sol-low,
-    # COMPLEX=gpt-6.1-sol-medium, REASONING=gpt-6.1-sol-high), as on staging.
+    # "Auto" routes through the LiteLLM auto-router-v5 (complexity router,
+    # classifier decision-1.1, as deployed 2026-12-01): SIMPLE=gpt-6.1-terra-low,
+    # MEDIUM=auto-v5-gpt-6.1-terra-medium, COMPLEX=auto-v5-gpt-6.2-sol-low,
+    # REASONING=auto-v5-gpt-6.2-sol-medium, default=gpt-6-luna-high. No tier
+    # uses GPT-6.1 Sol, which stays free for the exam chatbot; per-tier
+    # fallbacks live in the external LiteLLM router_settings. The separate
+    # `auto-v5` entry below is retired once its chatbots are migrated to `auto`.
     # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
-    # Auto's accounting rate matches a generation mix of about 50% Luna and
-    # 50% Sol at GPT-6 list prices. Classifier overhead remains outside the
-    # registry's selected-model token fields.
+    # Auto's accounting rate is the v4 basis (about 50% Luna and 50% Sol at
+    # GPT-6 list prices), kept until v5's generation mix is confirmed.
+    # Classifier overhead remains outside the registry's selected-model token
+    # fields.
     - id: auto
-      deploymentId: klickeruzh/azure/auto-router-v4
+      deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
       description: Automatic model selection (routes to the best model per request)
       supportsImageAttachments: true
@@ -409,7 +428,7 @@ chat:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/chat-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.100
+    tag: v3.4.0-alpha.101
 
   ingress:
     annotations:
@@ -437,6 +456,72 @@ chat:
       memory: 384Mi
     limits:
       cpu: 200m
+      memory: 1Gi
+
+chatAssessment:
+  # Production renders deploy/ from v3, so this takes effect only with the v3
+  # change that pins chat.image.tag to a release containing the assessment
+  # mode; an older tag serves a regular chat on the exam host.
+  enabled: true
+  priorityClassName: production-workload
+  # Sized for one exam sitting of about 100 students; each turn streams for
+  # 10-60 s and carries a large persona prompt.
+  replicaCount: 3
+
+  # Same reserved nodes as the assessment PWA and backend, one pod per node
+  # where possible.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - chat-assessment
+            topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: klickerasm
+                operator: In
+                values:
+                  - reserved
+  tolerations:
+    - key: klickerasm
+      operator: Equal
+      value: reserved
+      effect: NoSchedule
+
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+    className: haproxy
+    hosts:
+      - host: assessment-chat.klicker.uzh.ch
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls:
+      - secretName: klicker-chat-assessment-tls
+        hosts:
+          - assessment-chat.klicker.uzh.ch
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: '1'
       memory: 1Gi
 
 mcpStudent:
@@ -477,7 +562,7 @@ mcpStudent:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-student-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   strategy:
     type: RollingUpdate
@@ -527,7 +612,7 @@ mcpLecturer:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-lecturer-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   strategy:
     type: RollingUpdate
@@ -593,7 +678,7 @@ frontendPWA:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-pwa-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -653,7 +738,7 @@ frontendManage:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-manage-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -691,7 +776,7 @@ frontendControl:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-control-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   affinity:
     podAntiAffinity:
@@ -793,7 +878,7 @@ backendGraphql:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   appManageSubdomain: manage
   appStudentSubdomain: pwa
@@ -848,7 +933,7 @@ olatApi:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/olat-api-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   affinity:
     podAntiAffinity:
@@ -918,7 +1003,7 @@ lti:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/lti-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -950,7 +1035,7 @@ responseApi:
 
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
-    tag: v3.4.0-alpha.97
+    tag: v3.4.0-alpha.101
     pullPolicy: IfNotPresent
 
   affinity:
@@ -1040,7 +1125,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/frontend-assessment-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.97
+      tag: v3.4.0-alpha.101
 
     ingress:
       className: haproxy
@@ -1135,7 +1220,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.97
+      tag: v3.4.0-alpha.101
 
     appManageSubdomain: manage
     appStudentSubdomain: assessment
@@ -1211,7 +1296,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.97
+      tag: v3.4.0-alpha.101
 
     ingress:
       className: haproxy
@@ -1253,7 +1338,7 @@ migrator:
   priorityClassName: production-workload
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-migrator-arm
-    tag: v3.4.0-alpha.98 # Clear this override when the backend image reaches this version.
+    tag: '' # Clear this override when the backend image reaches this version.
     pullPolicy: IfNotPresent
 
 # Modern Klicker KB retrieval authenticates with a fresh five-minute ES256

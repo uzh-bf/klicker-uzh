@@ -58,6 +58,7 @@ async function fetchDataUseState(
 interface ParticipantDataUseGateProps {
   chatbotId: string
   isGuest: boolean
+  pwaUrl: string
   state: ChatDataUseState
 }
 
@@ -72,6 +73,7 @@ interface ParticipantDataUseGateProps {
 export function ParticipantDataUseGate({
   chatbotId,
   isGuest,
+  pwaUrl,
   state,
 }: ParticipantDataUseGateProps) {
   const t = useTranslations()
@@ -218,12 +220,7 @@ export function ParticipantDataUseGate({
             <Button
               type="button"
               disabled={saving}
-              onClick={() =>
-                window.location.assign(
-                  process.env.NEXT_PUBLIC_PWA_URL ||
-                    'https://pwa.klicker.uzh.ch'
-                )
-              }
+              onClick={() => window.location.assign(pwaUrl)}
               data={{ cy: 'chat-data-use-cancel' }}
             >
               {t('shared.generic.cancel')}
