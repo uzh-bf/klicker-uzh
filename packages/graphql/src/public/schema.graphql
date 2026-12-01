@@ -2690,11 +2690,8 @@ enum KBSourceOrigin {
 
 type KBVideoApprovalDecision {
   createdAt: Date!
-  eduIdSignedIn: Boolean!
   id: ID!
-  identityMatched: Boolean!
   kind: KBVideoApprovalDecisionKind!
-  reason: String
   recipientId: ID
   userEmail: String!
 }
@@ -2714,7 +2711,6 @@ type KBVideoApprovalRecipient {
 }
 
 type KBVideoApprovalRequest {
-  consentVersion: String!
   courseTitle: String!
   createdAt: Date!
   decisions: [KBVideoApprovalDecision!]!
@@ -2987,13 +2983,13 @@ type Mutation {
   addObjectToCatalog(access: ObjectAccess!, catalogCollectionId: String, objectId: String!, objectType: ObjectType!): CatalogObject
   addUserToUserGroup(asAdmin: Boolean, groupId: Int!, shortnameOrEmail: String!): UserInfo
   adminApproveVideoSourceRequest(requestId: ID!): KBVideoSource!
-  adminRevokeVideoSource(reason: String!, sourceId: ID!): KBVideoSource!
+  adminRevokeVideoSource(sourceId: ID!): KBVideoSource!
   applyActivityBatchOperations(activityIds: [String!]!, basePoints: Int, bonusPoints: Int, correctnessPoints: Int, courseId: String, multiplier: Int, timeToZeroBonus: Int): Int!
   applyElementBatchOperations(archive: Boolean!, basePoints: Boolean, elementIds: [Int!]!, multiplier: Int, status: ElementStatus, unarchive: Boolean!, updateInstances: Boolean!, updateTemplateInstances: Boolean!): Int!
   approveChatbotRevision(expectedRevisionVersion: Int!, id: String!): Chatbot
   approveObjectSharingRequest(permissionLevel: PermissionLevel!, propagation: Boolean!, requestId: Int!, userId: String!): Boolean!
   approveResponseExample(id: String!): ResponseExampleSet
-  approveVideoSourceByLink(consentVersion: String!, token: String!): VideoApprovalLink!
+  approveVideoSourceByLink(token: String!): VideoApprovalLink!
   attachKbToChatbot(chatbotId: ID!, kbId: ID!): KBChatbotBinding!
   bookmarkElementStack(bookmarked: Boolean!, courseId: String!, stackId: Int!): [Int!]
   cancelLiveQuiz(id: String!): LiveQuiz
@@ -3149,7 +3145,7 @@ type Mutation {
   reviewElementGeneration(input: ReviewElementGenerationInput!): ElementGenerationBuild!
   revokeAssessmentReport(id: String!): CourseAssessmentReportRecord!
   revokeObjectAccess(objectId: String!, objectType: ObjectType!, permissionId: Int!): Int
-  revokeVideoSourceByLink(reason: String, token: String!): VideoApprovalLink!
+  revokeVideoSourceByLink(token: String!): VideoApprovalLink!
   saveChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!, input: ChatbotRevisionSaveInput!): Chatbot
   saveGeneratedElements(input: ElementGenerationBuildInput!): ElementGenerationSaveResult!
   scheduleLiveQuiz(availableFrom: Date, id: String!): LiveQuizMeta
@@ -4406,7 +4402,6 @@ type VideoApprovalLink {
   canRevoke: Boolean!
   chatbotNames: [String!]!
   consentText: String!
-  consentVersion: String!
   courseShortName: String!
   courseTitle: String!
   cutMode: KBVideoCutMode

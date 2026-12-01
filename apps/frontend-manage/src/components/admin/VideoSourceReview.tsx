@@ -282,7 +282,17 @@ function VideoSourceReviewDetail({
             })}
           </div>
           {approvedRequest.decisions
-            .filter((d) => d.kind === 'APPROVE' && !d.identityMatched)
+            .filter((d) => {
+              // Shown, not blocked: edu-ID often carries a private address.
+              const recipient = approvedRequest.recipients.find(
+                (r) => r.id === d.recipientId
+              )
+              return (
+                d.kind === 'APPROVE' &&
+                recipient?.email.trim().toLowerCase() !==
+                  d.userEmail.trim().toLowerCase()
+              )
+            })
             .map((d) => (
               <UserNotification key={d.id} type="warning">
                 {t('manage.admin.videoSourceIdentityMismatch', {

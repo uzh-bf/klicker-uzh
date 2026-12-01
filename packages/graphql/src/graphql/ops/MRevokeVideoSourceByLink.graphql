@@ -1,5 +1,5 @@
-mutation RevokeVideoSourceByLink($token: String!, $reason: String) {
-  revokeVideoSourceByLink(token: $token, reason: $reason) {
+mutation RevokeVideoSourceByLink($token: String!) {
+  revokeVideoSourceByLink(token: $token) {
     ...VideoApprovalLinkData
   }
 }

@@ -274,7 +274,7 @@ describe('video source approval', () => {
     })
 
     const approved = await approveVideoSourceByLink(
-      { token: headToken, consentVersion: view.consentVersion },
+      { token: headToken },
       head,
       { now: at('2026-11-24T10:05:00Z') }
     )
@@ -283,11 +283,9 @@ describe('video source approval', () => {
     expect(sentEmails.at(-1)?.to).toBe(LECTURER_EMAIL)
     const lecturer = await user('recipient')
     await expect(
-      approveVideoSourceByLink(
-        { token: lecturerToken, consentVersion: view.consentVersion },
-        lecturer,
-        { now: at('2026-11-24T11:00:00Z') }
-      )
+      approveVideoSourceByLink({ token: lecturerToken }, lecturer, {
+        now: at('2026-11-24T11:00:00Z'),
+      })
     ).rejects.toThrow('can no longer approve')
 
     let current = await adminApproveVideoSourceRequest(
@@ -302,11 +300,9 @@ describe('video source approval', () => {
     expect(current.validUntil?.toISOString()).toBe('2027-02-01T00:00:00.000Z')
 
     // Months after the grant window, the same link still revokes.
-    const revoked = await revokeVideoSourceByLink(
-      { token: headToken, reason: 'changed my mind' },
-      head,
-      { now: at('2027-03-15T09:00:00Z') }
-    )
+    const revoked = await revokeVideoSourceByLink({ token: headToken }, head, {
+      now: at('2027-03-15T09:00:00Z'),
+    })
     expect(revoked).toMatchObject({ state: 'REVOKED', canRevoke: false })
     current = await prisma.kBVideoSource.findUniqueOrThrow({
       where: { id: source.id },
@@ -321,12 +317,12 @@ describe('video source approval', () => {
       where: { requestId: result.requestId },
       orderBy: { createdAt: 'asc' },
     })
-    expect(decisions.map((d) => [d.kind, d.identityMatched])).toEqual([
-      ['APPROVE', false],
-      ['ADMIN_APPROVE', true],
-      ['REVOKE', false],
+    // Who decided and when; nothing else is kept.
+    expect(decisions.map((d) => [d.kind, d.userId])).toEqual([
+      ['APPROVE', head.user.sub],
+      ['ADMIN_APPROVE', admin.user.sub],
+      ['REVOKE', head.user.sub],
     ])
-    expect(decisions[0]!.eduIdSubject).toBe(`sub-${head.user.sub}`)
   })
 
   it('requires edu-ID and an open grant window to approve', async () => {
@@ -338,25 +334,16 @@ describe('video source approval', () => {
     const token = tokenFor(LECTURER_EMAIL)
     const delegated = await user('delegated', { eduId: false })
     await expect(
-      approveVideoSourceByLink(
-        { token, consentVersion: '2026-11-v1' },
-        delegated,
-        { now: at('2026-11-24T10:00:00Z') }
-      )
+      approveVideoSourceByLink({ token }, delegated, {
+        now: at('2026-11-24T10:00:00Z'),
+      })
     ).rejects.toThrow('edu-ID')
 
     const lecturer = await user('recipient')
     await expect(
-      approveVideoSourceByLink({ token, consentVersion: 'old' }, lecturer, {
-        now: at('2026-11-24T10:00:00Z'),
+      approveVideoSourceByLink({ token }, lecturer, {
+        now: at('2026-12-07T10:00:00Z'),
       })
-    ).rejects.toThrow('consent text changed')
-    await expect(
-      approveVideoSourceByLink(
-        { token, consentVersion: '2026-11-v1' },
-        lecturer,
-        { now: at('2026-12-07T10:00:00Z') }
-      )
     ).rejects.toThrow('can no longer approve')
 
     // After the window the link can still decline.
@@ -393,11 +380,9 @@ describe('video source approval', () => {
       canApprove: false,
       canRevoke: true,
     })
-    await approveVideoSourceByLink(
-      { token: newToken, consentVersion: '2026-11-v1' },
-      head,
-      { now: at('2026-12-11T10:05:00Z') }
-    )
+    await approveVideoSourceByLink({ token: newToken }, head, {
+      now: at('2026-12-11T10:05:00Z'),
+    })
     await adminApproveVideoSourceRequest(
       { requestId: second.requestId },
       admin,
@@ -412,19 +397,13 @@ describe('video source approval', () => {
     })
   })
 
-  it('lets an admin revoke a source with a reason', async () => {
+  it('lets an admin revoke a source', async () => {
     const { admin, source } = await setup()
     await verify({ sourceId: source.id }, admin, {
       provider,
       now: at('2026-11-23T10:00:00Z'),
     })
-    await expect(
-      adminRevokeVideoSource({ sourceId: source.id, reason: ' ' }, admin)
-    ).rejects.toThrow('reason')
-    const revoked = await adminRevokeVideoSource(
-      { sourceId: source.id, reason: 'wrong category' },
-      admin
-    )
+    const revoked = await adminRevokeVideoSource({ sourceId: source.id }, admin)
     expect(revoked.status).toBe('REVOKED')
   })
 
@@ -543,7 +522,7 @@ describe('video source approval', () => {
 
     const lecturer = await user('recipient')
     await approveVideoSourceByLink(
-      { token: tokenFor(LECTURER_EMAIL), consentVersion: '2026-11-v1' },
+      { token: tokenFor(LECTURER_EMAIL) },
       lecturer,
       { now: at('2026-11-24T10:00:00Z') }
     )
@@ -603,7 +582,7 @@ describe('gateway scope check', () => {
       now: at('2026-11-23T10:00:00Z'),
     })
     await approveVideoSourceByLink(
-      { token: tokenFor(HEAD_EMAIL), consentVersion: '2026-11-v1' },
+      { token: tokenFor(HEAD_EMAIL) },
       await user('recipient'),
       { now: at('2026-11-24T10:00:00Z') }
     )

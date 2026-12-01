@@ -2244,7 +2244,6 @@ export const Mutation = builder.mutationType({
         type: KBVideoSourceRef,
         args: {
           sourceId: t.arg.id({ required: true }),
-          reason: t.arg.string({ required: true }),
         },
         resolve: async (_, args, ctx) => {
           return await VideoSourceApprovalService.adminRevokeVideoSource(
@@ -2259,7 +2258,6 @@ export const Mutation = builder.mutationType({
         type: VideoApprovalLink,
         args: {
           token: t.arg.string({ required: true }),
-          consentVersion: t.arg.string({ required: true }),
         },
         resolve: async (_, args, ctx) => {
           return await VideoSourceApprovalService.approveVideoSourceByLink(
@@ -2274,7 +2272,6 @@ export const Mutation = builder.mutationType({
         type: VideoApprovalLink,
         args: {
           token: t.arg.string({ required: true }),
-          reason: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await VideoSourceApprovalService.revokeVideoSourceByLink(

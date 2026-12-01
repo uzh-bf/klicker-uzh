@@ -24,8 +24,7 @@ fragment KBVideoSourceData on KBVideoSource {
     kalturaCategoryId
     requestedByName
     requestedByEmail
-    consentVersion
-    grantExpiresAt
+      grantExpiresAt
     validUntil
     createdAt
     recipients {
@@ -39,9 +38,6 @@ fragment KBVideoSourceData on KBVideoSource {
       kind
       recipientId
       userEmail
-      eduIdSignedIn
-      identityMatched
-      reason
       createdAt
     }
   }

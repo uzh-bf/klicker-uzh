@@ -81,8 +81,9 @@ client), `packages/prisma/src/prisma/schema/videoSource.prisma`,
 4. The link opens `/video-approval?token=…` in Manage. The lecturer signs in;
    approving and revoking need an edu-ID account (`Account.provider` equal to
    `NEXT_PUBLIC_EDUID_ID`). A signed-in email that differs from the
-   recipient's directory email is recorded as `identityMatched = false`, not
-   blocked, because edu-ID often carries a private address.
+   recipient's directory email is not blocked, because edu-ID often carries a
+   private address; the admin review list flags it by comparing the stored
+   email with the recipient's.
 5. The first approval moves the request to `APPROVED`; other recipients get a
    notice and their links can no longer approve.
 6. `adminApproveVideoSourceRequest` (the review list's Give final approval,
@@ -126,9 +127,11 @@ id 400. The gateway proceeds only when `approved` is true and records the
 
 ## Consent record
 
-`KBVideoApprovalDecision` is the evidence: one row per approval, revocation
-and admin decision, with the signed-in account, its edu-ID subject, whether
-its email matched the recipient, the consent version and any reason.
+`KBVideoApprovalDecision` records who decided and when: one row per approval,
+revocation and admin decision, with the kind, the recipient whose link was
+used, the signed-in user id and email, and the time. Nothing else is stored
+(no reason, consent version or hash chain). Revoking is one click on the
+emailed link after edu-ID sign-in, with no reason and no confirmation step.
 Rows are only ever inserted. Request timestamps (approved, admin-approved,
 revoked) are read from these rows rather than stored twice. Kaltura calls are
 audited by the gateway, not by Klicker.
@@ -145,6 +148,3 @@ audited by the gateway, not by Klicker.
   message. Without the two variables the admin page switches to manual entry.
 - Local stacks set `VIDEO_APPROVAL_ALLOW_NON_EDUID=true` because delegated
   logins have no edu-ID. Never set it in staging or production.
-- Changing `VIDEO_APPROVAL_CONSENT_TEXT` requires a new
-  `VIDEO_APPROVAL_CONSENT_VERSION`; open pages then refuse to approve until
-  reloaded.

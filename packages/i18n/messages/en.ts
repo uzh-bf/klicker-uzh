@@ -2435,12 +2435,6 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       approve: 'Approve',
       decline: 'Decline',
       revoke: 'Revoke approval',
-      revokeConfirmTitle: 'Revoke and remove?',
-      revokeConfirmText:
-        'KlickerUZH stops processing these recordings and removes everything it created from them. This cannot be undone; a new approval needs a new request.',
-      revokeReason: 'Reason (optional)',
-      revokeConfirm: 'Revoke and remove',
-      cancel: 'Cancel',
       identityMismatch:
         'This link was sent to {recipient}, and you are signed in as {signedIn}. You can still decide; a KlickerUZH administrator reviews the mismatch.',
       eduIdRequired:

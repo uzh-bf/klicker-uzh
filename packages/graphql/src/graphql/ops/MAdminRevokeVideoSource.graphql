@@ -1,5 +1,5 @@
-mutation AdminRevokeVideoSource($sourceId: ID!, $reason: String!) {
-  adminRevokeVideoSource(sourceId: $sourceId, reason: $reason) {
+mutation AdminRevokeVideoSource($sourceId: ID!) {
+  adminRevokeVideoSource(sourceId: $sourceId) {
     ...KBVideoSourceData
   }
 }

@@ -48,7 +48,6 @@ CREATE TABLE "KBVideoApprovalRequest" (
     "requestedByEmail" TEXT NOT NULL,
     "courseTitle" TEXT NOT NULL,
     "courseShortName" TEXT NOT NULL,
-    "consentVersion" TEXT NOT NULL,
     "status" "KBVideoApprovalRequestStatus" NOT NULL DEFAULT 'OPEN',
     "grantExpiresAt" TIMESTAMP(3) NOT NULL,
     "validUntil" TIMESTAMP(3),
@@ -79,10 +78,6 @@ CREATE TABLE "KBVideoApprovalDecision" (
     "kind" "KBVideoApprovalDecisionKind" NOT NULL,
     "userId" UUID NOT NULL,
     "userEmail" TEXT NOT NULL,
-    "eduIdSubject" TEXT,
-    "identityMatched" BOOLEAN NOT NULL,
-    "consentVersion" TEXT,
-    "reason" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "KBVideoApprovalDecision_pkey" PRIMARY KEY ("id")

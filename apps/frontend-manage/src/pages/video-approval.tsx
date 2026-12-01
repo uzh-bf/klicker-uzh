@@ -11,7 +11,6 @@ import {
   Checkbox,
   H2,
   H3,
-  TextField,
   UserNotification,
 } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
@@ -62,8 +61,6 @@ function ApprovalDetails({
   const t = useTranslations()
   const format = useFormatter()
   const [consented, setConsented] = useState(false)
-  const [confirmRevoke, setConfirmRevoke] = useState(false)
-  const [reason, setReason] = useState('')
 
   const [approve, { loading: approving, error: approveError }] = useMutation(
     ApproveVideoSourceByLinkDocument
@@ -85,14 +82,10 @@ function ApprovalDetails({
   // Mutation errors surface through the hooks' error state rendered below, so
   // the handlers only swallow the rejection and never return a promise.
   const handleApprove = (): void => {
-    approve({
-      variables: { token, consentVersion: link.consentVersion },
-    }).catch(() => undefined)
+    approve({ variables: { token } }).catch(() => undefined)
   }
   const handleRevoke = (): void => {
-    revoke({ variables: { token, reason: reason.trim() || null } })
-      .then(() => setConfirmRevoke(false))
-      .catch(() => undefined)
+    revoke({ variables: { token } }).catch(() => undefined)
   }
   const mutationError = approveError ?? revokeError
 
@@ -237,11 +230,13 @@ function ApprovalDetails({
         </section>
       )}
 
-      {link.canRevoke && !confirmRevoke && (
+      {link.canRevoke && (
         <div>
           <Button
-            disabled={blockedByEduId}
-            onClick={() => setConfirmRevoke(true)}
+            disabled={blockedByEduId || revoking}
+            loading={revoking}
+            onClick={handleRevoke}
+            className={{ root: 'bg-red-600 text-white' }}
             data={{ cy: 'video-approval-revoke' }}
           >
             {link.state === 'AWAITING_APPROVAL' ||
@@ -250,34 +245,6 @@ function ApprovalDetails({
               : t('manage.videoApproval.revoke')}
           </Button>
         </div>
-      )}
-
-      {link.canRevoke && confirmRevoke && (
-        <section className="flex flex-col gap-3 rounded border border-red-300 p-4">
-          <H3>{t('manage.videoApproval.revokeConfirmTitle')}</H3>
-          <p>{t('manage.videoApproval.revokeConfirmText')}</p>
-          <TextField
-            id="video-approval-reason"
-            label={t('manage.videoApproval.revokeReason')}
-            value={reason}
-            onChange={(value: string) => setReason(value)}
-            data={{ cy: 'video-approval-reason' }}
-          />
-          <div className="flex gap-2">
-            <Button
-              disabled={revoking || blockedByEduId}
-              loading={revoking}
-              onClick={handleRevoke}
-              className={{ root: 'bg-red-600 text-white' }}
-              data={{ cy: 'video-approval-revoke-confirm' }}
-            >
-              {t('manage.videoApproval.revokeConfirm')}
-            </Button>
-            <Button onClick={() => setConfirmRevoke(false)}>
-              {t('manage.videoApproval.cancel')}
-            </Button>
-          </div>
-        </section>
       )}
 
       <p className="text-xs text-gray-500">

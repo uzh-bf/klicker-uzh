@@ -2477,12 +2477,6 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       approve: 'Zustimmen',
       decline: 'Ablehnen',
       revoke: 'Zustimmung widerrufen',
-      revokeConfirmTitle: 'Widerrufen und entfernen?',
-      revokeConfirmText:
-        'KlickerUZH verarbeitet diese Aufzeichnungen nicht mehr und entfernt alles, was daraus erstellt wurde. Dies kann nicht rückgängig gemacht werden; eine neue Zustimmung braucht eine neue Anfrage.',
-      revokeReason: 'Grund (optional)',
-      revokeConfirm: 'Widerrufen und entfernen',
-      cancel: 'Abbrechen',
       identityMismatch:
         'Dieser Link wurde an {recipient} gesendet, Sie sind als {signedIn} angemeldet. Sie können trotzdem entscheiden; ein:e KlickerUZH-Administrator:in prüft die Abweichung.',
       eduIdRequired:

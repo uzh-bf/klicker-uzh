@@ -30,7 +30,6 @@ import {
   mintApprovalToken,
   normalizeEmail,
   VIDEO_APPROVAL_CONSENT_TEXT,
-  VIDEO_APPROVAL_CONSENT_VERSION,
 } from './videoSourceApprovalCore.js'
 
 type Tx = Omit<
@@ -520,7 +519,6 @@ export async function requestVideoSourceApproval(
         requestedByEmail: actor.email,
         courseTitle: directory.courseTitle,
         courseShortName: directory.courseShortName,
-        consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
         grantExpiresAt,
         recipients: {
           create: minted.map(({ recipient, tokenSha256 }) => ({
@@ -622,8 +620,6 @@ export async function adminApproveVideoSourceRequest(
         kind: 'ADMIN_APPROVE',
         userId: actor.id,
         userEmail: actor.email,
-        eduIdSubject: actor.eduIdSubject,
-        identityMatched: true,
       },
     })
     return tx.kBVideoSource.update({
@@ -634,10 +630,9 @@ export async function adminApproveVideoSourceRequest(
 }
 
 export async function adminRevokeVideoSource(
-  { sourceId, reason }: { sourceId: string; reason: string },
+  { sourceId }: { sourceId: string },
   ctx: ContextWithUser
 ) {
-  if (!reason.trim()) throw new GraphQLError('Revoking requires a reason')
   const actor = await loadActor(ctx)
 
   return ctx.prisma.$transaction(async (tx) => {
@@ -653,9 +648,6 @@ export async function adminRevokeVideoSource(
           recipientId: null,
           userId: actor.id,
           userEmail: actor.email,
-          eduIdSubject: actor.eduIdSubject,
-          identityMatched: true,
-          reason: reason.trim(),
         },
       })
     }
@@ -749,7 +741,6 @@ export interface VideoApprovalLinkView extends ApprovalLinkCapabilities {
   kalturaCategoryId: string
   cutMode: DB.KBVideoCutMode | null
   chatbotNames: string[]
-  consentVersion: string
   consentText: string
   decidedByName: string | null
   decidedAt: Date | null
@@ -802,7 +793,6 @@ export async function getVideoApprovalLink(
     kalturaCategoryId: request.kalturaCategoryId,
     cutMode: request.source.cutMode,
     chatbotNames: request.source.kb.chatbots.map((b) => b.chatbot.name),
-    consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
     consentText: VIDEO_APPROVAL_CONSENT_TEXT,
     decidedByName: decider?.name ?? null,
     decidedAt: lastRecipientDecision?.createdAt ?? null,
@@ -818,7 +808,7 @@ function assertEduId(actor: { eduIdSubject: string | null }) {
 }
 
 export async function approveVideoSourceByLink(
-  { token, consentVersion }: { token: string; consentVersion: string },
+  { token }: { token: string },
   ctx: ContextWithUser,
   deps: { now?: () => Date } = {}
 ) {
@@ -827,20 +817,12 @@ export async function approveVideoSourceByLink(
   const actor = await loadActor(ctx)
   assertEduId(actor)
 
-  if (consentVersion !== VIDEO_APPROVAL_CONSENT_VERSION) {
-    throw new GraphQLError(
-      'The consent text changed; reload the page and read it again'
-    )
-  }
   const { request } = recipient
   if (!linkCapabilities(recipient, now).canApprove) {
     throw new GraphQLError('This link can no longer approve.', {
       extensions: { code: 'VIDEO_APPROVAL_GRANT_CLOSED' },
     })
   }
-  const identityMatched = identityMatchesRecipient(recipient.email, [
-    actor.email,
-  ])
 
   await ctx.prisma.$transaction(async (tx) => {
     const updated = await tx.kBVideoApprovalRequest.updateMany({
@@ -859,9 +841,6 @@ export async function approveVideoSourceByLink(
         kind: 'APPROVE',
         userId: actor.id,
         userEmail: actor.email,
-        eduIdSubject: actor.eduIdSubject,
-        identityMatched,
-        consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
       },
     })
     if (request.source.status !== 'APPROVED') {
@@ -892,7 +871,7 @@ export async function approveVideoSourceByLink(
 }
 
 export async function revokeVideoSourceByLink(
-  { token, reason }: { token: string; reason?: string | null },
+  { token }: { token: string },
   ctx: ContextWithUser,
   deps: { now?: () => Date } = {}
 ) {
@@ -914,11 +893,6 @@ export async function revokeVideoSourceByLink(
         recipientId: recipient.id,
         userId: actor.id,
         userEmail: actor.email,
-        eduIdSubject: actor.eduIdSubject,
-        identityMatched: identityMatchesRecipient(recipient.email, [
-          actor.email,
-        ]),
-        reason: reason?.trim() || null,
       },
     })
   )
@@ -944,9 +918,6 @@ async function revokeRequestInTx(
       recipientId: string | null
       userId: string
       userEmail: string
-      eduIdSubject: string | null
-      identityMatched: boolean
-      reason: string | null
     }
   }
 ) {

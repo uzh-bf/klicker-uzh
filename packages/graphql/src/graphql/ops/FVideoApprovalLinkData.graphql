@@ -24,7 +24,6 @@ fragment VideoApprovalLinkData on VideoApprovalLink {
   kalturaCategoryId
   cutMode
   chatbotNames
-  consentVersion
   consentText
   decidedByName
   decidedAt

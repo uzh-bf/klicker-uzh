@@ -161,13 +161,7 @@ export function identityMatchesRecipient(
 
 // #region Consent
 
-export const VIDEO_APPROVAL_CONSENT_VERSION = '2026-11-v1'
-
-/**
- * Shown on the approval page; every decision records its version. Changing the
- * wording requires a new version. Pending legal review (design doc, open
- * question on consent text and languages).
- */
+/** Shown on the approval page. Pending legal review. */
 export const VIDEO_APPROVAL_CONSENT_TEXT = [
   'I agree that KlickerUZH processes the edited recordings published in the channel shown above for the semester shown above, so that the course chatbot can answer questions about the lectures.',
   'KlickerUZH takes the slide video and the captions Kaltura created. It does not process the audio track or the camera stream. Frames and captions are analysed by an AI model hosted in the EU. Full videos and transcripts are deleted after processing; the chatbot keeps text excerpts with timestamps.',

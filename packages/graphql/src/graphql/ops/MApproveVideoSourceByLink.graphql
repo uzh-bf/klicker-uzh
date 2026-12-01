@@ -1,5 +1,5 @@
-mutation ApproveVideoSourceByLink($token: String!, $consentVersion: String!) {
-  approveVideoSourceByLink(token: $token, consentVersion: $consentVersion) {
+mutation ApproveVideoSourceByLink($token: String!) {
+  approveVideoSourceByLink(token: $token) {
     ...VideoApprovalLinkData
   }
 }

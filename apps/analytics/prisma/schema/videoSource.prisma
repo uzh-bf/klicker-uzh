@@ -5,7 +5,7 @@
 // provider (packages/graphql/src/services/courseSources.CONTRACT.md).
 // Nothing is fetched from Kaltura for a source until a listed lecturer has
 // approved it through their emailed link and a Klicker admin has given final
-// approval. Approval decisions are the consent record. See
+// approval. The decisions table records who approved or revoked and when. See
 // docs/solutions/integration/video-source-approval.md.
 
 // How a course publishes its edited recordings in the channel.
@@ -107,8 +107,6 @@ model KBVideoApprovalRequest {
   // Shown in emails and on the approval page.
   courseTitle     String
   courseShortName String
-  // The consent text version shown with this request.
-  consentVersion  String
 
   status         KBVideoApprovalRequestStatus @default(OPEN)
   // Links can approve until here; they can revoke for as long as the request exists.
@@ -147,7 +145,7 @@ model KBVideoApprovalRecipient {
   @@index([requestId])
 }
 
-// Append-only record of every approval decision: the consent evidence.
+// Who approved or revoked, and when.
 model KBVideoApprovalDecision {
   id String @id @default(uuid()) @db.Uuid
 
@@ -160,15 +158,9 @@ model KBVideoApprovalDecision {
 
   kind KBVideoApprovalDecisionKind
 
-  userId          String  @db.Uuid
-  userEmail       String
-  // edu-ID subject of the signed-in account, if it has one.
-  eduIdSubject    String?
-  // Whether the signed-in account's email equals the recipient's email.
-  identityMatched Boolean
-
-  consentVersion String?
-  reason         String?
+  // The signed-in account that decided.
+  userId    String @db.Uuid
+  userEmail String
 
   createdAt DateTime @default(now())
 
