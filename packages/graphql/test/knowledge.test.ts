@@ -200,6 +200,12 @@ function withKbBindingSnapshotPause(
   return { ...ctx, prisma: prisma as unknown as PrismaClient }
 }
 
+const currentTransferConfirmation = {
+  rightsConfirmed: true,
+  personalDataConfirmed: true,
+  transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+}
+
 describe('Knowledge base GraphQL contract', () => {
   it('serializes aggregate byte metrics above the signed 32-bit range', () => {
     const schema = buildSchema(
@@ -1667,8 +1673,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'malware.exe',
           contentType: 'application/octet-stream',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1681,8 +1686,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           contentType:
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           sizeBytes: 25 * 1024 * 1024 + 1,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1695,8 +1699,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           contentType:
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1708,8 +1711,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.md',
           contentType: 'text/plain',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1721,8 +1723,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userTwoCtx
       )
@@ -1742,8 +1743,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -1803,8 +1803,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -1837,8 +1836,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'first.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1848,8 +1846,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'second.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1882,8 +1879,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'First',
           url: 'https://example.com/concurrent-first',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1892,8 +1888,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Second',
           url: 'https://example.com/concurrent-second',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1940,8 +1935,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1970,8 +1964,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1992,8 +1985,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: atCap.id,
           title: 'One too many',
           url: 'https://example.com/one-too-many',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2015,8 +2007,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: underCap.id,
           title: 'Fits under cap',
           url: 'https://example.com/fits-under-cap',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2043,8 +2034,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2056,8 +2046,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'extra.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2096,8 +2085,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2140,8 +2128,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2217,8 +2204,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2309,8 +2295,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2390,8 +2375,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2434,8 +2418,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2479,8 +2462,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2518,8 +2500,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2557,8 +2538,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: created.id,
         title: 'Existing source',
         url: 'https://example.com/existing',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2573,6 +2553,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
           rightsConfirmed: false,
           personalDataConfirmed: true,
         },
@@ -2586,6 +2567,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
           rightsConfirmed: true,
           personalDataConfirmed: false,
         },
@@ -2600,6 +2582,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'updated.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
           rightsConfirmed: false,
           personalDataConfirmed: false,
         },
@@ -2612,6 +2595,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Denied source',
           url: 'https://example.com/denied',
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
           rightsConfirmed: true,
           personalDataConfirmed: false,
         },
@@ -2621,8 +2605,13 @@ describe('Integration tests for knowledge base CRUD', () => {
 
     for (const confirmations of [
       {},
-      { rightsConfirmed: null, personalDataConfirmed: true },
-      { rightsConfirmed: true, personalDataConfirmed: null },
+      { ...currentTransferConfirmation, rightsConfirmed: null },
+      { ...currentTransferConfirmation, personalDataConfirmed: null },
+      { ...currentTransferConfirmation, transferAttestationVersion: null },
+      {
+        ...currentTransferConfirmation,
+        transferAttestationVersion: 'outdated',
+      },
     ]) {
       await expect(
         requestKbFileUpload(
@@ -2684,8 +2673,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2744,8 +2732,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2805,8 +2792,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2863,8 +2849,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2875,8 +2860,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'extra.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2917,8 +2901,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3016,8 +2999,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'first.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -3028,8 +3010,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'second.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -3090,8 +3071,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3157,8 +3137,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: created.id,
         title: 'Website',
         url: 'https://example.com',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3170,8 +3149,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'updated.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3185,8 +3163,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'updated.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3199,8 +3176,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3237,8 +3213,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Invalid',
           url: 'not-a-url',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3249,8 +3224,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'FTP',
           url: 'ftp://example.com/file',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3261,8 +3235,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Private',
           url: 'http://169.254.169.254/latest/meta-data',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3273,8 +3246,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Credentials',
           url: 'https://user:password@example.com/file',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3285,8 +3257,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Foreign',
           url: 'https://example.com',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userTwoCtx
       )
@@ -3301,8 +3272,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: created.id,
         title: 'Lecture recording',
         url: 'https://video.example.com/watch?id=123',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3368,8 +3338,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Lecture recording',
           url: 'https://video.example.com/watch?id=123',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3404,8 +3373,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: created.id,
         title: 'Lecture recording',
         url: 'https://video.example.com/watch?id=123',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3916,8 +3884,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic URL',
           url: 'https://example.com/capacity',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3935,8 +3902,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic measured-capacity URL',
           url: 'https://example.com/measured-capacity',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3951,8 +3917,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic URL',
           url: 'https://example.com/over-capacity',
-          rightsConfirmed: true,
-          personalDataConfirmed: true,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -4192,8 +4157,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             kbId: kb.id,
             title,
             url: `https://example.com/${title.toLowerCase()}`,
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           userOneCtx
         )
@@ -4244,8 +4208,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: kb.id,
         title: 'Safe',
         url: 'https://example.com/safe',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -4254,8 +4217,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: kb.id,
         title: 'Active',
         url: 'https://example.com/active',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -4268,8 +4230,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: foreignKb.id,
         title: 'Foreign',
         url: 'https://example.com/foreign',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userTwoCtx
     )
@@ -4316,8 +4277,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             kbId,
             url: 'https://example.com/blocked',
             title: 'Blocked',
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           nonAiCtx
         ),
@@ -4340,8 +4300,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           nonAiCtx
         ),
@@ -4387,8 +4346,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: kb.id,
         title: 'Existing',
         url: 'https://example.com/existing',
-        rightsConfirmed: true,
-        personalDataConfirmed: true,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -4402,8 +4360,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             kbId: kb.id,
             title: 'Blocked',
             url: 'https://example.com/blocked',
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),
@@ -4426,8 +4383,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),
@@ -4439,8 +4395,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),

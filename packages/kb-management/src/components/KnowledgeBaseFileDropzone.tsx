@@ -6,6 +6,7 @@ import {
   RequestKbFileReplacementDocument,
   RequestKbFileUploadDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { KB_TRANSFER_ATTESTATION_VERSION } from '@klicker-uzh/util/knowledge-transfer-attestation'
 import { Button, H3, SelectField, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import React, { useEffect, useState } from 'react'
@@ -85,6 +86,7 @@ function KnowledgeBaseFileDropzone({
         fileName: file.name,
         contentType,
         sizeBytes: file.size,
+        transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
         rightsConfirmed,
         personalDataConfirmed,
       }

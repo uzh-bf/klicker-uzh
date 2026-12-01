@@ -408,13 +408,19 @@ function normalizeKbResourceMaterialType(
  * any upload reservation, replacement reservation, or URL fetch is created.
  */
 function assertKbTransferAttestation({
+  transferAttestationVersion,
   rightsConfirmed,
   personalDataConfirmed,
 }: {
+  transferAttestationVersion?: string | null
   rightsConfirmed?: boolean | null
   personalDataConfirmed?: boolean | null
 }) {
-  if (rightsConfirmed !== true || personalDataConfirmed !== true) {
+  if (
+    transferAttestationVersion !== KB_TRANSFER_ATTESTATION_VERSION ||
+    rightsConfirmed !== true ||
+    personalDataConfirmed !== true
+  ) {
     throw new GraphQLError(
       'KB material transfer requires the rights and personal-data confirmations',
       { extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' } }
@@ -1807,6 +1813,7 @@ export async function requestKbFileUpload(
     fileName,
     contentType,
     sizeBytes,
+    transferAttestationVersion,
     rightsConfirmed,
     personalDataConfirmed,
   }: {
@@ -1814,6 +1821,7 @@ export async function requestKbFileUpload(
     fileName: string
     contentType: string
     sizeBytes: number
+    transferAttestationVersion?: string | null
     rightsConfirmed?: boolean | null
     personalDataConfirmed?: boolean | null
   },
@@ -1821,7 +1829,11 @@ export async function requestKbFileUpload(
 ) {
   await assertManageAiEnabled(ctx)
   await assertKbIngestionEnabled(ctx)
-  assertKbTransferAttestation({ rightsConfirmed, personalDataConfirmed })
+  assertKbTransferAttestation({
+    transferAttestationVersion,
+    rightsConfirmed,
+    personalDataConfirmed,
+  })
   await getOwnedKbOrThrow(ctx, kbId)
   const validated = validateKbFile({ fileName, contentType, sizeBytes })
   const { accountUrl, containerClient, credential } = getKbBlobContainer(
@@ -2134,6 +2146,7 @@ export async function requestKbFileReplacement(
     fileName,
     contentType,
     sizeBytes,
+    transferAttestationVersion,
     rightsConfirmed,
     personalDataConfirmed,
   }: {
@@ -2142,6 +2155,7 @@ export async function requestKbFileReplacement(
     fileName: string
     contentType: string
     sizeBytes: number
+    transferAttestationVersion?: string | null
     rightsConfirmed?: boolean | null
     personalDataConfirmed?: boolean | null
   },
@@ -2149,7 +2163,11 @@ export async function requestKbFileReplacement(
 ) {
   await assertManageAiEnabled(ctx)
   await assertKbIngestionEnabled(ctx)
-  assertKbTransferAttestation({ rightsConfirmed, personalDataConfirmed })
+  assertKbTransferAttestation({
+    transferAttestationVersion,
+    rightsConfirmed,
+    personalDataConfirmed,
+  })
   const validated = validateKbFile({ fileName, contentType, sizeBytes })
   const { accountUrl, containerClient, credential } = getKbBlobContainer(
     ctx.user.sub
@@ -2413,6 +2431,7 @@ export async function createKbUrlResource(
     url,
     title,
     materialType,
+    transferAttestationVersion,
     rightsConfirmed,
     personalDataConfirmed,
   }: {
@@ -2420,6 +2439,7 @@ export async function createKbUrlResource(
     url: string
     title: string
     materialType?: DB.KBResourceMaterialType | null
+    transferAttestationVersion?: string | null
     rightsConfirmed?: boolean | null
     personalDataConfirmed?: boolean | null
   },
@@ -2427,7 +2447,11 @@ export async function createKbUrlResource(
 ) {
   await assertManageAiEnabled(ctx)
   await assertKbIngestionEnabled(ctx)
-  assertKbTransferAttestation({ rightsConfirmed, personalDataConfirmed })
+  assertKbTransferAttestation({
+    transferAttestationVersion,
+    rightsConfirmed,
+    personalDataConfirmed,
+  })
   await getOwnedKbOrThrow(ctx, kbId)
 
   let sourceUrl: string

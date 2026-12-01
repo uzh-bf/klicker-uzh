@@ -2151,6 +2151,7 @@ export const Mutation = builder.mutationType({
           fileName: t.arg.string({ required: true }),
           contentType: t.arg.string({ required: true }),
           sizeBytes: t.arg.int({ required: true }),
+          transferAttestationVersion: t.arg.string(),
           rightsConfirmed: t.arg.boolean(),
           personalDataConfirmed: t.arg.boolean(),
         },
@@ -2188,6 +2189,7 @@ export const Mutation = builder.mutationType({
           fileName: t.arg.string({ required: true }),
           contentType: t.arg.string({ required: true }),
           sizeBytes: t.arg.int({ required: true }),
+          transferAttestationVersion: t.arg.string(),
           rightsConfirmed: t.arg.boolean(),
           personalDataConfirmed: t.arg.boolean(),
         },
@@ -2219,6 +2221,7 @@ export const Mutation = builder.mutationType({
           kbId: t.arg.id({ required: true }),
           url: t.arg.string({ required: true }),
           title: t.arg.string({ required: true }),
+          transferAttestationVersion: t.arg.string(),
           rightsConfirmed: t.arg.boolean(),
           personalDataConfirmed: t.arg.boolean(),
           materialType: t.arg({

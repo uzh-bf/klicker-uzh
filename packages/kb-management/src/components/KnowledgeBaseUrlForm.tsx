@@ -3,6 +3,7 @@ import {
   CreateKbUrlResourceDocument,
   KbResourceMaterialType,
 } from '@klicker-uzh/graphql/dist/ops'
+import { KB_TRANSFER_ATTESTATION_VERSION } from '@klicker-uzh/util/knowledge-transfer-attestation'
 import {
   Button,
   H3,
@@ -63,6 +64,7 @@ function KnowledgeBaseUrlForm({
           title: title.trim(),
           url: url.trim(),
           materialType,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
           rightsConfirmed: attestation.rightsConfirmed,
           personalDataConfirmed: attestation.personalDataConfirmed,
         },
