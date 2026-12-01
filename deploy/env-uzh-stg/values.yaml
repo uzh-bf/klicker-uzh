@@ -14,6 +14,7 @@ global:
     control: 'https://control.klicker.stg.df-app.ch'
     assessmentApi: 'https://assessment-api.klicker.stg.df-app.ch'
     assessmentPwa: 'https://assessment.klicker.stg.df-app.ch'
+    assessmentChat: 'https://assessment-chat.klicker.stg.df-app.ch'
 
 podAnnotations:
   reloader.stakater.com/auto: 'true'
@@ -34,8 +35,10 @@ hatchet:
     workflowName: 'course-kg-ingestion'
     standardGenerationModel: 'klickeruzh/azure/gpt-6-luna'
     standardCleaningModel: 'klickeruzh/azure/gpt-6-luna'
-    highGenerationModel: 'klickeruzh/azure/gpt-6-luna'
-    highCleaningModel: 'klickeruzh/azure/gpt-6-luna'
+    # The High tier tests GPT-6.1 Terra at low reasoning effort. Terra costs
+    # about ten times Luna per token, so the High estimate below follows it.
+    highGenerationModel: 'klickeruzh/azure/gpt-6.1-terra-low'
+    highCleaningModel: 'klickeruzh/azure/gpt-6.1-terra-low'
   workers:
     general:
       replicaCount: 1
@@ -246,6 +249,16 @@ chat:
     enabled: true
     environment: 'staging'
 
+  # Interactive explanations in the tutor chat, served by the internal
+  # explainer API (df-cloud and helm-charts app `explainer`).
+  explainer:
+    enabled: true
+    serviceUrl: 'http://explainer-service.stg-explainer.svc.cluster.local:3018'
+
+  # Structured feedback cards in Tutor, Quizzer and Writing Coach.
+  feedback:
+    enabled: true
+
   # Account usage has two independent switches: lifecycle writes record attempt
   # markers and credit counters, and enforcement rejects a participant request
   # before the provider call when the selected class has no available budget.
@@ -261,27 +274,47 @@ chat:
     primaryId: auto
     fallbackId: gpt-6-luna
 
+  # GPT-6.1 Sol is the tested exam model. Only the exam chat serves it, so its
+  # Azure deployment and quota stay free for exam chatbots; a regular chatbot
+  # that still names it falls back to GPT-6 Luna.
+  assessmentOnlyModelIds:
+    - gpt-6.1-sol
+
   modelRegistry:
     # Staging makes Auto the global automatic-model primary, so chatbots using
-    # automatic model selection exercise auto-router-v4, as in production.
+    # automatic model selection exercise auto-router-v5, as in production.
     # Explicit model selections remain respected, and new chatbots
     # still start fixed on GPT-6 Luna. GPT-6 Luna is the participant-credit
     # fallback.
-    # "Auto" routes through the LiteLLM auto-router-v4, which self-selects the
-    # tier per request (SIMPLE=gpt-6.1-terra-low, MEDIUM=gpt-6.1-sol-low,
-    # COMPLEX=gpt-6.1-sol-medium, REASONING=gpt-6.1-sol-high), with
-    # Microsoft-Decision-1 classifying every request. Auto is a BASE model; Sol
-    # selected directly stays ADVANCED.
+    # "Auto" routes through the LiteLLM auto-router-v5 (complexity router,
+    # classifier decision-1.1, as deployed 2026-12-01): SIMPLE=gpt-6.1-terra-low,
+    # MEDIUM=auto-v5-gpt-6.1-terra-medium, COMPLEX=auto-v5-gpt-6.2-sol-low,
+    # REASONING=auto-v5-gpt-6.2-sol-medium, default=gpt-6-luna-high. No tier
+    # uses GPT-6.1 Sol, which stays free for the exam chatbot; per-tier
+    # fallbacks live in the external LiteLLM router_settings. The separate
+    # `auto-v5` entry below is retired once its chatbots are migrated to `auto`.
+    # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]); see the vorkurs chatbot.
-    # Auto's accounting rate matches a generation mix of about 50% Luna and
-    # 50% Sol at GPT-6 list prices. With v2, Sol serves most routed requests,
-    # so the rate is below list cost until prompt-cache data justify a new
-    # price. Classifier overhead remains outside the registry's
-    # selected-model token fields.
+    # Auto's accounting rate is the v4 basis (about 50% Luna and 50% Sol at
+    # GPT-6 list prices), kept until v5's generation mix is confirmed.
+    # Classifier overhead remains outside the registry's selected-model token
+    # fields.
     - id: auto
-      deploymentId: klickeruzh/azure/auto-router-v4
+      deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
+      description: Automatic model selection (routes to the best model per request)
+      supportsImageAttachments: true
+      usesResponsesApi: true
+      fallback: false
+      usageClass: BASE
+      maxOutputTokens: 4096
+      cost:
+        input: 1.0
+        output: 5.0
+    - id: auto-v5
+      deploymentId: klickeruzh/azure/auto-router-v5
+      name: Auto v5
       description: Automatic model selection (routes to the best model per request)
       supportsImageAttachments: true
       usesResponsesApi: true
@@ -340,6 +373,38 @@ chat:
       cost:
         input: 2.0
         output: 10.0
+    - id: gpt-6.2-sol
+      deploymentId: klickeruzh/azure/gpt-6.2-sol
+      name: GPT-6.2 Sol
+      description: OpenAI frontier reasoning model
+      supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
+      fallback: false
+      usageClass: ADVANCED
+      maxOutputTokens: 4096
+      cost:
+        input: 2.4
+        output: 12.0
+    - id: gpt-6.2-astra
+      deploymentId: klickeruzh/azure/gpt-6.2-astra
+      name: GPT-6.2 Astra
+      description: OpenAI frontier reasoning model
+      supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
+      fallback: false
+      usageClass: ADVANCED
+      maxOutputTokens: 4096
+      cost:
+        input: 9.6
+        output: 48.0
     - id: gpt-5.6-sol
       deploymentId: klickeruzh/azure/gpt-5.6-sol
       name: GPT-5.6 Sol
@@ -401,6 +466,71 @@ chat:
     limits:
       cpu: 200m
       memory: 768Mi
+
+chatAssessment:
+  enabled: true
+  priorityClassName: staging-workload
+  podAnnotations:
+    rollout.klicker.uzh.ch/release: '047f147261bd'
+  # Matches the production sizing so the exam test run measures what the exam
+  # will get.
+  replicaCount: 3
+
+  # Same reserved nodes as the assessment PWA and backend, one pod per node
+  # where possible.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - chat-assessment
+            topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: klickerasm
+                operator: In
+                values:
+                  - reserved
+  tolerations:
+    - key: klickerasm
+      operator: Equal
+      value: reserved
+      effect: NoSchedule
+
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-stg-apps-default
+    className: haproxy
+    hosts:
+      - host: assessment-chat.klicker.stg.df-app.ch
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls:
+      - secretName: klicker-chat-assessment-tls
+        hosts:
+          - assessment-chat.klicker.stg.df-app.ch
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
 
 mcpStudent:
   priorityClassName: staging-workload
@@ -734,14 +864,14 @@ backendGraphql:
     cost:
       currency: 'CHF'
       standardEstimateMinorUnits: '100'
-      highEstimateMinorUnits: '200'
-      maxCostMinorUnits: '250'
+      highEstimateMinorUnits: '2000'
+      maxCostMinorUnits: '2500'
       # Staging carries the full domain and language comparison plus element
       # generation, so the 10.00 CHF semester budget does not cover a test
       # cycle. The backend adopts a configured limit at or above an owner's
       # granted ledger limit; a lower configured value never reduces it.
       semesterQuotaMinorUnits: '10000'
-      pricingVersion: 'stg-canary-v1'
+      pricingVersion: 'stg-canary-v2'
       billingMode: 'SEMESTER_QUOTA'
       semesterKey: '2026-H2'
 

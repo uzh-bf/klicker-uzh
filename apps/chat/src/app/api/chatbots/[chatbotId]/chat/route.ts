@@ -24,6 +24,7 @@ import {
 } from 'ai'
 import { after, type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   appendTextToModelContent,
   buildDocumentPageSummaryRow,
@@ -72,10 +73,12 @@ import {
 import {
   getCustomModeTurnSettings,
   isParticipantReasoningVisible,
+  isSafeDocQueryBinding,
   resolveEffectiveChatModeOptions,
   resolveEffectiveMCPConfigurations,
   resolveRequestedChatMode,
 } from '@/src/lib/server/effectiveChatModes'
+import { isChatbotInteractiveExplanationsEnabled } from '@/src/lib/server/featureFlags'
 import { trailingStepMessage } from '@/src/lib/server/feedbackEvidence'
 import { ensureImagePreviewBase64 } from '@/src/lib/server/imagePreview'
 import {
@@ -118,6 +121,7 @@ import {
   loadResponseExampleRuntimeSkill,
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
+import { readServedModelId } from '@/src/lib/server/servedModel'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -171,11 +175,83 @@ import {
   STUDENT_PRACTICE_QUIZ_TOOL_NAME,
   toPracticeCandidateId,
 } from '@/src/services/studentPracticeMcp'
+import {
+  createShowExplanationTool,
+  type ExplanationWriter,
+  explanationAttemptsLeft,
+  explanationWriterReasoningEffort,
+  resolveExplanationWriterConfig,
+  shouldOfferExplanationTool,
+} from '@/src/services/explainerService'
+import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import {
+  createShowFeedbackTool,
+  feedbackAttemptsLeft,
+  isFeedbackToolEnabled,
+} from '@/src/services/feedbackTool'
 import { ThreadService } from '@/src/services/threads'
 
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
+
+class MCPDiscoveryDeadlineError extends Error {
+  constructor() {
+    super('MCP discovery exceeded the turn deadline')
+    this.name = 'MCPDiscoveryDeadlineError'
+  }
+}
+
+/**
+ * Rejects with MCPDiscoveryDeadlineError once the turn deadline passes. A
+ * discovery that resolves after the deadline closes its clients, because the
+ * request no longer owns them.
+ */
+function boundMCPDiscoveryByDeadline(
+  discovery: Promise<MCPToolsHandle>,
+  deadlineMs: number,
+  log: AppLogger
+): Promise<MCPToolsHandle> {
+  return new Promise((resolve, reject) => {
+    let expired = false
+    const timer = setTimeout(
+      () => {
+        expired = true
+        reject(new MCPDiscoveryDeadlineError())
+      },
+      Math.max(0, deadlineMs - Date.now())
+    )
+    discovery.then(
+      (handle) => {
+        clearTimeout(timer)
+        // Timers can fire late, so also check the clock before accepting.
+        if (!expired && Date.now() < deadlineMs) return resolve(handle)
+        if (!expired) {
+          expired = true
+          reject(new MCPDiscoveryDeadlineError())
+        }
+        Promise.resolve()
+          .then(() => handle.close())
+          .catch(() =>
+            log.warn(
+              {
+                event: 'chat.mcp.late_discovery_close_failed',
+                err: toSafeError(
+                  'Failed to close MCP tools discovered after the turn deadline'
+                ),
+              },
+              'Failed to close MCP tools discovered after the turn deadline'
+            )
+          )
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        if (!expired) reject(error)
+      }
+    )
+  })
+}
 
 type IncomingImageAttachment = {
   imageBase64: string
@@ -187,6 +263,16 @@ type ChatRouteModelMessage = {
   content:
     | string
     | Array<{ type: 'text'; text: string } | { type: 'image'; image: string }>
+}
+
+function inProgressTurnResponse() {
+  return NextResponse.json(
+    {
+      error: 'The previous answer is still running',
+      code: 'CHAT_TURN_IN_PROGRESS',
+    },
+    { status: 409 }
+  )
 }
 
 function completedTurnResponse() {
@@ -587,7 +673,7 @@ async function handlePOST(
     ),
     threadId: z.string().min(1).nullable().optional(),
     selectedModel: z.string().min(1),
-    selectedMode: z.string().optional().default('tutor'),
+    selectedMode: z.string().optional(),
     reasoningEffort: z.string().min(1).optional().default('none'),
     answerStyle: answerStyleSchema,
     answerTone: answerToneSchema,
@@ -629,8 +715,10 @@ async function handlePOST(
     )
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }
+  // Assessment turns replace the client's history with the stored one after
+  // the claim, so this binding is reassigned.
+  let { messages } = parsed
   const {
-    messages,
     threadId,
     selectedMode: requestedMode,
     reasoningEffort: requestedReasoningEffort,
@@ -645,6 +733,29 @@ async function handlePOST(
     documentPages,
     chatContext: rawChatContext,
   } = parsed
+
+  const assessment = isAssessmentMode()
+  // Exam rules, enforced here because the UI only hides the controls: one
+  // linear conversation, no edits or regenerated answers, no attachments. The
+  // parent of every turn is set by the server.
+  if (
+    assessment &&
+    (allowRegeneration || sourceMessageId || messages.at(-1)?.role !== 'user')
+  ) {
+    return NextResponse.json(
+      {
+        error: 'Editing and regenerating are disabled',
+        code: 'CHAT_TURN_NOT_ALLOWED',
+      },
+      { status: 409 }
+    )
+  }
+  if (assessment && (images.length > 0 || documentPages.length > 0)) {
+    return NextResponse.json(
+      { error: 'Attachments are disabled', code: 'ATTACHMENTS_DISABLED' },
+      { status: 400 }
+    )
+  }
 
   const sanitizedChatContext = sanitizeKlickerChatContextV2(rawChatContext)
   if (rawChatContext != null && !sanitizedChatContext) {
@@ -800,9 +911,13 @@ async function handlePOST(
     { customModeConfig: chatbot.customModeConfig }
   )
   const selectedMode = resolveRequestedChatMode(modeOptions, requestedMode)
-  if (!Object.hasOwn(modeOptions, selectedMode)) {
+  if (!selectedMode || !Object.hasOwn(modeOptions, selectedMode)) {
     return NextResponse.json(
-      { error: `Unsupported chat mode: ${requestedMode}` },
+      {
+        error: requestedMode
+          ? `Unsupported chat mode: ${requestedMode}`
+          : 'No chat mode is available',
+      },
       { status: 400 }
     )
   }
@@ -900,7 +1015,10 @@ async function handlePOST(
     selectedModelConfig = guestFallback
   }
 
-  if (!selectedModelConfig.fallback) {
+  // The exam chat keeps every turn on the exam model. Credits are still
+  // charged, but running out never switches a student to another model mid-exam;
+  // the chatbot's budget is sized before the exam instead.
+  if (!assessment && !selectedModelConfig.fallback) {
     const creditPreview = await CreditsService.previewUserCredits(
       participantId,
       chatbotId
@@ -951,7 +1069,7 @@ async function handlePOST(
     }
   }
 
-  if (!selectedModelConfig.fallback) {
+  if (!assessment && !selectedModelConfig.fallback) {
     const userCredits = await CreditsService.getUserCredits(
       participantId,
       chatbotId
@@ -989,6 +1107,9 @@ async function handlePOST(
   const selectedMCPConfigurations = resolveEffectiveMCPConfigurations(
     chatbot.mcpConfigurations ?? [],
     selectedMode
+  )
+  const configuredQuizzerRetrieval = selectedMCPConfigurations.some(
+    isSafeDocQueryBinding
   )
 
   let scopedKbIds: string[] | undefined
@@ -1042,7 +1163,7 @@ async function handlePOST(
         assistantMessageId
       )
       if (!currentThreadId) {
-        const newThread = await ThreadService.createThread(
+        const { thread: newThread, created } = await ThreadService.createThread(
           participantId,
           chatbotId,
           null,
@@ -1053,7 +1174,9 @@ async function handlePOST(
           })
         )
         currentThreadId = newThread.id
-        createdThreadId = newThread.id
+        // The exam conversation is the student's only thread and a record of
+        // the exam, so no error path discards it.
+        if (created && !isAssessmentMode()) createdThreadId = newThread.id
       }
     } catch {
       log.error(
@@ -1241,6 +1364,8 @@ async function handlePOST(
     }
   }
 
+  // Taken before the claim, so preparation and streaming share one bound.
+  const turnDeadlineMs = Date.now() + maxDuration * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
@@ -1250,6 +1375,21 @@ async function handlePOST(
       assistantMessageId,
       parentId: userMessageId,
       ...(allowRegeneration ? { allowRegeneration: true } : {}),
+      ...(assessment && lastMessage?.role === 'user'
+        ? {
+            assessmentTurn: {
+              userMessage: {
+                id: lastMessage.id,
+                content: lastMessage.content,
+                chatMode: selectedMode,
+                modelId: selectedModelConfig.id,
+              },
+              // The answer stream is aborted after maxDuration, so a turn
+              // cannot outlive it; the margin covers finalization.
+              inProgressBoundMs: (maxDuration + 30) * 1000,
+            },
+          }
+        : {}),
     })
   } catch (error) {
     if (error instanceof ChatTurnConflictError) {
@@ -1265,17 +1405,28 @@ async function handlePOST(
   }
   if (turnClaim.outcome === 'in_progress') {
     await discardCreatedThread('claim.in_progress')
-    return completedTurnResponse()
+    return assessment ? inProgressTurnResponse() : completedTurnResponse()
   }
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
+  if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string) => {
-    try {
-      await failChatTurn({
+  const failAssistantClaim = async (
+    phase: string,
+    partialText?: string,
+    servedModelId?: string | null
+  ) => {
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
+        // The export marks a broken exam answer as incomplete and keeps the
+        // text the student already saw.
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
+        ...(servedModelId ? { servedModelId } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch {
       log.error(
         {
@@ -1285,6 +1436,23 @@ async function handlePOST(
         },
         'Failed to mark assistant lifecycle attempt failed'
       )
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch {
+        log.error(
+          {
+            event: 'chat.lifecycle.failure_mark_failed',
+            phase: `${phase}.without_text`,
+            err: toSafeError(
+              'Failed to mark assistant lifecycle attempt failed'
+            ),
+          },
+          'Failed to mark assistant lifecycle attempt failed'
+        )
+      }
     }
   }
 
@@ -1362,7 +1530,7 @@ async function handlePOST(
 
     let mcpTools: ToolSet = {}
     try {
-      mcpToolsHandle = await getAggregatedMCPTools(
+      const mcpDiscovery = getAggregatedMCPTools(
         mcpServersWithConfigs,
         {
           chatbotId,
@@ -1378,8 +1546,24 @@ async function handlePOST(
         'account',
         log
       )
+      // An exam turn shares one deadline across preparation and streaming;
+      // otherwise slow discovery keeps the claim IN_PROGRESS past the bound
+      // after which a resend treats it as abandoned.
+      mcpToolsHandle = await (assessment
+        ? boundMCPDiscoveryByDeadline(mcpDiscovery, turnDeadlineMs, log)
+        : mcpDiscovery)
       mcpTools = mcpToolsHandle.tools
     } catch (error) {
+      if (error instanceof MCPDiscoveryDeadlineError) {
+        await failOrDiscardUnstartedClaim('mcp.deadline')
+        return NextResponse.json(
+          {
+            error: 'Required MCP tool unavailable',
+            code: REQUIRED_MCP_UNAVAILABLE_CODE,
+          },
+          { status: 503 }
+        )
+      }
       if (!(error instanceof RequiredMCPUnavailableError)) throw error
       // Only plain unavailability may be softened for an eLearning-origin
       // question; a scope or isolation violation stays fail-closed here.
@@ -1535,6 +1719,57 @@ async function handlePOST(
       })
     }
 
+    // Prototype: interactive explanations validated by the Catalyst explainer
+    // service. Without the service the chat continues in text.
+    const explanationTools: Record<string, any> = {}
+    // Set once the turn's model options are known, before the model runs.
+    let explanationWriter: ExplanationWriter | null = null
+    let explanationWriterCost = 0
+    let explanationWriterRate = selectedModelConfig.cost
+    if (
+      await shouldOfferExplanationTool({
+        chatMode: selectedMode,
+        chatbotSettingEnabled: chatbot.interactiveExplanationsEnabled,
+        isOwnerFlagEnabled: () =>
+          isChatbotInteractiveExplanationsEnabled(chatbot.ownerId),
+      })
+    ) {
+      try {
+        explanationTools[SHOW_EXPLANATION_TOOL_NAME] =
+          await createShowExplanationTool({
+            getWriter: () => explanationWriter,
+            onUsage: ({ inputTokens, outputTokens }) => {
+              explanationWriterCost += calcCost(
+                explanationWriterRate,
+                inputTokens,
+                outputTokens
+              )
+            },
+          })
+      } catch {
+        log.warn(
+          {
+            event: 'chat.explainer.unavailable',
+            err: toSafeError('Explainer service unavailable'),
+          },
+          'Explainer service unavailable; tool not offered'
+        )
+      }
+    }
+    const explanationToolActive = SHOW_EXPLANATION_TOOL_NAME in explanationTools
+
+    // Prototype: structured feedback cards. Quotes are checked against the
+    // learner's own messages in this request. Exam chats never offer them.
+    const feedbackTools: Record<string, any> = {}
+    if (!assessment && isFeedbackToolEnabled(selectedMode)) {
+      feedbackTools[SHOW_FEEDBACK_TOOL_NAME] = createShowFeedbackTool({
+        learnerMessages: messages
+          .filter((message) => message.role === 'user')
+          .map((message) => message.content),
+      })
+    }
+    const feedbackToolActive = SHOW_FEEDBACK_TOOL_NAME in feedbackTools
+
     let chatTools: Record<string, any> = {
       ...(mcpTools || {}),
       ...responseExampleTools,
@@ -1565,12 +1800,20 @@ async function handlePOST(
     const toolNames = Object.keys(chatTools)
     // The calculator is added after the system prompt inputs are fixed, so
     // course grounding and citation rules still see only course tools.
-    const modelTools = withCalculatorTool(selectedMode, chatTools)
+    const modelTools = {
+      ...withCalculatorTool(selectedMode, chatTools),
+      ...explanationTools,
+      ...feedbackTools,
+    }
     const docQueryToolName = toolNames.find(isDocQueryToolName)
     const quizzerDocQueryToolName =
       selectedMode === 'quizzer' ? docQueryToolName : undefined
 
-    if (selectedMode === 'quizzer' && !quizzerDocQueryToolName) {
+    if (
+      selectedMode === 'quizzer' &&
+      configuredQuizzerRetrieval &&
+      !quizzerDocQueryToolName
+    ) {
       if (!isElearningThread) {
         await failOrDiscardUnstartedClaim('mcp.quizzer')
         return NextResponse.json(
@@ -1602,6 +1845,7 @@ async function handlePOST(
         answerStyle: appliedAnswerStyle,
         answerTone: appliedAnswerTone,
         customModeConfig: chatbot.customModeConfig,
+        ...(isElearningThread ? { isElearningOrigin: true } : {}),
         ...(imageVisionEnabled ? { courseImageVision: true } : {}),
       }
     )
@@ -1719,6 +1963,32 @@ async function handlePOST(
       threadId: owningThread.id,
       routingSource: routing.source,
     })
+
+    if (explanationToolActive) {
+      // A chatbot's own endpoint may not serve the writer model.
+      const writerConfig =
+        routing.source === 'default'
+          ? resolveExplanationWriterConfig(modelRegistry, selectedModelConfig)
+          : selectedModelConfig
+      const writerEffort = explanationWriterReasoningEffort(writerConfig)
+      explanationWriterRate = writerConfig.cost
+      explanationWriter = {
+        modelId: writerConfig.id,
+        model: getChatModel(chatbot, writerConfig).model,
+        providerOptions: {
+          openai: {
+            ...openAIProviderOptions,
+            ...(writerConfig.usesResponsesApi && {
+              store: getOpenAIResponsesStore(),
+            }),
+            ...(writerEffort && {
+              forceReasoning: true,
+              reasoningEffort: writerEffort,
+            }),
+          },
+        },
+      }
+    }
 
     const resolvedImages = await Promise.all(
       normalizedImages.map((image) => ensureImagePreviewBase64(image))
@@ -2149,7 +2419,7 @@ async function handlePOST(
           },
           'Failed to save user message'
         )
-        if (isElearningThread) {
+        if (isElearningThread || assessment) {
           // Contextual generation requires durable question persistence; a
           // failed save returns a recoverable error without an answer. The
           // client retry reuses the original question identity, so the claim
@@ -2161,7 +2431,9 @@ async function handlePOST(
           return NextResponse.json(
             {
               error: 'Unable to persist the question context',
-              code: 'ELEARNING_CONTEXT_PERSIST_FAILED',
+              code: isElearningThread
+                ? 'ELEARNING_CONTEXT_PERSIST_FAILED'
+                : 'CHAT_QUESTION_PERSIST_FAILED',
             },
             { status: 503 }
           )
@@ -2210,17 +2482,22 @@ async function handlePOST(
     let sawAbort = false
     let sawFinish = false
     let finalEmitted = false
+    // The gateway may answer with another model than requested (a fallback,
+    // or the tier an Auto router picked); keep what it reported last.
+    let servedModelId: string | null = null
 
     const finalizeAssistantLifecycle = async ({
       content,
       reasoningContent,
       rawCreditsUsed,
       phase,
+      emptyResponse = false,
     }: {
       content: ReturnType<typeof mapAssistantStepContent>
       reasoningContent: string | null
       rawCreditsUsed: number | null
       phase: 'complete' | 'abort'
+      emptyResponse?: boolean
     }) => {
       try {
         await finalizeChatTurn({
@@ -2232,9 +2509,20 @@ async function handlePOST(
           assistantMessageId,
           lifecycleAttemptId,
           parentId: userMessageId,
+          ...(assessment ? { keepFailedMarker: true } : {}),
+          // Exam answers that hit a stream error, the turn deadline or ended
+          // without any visible answer are kept as failed, with what was
+          // generated, so the record shows them.
+          ...(assessment &&
+          (firstError ||
+            emptyResponse ||
+            (phase === 'abort' && Date.now() >= turnDeadlineMs))
+            ? { failed: true }
+            : {}),
           content: content as Prisma.InputJsonValue,
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
+          servedModelId,
           reasoningEffort: appliedReasoningEffort,
           reasoningContent,
           rawCreditsUsed,
@@ -2250,7 +2538,13 @@ async function handlePOST(
           },
           'Failed to finalize assistant message and account usage'
         )
-        await failAssistantClaim(`finalize.${phase}`)
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
@@ -2329,6 +2623,12 @@ async function handlePOST(
       history: modelMessages as ModelMessage[],
     })
 
+    // Each feedback attempt is a step; three attempts plus retrieval and the
+    // closing text need more than the usual five. An explanation call is one
+    // step, because its writer repairs drafts inside the tool. One more step
+    // is added for the text-only answer, so it never takes a tool call's slot.
+    const maxSteps = (explanationToolActive || feedbackToolActive ? 7 : 5) + 1
+
     const startStream = () => {
       providerStreamStarted = true
       return streamText({
@@ -2391,6 +2691,11 @@ async function handlePOST(
           responseMessages,
         }) => {
           const prepared = {
+            // The last allowed step must write the answer. Without this, a turn
+            // that spends every step on tool calls ends with no text at all.
+            ...(stepNumber === maxSteps - 1
+              ? { toolChoice: 'none' as const }
+              : {}),
             // Standard platform modes retrieve first, so the answer is grounded
             // before it is written. Custom modes keep the retrieval tool offered
             // but choose for themselves, so attaching a knowledge base never
@@ -2403,6 +2708,20 @@ async function handlePOST(
                     type: 'tool' as const,
                     toolName: docQueryToolName,
                   },
+                }
+              : {}),
+            ...((explanationToolActive && !explanationAttemptsLeft(steps)) ||
+            (feedbackToolActive && !feedbackAttemptsLeft(steps))
+              ? {
+                  activeTools: Object.keys(modelTools).filter(
+                    (name) =>
+                      !(
+                        (name === SHOW_EXPLANATION_TOOL_NAME &&
+                          !explanationAttemptsLeft(steps)) ||
+                        (name === SHOW_FEEDBACK_TOOL_NAME &&
+                          !feedbackAttemptsLeft(steps))
+                      )
+                  ),
                 }
               : {}),
             messages: [
@@ -2421,12 +2740,13 @@ async function handlePOST(
                 .then(({ messages }) => ({ ...prepared, messages }))
             : prepared
         },
-        stopWhen: isStepCount(5),
+        stopWhen: isStepCount(maxSteps),
         // A provider's canned, unbilled refusal is replaced with a neutral
         // platform line, so no mode shows it and a persona keeps its role.
         experimental_transform: providerRefusalTransform(
           providerRefusalDeflection(
             turnSettings.replyLanguage ?? null,
+            lastMessage?.role === 'user' ? lastMessage.content : null,
             req.cookies.get('NEXT_LOCALE')?.value
           ),
           () =>
@@ -2437,7 +2757,15 @@ async function handlePOST(
         ),
         instructions: turnRequest.instructions,
 
-        abortSignal: req.signal,
+        // The self-hosted server does not enforce maxDuration. In assessment
+        // mode the claim treats an older in-progress answer as abandoned, so
+        // the stream must stop by then and finalize as a stopped answer.
+        abortSignal: assessment
+          ? AbortSignal.any([
+              req.signal,
+              AbortSignal.timeout(Math.max(0, turnDeadlineMs - Date.now())),
+            ])
+          : req.signal,
 
         onChunk: ({ chunk }) => {
           if (!hasLoggedFirstChunk) {
@@ -2496,7 +2824,9 @@ async function handlePOST(
                 selectedModelConfig.cost,
                 result.usage.inputTokens || 0,
                 result.usage.outputTokens || 0
-              ) + imageDescriptionCost
+              ) +
+              imageDescriptionCost +
+              explanationWriterCost
             : null
           const { rawCreditsUsed, creditsUsed } = normalizeCredits(
             computedRawCreditsUsed,
@@ -2540,6 +2870,7 @@ async function handlePOST(
             hadAbort: sawAbort,
           })
 
+          servedModelId = readServedModelId(result) ?? servedModelId
           const completedContent = mapAssistantStepContent(result.steps)
           const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
           await finalizeAssistantLifecycle({
@@ -2547,6 +2878,7 @@ async function handlePOST(
             reasoningContent: finishedReasoningContent,
             rawCreditsUsed,
             phase: 'complete',
+            emptyResponse,
           })
 
           if (!firstError) {
@@ -2589,13 +2921,20 @@ async function handlePOST(
               }
             }
 
-            if (hasUsage) {
-              rawCreditsUsed = totalCost + imageDescriptionCost
+            // Writer drafts are charged even when the turn stopped before
+            // finishing a step of its own.
+            if (hasUsage || explanationWriterCost > 0) {
+              rawCreditsUsed =
+                totalCost + imageDescriptionCost + explanationWriterCost
             }
           }
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
             normalizeCredits(rawCreditsUsed, 'abort')
 
+          if (Array.isArray(steps?.steps)) {
+            servedModelId =
+              readServedModelId(steps.steps.at(-1)) ?? servedModelId
+          }
           const abortedAssistantContent = buildAbortedAssistantContent(
             Array.isArray(steps?.steps) ? steps.steps : undefined,
             currentStepContent
@@ -2637,6 +2976,7 @@ async function handlePOST(
 
         onStepEnd: async (step) => {
           currentStepContent = []
+          servedModelId = readServedModelId(step) ?? servedModelId
           const diagnostics = collectStepToolDiagnostics(step)
           // Names and content-derived digests stay out of log fields; only
           // counts and byte sizes pass the sanitizers allowlist.
@@ -2704,7 +3044,11 @@ async function handlePOST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
-          await failAssistantClaim('stream.error')
+          await failAssistantClaim(
+            'stream.error',
+            partialContent,
+            servedModelId
+          )
         },
       })
     }
@@ -2790,7 +3134,11 @@ async function handlePOST(
           },
           'Error while streaming chat response'
         )
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
         finishLangfuseTrace('error', {
           errorClassification: classification.classification,
         })
@@ -2813,7 +3161,9 @@ async function handlePOST(
               selectedModelConfig.cost,
               part.totalUsage.inputTokens || 0,
               part.totalUsage.outputTokens || 0
-            ) + imageDescriptionCost
+            ) +
+            imageDescriptionCost +
+            explanationWriterCost
           : null
         const { creditsUsed } = normalizeCredits(
           computedRawCreditsUsed,

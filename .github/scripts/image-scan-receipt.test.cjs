@@ -256,7 +256,9 @@ test('policy CLI exits 1 for fixable findings and 0 for unfixed ones', () => {
   const malformed = path.join(directory, 'malformed.json')
   fs.writeFileSync(malformed, JSON.stringify({ SchemaVersion: 2 }))
 
-  assert.equal(runCli(['check', '--report', blocking]).status, 1)
+  const reported = runCli(['check', '--report', blocking])
+  assert.equal(reported.status, 0)
+  assert.match(reported.stdout, /::warning::CRITICAL CVE-1 in /)
   assert.equal(runCli(['check', '--report', unfixedOnly]).status, 0)
   assert.equal(
     runCli(['check', '--report', path.join(directory, 'absent.json')]).status,
@@ -328,7 +330,7 @@ test('receipt records the active exceptions it was checked with', () => {
   ])
 })
 
-test('policy CLI honors an exceptions file and fails closed on a bad one', () => {
+test('policy CLI silences accepted findings and fails closed on a bad exceptions file', () => {
   const directory = temporaryDirectory()
   const report = path.join(directory, 'report.json')
   fs.writeFileSync(
@@ -358,11 +360,18 @@ test('policy CLI honors an exceptions file and fails closed on a bad one', () =>
   fs.writeFileSync(undated, JSON.stringify([{ ...EXCEPTION, expires: 'soon' }]))
 
   const check = (exceptions) =>
-    runCli(['check', '--report', report, '--exceptions', exceptions]).status
-  assert.equal(check(current), 0)
-  assert.equal(check(lapsed), 1)
-  assert.equal(check(undated), 2)
-  assert.equal(check(path.join(directory, 'absent.json')), 1)
+    runCli(['check', '--report', report, '--exceptions', exceptions])
+  const warns = (result) => /::warning::HIGH CVE-7 in /.test(result.stdout)
+  const accepted = check(current)
+  assert.equal(accepted.status, 0)
+  assert.equal(warns(accepted), false)
+  const expired = check(lapsed)
+  assert.equal(expired.status, 0)
+  assert.equal(warns(expired), true)
+  assert.equal(check(undated).status, 2)
+  const missing = check(path.join(directory, 'absent.json'))
+  assert.equal(missing.status, 0)
+  assert.equal(warns(missing), true)
 })
 
 test('the committed exceptions file is valid', () => {

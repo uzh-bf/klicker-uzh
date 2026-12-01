@@ -28,7 +28,12 @@ import {
   normalizeCustomMathTags,
 } from '@/src/components/markdown-text'
 import { formatReasoningEffort } from '@/src/lib/config/reasoning'
+import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import { isRejectedExplanation } from './explanation-card'
+import { isRejectedFeedback } from './feedback-card'
 import { resolveDisclosureOpen } from './message-parts-state'
+import { useChatUi } from './chat-ui-context'
 import { useHasAvailableChatMode } from './mode-options-context'
 import { ResponseExampleCaptureAction } from './response-example-capture-action'
 import { ToolFallback } from './tool-fallback'
@@ -170,6 +175,8 @@ type ChatErrorPartData = {
 const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
   const t = useTranslations()
   const hasAvailableMode = useHasAvailableChatMode()
+  // The exam conversation has no regeneration; the student retypes instead.
+  const { assessment } = useChatUi()
 
   return (
     <div
@@ -189,7 +196,7 @@ const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
           {`: ${data.message ?? t('chat.response.genericError')}`}
         </p>
       </div>
-      {hasAvailableMode && (
+      {hasAvailableMode && !assessment && (
         <ActionBarPrimitive.Reload asChild>
           <button
             type="button"
@@ -215,6 +222,8 @@ const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
 const ChatStoppedPart: FC = () => {
   const t = useTranslations()
   const hasAvailableMode = useHasAvailableChatMode()
+  // The exam conversation has no regeneration; the student retypes instead.
+  const { assessment } = useChatUi()
 
   return (
     <div
@@ -225,7 +234,7 @@ const ChatStoppedPart: FC = () => {
         <CircleStopIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
         <p>{t('chat.message.stoppedNotice')}</p>
       </div>
-      {hasAvailableMode && (
+      {hasAvailableMode && !assessment && (
         <ActionBarPrimitive.Reload asChild>
           <button
             type="button"
@@ -241,14 +250,29 @@ const ChatStoppedPart: FC = () => {
   )
 }
 
+const groupByType = groupPartByType({
+  reasoning: ['group-reasoning'],
+  'tool-call': ['group-tool'],
+})
+
+// An interactive explanation or a feedback card is the answer itself, so it
+// stays visible instead of collapsing into the tool-call group. A rejected
+// explanation or feedback draft is only a trace of an attempt and joins the
+// group.
+const groupAssistantParts: typeof groupByType = (part, context) =>
+  part.type === 'tool-call' &&
+  ((part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
+    !isRejectedExplanation(part.result, part.isError)) ||
+    (part.toolName === SHOW_FEEDBACK_TOOL_NAME &&
+      !isRejectedFeedback(part.result, part.isError)))
+    ? []
+    : groupByType(part, context)
+
 export const AssistantMessageParts: FC = () => {
   return (
     <MessagePrimitive.GroupedParts
       indicator="never"
-      groupBy={groupPartByType({
-        reasoning: ['group-reasoning'],
-        'tool-call': ['group-tool'],
-      })}
+      groupBy={groupAssistantParts}
     >
       {({ part, children }) => {
         switch (part.type) {
