@@ -114,6 +114,7 @@ import {
   loadResponseExampleRuntimeSkill,
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
+import { readServedModelId } from '@/src/lib/server/servedModel'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -1393,7 +1394,11 @@ export async function POST(
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
   if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string, partialText?: string) => {
+  const failAssistantClaim = async (
+    phase: string,
+    partialText?: string,
+    servedModelId?: string | null
+  ) => {
     const markFailed = (text?: string) =>
       failChatTurn({
         assistantMessageId,
@@ -1402,6 +1407,7 @@ export async function POST(
         // The export marks a broken exam answer as incomplete and keeps the
         // text the student already saw.
         ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
+        ...(servedModelId ? { servedModelId } : {}),
       })
     try {
       await markFailed(partialText)
@@ -2425,6 +2431,9 @@ export async function POST(
     let sawAbort = false
     let sawFinish = false
     let finalEmitted = false
+    // The gateway may answer with another model than requested (a fallback,
+    // or the tier an Auto router picked); keep what it reported last.
+    let servedModelId: string | null = null
 
     const finalizeAssistantLifecycle = async ({
       content,
@@ -2462,6 +2471,7 @@ export async function POST(
           content: content as Prisma.InputJsonValue,
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
+          servedModelId,
           reasoningEffort: appliedReasoningEffort,
           reasoningContent,
           rawCreditsUsed,
@@ -2477,7 +2487,11 @@ export async function POST(
         )
         // The student already saw the streamed text; keep it on the failed
         // exam record.
-        await failAssistantClaim(`finalize.${phase}`, partialContent)
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
@@ -2796,6 +2810,7 @@ export async function POST(
             hadAbort: sawAbort,
           })
 
+          servedModelId = readServedModelId(result) ?? servedModelId
           const completedContent = mapAssistantStepContent(result.steps)
           const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
           await finalizeAssistantLifecycle({
@@ -2856,6 +2871,10 @@ export async function POST(
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
             normalizeCredits(rawCreditsUsed, 'abort')
 
+          if (Array.isArray(steps?.steps)) {
+            servedModelId =
+              readServedModelId(steps.steps.at(-1)) ?? servedModelId
+          }
           const abortedAssistantContent = buildAbortedAssistantContent(
             Array.isArray(steps?.steps) ? steps.steps : undefined,
             currentStepContent
@@ -2897,6 +2916,7 @@ export async function POST(
 
         onStepEnd: async (step) => {
           currentStepContent = []
+          servedModelId = readServedModelId(step) ?? servedModelId
           const diagnostics = collectStepToolDiagnostics(step)
           const { toolCallsCount, toolCallNames } =
             summarizeToolDiagnostics(diagnostics)
@@ -2956,7 +2976,11 @@ export async function POST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
-          await failAssistantClaim('stream.error', partialContent)
+          await failAssistantClaim(
+            'stream.error',
+            partialContent,
+            servedModelId
+          )
         },
       })
     }
@@ -3034,7 +3058,11 @@ export async function POST(
           retryable: classification.retryable,
           suggestedAction: classification.suggestedAction,
         })
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
         finishLangfuseTrace('error', {
           errorClassification: classification.classification,
         })
