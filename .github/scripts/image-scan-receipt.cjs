@@ -6,22 +6,24 @@
 // names. This module also owns the policy decision, so the job exit code and
 // the recorded policy cannot drift apart.
 //
-// Exit codes: 0 policy satisfied, 1 policy violation, 2 configuration or
-// report error. An unreadable report fails closed instead of passing.
+// Exit codes: 0 report evaluated (fixable findings are warnings, not
+// failures), 2 configuration or report error. An unreadable report fails
+// closed instead of passing.
 
 const fs = require('node:fs')
 const path = require('node:path')
 
 const RECEIPT_SCHEMA_VERSION = 'klicker.image-scan-receipt/v1'
 
-// Fail on fixable HIGH and CRITICAL vulnerabilities. Unfixed findings stay in
-// the JSON report but never change the exit code, because no image rebuild can
-// remove them today; the report is their audit source.
+// Report fixable HIGH and CRITICAL vulnerabilities as warnings. Unfixed
+// findings stay in the JSON report only, because no image rebuild can remove
+// them today; the report is their audit source.
 const FAIL_SEVERITIES = ['HIGH', 'CRITICAL']
 
 // A reviewed exception accepts one advisory in one package until its expiry
-// date. Accepted findings stay in the report but stop gating; after the expiry
-// the finding gates again, which forces a fresh decision.
+// date. Accepted findings stay in the report but are no longer warned about;
+// after the expiry the finding is warned about again, which forces a fresh
+// decision.
 const DEFAULT_EXCEPTIONS_PATH = path.join(
   __dirname,
   '..',
@@ -290,12 +292,43 @@ function writeReceiptForRun(args) {
   )
 }
 
+// Lists each fixable HIGH/CRITICAL finding, so a report names the package to
+// update without downloading the scan artifact.
+function describeFixableFindings(results, exceptions = []) {
+  const lines = []
+  for (const result of results) {
+    const vulnerabilities = Array.isArray(result?.Vulnerabilities)
+      ? result.Vulnerabilities
+      : []
+    for (const vulnerability of vulnerabilities) {
+      const severity = String(vulnerability?.Severity ?? '').toUpperCase()
+      if (
+        !FAIL_SEVERITIES.includes(severity) ||
+        !isFixable(vulnerability) ||
+        isAccepted(vulnerability, exceptions)
+      ) {
+        continue
+      }
+      lines.push(
+        `${severity} ${vulnerability?.VulnerabilityID ?? 'unknown'} in ` +
+          `${vulnerability?.PkgName ?? 'unknown'} ` +
+          `${vulnerability?.InstalledVersion ?? '?'} (fixed in ` +
+          `${vulnerability?.FixedVersion || '?'}) at ` +
+          `${vulnerability?.PkgPath || result?.Target || 'unknown'}`
+      )
+    }
+  }
+  return lines
+}
+
+// Findings are reported, never gating: a newly published advisory must not
+// stop a deployment. Each fixable finding becomes a workflow warning and the
+// report stays in the uploaded scan artifact.
 function checkPolicy(args) {
   const reportPath = requiredText('--report', args.report)
-  const summary = evaluatePolicy(
-    readTrivyResults(reportPath),
-    activeExceptions(readExceptions(args.exceptions))
-  )
+  const results = readTrivyResults(reportPath)
+  const exceptions = activeExceptions(readExceptions(args.exceptions))
+  const summary = evaluatePolicy(results, exceptions)
   console.log(
     `image-scan-receipt: ${reportPath} holds ${summary.reported} HIGH/CRITICAL ` +
       `findings: ${summary.fixable} fixable, ${summary.accepted} accepted by ` +
@@ -304,13 +337,16 @@ function checkPolicy(args) {
   if (!summary.violation) {
     return 0
   }
-  console.error(
-    `::error::${summary.fixable} fixable HIGH/CRITICAL vulnerabilities ` +
+  for (const line of describeFixableFindings(results, exceptions)) {
+    console.log(`::warning::${line}`)
+  }
+  console.log(
+    `::warning::${summary.fixable} fixable HIGH/CRITICAL vulnerabilities ` +
       `(HIGH ${summary.fixableBySeverity.HIGH}, ` +
-      `CRITICAL ${summary.fixableBySeverity.CRITICAL}); ` +
-      'the unfixed findings in the same report do not affect this result'
+      `CRITICAL ${summary.fixableBySeverity.CRITICAL}); reported only, the ` +
+      'deployment is not blocked'
   )
-  return 1
+  return 0
 }
 
 function main(argv) {
