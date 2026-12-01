@@ -266,6 +266,12 @@ chat:
     primaryId: auto
     fallbackId: gpt-6-luna
 
+  # GPT-6.1 Sol is the tested exam model. Only the exam chat serves it, so its
+  # Azure deployment and quota stay free for exam chatbots; a regular chatbot
+  # that still names it falls back to GPT-6 Luna.
+  assessmentOnlyModelIds:
+    - gpt-6.1-sol
+
   modelRegistry:
     # Auto is the global automatic-model primary, so chatbots using automatic
     # model selection route through auto-router-v5, as on staging. Explicit
