@@ -32,6 +32,7 @@ if (!liveQuizId || !__ENV.INSTANCE_ID) {
 }
 if (
   !Number.isInteger(instanceId) ||
+  instanceId <= 0 ||
   !Number.isFinite(peak) ||
   !Number.isFinite(hold) ||
   peak <= 0 ||
@@ -45,9 +46,16 @@ const originMatch = baseUrl.match(/^https?:\/\/([^/?#]+)\/?$/i)
 if (!originMatch) {
   throw new Error('RESPONSE_API_URL must be an explicit http(s) origin')
 }
-const host = originMatch[1].toLowerCase().replace(/:\d+$/, '')
-const isStagingOrDev =
-  host.includes('.stg.') || host === 'localhost' || host.endsWith('.localhost')
+const authority = originMatch[1]
+if (authority.includes('@') || authority.includes('%')) {
+  throw new Error('RESPONSE_API_URL must not contain credentials or escapes')
+}
+const host = authority.toLowerCase().replace(/:\d+$/, '')
+const isLocal = host === 'localhost' || host.endsWith('.localhost')
+if (!isLocal && !baseUrl.toLowerCase().startsWith('https://')) {
+  throw new Error('RESPONSE_API_URL must use https for non-local targets')
+}
+const isStagingOrDev = isLocal || host.endsWith('.stg.df-app.ch')
 if (!isStagingOrDev && __ENV.KLICKER_ALLOW_PRODUCTION !== 'true') {
   throw new Error('Non-staging target requires KLICKER_ALLOW_PRODUCTION=true')
 }
@@ -72,6 +80,8 @@ export const options = {
     },
   },
   thresholds: {
+    checks: ['rate>0.99'],
+    dropped_iterations: ['count==0'],
     http_req_failed: ['rate<0.01'],
     'http_req_duration{expected_response:true}': ['p(95)<300', 'p(99)<1000'],
   },
@@ -88,6 +98,7 @@ export default function () {
   const params = {
     headers: { 'Content-Type': 'application/json' },
     tags: { name: 'AddResponse' },
+    redirects: 0,
   }
   if (participantToken) {
     params.headers.Cookie = `participant_token=${participantToken}`
@@ -103,7 +114,7 @@ export default function () {
     params
   )
 
-  ackLatency.add(res.timings.duration)
+  if (res.status !== 0) ackLatency.add(res.timings.duration)
   statusCount.add(1, { status: String(res.status) })
   check(res, { 'status 200': (r) => r.status === 200 })
 }
