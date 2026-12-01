@@ -22,21 +22,36 @@ import { Counter, Trend } from 'k6/metrics'
 const baseUrl =
   __ENV.RESPONSE_API_URL || 'https://response-api.klicker.stg.df-app.ch'
 const liveQuizId = __ENV.LIVE_QUIZ_ID
-const instanceId = __ENV.INSTANCE_ID
+const instanceId = Number(__ENV.INSTANCE_ID)
 const participantToken = __ENV.KLICKER_PARTICIPANT_TOKEN
 const peak = Number(__ENV.PEAK_RPS || 300)
 const hold = Number(__ENV.HOLD_RPS || 150)
 
-if (!liveQuizId || !instanceId) {
+if (!liveQuizId || !__ENV.INSTANCE_ID) {
   throw new Error('LIVE_QUIZ_ID and INSTANCE_ID must be set')
 }
 if (
-  !baseUrl.includes('.stg.') &&
-  !baseUrl.includes('localhost') &&
-  __ENV.KLICKER_ALLOW_PRODUCTION !== 'true'
+  !Number.isInteger(instanceId) ||
+  !Number.isFinite(peak) ||
+  !Number.isFinite(hold) ||
+  peak <= 0 ||
+  hold <= 0
 ) {
+  throw new Error('INSTANCE_ID, PEAK_RPS and HOLD_RPS must be positive numbers')
+}
+
+// Evaluate the production guard on the parsed host, not the raw URL string.
+const originMatch = baseUrl.match(/^https?:\/\/([^/?#]+)\/?$/i)
+if (!originMatch) {
+  throw new Error('RESPONSE_API_URL must be an explicit http(s) origin')
+}
+const host = originMatch[1].toLowerCase().replace(/:\d+$/, '')
+const isStagingOrDev =
+  host.includes('.stg.') || host === 'localhost' || host.endsWith('.localhost')
+if (!isStagingOrDev && __ENV.KLICKER_ALLOW_PRODUCTION !== 'true') {
   throw new Error('Non-staging target requires KLICKER_ALLOW_PRODUCTION=true')
 }
+const origin = baseUrl.replace(/\/$/, '')
 
 export const options = {
   scenarios: {
@@ -79,10 +94,10 @@ export default function () {
   }
 
   const res = http.post(
-    `${baseUrl}/AddResponse`,
+    `${origin}/AddResponse`,
     JSON.stringify({
       liveQuizId,
-      instanceId: Number(instanceId),
+      instanceId,
       response: { choices },
     }),
     params
