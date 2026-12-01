@@ -342,6 +342,16 @@ resolve through the current `CHAT_PRIMARY_MODEL_ID`-aware runtime semantics,
 while a retired-only list falls back to Luna. Participant-choice empty lists
 display all active models and are made explicit only by a strict save.
 
+Exam-only models: `chat.assessmentOnlyModelIds` (env
+`CHAT_ASSESSMENT_ONLY_MODEL_IDS`) lists registry ids that only the exam chat
+(`CHAT_ASSESSMENT_MODE=true`) serves, so a tested exam model keeps its Azure
+deployment and quota to itself. The regular chat drops them from its registry
+at load time, and a regular chatbot that names only such a model falls back to
+Luna like a retired id. `auto` and the base fallback can never be reserved. The
+backend registry keeps every id, so lecturers can still configure exam
+chatbots; migration `20261201080000_chat_move_non_exam_bots_off_gpt61_sol`
+moved non-exam chatbots from GPT-6.1 Sol to GPT-6.2 Sol.
+
 Registry costs use Azure Global Standard short-context USD prices per one
 million input and output tokens, verified on 2026-08-24. The schema does not
 model cached-input, cache-write, or long-context rates. Auto uses the accepted
@@ -500,7 +510,10 @@ the target. It is read-only for account owners, and it does not expose
 internal funding or provider details.
 
 On staging and production, the deployed Klicker Auto option is the LiteLLM
-`auto-router-v2` endpoint.
+`auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
+and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
+separate `auto-v5` id into it. The tier map described below is the earlier
+v2 record; confirm v5's map against the external LiteLLM config.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -533,7 +546,7 @@ primary, so chatbots using automatic model selection use Auto by default.
 Chatbots with an explicit model selection can continue using that selection.
 Keep the `v3-ai` staging values aligned with this block when resolving merges:
 `CHAT_PRIMARY_MODEL_ID=auto`, the `auto` registry entry targets
-`klickeruzh/azure/auto-router-v2`, and that entry sets `usesResponsesApi: true`.
+`klickeruzh/azure/auto-router-v5`, and that entry sets `usesResponsesApi: true`.
 This repository controls those consumer values but does not prove that the
 external LiteLLM key or team is authorized for the deployment.
 Model registry capabilities separate the student-facing reasoning-effort
