@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { OwnerPreviewAssistant } from '@/src/components/owner-preview-assistant'
 import {
   getDefaultReasoningEffort,
@@ -15,7 +16,7 @@ import {
 } from '@/src/lib/server/chatModelRegistry'
 import { resolveEffectiveChatModeOptions } from '@/src/lib/server/effectiveChatModes'
 import { getOwnerPreviewAccess } from '@/src/lib/server/ownerPreviewAuth'
-import { resolveOwnerPreviewModeConfiguration } from '@/src/lib/server/previewAuthoringConfig'
+import { resolveOwnerPreviewModeConfigurations } from '@/src/lib/server/previewAuthoringConfig'
 
 type OwnerPreviewPageProps = {
   params: Promise<{ chatbotId: string }>
@@ -24,6 +25,8 @@ type OwnerPreviewPageProps = {
 export default async function OwnerPreviewPage({
   params,
 }: OwnerPreviewPageProps) {
+  if (isAssessmentMode()) notFound()
+
   const { chatbotId } = await params
   if (!z.string().guid().safeParse(chatbotId).success) notFound()
 
@@ -66,13 +69,15 @@ export default async function OwnerPreviewPage({
   })
   if (!chatbot || chatbot.status === ChatbotStatus.PAUSED) notFound()
 
+  const previewModeConfigurations =
+    resolveOwnerPreviewModeConfigurations(chatbot)
   const initialModeOptions = resolveEffectiveChatModeOptions(
     chatbot.systemPrompts,
     chatbot.mcpConfigurations,
-    chatbot.standardModeConfig,
+    previewModeConfigurations.standardModeConfig,
     {
       allowUnapprovedModes: true,
-      customModeConfig: resolveOwnerPreviewModeConfiguration(chatbot),
+      customModeConfig: previewModeConfigurations.customModeConfig,
     }
   )
   const availableModels = getModelsForChatbot(chatbot)

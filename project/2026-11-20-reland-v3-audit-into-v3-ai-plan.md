@@ -788,127 +788,118 @@ through its top PR, and the real conflict count of a sequential replay.
 
 ## Progress
 
-Last updated 2026-11-21. This section is the handover. Whoever continues
+Last updated 2026-12-01. This section is the handover. Whoever continues
 needs this section, the approval cards above and the linked pull requests.
 
 ### Where it stands
 
-The stack is published, ready for review and green on every required check.
-Nothing has landed: `v3-audit-merge` still equals `v3-ai` at `9de3af8bee`.
+The stack has landed on `v3-audit-merge`, and the draft final pull request
+into `v3-ai` exists. The final merge has not happened and stays withheld.
+Staging does not contain the re-landed stack yet.
 
-| Layer | Pull request | Branch | Content |
-| --- | --- | --- | --- |
-| 1 | [#6925](https://github.com/uzh-bf/klicker-uzh/pull/6925) | `rs/reland-audit-foundation` | #5311, #5356, integration, executor pin |
-| 2 | [#6926](https://github.com/uzh-bf/klicker-uzh/pull/6926) | `rs/reland-audit-producers` | #5367, #5369, integration, #5378 to #5937 (9 picks), integration, executor pin |
-| 3 | [#6927](https://github.com/uzh-bf/klicker-uzh/pull/6927) | `rs/reland-audit-submissions` | #5930, #5965, #5994, integration |
-| 4 | [#6928](https://github.com/uzh-bf/klicker-uzh/pull/6928) | `rs/reland-logging` | #5316, #5319, #5320, #6204, integration, executor pin |
-| 5 | [#6929](https://github.com/uzh-bf/klicker-uzh/pull/6929) | `rs/reland-audit-sealing` | #6066 to #6660 without #6204 (14 picks), #6744, integration, executor pin, this plan |
+- **Landed.** The five layers (#6925 to #6929) merged on 2026-11-21 as one
+  merge commit, `d8141d1b93`, which keeps every replayed commit and its
+  author. The user chose "land as is" that day. The second independent
+  review stands in for the AI stack review that failed on a provider budget
+  error, and #6204 keeps its position directly after #5320.
+- **Final pull request.**
+  [#6934](https://github.com/uzh-bf/klicker-uzh/pull/6934), a draft from
+  `v3-audit-merge` into `v3-ai`. Reviews of it produced the fixes in the
+  next table. No `/final-review` result exists for it: that workflow
+  runs only on a ready pull request.
+- **Fixes merged into `v3-audit-merge` since landing.**
 
-- **Commits.** 35 picks keep their original author and date (24 by the first
-  author, 11 by the second). 11 integration, pin and plan commits are by the
-  integrator, plus the plan updates on top of layer 5.
-- **Required checks.** `check`, `check-gitleaks`, `test-graphql-status`,
-  `test-playwright-status`, `test-unit-status`, `test-olat-api-status`,
-  `test-intl-production-status` and `build-images-status` pass on the head of
-  each of the five pull requests. A push to layer 5 (such as a plan update)
-  restarts them there; read them again before landing.
-- **Independent final review** (slice 7): no blocker and no should-fix
-  finding. Its one low finding is recorded under "Picks shorter than their
-  source" below. It did not check dependency resolution or chart render
-  counts at the intermediate tips; the per-layer required checks cover those.
-- **AI stack review** (slice 8): `/final-review-stack` was posted on #6929.
-  The workflow authorized the stack and then failed in "Verify Mistral tool
-  access" with `provider_payment_required`. This is a provider budget
-  failure, not a verdict. No AI review result exists yet.
-- **Non-required checks that are red.** All findings are in replayed code
-  that staging runs unchanged.
-  - Dependency Review, layer 1: the known `@azure/msal-node` advisory.
-  - CodeQL, layer 1: a file-system race in
-    `packages/audit/test/cli-export.test.ts`.
-  - SonarCloud, layers 1, 2, 4 and 5: see roadmap step 3b.
-- **Chain pull request** (slice 0):
-  [#6931](https://github.com/uzh-bf/klicker-uzh/pull/6931), a draft into
-  `v3` from `rs/retire-v3-audit-sync-pair` in the worktree
-  `trees/retire-v3-audit-sync-pair`.
-- **Runtime.** The devrouter runtime of `trees/reland-audit-foundation` is
-  stopped and cannot be restarted: `devrouter ensure` refuses it with
-  "Managed Compose configuration changed for service 'app'", also with
-  `--repair`. It never completed a clean start and only ran commands while
-  its containers were up. Documentation-only commits pass the pre-commit
-  hook without it. Any code commit needs a working runtime first, which
-  means a freshly initialized one (`devrouter ensure <path> --initialize-new`
-  on a new worktree) or the user's approval to delete and recreate this one.
+  | Pull request | What it fixed | Origin |
+  | --- | --- | --- |
+  | #7030, #7034 | `@azure/identity` 4.14.1 with the patched MSAL Node, then removal of the image-scan exception | Dependency Review (step 3b) |
+  | #7035 | Activation and evidence gaps in quiz edits, course copies and invitation imports | Review of #6934 |
+  | #7036 | Request completion logging on the four remaining chatbot routes | Review of #6934 |
+  | #7039 | Eligibility evidence when an Edu-ID sign-in accepts an invitation, and one shared lock for the four producers that create a participation | Review of #6934 |
+  | #7073 | Numerical evidence recorded with the same conversion that grades the answer | Review of #6934 |
 
-### Open decision
+- **Catch-up merges from `v3-ai`.** Three have landed: one on 2026-11-24,
+  then #7024 and #7100. The fourth is open as
+  [#7105](https://github.com/uzh-bf/klicker-uzh/pull/7105), a draft that
+  brings in the server-only exam mode of the chat app. #6934 conflicts with
+  `v3-ai` until #7105 merges.
+  - The first CI run of #7105 failed `check`, `test-unit-status` and
+    `test-playwright-status`. All three came from one call in
+    `apps/chat/src/proxy.ts` that the merge left with its old arguments.
+  - The fix was pushed on 2026-12-01, together with four more `v3-ai`
+    commits (#7108, #7112, #7114 and #7115) and this plan update. They add
+    two chat migrations. The eight required checks passed on the fixed head
+    `dbad5652e2`. One review finding (a request logger not passed on in exam
+    mode) and #7115 were pushed after that, so read the latest run before
+    merging.
+  - Next's build reports only the first type error, and the sync worktree
+    has no installed packages. Only the chat app's calls were checked by
+    hand. Another type error in any app the merges touched is therefore
+    possible until the new run is green.
+- **Open drafts into `v3-audit-merge`.** No required check fails on any of
+  them, and GitHub reports no conflicts. Their checks ran before #7100.
 
-Card 2 allows landing "once the reviews are settled and every layer is
-green". Two parts of that condition are not met as worded, so landing waits
-for the user. The question was put to the user on 2026-11-21 and is
-unanswered.
+  | Pull request | Content | Roadmap item |
+  | --- | --- | --- |
+  | #7009 | Removes the 17 event types without a producer, pilot mode and the credential value guard | 3d, 3e |
+  | #7010 | Starts Hatchet task log writes without a queue; shutdown waits for every pending write | 3d, 3f |
+  | #7011 | Keys submission evidence on `submissionId` alone and serializes outcome decisions per submission | 3d, review of #6934 |
+  | #7020 | Shares request completion logging between the backend and the OLAT API; drops the unused trace and span fields | 3d |
 
-1. The AI stack review could not run (provider payment required).
-2. Dependency Review, CodeQL and SonarCloud are red. None is a required
-   check.
+  #7009 has a red `ocr-review` check, which is not required. Its findings
+  have not been read yet.
+- **Non-required checks on #6934.** SonarCloud and CodeQL are red on the
+  findings that step 3b lists with their dispositions. Six bot threads are
+  open for them. One reviewer thread on `assessmentAudit.ts` is still open;
+  #7073 answers it.
+- **Chain pull request.**
+  [#6931](https://github.com/uzh-bf/klicker-uzh/pull/6931) is a draft into
+  `v3` and is behind `v3`. The stale sync pull request #6676 is still open;
+  closing it follows the #6931 merge (Card 4).
+- **Not started.** The readiness report (step 5) and the roadmap items 3a,
+  3c, 3h and most of 3g.
 
-The user also has to accept or reject one departure from this plan: #6204 is
-replayed directly after #5320 (see "Layer boundaries"). `v3-audit-merge`
-cannot be force-pushed, so the commit order is permanent once landed.
+### Decisions waiting for the user
 
-A second independent review on 2026-11-21 (see "External review") agrees
-with the #6204 order, accepts the red non-required checks with the
-dispositions recorded in roadmap step 3b, and recommends keeping five layers.
-It also points out that "Recovery" treats a failed final-review workflow as a
-blocker. Whether that review stands in for the failed `/final-review-stack`
-run is the user's decision.
+Each is a separately gated action. None is covered by an earlier approval.
 
-Options offered:
-
-- **Land as is** (recommended). The stack stays a faithful replay, and the
-  findings go into the follow-up pull requests of roadmap step 3.
-- **Wait for the AI review.** After the provider budget is restored, post
-  `/final-review-stack` on #6929 again and settle its findings first.
-- **Restack first.** Move #6204 back to its historical position, which pulls
-  #6066 and #6084 into the logging layer, or merge layers 2 and 3 into one
-  pull request. Each costs a rebuild, new executor pins and a full CI cycle.
+1. **Merge #7105** with a merge commit once its eight required checks pass.
+   This unblocks #6934.
+2. **Merge the four open drafts** (#7009, #7010, #7011, #7020) with squash
+   merges, or name the ones to hold back. #7009 and #7011 both change the
+   audit package, so the second of them may conflict. Resolve that by
+   merging `v3-audit-merge` into the draft branch; a rebase needs a force
+   push, which is gated.
+3. **Staging.** Decide when the integration branch merges into
+   `v3-adaptive-learning`. Doing it after decisions 1 and 2 puts the
+   simplified code on staging in one step.
+4. **Chain pull request #6931.** It should merge into `v3` before the final
+   merge. Marking it ready and merging it are the user's calls.
+5. **Final merge of #6934** into `v3-ai` with a merge commit, and the
+   release that follows it ("Later", items 0 and 1).
+6. **Scanner alerts.** Accepting the step 3b findings in SonarCloud and
+   CodeQL is a user action in those tools.
+7. **#5098.** It still targets `v3-audit` and conflicts. The readiness
+   report will list the options.
 
 ### Remaining roadmap
 
-Steps run in this order. "Authority" names what is already approved.
+Steps 1 and 2 are done. The others are open and run in the order under
+"Next actions" at the end of this section. "Authority" names what is already
+approved.
 
-1. **Land the stack on `v3-audit-merge`.** Authority: Card 2, after the user
-   answers the open decision.
-   - Before: fetch, then read the five head SHAs and the base. All five pull
-     requests are open and ready, the eight required checks pass on the exact
-     heads, and the base still is `v3-audit-merge`.
-   - Call: one asynchronous merge of the top pull request with the reviewed
-     head pinned, then read its status until it finishes.
-
-     ```bash
-     gh api -X PUT repos/uzh-bf/klicker-uzh/pulls/6929/merge-async \
-       -f merge_method=merge -f sha=<head SHA of #6929>
-     gh api repos/uzh-bf/klicker-uzh/pulls/6929/merge-async/<returned id>
-     ```
-
-   - Never merge a lower layer first, never squash, and never use "Update
-     branch".
-   - After: all five pull requests are merged. Every commit that an executor
-     caller pins (`…-execution.yml@<sha>` in `test-graphql.yml` and
-     `check.yml`) is an ancestor of `origin/v3-audit-merge`. The tree of
-     `origin/v3-audit-merge` equals the tree of the reviewed top head. Push
-     CI on the merge commit is green.
-   - Record that commit as the equivalence checkpoint and re-run equivalence
-     checks 1, 2 and 5 against it.
-2. **Open the draft final pull request** from `v3-audit-merge` into `v3-ai`.
-   Authority: Card 2. Merging it is withheld.
-   - Write the description with `$rs-mr-description-writer`.
-   - Evidence to collect: the eight required checks on the exact head and a
-     clean `sync-ancestry` result.
-   - The scanner findings of roadmap step 3b appear on this pull request too,
-     because the whole audit line is new code against `v3-ai`.
+1. **Done on 2026-11-21: the stack landed on `v3-audit-merge`.** One
+   asynchronous merge of the top pull request (#6929) with the reviewed head
+   pinned landed all five layers as `d8141d1b93`. Later stacks land the same
+   way: never merge a lower layer first, never squash, and never use "Update
+   branch".
+2. **Done: the draft final pull request #6934** from `v3-audit-merge` into
+   `v3-ai`. Merging it is withheld. Its evidence has to be collected again
+   on the final head: the eight required checks and a clean `sync-ancestry`
+   result.
 3. **Follow-up draft pull requests into `v3-audit-merge`.** Authority: Card 3
    for opening drafts. Merging them is withheld. Branch each from the landed
    `v3-audit-merge`; these are ordinary pull requests, not a stack.
-   - **3a. Restore the retrieval chip.** #5320 dropped behaviour that `v3-ai`
+   - **3a. Restore the retrieval chip.** Open, not started. #5320 dropped behaviour that `v3-ai`
      had added in #5887 from `apps/chat/src/components/tool-fallback.tsx`:
      the document count logic (`countDocQueryDocuments`,
      `parseDocQueryPayload`), the optional `toolName` and the
@@ -920,8 +911,9 @@ Steps run in this order. "Authority" names what is already approved.
      `tool-fallback` unit test and the retained citations spec. The chip
      state is visible UI, so the pull request needs browser screenshots.
      Staging has the same regression.
-   - **3b. Scanner findings.** Dispositions from the external review. No
-     code change is needed for these, apart from the drain defect in 3f.
+   - **3b. Scanner findings.** Dispositions from the external review. The
+     MSAL advisory is fixed; no code change is needed for the others, apart
+     from the drain defect in 3f.
      Marking an alert as accepted in SonarCloud or CodeQL is the user's
      action.
 
@@ -933,15 +925,17 @@ Steps run in this order. "Authority" names what is already approved.
      | `PATH` in child processes (S4036) | two CI helper scripts | Literal executables with argument arrays and no shell; no injection path. |
      | Duplicated lines above the gate | layer 1 | Quality gate only; not a functional defect. |
      | File-system race (CodeQL) | `packages/audit/test/cli-export.test.ts` | False positive: private temporary fixture; production export uses exclusive creation and an atomic hard link. |
-     | `@azure/msal-node` advisory (Dependency Review) | layer 1 | Real. Affects the authorization-code flow; audit uses workload identity. #6744 accepts it until 2027-01-31; upgrade to a patched major before then. |
+     | `@azure/msal-node` advisory (Dependency Review) | layer 1 | Fixed. #7030 bumps `@azure/identity` to 4.14.1, which brings the patched MSAL Node, and #7034 removes the scan exception that #6744 added. |
 
-   - **3c. Small cleanups.** Remove the duplicate
+   - **3c. Small cleanups.** Open, not started. Remove the duplicate
      `COPY … doc-query-client/dist` line that #5994 leaves in
      `apps/backend-docker/Dockerfile`. Decide whether to fix the five tests in
      `packages/hatchet/test/logging.test.ts` that fail against Hatchet SDK
      1.22.0; no CI workflow runs that suite.
    - **3e. Audit payload filter rejects valid answers** (should-fix,
-     inherited from the audit line). `forbiddenEvidenceValuePatterns` in
+     inherited from the audit line). In review as draft #7009. The user
+     ruled on 2026-11-21 to remove the value check and keep the field-name
+     check, which replaces the narrower fix described here. `forbiddenEvidenceValuePatterns` in
      `packages/audit/src/contract/payloads/common.ts` applies
      `/(?:^|\s)Bearer\s+[A-Za-z0-9._~+/-]+/i` to every string in a payload,
      including question content and free-text answers. "Bearer bonds pay the
@@ -953,7 +947,8 @@ Steps run in this order. "Authority" names what is already approved.
      regression cases for bearer-bond text next to the credential rejections.
      Changing this filter changes which events are accepted, not their
      canonical form; existing evidence keeps verifying.
-   - **3f. Lost task logs on shutdown** (should-fix). In
+   - **3f. Lost task logs on shutdown** (should-fix). In review as draft
+     #7010, which tracks every pending write in one set. In
      `packages/hatchet/src/logging.ts`, `withTaskLoggingContext` returns the
      raw SDK context when an input has no `loggingContext` (cron tasks, older
      queued work). Those lifecycle writes bypass the queue that
@@ -961,6 +956,11 @@ Steps run in this order. "Authority" names what is already approved.
      `process.exit(0)` after draining. Queue lifecycle writes whether or not
      correlation metadata exists, with the same bounded failure logging.
    - **3g. Audit concurrency** (should-fix, one pull request, two tests).
+     Partly done. #7039 serializes the four producers that create a course
+     participation with one shared lock, and #7011 serializes outcome
+     decisions per submission. The two cases below are still open. The
+     settings case was confirmed on 2026-12-01: the `before` snapshot is
+     still read without a row lock. The activation case was not re-verified.
      - `changeLiveQuizSettings` in `liveQuizzes.ts` loads the `before`
        snapshot before the update locks the row. Two concurrent reversals
        (`false → true` and `true → false`) can leave the setting disabled
@@ -975,7 +975,11 @@ Steps run in this order. "Authority" names what is already approved.
        activation and mutations of baseline dependencies, with consistent
        lock order.
      - Both need deterministic interleaving tests against PostgreSQL.
-   - **3h. Smaller items.**
+   - **3h. Smaller items.** Open. The chat proxy test now asserts the
+     forwarded request and correlation IDs; check whether that closes the
+     first item before changing it. The LTI item was confirmed on
+     2026-12-01: the handoff and idle database-client errors still pass the
+     whole error object.
      - `apps/chat/test/proxy-correlation.test.ts`, chat guest case: when
        override headers exist, the test never copies the
        `x-middleware-request-*` values, so it checks freshly generated IDs.
@@ -989,17 +993,44 @@ Steps run in this order. "Authority" names what is already approved.
      - Plan ledger: name the remaining staging-only differences (the FalkorDB
        HA hostname from staging #6842, the backend Dockerfile comment from
        #6346, a type-only import in a PWA course page, lockfile resolution).
-   - **Order.** 3e and 3g before relying on this code for audited
-     assessments; they also affect staging today. 3a, 3f and 3h next. 3d
-     last.
-   - **3d. Simplification package.** Start with the simplifier pass over the
+   - **3i. Findings from the third review of #6934.**
+     - Recheck audit coverage under the lock during activation (P1). Open.
+     - A retry in the PWA counts a regular vote twice (P1). Open.
+     - A failure recorded under an unresolved run is missed by the recovery
+       lookup (P2). #7011 removes the unresolved-run fallback.
+     - The first two were not re-verified on 2026-12-01; confirm each
+       against the current branch before fixing it.
+   - **Order.** 3e, 3g and the two open P1 items of 3i before relying on
+     this code for audited assessments; they also affect staging today. 3a,
+     3f and 3h next. The rest of 3d last.
+   - **3d. Simplification package.** Started: drafts #7009, #7010, #7011
+     and #7020 are the first four passes. The complexity review with the
+     user (what each mechanism is for, and what can go) is still open.
+     Start the rest with the simplifier pass over the
      areas the first scan missed, then deliver the candidates listed under
      "Simplification", each with its protecting test named.
-4. **Readiness report** (batch terminal, slice 12). It states the final pull
+4. **Keep `v3-audit-merge` current with `v3-ai`.** Recurring until the
+   final merge. Authority: opening the draft is approved; each merge needs
+   the user's approval.
+   - Branch `sync/v3-ai-into-v3-audit-merge-<sha7>` from
+     `origin/v3-audit-merge`, merge `origin/v3-ai`, open a draft pull
+     request into `v3-audit-merge` and merge it with a merge commit.
+   - Repin the `check.yml` executor only when `check-execution.yml` changed
+     between the merge base and the incoming `v3-ai` head.
+   - `v3-ai` code that arrives in a file the audit line changed still uses
+     the old call shapes. After resolving conflicts, check each incoming
+     call of a function whose parameters the audit line changed, and run
+     `node util/check-server-console.mjs`. That check is part of
+     `check:all` but not of the CI workflow.
+   - Typecheck the chat app before pushing when an installed checkout is
+     available; otherwise read the first CI run before reporting the pull
+     request as ready to merge.
+5. **Readiness report** (batch terminal, slice 12). Not written yet. It
+   states the final pull
    request and follow-up states, the gated actions under "Later" in order,
    the `deploy/` promotion to `v3`, the options for #5098 and the production
    consequences.
-5. **Chain pull request #6931.** It stays a draft until the user wants it.
+6. **Chain pull request #6931.** It stays a draft until the user wants it.
    It should merge into `v3` before the final merge into `v3-ai`. After the
    user merges it:
    - run the documented controller dry run and report the result;
@@ -1011,6 +1042,23 @@ Steps run in this order. "Authority" names what is already approved.
 Everything under "Later (not in this batch)" stays withheld: merging the
 follow-ups, catch-up merges, the staging merge, the final merge into `v3-ai`,
 releases and production enablement.
+
+**Next actions, in order.**
+
+1. Read the new CI run of #7105 and fix anything it reports on the sync
+   branch. Then merge it on the user's approval (decision 1) and confirm
+   that #6934 is mergeable.
+2. Read the `ocr-review` findings on #7009. Merge the four open drafts on
+   the user's approval (decision 2). Where an earlier merge makes a draft
+   conflict, merge `v3-audit-merge` into its branch.
+3. Confirm and fix the two open P1 items of 3i and the two open cases of
+   3g, each as a draft into `v3-audit-merge` with a deterministic test.
+4. Deliver 3a (with browser screenshots), 3c and 3h as drafts.
+5. Reply on the open reviewer thread of #6934 with #7073 and resolve it.
+6. Hold the complexity review with the user and deliver the rest of 3d.
+7. Write the readiness report (step 5).
+8. On the user's approvals: the staging merge, the chain pull request
+   #6931 with the #6676 closure, and the final merge of #6934.
 
 ### Rules that are easy to break
 
@@ -1072,7 +1120,8 @@ three layers, and the stack was rebuilt once.
   with #6204. #6204 is replayed directly after #5320, two positions earlier
   than on the audit line. It changes one file that no commit in between
   touches, so every pick's diff and the tip tree stay the same. This is the
-  one departure from the historical order, and it awaits the user's ruling.
+  one departure from the historical order. The user accepted it on
+  2026-11-21 by landing the stack as is.
 
 ### External review (2026-11-21)
 
@@ -1167,7 +1216,11 @@ wording edits: `project/2026-09-18-staging-image-consolidation-plan.md` and
 
 - **Worktrees.** `trees/reland-audit-foundation` holds all five layer
   branches and the `gh stack` metadata. `trees/retire-v3-audit-sync-pair`
-  holds the chain pull request.
+  holds the chain pull request. `trees/sync-audit-merge` holds the open
+  catch-up merge (#7105). The open drafts live in
+  `trees/audit-drop-value-guard` (#7009), `trees/audit-submission-id`
+  (#7011) and `trees/shared-request-logging` (#7020). The sync worktree has
+  no installed packages and no container.
 - **Working files.** `project/_local/reland-v3-audit/` in the stack worktree
   (gitignored) holds the scratch replay scripts and hand-built states. Its
   `session2/` folder holds the helpers used for the rebuild
@@ -1183,10 +1236,8 @@ wording edits: `project/2026-09-18-staging-image-consolidation-plan.md` and
   on 2026-11-20. Batch terminal: the stack landed on `v3-audit-merge`, the
   draft final pull request, the follow-up drafts, the readiness report and
   the chain pull request as a draft.
-- **Next action.** Obtain the user's answer to the open decision, including
-  whether the external review stands in for the failed AI stack review, then
-  roadmap step 1.
-- **Assumption most likely to be wrong.** That the stack lands as five merge
-  commits through one asynchronous merge of the top pull request. The repository
-  allows merge commits and the `v3-audit-merge` rules do not restrict the
-  merge method, but the call has not been made on this branch yet.
+- **Next action.** Item 1 of "Next actions" under "Remaining roadmap".
+- **Assumption most likely to be wrong.** That the catch-up merges stay
+  small. Every `v3-ai` change to the chat routes, the proxy or the deploy
+  chart conflicts with the audit line, so each week the final merge waits
+  adds another merge with hand-resolved conflicts that only CI verifies.

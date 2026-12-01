@@ -1,4 +1,5 @@
 import type { AppLogger } from '@klicker-uzh/logging/node'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { type NextRequest, NextResponse } from 'next/server'
 import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
@@ -32,6 +33,10 @@ function capabilityResponse(
 }
 
 async function handleGET(req: NextRequest, log: AppLogger) {
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const manageUser = await getAuthenticatedManageUser()
   if (!manageUser) return capabilityResponse('unavailable', 401)
 
