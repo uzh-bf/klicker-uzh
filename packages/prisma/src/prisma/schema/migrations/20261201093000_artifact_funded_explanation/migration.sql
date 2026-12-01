@@ -1,7 +1,7 @@
 -- CreateTable
 CREATE TABLE "ArtifactFundedCall" (
     "requestId" UUID NOT NULL,
-    "instanceId" INTEGER NOT NULL,
+    "instanceId" INTEGER,
     "participantId" UUID NOT NULL,
     "courseId" UUID NOT NULL,
     "revisionId" UUID NOT NULL,
@@ -17,4 +17,4 @@ CREATE TABLE "ArtifactFundedCall" (
 CREATE INDEX "ArtifactFundedCall_courseId_idx" ON "ArtifactFundedCall"("courseId");
 
 -- AddForeignKey
-ALTER TABLE "ArtifactFundedCall" ADD CONSTRAINT "ArtifactFundedCall_instanceId_fkey" FOREIGN KEY ("instanceId") REFERENCES "ElementInstance"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "ArtifactFundedCall" ADD CONSTRAINT "ArtifactFundedCall_instanceId_fkey" FOREIGN KEY ("instanceId") REFERENCES "ElementInstance"("id") ON DELETE SET NULL ON UPDATE CASCADE;

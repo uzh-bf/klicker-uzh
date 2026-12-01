@@ -2510,21 +2510,26 @@ describe('lecturer-funded hedge action', () => {
     await expect(explainHedgeScenario(args, ctx)).rejects.toThrow()
     expect(provider).not.toHaveBeenCalled()
   })
-  it('retains a metered truncated generation without displaying its partial text', async () => {
+  it.each([
+    'Incomplete',
+    '',
+    null,
+  ])('settles a metered truncation even without displayable text', async (content) => {
     const { ctx, ledger, provider } = fixture()
     provider.mockResolvedValueOnce(
       Response.json({
         id: 'metered',
         model: 'gpt-6-luna',
-        choices: [
-          { finish_reason: 'length', message: { content: 'Incomplete' } },
-        ],
+        choices: [{ finish_reason: 'length', message: { content } }],
       })
     )
     await expect(explainHedgeScenario(args, ctx)).rejects.toThrow()
     expect(ledger.update).toHaveBeenCalledWith({
       where: { requestId: args.requestId },
       data: { generation: 'metered' },
+    })
+    expect(ledger.count).toHaveBeenCalledWith({
+      where: { courseId: 'course', generation: null },
     })
     expect(provider).toHaveBeenCalledTimes(1)
   })

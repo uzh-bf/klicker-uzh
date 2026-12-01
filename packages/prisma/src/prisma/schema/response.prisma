@@ -335,7 +335,7 @@ model ArtifactHistoryState {
 // explanation holds the reservation until its provider receipt is reconciled.
 model ArtifactFundedCall {
   requestId String @id @db.Uuid
-  instanceId Int
+  instanceId Int?
   participantId String @db.Uuid
   courseId String @db.Uuid
   revisionId String @db.Uuid
@@ -343,6 +343,6 @@ model ArtifactFundedCall {
   generation String?
   explanation String?
   createdAt DateTime @default(now())
-  instance ElementInstance @relation(fields:[instanceId],references:[id],onDelete:Restrict)
+  instance ElementInstance? @relation(fields:[instanceId],references:[id],onDelete:SetNull)
   @@index([courseId])
 }

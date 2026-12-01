@@ -218,17 +218,17 @@ export async function explainHedgeScenario(
   })
   if (!response.ok) throw Error('The provider did not confirm the explanation.')
   const reply = await response.json()
-  const text = reply.choices?.[0]?.message?.content
+  if (typeof reply?.id !== 'string' || !reply.id.trim())
+    throw Error('The provider response needs reconciliation.')
+  const choice = reply.choices?.[0]
+  const text = choice?.message?.content
   if (
     !['gpt-6-luna', 'openai/gpt-6-luna'].includes(reply.model) ||
-    typeof reply.id !== 'string' ||
-    !reply.id ||
+    choice?.finish_reason !== 'stop' ||
     typeof text !== 'string' ||
     !text.trim() ||
     text.length > 6000
-  )
-    throw Error('The provider response needs reconciliation.')
-  if (reply.choices?.[0]?.finish_reason !== 'stop') {
+  ) {
     await ctx.prisma.artifactFundedCall.update({
       where: { requestId },
       data: { generation: reply.id },
