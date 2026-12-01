@@ -339,6 +339,7 @@ jobs:
             .github/scripts/sonar-coverage-transport.test.cjs \
             .github/scripts/image-scan-receipt.test.cjs \
             .github/scripts/image-input-fingerprint.test.cjs \
+            .github/scripts/stg-image-reuse-ancestry.test.cjs \
             .github/scripts/release-image-manifest.test.cjs \
             .github/scripts/deploy-parity.test.cjs \
             .github/actions/priority-ci-route/route.test.cjs \
@@ -526,6 +527,9 @@ jobs:
       - name: Check KB ingestion staging render
         run: pnpm run check:kb-ingestion-stg
 
+      - name: Check assessment audit rollout render
+        run: pnpm run check:assessment-audit-rollout
+
       - name: Build packages for typecheck (turbo)
         if: >-
           github.event_name != 'pull_request' ||
@@ -618,7 +622,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@08566df35091d259cc8973ece52e2bfb6e633ceb
+    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@168db9bb49834794eac695a1a7d43479233d6462
     secrets: inherit
 
   priority-status:
