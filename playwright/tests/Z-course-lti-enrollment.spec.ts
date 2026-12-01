@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { PublicationStatus, UserRole } from '@klicker-uzh/prisma/client'
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { acknowledgedParticipantDataUse, getPrisma } from '../global-setup.js'
 
 // Host-side Playwright cannot resolve the workspace util package, so sign the
@@ -86,6 +86,16 @@ test.describe('LTI course enrollment', () => {
     return signJwt({ sub: subject, email, scope: 'LTI1.3' }, expiresIn)
   }
 
+  async function blockLaunchCookie(page: Page, pattern: string) {
+    await page.route(pattern, async (route) => {
+      const response = await route.fetch()
+      const headers = response.headers()
+      await page.context().clearCookies({ name: 'participant_token' })
+      delete headers['set-cookie']
+      await route.fulfill({ response, headers })
+    })
+  }
+
   async function assertMembership() {
     const prisma = await getPrisma()
     await expect
@@ -136,8 +146,17 @@ test.describe('LTI course enrollment', () => {
         page,
       }) => {
         const prisma = await getPrisma()
+        const singleActivityId = randomUUID()
+        const redirects = count === 1 && activity !== 'practiceQuizzes'
+        if (redirects) {
+          await blockLaunchCookie(
+            page,
+            `**/course/${courseId}/${activity}/overview?jwt=*`
+          )
+        }
         for (let i = 0; i < count; i++) {
           const data = {
+            id: count === 1 ? singleActivityId : randomUUID(),
             ownerId,
             courseId,
             name: `Synthetic activity ${i}`,
@@ -160,6 +179,18 @@ test.describe('LTI course enrollment', () => {
           `/course/${courseId}/${activity}/overview?jwt=${encodeURIComponent(await token())}`
         )
         await assertMembership()
+        if (redirects) {
+          const destination =
+            activity === 'liveQuizzes'
+              ? `/session/${singleActivityId}`
+              : `/course/${courseId}/microLearnings/${singleActivityId}`
+          await expect(page).toHaveURL(new RegExp(`${destination}$`))
+          await page.getByTestId('header-avatar').click()
+          await expect(page.getByTestId('header-logged-in-as')).toContainText(
+            participantId
+          )
+        }
+
         await expect
           .poll(() =>
             page.evaluate(() => {
@@ -291,16 +322,7 @@ test.describe('LTI course enrollment', () => {
   test('a linked account reaches its profile when the launch cookie is blocked', async ({
     page,
   }) => {
-    await page.route(
-      `**/course/${courseId}/createAccount?jwt=*`,
-      async (route) => {
-        const response = await route.fetch()
-        const headers = response.headers()
-        await page.context().clearCookies({ name: 'participant_token' })
-        delete headers['set-cookie']
-        await route.fulfill({ response, headers })
-      }
-    )
+    await blockLaunchCookie(page, `**/course/${courseId}/createAccount?jwt=*`)
     await page.goto(
       `/course/${courseId}/createAccount?jwt=${encodeURIComponent(await token())}`
     )
