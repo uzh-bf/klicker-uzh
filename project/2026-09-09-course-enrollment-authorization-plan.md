@@ -203,3 +203,9 @@ host/container split: its host-launcher tests deliberately reject container
 execution; run those on the host and remaining checks in the container. Final
 integrated review and hosted analysis remain pending. Stop the task runtime
 after the final local checks.
+
+### December readiness pass
+
+The user authorized reconciling [the enrollment change](https://github.com/uzh-bf/klicker-uzh/pull/5869) with current `v3` and [the shared-login work](https://github.com/uzh-bf/klicker-uzh/pull/6414), correcting the Sonar duplication failure, addressing review threads and verifying merge readiness. The stopping point is a verified open PR. The October candidate passed its eight required checks and CodeQL, but Sonar reported 6.4% new-code duplication against a 3% limit.
+
+Integrate `89ff98d3065f0f19ada01318d14f0c9e2419872b` for required branch freshness. Keep course enrollment in this branch. Shared cross-tab login belongs to the separate shared-login change. Preserve valid signed launches before activity redirects, unverified relay precedence, data-use completion and localized PIN return paths. Verify that membership activation and leaderboard initialization commit atomically. Run focused GraphQL and browser tests, check the resulting Sonar measurement, then reconcile remaining review and CI evidence on the published commit.

@@ -103,51 +103,41 @@ export async function joinCourseLeaderboard(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
-  const course = await ctx.prisma.course.findUnique({
-    where: { id: courseId, deletionRequestedAt: null },
-    select: { id: true },
-  })
-
-  if (!course) return null
-
-  const existingParticipation = await ctx.prisma.participation.findUnique({
-    where: {
-      courseId_participantId: {
-        courseId,
+  const result = await ctx.prisma.$transaction(async (tx) => {
+    // Leaderboard opt-in changes an existing membership; enrollment happens separately.
+    const [participation] = await tx.participation.updateManyAndReturn({
+      where: {
         participantId: ctx.user.sub,
+        courseId,
+        course: { deletionRequestedAt: null },
       },
-    },
-    select: { id: true },
-  })
+      data: { isActive: true },
+    })
+    if (!participation) return null
 
-  if (!existingParticipation) return null
-
-  // Leaderboard opt-in changes an existing membership; enrollment happens separately.
-  const participation = await ctx.prisma.participation.update({
-    where: { id: existingParticipation.id },
-    data: { isActive: true },
-  })
-
-  if (!participation) return null
-
-  // upsert a course leaderboard entry with zero points
-  const lbEntry = await ctx.prisma.leaderboardEntry.upsert({
-    where: {
-      type_participantId_courseId: {
+    // upsert a course leaderboard entry with zero points
+    const lbEntry = await tx.leaderboardEntry.upsert({
+      where: {
+        type_participantId_courseId: {
+          type: DB.LeaderboardType.COURSE,
+          participantId: ctx.user.sub,
+          courseId,
+        },
+      },
+      create: {
         type: DB.LeaderboardType.COURSE,
-        participantId: ctx.user.sub,
-        courseId,
+        participant: { connect: { id: ctx.user.sub } },
+        course: { connect: { id: courseId } },
+        participation: { connect: { id: participation.id } },
+        score: 0,
       },
-    },
-    create: {
-      type: DB.LeaderboardType.COURSE,
-      participant: { connect: { id: ctx.user.sub } },
-      course: { connect: { id: courseId } },
-      participation: { connect: { id: participation.id } },
-      score: 0,
-    },
-    update: {},
+      update: {},
+    })
+
+    return { participation, lbEntry }
   })
+  if (!result) return null
+  const { participation, lbEntry } = result
 
   // invalidate participation and leaderboard entry
   ctx.emitter.emit('invalidate', {
@@ -2219,7 +2209,17 @@ export async function getPreviousPointCorrections(
 
   // fetch the course and include all live quiz and instance corrections
   const course = await ctx.prisma.course.findUnique({
-    where: { id: courseId! },
+    where: {
+      id: courseId!,
+      permissions: {
+        some: {
+          userId: ctx.user.sub,
+          permissionLevel: {
+            in: [DB.PermissionLevel.OWNER, DB.PermissionLevel.ADMIN],
+          },
+        },
+      },
+    },
     include: {
       liveQuizzes: {
         include: {

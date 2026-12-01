@@ -2,12 +2,16 @@ name: OCR shared runtime
 description: Run a bounded draft OpenCodeReview review from trusted policy.
 
 inputs:
-  mistral-api-key:
-    description: Mistral API key used by the OCR adapter.
+  cmd-api-key:
+    description: Command Code API key used by the OCR adapter.
     required: true
   context7-api-key:
     description: Optional Context7 API key used by the OCR review tools.
     required: false
+  provider-paused:
+    description: Pause new provider requests when the trusted caller supplies true.
+    required: false
+    default: 'false'
   github-token:
     description: GitHub token used to check out trusted policy and publish the draft review.
     required: true
@@ -23,7 +27,7 @@ runs:
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_ADAPTER_PROVIDER: mistral-flash
+        OCR_ADAPTER_PROVIDER: moat-flash
       run: node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" verify-release
 
     - name: Checkout trusted review policy
@@ -51,9 +55,15 @@ runs:
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_ADAPTER_PROVIDER: mistral-flash
+        OCR_ADAPTER_PROVIDER: moat-flash
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" prepare
+
+    - name: Set up pinned draft OCR build toolchain
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      with:
+        go-version: '1.26.9'
+        cache: false
 
     - name: Install pinned OpenCodeReview CLI
       shell: bash
@@ -62,24 +72,26 @@ runs:
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_PACKAGE: ${{ steps.release.outputs.package }}
       run: |
         set -euo pipefail
-        npm install -g "${OCR_PACKAGE}"
-        ocr version
+        draft_bin="${RUNNER_TEMP}/ocr-draft-bin"
+        node "${OCR_ACTION_PATH}/../../scripts/install-patched-ocr.cjs" draft "${draft_bin}"
+        echo "${draft_bin}" >> "${GITHUB_PATH}"
+        export PATH="${draft_bin}:${PATH}"
         node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" verify-install
 
     - name: Run bounded draft review
       id: review
       shell: bash
       env:
-        MISTRAL_API_KEY: ${{ inputs.mistral-api-key }}
+        CMD_API_KEY: ${{ inputs.cmd-api-key }}
         CONTEXT7_API_KEY: ${{ inputs.context7-api-key }}
         OCR_ACTION_PATH: ${{ github.action_path }}
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_ADAPTER_PROVIDER: mistral-flash
+        OCR_ADAPTER_PROVIDER: moat-flash
+        OCR_PROVIDER_PAUSED: ${{ inputs['provider-paused'] }}
       run: node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" run
 
     - name: Validate draft result envelope
@@ -91,11 +103,11 @@ runs:
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_ADAPTER_PROVIDER: mistral-flash
+        OCR_ADAPTER_PROVIDER: moat-flash
       run: node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" validate
 
     - name: Publish draft findings
-      if: ${{ !cancelled() && steps.validate.outcome == 'success' }}
+      if: ${{ !cancelled() && steps.validate.outcome == 'success' && steps.validate.outputs.publishable == 'true' }}
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         OCR_ACTION_PATH: ${{ github.action_path }}
@@ -140,5 +152,5 @@ runs:
         OCR_ACTION_REF: ${{ github.action_ref }}
         OCR_ACTION_REPOSITORY: ${{ github.action_repository }}
         OCR_NO_UPDATE: '1'
-        OCR_ADAPTER_PROVIDER: mistral-flash
+        OCR_ADAPTER_PROVIDER: moat-flash
       run: node "${OCR_ACTION_PATH}/../../scripts/ocr-controller.cjs" summary

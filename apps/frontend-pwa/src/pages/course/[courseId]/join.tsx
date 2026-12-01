@@ -176,17 +176,13 @@ function JoinCourse({
                 // where the prefilled form completes the enrollment. The
                 // course destination is kept even without a PIN so the
                 // participant can enter one manually after login.
-                const pin = Array.isArray(router.query.pin)
-                  ? router.query.pin[0]
-                  : router.query.pin
                 const joinSearch = new URLSearchParams()
-                if (pin) {
-                  joinSearch.set('pin', pin)
-                }
-                const joinQuery = joinSearch.toString()
-                const joinTarget = `/course/${courseId}/join${
-                  joinQuery ? `?${joinQuery}` : ''
-                }`
+                if (initialPin) joinSearch.set('pin', initialPin)
+                const localePrefix =
+                  router.locale && router.locale !== router.defaultLocale
+                    ? `/${router.locale}`
+                    : ''
+                const joinTarget = `${localePrefix}/course/${courseId}/join${initialPin ? `?${joinSearch}` : ''}`
                 await router.push({
                   pathname: '/login',
                   query: {
