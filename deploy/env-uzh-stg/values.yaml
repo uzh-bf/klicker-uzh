@@ -434,10 +434,24 @@ chatAssessment:
   priorityClassName: staging-workload
   podAnnotations:
     rollout.klicker.uzh.ch/release: '047f147261bd'
-  replicaCount: 1
+  # Matches the production sizing so the exam test run measures what the exam
+  # will get.
+  replicaCount: 3
 
-  # Same reserved nodes as the assessment PWA and backend.
+  # Same reserved nodes as the assessment PWA and backend, one pod per node
+  # where possible.
   affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - chat-assessment
+            topologyKey: kubernetes.io/hostname
     nodeAffinity:
       requiredDuringSchedulingIgnoredDuringExecution:
         nodeSelectorTerms:
@@ -466,19 +480,19 @@ chatAssessment:
         hosts:
           - assessment-chat.klicker.stg.df-app.ch
 
-  # One replica on staging: start the new Pod before stopping the old one.
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 0
+      maxSurge: 1
 
   resources:
     requests:
-      cpu: 50m
-      memory: 320Mi
-    limits:
       cpu: 200m
-      memory: 768Mi
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
 
 mcpStudent:
   priorityClassName: staging-workload
