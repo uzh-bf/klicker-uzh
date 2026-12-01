@@ -1404,15 +1404,17 @@ async function handlePOST(
   if (turnClaim.history) messages = turnClaim.history
 
   const failAssistantClaim = async (phase: string, partialText?: string) => {
-    try {
-      await failChatTurn({
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
         // The export marks a broken exam answer as incomplete and keeps the
         // text the student already saw.
-        ...(assessment ? { keepFailedMarker: true, partialText } : {}),
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch {
       log.error(
         {
@@ -1422,6 +1424,23 @@ async function handlePOST(
         },
         'Failed to mark assistant lifecycle attempt failed'
       )
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch {
+        log.error(
+          {
+            event: 'chat.lifecycle.failure_mark_failed',
+            phase: `${phase}.without_text`,
+            err: toSafeError(
+              'Failed to mark assistant lifecycle attempt failed'
+            ),
+          },
+          'Failed to mark assistant lifecycle attempt failed'
+        )
+      }
     }
   }
 
@@ -2499,7 +2518,9 @@ async function handlePOST(
           },
           'Failed to finalize assistant message and account usage'
         )
-        await failAssistantClaim(`finalize.${phase}`)
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(`finalize.${phase}`, partialContent)
       }
     }
 
