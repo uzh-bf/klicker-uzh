@@ -585,6 +585,10 @@ function SidebarMain({
     }
   }
 
+  const assessmentSettings = assessment ? (
+    <ParticipantDataUseSettings chatbotId={chatbot.id} assessment compact />
+  ) : null
+
   // The exam chat keeps one conversation per student, so it offers no new chat.
   const newChatButton = assessment ? null : (
     <Tooltip>
@@ -646,6 +650,7 @@ function SidebarMain({
                   onToggle={graphPanel.toggle}
                 />
               ) : null}
+              {assessmentSettings}
               <OpenInNewTabButton />
             </div>
           </div>
@@ -687,6 +692,7 @@ function SidebarMain({
           </div>
           <ModeSwitcher />
           {newChatButton}
+          {assessmentSettings}
           <div className="flex items-center gap-2">
             {knowledgeGraphVisible ? (
               <ChatGraphModeSwitch

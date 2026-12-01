@@ -8,7 +8,7 @@ import { describe, expect, test, vi } from 'vitest'
 const { mocks, stub } = await vi.hoisted(async () => {
   const { createElement } = await import('react')
   return {
-    mocks: { assessment: false },
+    mocks: { assessment: false, headerless: false },
     stub: (testId: string) => () =>
       createElement('div', { 'data-testid': testId }),
   }
@@ -28,7 +28,7 @@ vi.mock('../src/components/chat-ui-context', () => ({
   ChatUiProvider: ({ children }: { children: React.ReactNode }) => children,
   useChatUi: () => ({
     showSidebar: true,
-    headerless: false,
+    headerless: mocks.headerless,
     compact: false,
     assessment: mocks.assessment,
   }),
@@ -112,13 +112,18 @@ describe('chat layout sidebar', () => {
     expect(markup).toContain('aria-label="chat.sidebar.openSidebar"')
   })
 
-  test('shows neither the sidebar nor its toggle in the exam chat', () => {
+  test.each([
+    false,
+    true,
+  ])('keeps data-use settings accessible in exam chat (headerless=%s)', (headerless) => {
+    vi.stubGlobal('React', React)
+    mocks.headerless = headerless
     mocks.assessment = true
     const markup = render()
     expect(markup).not.toContain('data-testid="app-sidebar"')
     expect(markup).not.toContain('aria-label="chat.sidebar.openSidebar"')
     expect(markup).toContain('data-testid="thread"')
-    expect(markup).toContain('Synthetic chatbot')
+    expect(markup).toContain('data-cy="chat-data-use-settings-toggle"')
   })
 })
 
