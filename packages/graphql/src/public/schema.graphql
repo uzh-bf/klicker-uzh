@@ -774,6 +774,7 @@ type Chatbot {
   enabledKnowledgeBases: [ChatbotKnowledgeBaseSummary!]!
   expectedStudentCount: Int
   id: ID!
+  interactiveExplanationsEnabled: Boolean!
   knowledgeGraphRetrievalEnabled: Boolean!
   knowledgeGraphVisible: Boolean!
   mcpConfigurations: [ChatbotMcpConfigurationSummary!]! @deprecated(reason: "Retrieval bindings are internal plumbing and are no longer projected; this field always resolves to an empty list.")
@@ -788,7 +789,7 @@ type Chatbot {
   status: ChatbotStatus!
   updatedAt: Date
   usageSummary: ChatbotUsageSummary
-  writingCoachUnavailableReason: String
+  writingCoachUnavailableReason: String @deprecated(reason: "Writing Coach availability no longer depends on tool bindings.")
 }
 
 type ChatbotAuthoringRevision {
@@ -805,6 +806,7 @@ type ChatbotAuthoringRevision {
   disclaimerIntroText: String
   disclaimerTitle: String
   expectedStudentCount: Int
+  interactiveExplanationsEnabled: Boolean!
   knowledgeGraphRetrievalEnabled: Boolean!
   knowledgeGraphVisible: Boolean!
   modelSelection: Boolean!
@@ -942,6 +944,7 @@ input ChatbotRevisionModelPolicyInput {
   allowedModelIds: [String!]!
   allowedReasoningEffortsByModel: [ChatbotReasoningConfigInput!]
   answerPreferencesEnabled: Boolean
+  interactiveExplanationsEnabled: Boolean
   modelSelection: Boolean!
 }
 
@@ -1758,6 +1761,7 @@ type ElementGenerationTypeCapability {
   supportsDifficulty: Boolean!
   supportsFocusTopic: Boolean!
   supportsIncompletePublication: Boolean!
+  supportsIndividualRegeneration: Boolean!
   supportsRetry: Boolean!
   supportsSourceScopes: Boolean!
 }
@@ -1823,6 +1827,16 @@ type ElementOptionsAnswerCollectionEntry {
 enum ElementOrderType {
   SEQUENTIAL
   SPACED_REPETITION
+}
+
+type ElementRevisionBuild {
+  createdAt: Date!
+  errorCode: String
+  errorMessage: String
+  errorRetryable: Boolean
+  id: ID!
+  note: String
+  status: ElementGenerationBuildStatus!
 }
 
 type ElementStack {
@@ -2137,6 +2151,7 @@ enum GeneratedElementDecision {
   ACCEPTED
   OPEN
   REJECTED
+  REVISION_REQUESTED
 }
 
 type GeneratedElementDraft {
@@ -2147,6 +2162,7 @@ type GeneratedElementDraft {
   decision: GeneratedElementDecision!
   duplicationIndex: Int!
   elementType: GeneratableElementType!
+  evidencePurged: Boolean!
   id: ID!
   order: Int!
   original: GeneratedElementEditable!
@@ -2155,6 +2171,9 @@ type GeneratedElementDraft {
   provenance: Json
   qualityFlags: [String!]!
   revision: Int!
+  revisionBuilds: [ElementRevisionBuild!]!
+  revisionNote: String
+  revisionOfDraftId: ID
   savedAt: Date
   savedElementId: Int
   sourceElementId: ID!
@@ -3906,6 +3925,7 @@ type SelectionInstanceEvaluation {
 input SetGeneratedElementDecisionInput {
   decision: GeneratedElementDecision!
   draftId: ID!
+  note: String
 }
 
 type SharingRequestResponse {

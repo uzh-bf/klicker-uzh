@@ -56,6 +56,9 @@ export async function verifyJWT(
     audience?: string
     type?: string
     requiredClaims?: string[]
+    // Set to false when a failure is expected and handled by the caller, for
+    // example while trying several candidate tokens.
+    logFailure?: boolean
   } = {}
 ): Promise<JWTPayload> {
   try {
@@ -69,7 +72,9 @@ export async function verifyJWT(
     })
     return payload as JWTPayload
   } catch {
-    console.error('JWT verification failed')
+    if (opts.logFailure !== false) {
+      console.error('JWT verification failed')
+    }
     throw new Error('Invalid token')
   }
 }

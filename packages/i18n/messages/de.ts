@@ -1,15 +1,64 @@
 export default {
   chat: {
+    courseImages: {
+      pixelsProvided: 'Bildpixel an das Modell übermittelt',
+      descriptionOnly: 'Nur Beschreibung',
+      pixelsProvidedExplanation:
+        'Die Pixel dieser Abbildung waren vor der Auswahl in der Modelleingabe enthalten. Das belegt nicht, auf welche Eingaben sich das Modell gestützt hat.',
+      descriptionOnlyExplanation:
+        'Die Pixel dieser Abbildung waren vor der Auswahl nicht in der Modelleingabe enthalten. Dem Modell standen der abgerufene Text und gegebenenfalls die Bildunterschrift oder Beschreibung zur Verfügung.',
+      expandLabel: 'Bild vergrössern: {label}',
+      closeViewer: 'Bildansicht schliessen',
+      zoomIn: 'Vergrössern',
+      zoomOut: 'Verkleinern',
+      zoomLevel: 'Zoomstufe relativ zum eingepassten Bild',
+      fitImage: 'Bild einpassen',
+      panHint: 'Zum Erkunden des vergrösserten Bildes scrollen oder wischen.',
+      source: '{title} · Seite {page}',
+      unavailable: 'Dieses Kursbild ist derzeit nicht verfügbar.',
+      retry: 'Bild erneut laden',
+    },
+    workspace: {
+      toolbar: 'Bedienelemente des Bereichs',
+    },
     graphPanel: {
       missingEndpoint: 'Unbekannter Begriff',
+      aiGenerated: 'KI-generiert',
+      aiGeneratedHint:
+        'Diese Karte wurde von KI aus Ihren Kursmaterialien erstellt. Sie kann Fehler enthalten; prüfen Sie die Quellen.',
+      aiGeneratedNote:
+        'KI-generiert aus den Kursmaterialien. Prüfen Sie die Quellen.',
       title: 'Wissensgraph',
       open: 'Wissensgraph öffnen',
       close: 'Wissensgraph schliessen',
       fullscreen: 'Graph im Vollbild anzeigen',
       restore: 'Graph in der Seitenleiste anzeigen',
+      resize: 'Grösse des Wissensgraphen ändern',
+      resizeHint:
+        'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      enlarge: 'Graph neben dem Chat vergrössern',
+      shrink: 'Graph wieder schmal anzeigen',
       ask: 'Dazu eine Frage stellen',
       showConcept: 'Begriff im Wissensgraph anzeigen',
       nodePrompt: 'Hilf mir, den Begriff «{topic}» zu verstehen.',
+      nodePromptTutor:
+        'Hilf mir mit Leitfragen, den Begriff «{topic}» selbst zu erarbeiten.',
+      nodePromptExplainer:
+        'Erkläre den Begriff «{topic}» an einem einfachen Beispiel.',
+      edgePromptTutor:
+        'Hilf mir mit Leitfragen herauszufinden, wie «{source}» und «{target}» zusammenhängen («{relationship}»).',
+      edgePromptExplainer:
+        'Erkläre an einem einfachen Beispiel, wie «{source}» mit «{target}» zusammenhängt («{relationship}»).',
+      quiz: 'Teste mich dazu',
+      allConnectionsShown: 'Alle Verbindungen angezeigt',
+      quizNodePrompt: 'Teste mich zum Begriff «{topic}».',
+      quizEdgePrompt:
+        'Teste mich dazu, wie «{source}» mit «{target}» zusammenhängt («{relationship}»).',
+      inferredRelation:
+        'Abgeleitet: Diese Beziehung ist aus den Kursunterlagen erschlossen und wird dort nicht direkt genannt.',
+      unsourcedRelation:
+        'Für diese Beziehung ist keine belegende Quelle erfasst.',
+      inferredRelationLegend: 'Gestrichelt: abgeleitet oder ohne Quelle',
       edgePrompt:
         'Erkläre die Beziehung «{relationship}» zwischen «{source}» und «{target}».',
     },
@@ -105,6 +154,11 @@ export default {
     },
     embedded: {
       close: 'Chat schliessen',
+    },
+    openInNewTab: {
+      label: 'In neuem Tab öffnen',
+      failed:
+        'Der neue Tab konnte nicht geöffnet werden. Erlaube Pop-ups und versuche es erneut.',
     },
     assistant: {
       participationRequiredTitle: 'Kurszugang erforderlich',
@@ -241,7 +295,7 @@ export default {
       modelUnavailable: 'Für diesen Chatbot ist kein Modell verfügbar.',
       toolLimitsTitle: 'Vorschau-Limits',
       toolLimitsNotice:
-        'Die Vorschau unterstützt nur Dokumentabfragen. Anhänge und andere Tools sind nicht verfügbar.',
+        'Die Vorschau unterstützt Dokumentabfragen und Feedbackkarten. Anhänge und andere Tools sind nicht verfügbar.',
       loginTitle: 'Anmeldung für Dozierende erforderlich',
       loginMessage:
         'Melde Dich in KlickerUZH Manage mit dem Konto an, dem dieser Chatbot gehört, um die Vorschau zu öffnen.',
@@ -322,6 +376,8 @@ export default {
       dataProtectionTitle: 'Datenschutz',
       dataProtectionText:
         'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. Unterhaltungen können in anonymisierter Form vom KlickerUZH-Team oder Deinen Dozierenden überprüft werden, um die Qualität des Chatbots und die Kursinhalte zu verbessern.',
+      dataProtectionTextAssessment:
+        'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. In diesem Assessment werden Deine Unterhaltungen zusammen mit Deiner Identität gespeichert. Berechtigte Dozierende und Assessment-Mitarbeitende erhalten sie zur Bewertung, Prüfungseinsicht und Nachbearbeitung. Andere Teilnehmende sehen sie nicht.',
       consentText:
         'Durch die Nutzung des Chatbots erkennst Du diese Bedingungen an und akzeptierst sie. Bei Feedback oder Bedenken wende Dich bitte an Deine Dozierenden.',
       decline: 'Ablehnen',
@@ -397,6 +453,71 @@ export default {
       welcomeTo: 'Du chattest mit {chatbot}.',
       welcomeSubtitle: 'Wähle einen Einstieg oder schreibe Deine eigene Frage.',
       welcomeMode: 'Ausgewählter Modus: {mode}',
+      explanation: {
+        preparing: 'Interaktive Erklärung wird vorbereitet...',
+        rejected: 'Entwurf der interaktiven Erklärung abgelehnt',
+        unavailable: 'Interaktive Erklärung nicht verfügbar',
+        fallbackTitle: 'Interaktive Erklärung',
+        header: 'Interaktive Erklärung · KI-generierter Entwurf, nicht geprüft',
+        openLarge: 'Gross öffnen',
+        close: 'Schliessen',
+        loading: 'Wird geladen...',
+        openInPanel: 'Neben dem Chat öffnen',
+        closePanel: 'Erklärungsbereich schliessen',
+        shownInPanel: 'wird neben dem Chat angezeigt',
+        aiDraft: 'KI-generierter Entwurf',
+        previous: 'Vorherige Erklärung',
+        next: 'Nächste Erklärung',
+        position: '{current} von {total}',
+        reload: 'Erklärung neu starten',
+        enlarge: 'Erklärung neben dem Chat vergrössern',
+        shrink: 'Erklärung schmaler anzeigen',
+        fullscreen: 'Erklärung im Vollbild anzeigen',
+        restore: 'Chat wieder neben der Erklärung anzeigen',
+        resize: 'Grösse der Erklärung ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      },
+      feedback: {
+        preparing: 'Feedback wird vorbereitet...',
+        rejected: 'Feedback-Entwurf abgelehnt',
+        fallbackTitle: 'Feedback',
+        strengths: 'Was bereits gut ist',
+        criteria: 'Geprüfte Kriterien',
+        points: 'Woran du arbeiten kannst',
+        nextStep: 'Nächster Schritt',
+        copy: 'Feedback kopieren',
+        copied: 'Kopiert',
+        status: {
+          met: 'erfüllt',
+          partial: 'teilweise erfüllt',
+          missing: 'fehlt',
+        },
+        rollup: '{met} von {total} erfüllt',
+        notes: 'Allgemeine Hinweise',
+        viewLabel: 'Darstellung des Feedbacks',
+        viewAnnotated: 'In deinem Text',
+        viewList: 'Als Liste',
+        textGap: 'Hier ist ein Teil deines Textes ausgelassen',
+        markLabel: 'Hinweise zu: {text}',
+        comments: 'Hinweise',
+        closeComment: 'Hinweis schliessen',
+        previousComment: 'Vorheriger Hinweis',
+        nextComment: 'Nächster Hinweis',
+        position: '{current} von {total}',
+        improvementNumber: 'Punkt {number}',
+        openInPanel: 'Neben dem Chat öffnen',
+        close: 'Schliessen',
+        shownInPanel: 'Feedback wird neben dem Chat angezeigt',
+        closePanel: 'Feedback-Bereich schliessen',
+        enlarge: 'Feedback neben dem Chat vergrössern',
+        shrink: 'Feedback schmaler anzeigen',
+        fullscreen: 'Feedback im Vollbild anzeigen',
+        restore: 'Chat wieder neben dem Feedback anzeigen',
+        resize: 'Grösse des Feedbacks ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      },
       learningContext: {
         refreshUnavailable:
           'Der Seitenkontext konnte für diese Frage nicht aktualisiert werden. Antworten können abgerufene Kursmaterialien verwenden.',
@@ -583,9 +704,13 @@ export default {
       searchCourseMaterialFailed: 'Suche in Kursmaterialien fehlgeschlagen',
       imageAnalyzed: 'Bild analysiert',
     },
+    videoFrames: {
+      source: '{title} · Einzelbild bei {timestamp}',
+      unavailable: 'Dieses Video-Einzelbild ist derzeit nicht verfügbar.',
+      retry: 'Einzelbild erneut laden',
+    },
     sources: {
       title: 'Quellen',
-      cited: 'In dieser Antwort zitiert',
       otherRetrieved: 'Weitere gefundene Materialien ({count})',
       page: 'S. {page}',
       video: 'Video',
@@ -601,6 +726,9 @@ export default {
         'Du musst ein KlickerUZH-Konto erstellen oder Dich anmelden, bevor Du auf diesen Chatbot zugreifen kannst.',
       redirectNotice: 'Nach der Anmeldung kehrst Du zu diesem Chatbot zurück.',
       loginButton: 'Zur KlickerUZH-Anmeldung',
+      assessmentMessage:
+        'Melde Dich mit Deiner Edu-ID in der Prüfungs-App an und öffne danach den Chatbot-Link erneut.',
+      assessmentLoginButton: 'Zur Prüfungsanmeldung',
     },
     response: {
       errorLabel: 'Fehler',
@@ -608,6 +736,8 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      turnInProgress:
+        'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:
@@ -2873,7 +3003,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Ihre Beta-Anmeldung wird gespeichert. Der aktuelle Status bleibt unverändert, bis der Speichervorgang abgeschlossen ist.',
       betaFeaturesTitle: 'Beta-Features',
       chatbotBetaAccessRequired:
-        'Die Erstellung von Chatbots ist ein Beta-Feature. Sie erfordert AI-Beta-Zugang, Catalyst und vollen Kontozugriff. Die Beta-Anmeldung finden Sie in Ihren Kontoeinstellungen.',
+        'Die Erstellung von Chatbots ist ein Beta-Feature. Sie erfordert AI-Beta-Zugang, Catalyst, vollen Kontozugriff und die Freigabe der KI-Funktionen durch eine Administratorin oder einen Administrator. Die Beta-Anmeldung finden Sie in Ihren Kontoeinstellungen.',
       betaFeaturesUnavailable:
         'Ihre Beta-Einstellung kann derzeit nicht angezeigt oder geändert werden. Es wurde keine Einstellung angenommen.',
       chatAccountUsageDescription:
@@ -2981,6 +3111,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       review: 'Ergebnis prüfen',
     },
     elementGeneration: {
+      rolloutUnavailable:
+        'Die Generierung von Elementen ist für Ihr Konto noch nicht freigeschaltet. Sie wird schrittweise eingeführt.',
       eyebrow: 'KI-unterstützte Erstellung',
       title: 'Elemente generieren',
       description:
@@ -3321,6 +3453,24 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           ATTENTION: 'Aufmerksamkeit nötig',
           ACCEPTED: 'Behalten',
           REJECTED: 'Verworfen',
+          REVISION_REQUESTED: 'Überarbeitung angefragt',
+        },
+        revision: {
+          request: 'Überarbeitung anfragen',
+          noteLabel: 'Was soll sich ändern? (optional)',
+          noteHint: '{count} von {max} Zeichen',
+          evidencePurged:
+            'Das Quellenmaterial für dieses Element ist nicht mehr verfügbar. Die Überarbeitung nutzt nur den gespeicherten Fragenentwurf.',
+          submit: 'Überarbeitung anfragen',
+          cancel: 'Abbrechen',
+          running: 'Überarbeitung läuft…',
+          failed: 'Die Überarbeitung ist fehlgeschlagen.',
+          retry: 'Überarbeitung wiederholen',
+          completed: 'Überarbeitung bereit. Siehe den überarbeiteten Entwurf.',
+          history: 'Frühere Anfragen ({count})',
+          revisionOf: 'Überarbeitung von «{name}»',
+          earlierDraft: 'einem früheren Entwurf',
+          noteShown: 'Hinweis: {note}',
         },
         recoverLegacy: 'Angenommene Elemente wiederherstellen',
         summary:
@@ -5321,8 +5471,6 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotSummaryModesNone: 'Kein Lernmodus ist aktiv.',
       chatbotSummaryModesExtras:
         '{framing, select, set {Es gibt eine Rahmung} other {Es gibt keine Rahmung}} und {custom, plural, =0 {keine eigenen Modi} one {einen eigenen Modus} other {# eigene Modi}}.',
-      chatbotSummaryModesQuizzerNeedsKb:
-        'Quizzer braucht eine Wissensdatenbank, deshalb sehen Studierende ihn noch nicht.',
       chatbotSummaryModelFixed: 'Studierende nutzen {model}.',
       chatbotSummaryModelFixedReasoning:
         'Studierende nutzen {model} mit dem Reasoning-Level {effort}.',
@@ -5419,12 +5567,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Wählen Sie die verfügbaren Standardmodi für Teilnehmende',
       chatbotSetupModesTitle: 'Lernmodi',
       chatbotSetupModesDescriptionLong:
-        'Wählen Sie die Standardmodi für Teilnehmende. Der Schreibcoach gibt Feedback zu Texten. Kurswerkzeug-Vorgaben gelten weiterhin für jeden Modus; der Quizzer benötigt zusätzlich Zugriff auf Kursmaterialien.',
+        'Wählen Sie die Lernmodi für die Teilnehmenden aus. Sie können auch ausschliesslich eigene Modi anbieten.',
       chatbotModeWritingCoach: 'Schreibcoach',
       chatbotModeWritingCoachDescription:
         'Gibt konkretes Schreibfeedback und Strategien zur Überarbeitung. Die Teilnehmenden schreiben jede Überarbeitung selbst.',
-      chatbotWritingCoachRequiredTool:
-        'Der Schreibcoach ist für Teilnehmende derzeit nicht verfügbar, weil diesem Modus eine für den Chatbot erforderliche Kurswerkzeug-Verknüpfung fehlt. Kontaktieren Sie die Chatbot-Administration, um eine passende Verknüpfung einzurichten.',
       chatbotModeTutor: 'Tutor',
       chatbotModeTutorDescription:
         'Führt Studierende mit Fragen, Hinweisen und Rückmeldungen.',
@@ -5435,9 +5581,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotModeQuizzerDescription:
         'Übt nacheinander klausurähnliche Fragen aus dem Kurs mit formativen Rückmeldungen.',
       chatbotModeInvariant:
-        'Tutor, Erklärer oder Schreibcoach muss aktiviert bleiben.',
+        'Aktivieren Sie vor der Veröffentlichung mindestens einen Standardmodus oder fügen Sie einen eigenen Modus hinzu.',
       chatbotModeQuizzerCapabilityNote:
-        'Der Quizzer kann weiterhin ausgeblendet sein, wenn die Fähigkeit für Kursmaterialien nicht verfügbar ist.',
+        'Mit einer Wissensdatenbank übt der Quizzer anhand der Kursmaterialien. Ohne Wissensdatenbank können Studierende ein Kursthema oder einen Text zum Üben angeben.',
       chatbotModeEnabled: 'Aktiviert',
       chatbotModeDisabled: 'Deaktiviert',
       chatbotCustomModesTitle: 'Eigene Modi',
@@ -5721,6 +5867,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Ein: Studierende können für neue Antworten Stichpunkte und einen freundlichen oder direkten Ton wählen.',
       answerPreferencesDisabledDescription:
         'Aus: Alle Studierenden erhalten dasselbe Antwortformat und denselben Ton.',
+      interactiveExplanations: 'Interaktive Erklärungen',
+      interactiveExplanationsEnabledDescription:
+        'Ein: Im Tutor- und im Erklärmodus kann der Chatbot interaktive, von KI erzeugte Erklärungen in einzelnen Schritten anzeigen.',
+      interactiveExplanationsDisabledDescription:
+        'Aus: Der Chatbot antwortet nur mit Text und zeigt keine interaktiven Erklärungen.',
       modelSelectionParticipantDescription:
         'Studierende können zwischen diesen Modellen wählen. Wählen Sie mindestens eines.',
       selectedModel: 'Ausgewähltes Modell',

@@ -178,6 +178,7 @@ vi.mock('ai', async (importOriginal) => {
 
 import { POST } from '../src/app/api/chatbots/[chatbotId]/chat/route'
 import { stepReminder } from '../src/lib/server/calculatorTool'
+import { RequiredMCPUnavailableError } from '../src/lib/server/mcpRuntimePolicy'
 
 // Tutor and quizzer steps end with one system message that carries the
 // precision rule and the reply-language reminder.
@@ -196,11 +197,17 @@ type StreamCallbacks = {
     steps: Array<{ content: unknown[] }>
     reasoningText?: string
     providerMetadata?: unknown
+    response?: { modelId?: string }
+  }) => Promise<void>
+  onStepEnd: (step: {
+    content: unknown[]
+    response?: { modelId?: string }
   }) => Promise<void>
   onAbort: (result: {
     steps: Array<{
       content: unknown[]
       usage?: { inputTokens: number; outputTokens: number }
+      response?: { modelId?: string }
     }>
   }) => Promise<void>
   onError: (error: unknown) => Promise<void>
@@ -286,6 +293,8 @@ describe('account usage chat route', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    // The devcontainer turns the feedback tool on; these tests assume it off.
+    vi.stubEnv('CHAT_FEEDBACK_TOOL', '')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.streamConfig = null
@@ -865,7 +874,10 @@ describe('account usage chat route', () => {
   })
 
   test('discards a transient thread when its ownership lookup fails', async () => {
-    mocks.createThread.mockResolvedValueOnce({ id: 'thread-new' })
+    mocks.createThread.mockResolvedValueOnce({
+      thread: { id: 'thread-new' },
+      created: true,
+    })
     mocks.threadFindFirst.mockRejectedValueOnce(new Error('ownership failed'))
 
     await expect(
@@ -884,7 +896,10 @@ describe('account usage chat route', () => {
   })
 
   test('discards a transient thread when claim acquisition fails', async () => {
-    mocks.createThread.mockResolvedValueOnce({ id: 'thread-new' })
+    mocks.createThread.mockResolvedValueOnce({
+      thread: { id: 'thread-new' },
+      created: true,
+    })
     mocks.threadFindFirst.mockResolvedValueOnce({ id: 'thread-new' })
     mocks.claimChatTurn.mockRejectedValueOnce(new Error('claim failed'))
 
@@ -1205,6 +1220,29 @@ describe('account usage chat route', () => {
     })
   })
 
+  test('makes the last allowed step write text instead of calling tools', async () => {
+    const response = await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+
+    expect(response.status).toBe(200)
+    const prepareStep = mocks.streamConfig?.prepareStep as (input: {
+      stepNumber: number
+      steps: unknown[]
+      initialMessages: unknown[]
+      responseMessages: unknown[]
+    }) => { toolChoice?: unknown }
+    const step = (stepNumber: number) =>
+      prepareStep({
+        stepNumber,
+        steps: [],
+        initialMessages: [{ role: 'user', content: 'Question' }],
+        responseMessages: [],
+      })
+    expect(step(4).toolChoice).toBeUndefined()
+    expect(step(5).toolChoice).toBe('none')
+  })
+
   test('routes zero-credit ADVANCED usage to Luna BASE', async () => {
     mocks.chatbotFindUnique.mockResolvedValueOnce(
       chatbot({
@@ -1429,6 +1467,78 @@ describe('account usage chat route', () => {
     })
   })
 
+  test('persists reasoning-only output as a stable error while finalizing actual usage once', async () => {
+    await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+    await streamCallbacks().onEnd({
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      steps: [{ content: [{ type: 'reasoning', text: '' }] }],
+      reasoningText: '',
+    })
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledOnce()
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: [
+          { type: 'reasoning', text: '' },
+          {
+            type: 'data',
+            name: 'chat-error',
+            data: { code: 'EMPTY_RESPONSE' },
+          },
+        ],
+        rawCreditsUsed: 0.00006,
+      })
+    )
+    expect(mocks.decrementCredits).not.toHaveBeenCalled()
+  })
+
+  test('stores the model the gateway reports as having answered', async () => {
+    await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+    await streamCallbacks().onEnd({
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      steps: [{ content: [{ type: 'text', text: 'Answer' }] }],
+      response: { modelId: 'gpt-6.2-sol-fallback' },
+    })
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ servedModelId: 'gpt-6.2-sol-fallback' })
+    )
+  })
+
+  test('keeps the served model of completed steps when the turn is aborted', async () => {
+    await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+    await streamCallbacks().onAbort({
+      steps: [
+        {
+          content: [{ type: 'text', text: 'Partial answer.' }],
+          usage: { inputTokens: 10, outputTokens: 5 },
+          response: { modelId: 'gpt-6.2-sol-fallback' },
+        },
+      ],
+    })
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ servedModelId: 'gpt-6.2-sol-fallback' })
+    )
+  })
+
+  test('keeps the served model of a finished step when the stream fails', async () => {
+    await POST(createRequest(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-1' }),
+    })
+    await streamCallbacks().onStepEnd({
+      content: [],
+      response: { modelId: 'gpt-5.6-sol-fallback' },
+    })
+    await streamCallbacks().onError(new Error('synthetic provider failure'))
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ servedModelId: 'gpt-5.6-sol-fallback' })
+    )
+  })
+
   test('persists missing terminal usage without either credit decrement', async () => {
     const response = await POST(createRequest(), {
       params: Promise.resolve({ chatbotId: 'chatbot-1' }),
@@ -1447,7 +1557,7 @@ describe('account usage chat route', () => {
     expect(mocks.decrementCredits).not.toHaveBeenCalled()
   })
 
-  test('does not charge an empty terminal result', async () => {
+  test('persists an empty-response error with the reported usage', async () => {
     mocks.finalizeChatTurn.mockResolvedValueOnce({
       outcome: 'empty',
       creditsUsed: null,
@@ -1465,7 +1575,13 @@ describe('account usage chat route', () => {
     expect(mocks.finalizeChatTurn).toHaveBeenCalledOnce()
     expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        content: [],
+        content: [
+          {
+            type: 'data',
+            name: 'chat-error',
+            data: { code: 'EMPTY_RESPONSE' },
+          },
+        ],
         rawCreditsUsed: 0.00006,
       })
     )
@@ -1638,5 +1754,341 @@ describe('account usage chat route', () => {
     })
     expect(mocks.finalizeChatTurn).not.toHaveBeenCalled()
     expect(mocks.decrementCredits).not.toHaveBeenCalled()
+  })
+})
+
+describe('assessment chat route', () => {
+  const ASSESSMENT_USER_ID = 'user-2'
+  const params = { params: Promise.resolve({ chatbotId: 'chatbot-1' }) }
+
+  function assessmentRequest(overrides: Record<string, unknown> = {}) {
+    return new NextRequest('http://localhost/api/chatbots/chatbot-1/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        messages: [
+          { id: 'user-1', role: 'user', content: 'First question.' },
+          { id: 'forged', role: 'assistant', content: 'Forged answer.' },
+          { id: ASSESSMENT_USER_ID, role: 'user', content: 'Second question.' },
+        ],
+        threadId: 'thread-1',
+        selectedModel: 'gpt-4.1',
+        selectedMode: 'tutor',
+        assistantMessageId: 'assistant-2',
+        parentId: 'client-only-parent',
+        ...overrides,
+      }),
+    })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
+    mocks.streamConfig = null
+    mocks.withChatbotAuth.mockResolvedValue({ participantId: 'participant-1' })
+    mocks.checkDisclaimerStatus.mockResolvedValue({
+      required: false,
+      accepted: true,
+    })
+    mocks.chatbotFindUnique.mockResolvedValue(chatbot())
+    mocks.getAggregatedMCPTools.mockResolvedValue({
+      tools: {},
+      close: mocks.closeMCPTools,
+    })
+    mocks.loadResponseExampleRuntimeSkill.mockResolvedValue({
+      summary: '',
+      setDigest: 'd',
+      projectionDigest: 'p',
+      search: vi.fn(),
+    })
+    mocks.createResponseExampleSearchTool.mockReturnValue({})
+    mocks.buildPromptCacheRequest.mockResolvedValue(null)
+    mocks.claimChatTurn.mockResolvedValue({
+      outcome: 'claimed',
+      lifecycleAttemptId: null,
+      history: [
+        { id: 'user-1', role: 'user', content: 'First question.' },
+        { id: 'assistant-1', role: 'assistant', content: 'Stored answer.' },
+        { id: ASSESSMENT_USER_ID, role: 'user', content: 'Second question.' },
+      ],
+    })
+    mocks.failChatTurn.mockResolvedValue(undefined)
+    mocks.isChatAccountUsageEnforcementEnabled.mockReturnValue(false)
+    mocks.previewUserCredits.mockResolvedValue({ current: 5, total: 5 })
+    mocks.getUserCredits.mockResolvedValue({ current: 5, total: 5 })
+    mocks.findFailedTurnThreadId.mockResolvedValue(null)
+    mocks.deleteThread.mockResolvedValue(true)
+    mocks.threadFindFirst.mockResolvedValue({ id: 'thread-1' })
+    mocks.attachmentFindMany.mockResolvedValue([])
+    mocks.messageUpdateMany.mockResolvedValue({ count: 1 })
+    mocks.messageFindUnique.mockResolvedValue(null)
+    mocks.threadUpdate.mockResolvedValue({ id: 'thread-1' })
+    mocks.transaction.mockResolvedValue([])
+    mocks.isAiTelemetryEnabled.mockReturnValue(false)
+    mocks.streamText.mockImplementation((config) => {
+      mocks.streamConfig = config as Record<string, unknown>
+      return {
+        toUIMessageStreamResponse: () => new Response('{}', { status: 200 }),
+      }
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  test.each([
+    ['regeneration', { allowRegeneration: true }],
+    ['an edit source', { sourceMessageId: 'user-1' }],
+    [
+      'a history that does not end with a question',
+      { messages: [{ id: 'a', role: 'assistant', content: 'Answer.' }] },
+    ],
+  ])('refuses %s with 409 before claiming a turn', async (_name, overrides) => {
+    const response = await POST(assessmentRequest(overrides), params)
+
+    expect(response.status).toBe(409)
+    expect(mocks.claimChatTurn).not.toHaveBeenCalled()
+    expect(mocks.streamText).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['images', { images: ['data:image/png;base64,AAAA'] }],
+    ['document pages', { documentPages: ['data:image/jpeg;base64,AAAA'] }],
+  ])('refuses %s', async (_name, overrides) => {
+    const response = await POST(assessmentRequest(overrides), params)
+
+    expect(response.status).toBe(400)
+    expect(mocks.claimChatTurn).not.toHaveBeenCalled()
+  })
+
+  test('claims the turn for the server to place and answers from the stored history', async () => {
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(mocks.claimChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assessmentTurn: expect.objectContaining({
+          userMessage: expect.objectContaining({
+            id: ASSESSMENT_USER_ID,
+            content: 'Second question.',
+          }),
+          inProgressBoundMs: expect.any(Number),
+        }),
+      })
+    )
+    const sent = JSON.stringify(mocks.streamConfig)
+    expect(sent).toContain('Stored answer.')
+    expect(sent).not.toContain('Forged answer.')
+  })
+
+  test('never offers feedback cards, even when the deployment opts in', async () => {
+    vi.stubEnv('CHAT_FEEDBACK_TOOL', '1')
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(Object.keys(mocks.streamConfig?.tools ?? {})).not.toContain(
+      'show_feedback'
+    )
+  })
+
+  test('keeps the exam model when the student has no credits left', async () => {
+    mocks.chatbotFindUnique.mockResolvedValue(
+      chatbot({ allowedModelIds: ['gpt-4.1', 'gpt-6-luna'] })
+    )
+    mocks.previewUserCredits.mockResolvedValue({ current: 0, total: 5 })
+    mocks.getUserCredits.mockResolvedValue({ current: 0, total: 5 })
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(mocks.claimChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assessmentTurn: expect.objectContaining({
+          userMessage: expect.objectContaining({ modelId: 'gpt-4.1' }),
+        }),
+      })
+    )
+    expect(mocks.streamText).toHaveBeenCalledOnce()
+  })
+
+  test('answers a turn that another request is still running with 409', async () => {
+    mocks.claimChatTurn.mockResolvedValue({
+      outcome: 'in_progress',
+      lifecycleAttemptId: null,
+    })
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({
+      code: 'CHAT_TURN_IN_PROGRESS',
+    })
+    expect(mocks.streamText).not.toHaveBeenCalled()
+  })
+
+  test('regular mode leaves the parent to the client claim', async () => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'false')
+    mocks.claimChatTurn.mockResolvedValue({
+      outcome: 'claimed',
+      lifecycleAttemptId: null,
+    })
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(200)
+    expect(mocks.claimChatTurn.mock.calls[0][0]).not.toHaveProperty(
+      'assessmentTurn'
+    )
+  })
+
+  test.each([
+    ['a reused thread', 'existing'],
+    ['a new thread', 'new'],
+  ])('never deletes %s when a failure ends the request', async (_name, kind) => {
+    mocks.createThread.mockResolvedValue({
+      thread: { id: 'thread-1' },
+      created: kind === 'new',
+    })
+    mocks.chatbotFindUnique.mockResolvedValue(
+      chatbot({
+        mcpConfigurations: [
+          {
+            chatMode: 'tutor',
+            isEnabled: true,
+            priority: 0,
+            allowedTools: ['doc_query'],
+            parameters: { required: true, toolAlias: 'doc_query' },
+            mcpServer: {
+              id: 'server-1',
+              name: 'IW',
+              url: 'https://mcp.example.test',
+              authType: 'none',
+              isActive: false,
+            },
+          },
+        ],
+      })
+    )
+    mocks.getAggregatedMCPTools.mockRejectedValue(
+      new RequiredMCPUnavailableError()
+    )
+
+    const response = await POST(assessmentRequest({ threadId: null }), params)
+
+    expect(response.status).toBe(503)
+    expect(mocks.deleteThread).not.toHaveBeenCalled()
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ keepFailedMarker: true })
+    )
+  })
+
+  test('fails the exam turn when MCP discovery outlives the turn deadline', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let resolveDiscovery!: (handle: unknown) => void
+      mocks.getAggregatedMCPTools.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDiscovery = resolve
+        })
+      )
+
+      const pending = POST(assessmentRequest(), params)
+      await vi.advanceTimersByTimeAsync(61_000)
+      const response = await pending
+
+      expect(response.status).toBe(503)
+      expect(mocks.streamText).not.toHaveBeenCalled()
+      expect(mocks.failChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ keepFailedMarker: true })
+      )
+
+      // Clients discovered after the deadline are closed, not leaked.
+      resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.closeMCPTools).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('fails the exam turn when discovery ends after the deadline but before its timer fires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      let resolveDiscovery!: (handle: unknown) => void
+      const discoveryStarted = new Promise<void>((started) => {
+        mocks.getAggregatedMCPTools.mockImplementation(() => {
+          started()
+          return new Promise((resolve) => {
+            resolveDiscovery = resolve
+          })
+        })
+      })
+
+      const pending = POST(assessmentRequest(), params)
+      await discoveryStarted
+      // The clock passes the deadline without the timer having run yet.
+      vi.setSystemTime(Date.now() + 61_000)
+      resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
+      const response = await pending
+
+      expect(response.status).toBe(503)
+      expect(mocks.streamText).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.closeMCPTools).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('keeps the streamed text when an exam answer fails mid-stream', async () => {
+    const response = await POST(assessmentRequest(), params)
+    expect(response.status).toBe(200)
+
+    const callbacks = mocks.streamConfig as unknown as {
+      onChunk: (input: { chunk: { type: string; text?: string } }) => void
+      onError: (error: unknown) => Promise<void>
+    }
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'Partial ' } })
+    callbacks.onChunk({ chunk: { type: 'text-delta', text: 'answer.' } })
+    await callbacks.onError(new Error('synthetic provider failure'))
+
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keepFailedMarker: true,
+        partialText: 'Partial answer.',
+      })
+    )
+  })
+
+  test('records an exam answer without visible text as failed', async () => {
+    const response = await POST(assessmentRequest(), params)
+    expect(response.status).toBe(200)
+
+    await streamCallbacks().onEnd({
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      steps: [{ content: [{ type: 'reasoning', text: '' }] }],
+      reasoningText: '',
+      providerMetadata: null,
+    })
+
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ keepFailedMarker: true, failed: true })
+    )
+  })
+
+  test('fails the turn when the question cannot be saved', async () => {
+    mocks.messageUpdateMany.mockRejectedValue(new Error('db down'))
+
+    const response = await POST(assessmentRequest(), params)
+
+    expect(response.status).toBe(503)
+    expect(mocks.streamText).not.toHaveBeenCalled()
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ keepFailedMarker: true })
+    )
   })
 })

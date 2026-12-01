@@ -681,6 +681,26 @@ test('ready_for_review lists only workflows with a documented lifecycle role', (
   )
 })
 
+// GitHub evaluates every pull request in a stack against the stack base's
+// required checks, but an upper layer targets the branch below it. A branch
+// filter on the pull_request trigger skips the suite whenever that layer is
+// pushed before it joins the stack, so the required context never appears and
+// the stack cannot merge.
+test('required check workflows run for pull requests into any branch', () => {
+  for (const name of [
+    'check.yml',
+    'check-gitleaks.yml',
+    'test-unit.yml',
+    'test-graphql.yml',
+    'test-olat-api.yml',
+    'test-intl-production.yml',
+    'test-playwright.yml',
+    'v3_images-stg.yml',
+  ]) {
+    assert.equal(readWorkflow(name).on.pull_request.branches, undefined, name)
+  }
+})
+
 test('graphql validation re-runs neither on edits nor at the ready boundary', () => {
   const workflow = readWorkflow('test-graphql.yml')
   // The suite runs identically for drafts and ready PRs, so the ready
@@ -1365,7 +1385,16 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   const pattern = new RegExp(selector.with.pattern)
   for (const file of [
     '.github/scripts/install-patched-ocr.cjs',
+    '.github/scripts/ocr-draft-review.cjs',
+    '.github/scripts/ocr-draft-review.test.cjs',
+    '.github/scripts/ocr-mistral-adapter.cjs',
+    '.github/scripts/ocr-runtime-config.cjs',
+    '.github/scripts/ocr-review-shared.cjs',
+    '.github/scripts/ocr-review-tools.cjs',
+    '.github/actions/ocr-review/action.yml',
+    '.github/workflows/check-execution.yml',
     '.github/open-code-review/ocr-compression.patch',
+    '.github/open-code-review/ocr-second-pass.patch',
     '.github/workflows/check.yml',
     '.github/workflows/check-ocr-final-review.yml',
   ])
@@ -1376,6 +1405,7 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   for (const name of [
     'Set up pinned OCR build toolchain',
     'Qualify the pinned OCR compression engine',
+    'Qualify the pinned draft review engine',
   ]) {
     const gate = steps.find((step) => step.name === name).if
     assert.equal(
