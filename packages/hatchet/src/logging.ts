@@ -189,10 +189,10 @@ const pendingTaskLogWrites = new Set<Promise<unknown>>()
  * under load they may reach Hatchet out of order; the process-level Pino
  * records are emitted synchronously and keep their order.
  */
-function startTaskLogWrite(write: () => Promise<unknown> | unknown): void {
+function startTaskLogWrite(write: () => unknown): void {
   // Diagnostic writes must never surface as handler failures, whether they
   // throw synchronously or reject later.
-  let result: Promise<unknown> | unknown
+  let result: unknown
   try {
     result = write()
   } catch {
@@ -200,7 +200,7 @@ function startTaskLogWrite(write: () => Promise<unknown> | unknown): void {
   }
   const pending = Promise.resolve(result).catch(() => undefined)
   pendingTaskLogWrites.add(pending)
-  pending.finally(() => pendingTaskLogWrites.delete(pending))
+  void pending.finally(() => pendingTaskLogWrites.delete(pending))
 }
 
 /**
