@@ -24,7 +24,7 @@ fragment KBVideoSourceData on KBVideoSource {
     kalturaCategoryId
     requestedByName
     requestedByEmail
-      grantExpiresAt
+    grantExpiresAt
     validUntil
     createdAt
     recipients {
