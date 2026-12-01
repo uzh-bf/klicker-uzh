@@ -2654,7 +2654,8 @@ const AssistantActionBar: FC<{ embedded?: boolean }> = ({ embedded }) => {
           </Tooltip>
         )}
 
-        {!hideAnswerActions && <MessageRatingButtons />}
+        {/* Exam answers get no ratings: same controls for all. */}
+        {!hideAnswerActions && !assessment && <MessageRatingButtons />}
 
         <BranchPickerWrapper />
       </ActionBarPrimitive.Root>
