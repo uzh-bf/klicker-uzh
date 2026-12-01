@@ -2,10 +2,10 @@
 // one source and period, every listed directory contact gets a personal
 // link, one recipient approves through it (edu-ID sign-in), and an admin gives
 // final approval. The same link can revoke the approval for as long as it
-// exists. Every step is written to the hash-chained KBVideoAuditEvent log.
+// exists. The decisions table records every approval and revocation.
 
 import { createHash, timingSafeEqual } from 'node:crypto'
-import * as DB from '@klicker-uzh/prisma/client'
+import type * as DB from '@klicker-uzh/prisma/client'
 import { GraphQLError } from 'graphql'
 import type { ContextWithUser } from '../lib/context.js'
 import { isFeatureFlagEnabled } from '../lib/featureFlags.js'
@@ -19,8 +19,6 @@ import * as EmailService from './email.js'
 import {
   type ApprovalLinkCapabilities,
   type ApprovalRecipientDraft,
-  auditEventHash,
-  consentTextSha256,
   escapeHtml,
   evaluateApprovalLink,
   formatApprovalDate,
@@ -31,7 +29,6 @@ import {
   isWellFormedApprovalToken,
   mintApprovalToken,
   normalizeEmail,
-  snapshotSha256,
   VIDEO_APPROVAL_CONSENT_TEXT,
   VIDEO_APPROVAL_CONSENT_VERSION,
 } from './videoSourceApprovalCore.js'
@@ -40,9 +37,6 @@ type Tx = Omit<
   DB.PrismaClient,
   '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
 >
-
-// Serializes audit appends so each row links to the true previous row.
-const AUDIT_LOCK_KEY = 0x6b76_6175 // 'kvau'
 
 function eduIdProviderId() {
   return process.env.NEXT_PUBLIC_EDUID_ID || 'eduid'
@@ -68,44 +62,6 @@ function linkError() {
   // courses exist leaks to someone guessing links.
   return new GraphQLError('This approval link is not valid.', {
     extensions: { code: 'VIDEO_APPROVAL_LINK_INVALID' },
-  })
-}
-
-export async function appendVideoAuditEvent(
-  tx: Tx,
-  event: {
-    type: string
-    sourceId?: string | null
-    requestId?: string | null
-    actorUserId?: string | null
-    actorEmail?: string | null
-    payload?: Record<string, unknown>
-  }
-) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`
-  const last = await tx.kBVideoAuditEvent.findFirst({
-    orderBy: { seq: 'desc' },
-    select: { hash: true },
-  })
-  const content = {
-    type: event.type,
-    sourceId: event.sourceId ?? null,
-    requestId: event.requestId ?? null,
-    actorUserId: event.actorUserId ?? null,
-    actorEmail: event.actorEmail ?? null,
-    payload: event.payload ?? {},
-    // Millisecond precision matches the TIMESTAMP(3) column, so the stored
-    // value re-hashes to the same digest.
-    createdAt: new Date(Math.floor(Date.now())),
-  }
-  const prevHash = last?.hash ?? null
-  return tx.kBVideoAuditEvent.create({
-    data: {
-      ...content,
-      payload: content.payload as DB.Prisma.InputJsonValue,
-      prevHash,
-      hash: auditEventHash(prevHash, content),
-    },
   })
 }
 
@@ -202,37 +158,19 @@ export async function submitVideoSource(
     deps.provider === undefined ? defaultProvider() : deps.provider
   const link = provider
     ? await provider.sourceLink({ sourceUrl: args.sourceUrl.trim() })
-    : { kind: 'MANUAL', externalRef: '', fixedCollectionId: null }
+    : { kind: 'MANUAL', externalRef: '' }
 
-  return ctx.prisma.$transaction(async (tx) => {
-    const source = await tx.kBVideoSource.create({
-      data: {
-        kbId: kb.id,
-        name,
-        sourceKind: link.kind,
-        externalRef: link.externalRef || null,
-        fixedCollectionId: link.fixedCollectionId,
-        sourceUrl: args.sourceUrl.trim(),
-        directoryUrl: args.directoryUrl.trim(),
-        createdById: ctx.user.sub,
-      },
-      include: SOURCE_INCLUDE,
-    })
-    await appendVideoAuditEvent(tx, {
-      type: 'SOURCE_SUBMITTED',
-      sourceId: source.id,
-      actorUserId: ctx.user.sub,
-      payload: {
-        kbId: source.kbId,
-        name: source.name,
-        sourceKind: source.sourceKind,
-        externalRef: source.externalRef,
-        fixedCollectionId: source.fixedCollectionId,
-        sourceUrl: source.sourceUrl,
-        directoryUrl: source.directoryUrl,
-      },
-    })
-    return source
+  return ctx.prisma.kBVideoSource.create({
+    data: {
+      kbId: kb.id,
+      name,
+      sourceKind: link.kind,
+      externalRef: link.externalRef || null,
+      sourceUrl: args.sourceUrl.trim(),
+      directoryUrl: args.directoryUrl.trim(),
+      createdById: ctx.user.sub,
+    },
+    include: SOURCE_INCLUDE,
   })
 }
 
@@ -283,7 +221,6 @@ export async function verifyVideoSource(
     manual?: ManualDirectoryInput | null
     additionalRecipients?: Array<{ name: string; email: string }> | null
     excludedEmails?: string[] | null
-    reason?: string | null
   },
   ctx: ContextWithUser,
   deps: { provider?: CourseSourcesProvider | null; now?: () => Date } = {}
@@ -306,51 +243,27 @@ export async function verifyVideoSource(
     throw new GraphQLError('Enter the caption language')
   }
 
-  await ctx.prisma.$transaction(async (tx) => {
-    const source = await tx.kBVideoSource.findUnique({
-      where: { id: args.sourceId },
-    })
-    if (!source) throw new GraphQLError('Video source not found')
-    if (!['SUBMITTED', 'VERIFIED'].includes(source.status)) {
-      throw new GraphQLError(
-        'Only a submitted source that has no approval request yet can be verified'
-      )
-    }
-    if (
-      source.fixedCollectionId !== null &&
-      source.fixedCollectionId !== kalturaCategoryId
-    ) {
-      throw new GraphQLError(
-        'The Kaltura category id does not match the source link'
-      )
-    }
-    const verified = await tx.kBVideoSource.update({
-      where: { id: source.id },
-      data: {
-        status: 'VERIFIED',
-        kalturaCategoryId,
-        categoryConfirmedAt: new Date(),
-        categoryConfirmedById: ctx.user.sub,
-        cutMode: args.cutMode,
-        namePattern: args.namePattern?.trim() || null,
-        captionLanguage: args.captionLanguage.trim(),
-      },
-    })
-    await appendVideoAuditEvent(tx, {
-      type: 'SOURCE_VERIFIED',
-      sourceId: source.id,
-      actorUserId: ctx.user.sub,
-      payload: {
-        kalturaCategoryId: verified.kalturaCategoryId,
-        cutMode: verified.cutMode,
-        namePattern: verified.namePattern,
-        captionLanguage: verified.captionLanguage,
-      },
-    })
+  const source = await ctx.prisma.kBVideoSource.findUnique({
+    where: { id: args.sourceId },
+  })
+  if (!source) throw new GraphQLError('Video source not found')
+  if (source.status !== 'SUBMITTED') {
+    throw new GraphQLError('Only a submitted source can be verified')
+  }
+  await ctx.prisma.kBVideoSource.update({
+    where: { id: source.id },
+    data: {
+      kalturaCategoryId,
+      cutMode: args.cutMode,
+      namePattern: args.namePattern?.trim() || null,
+      captionLanguage: args.captionLanguage.trim(),
+      reviewedById: ctx.user.sub,
+      reviewedAt: new Date(),
+    },
   })
 
-  // A failure here (directory unavailable, nobody to ask) leaves the source
-  // VERIFIED; the admin can send the request again.
+  // The source stays SUBMITTED until the request is sent, so a failure here
+  // (directory unavailable, nobody to ask) can simply be retried.
   return requestVideoSourceApproval(
     {
       sourceId: args.sourceId,
@@ -358,7 +271,6 @@ export async function verifyVideoSource(
       manual: args.manual,
       additionalRecipients: args.additionalRecipients,
       excludedEmails: args.excludedEmails,
-      reason: args.reason,
     },
     ctx,
     deps
@@ -371,33 +283,23 @@ export async function rejectVideoSource(
   ctx: ContextWithUser
 ) {
   if (!reason.trim()) throw new GraphQLError('Rejecting requires a reason')
-  return ctx.prisma.$transaction(async (tx) => {
-    const source = await tx.kBVideoSource.findUnique({
-      where: { id: sourceId },
-    })
-    if (!source) throw new GraphQLError('Video source not found')
-    if (!['SUBMITTED', 'VERIFIED'].includes(source.status)) {
-      throw new GraphQLError(
-        'This source already has an approval request; revoke it instead'
-      )
-    }
-    const rejected = await tx.kBVideoSource.update({
-      where: { id: sourceId },
-      data: {
-        status: 'REJECTED',
-        rejectedAt: new Date(),
-        rejectedById: ctx.user.sub,
-        rejectionReason: reason.trim(),
-      },
-      include: SOURCE_INCLUDE,
-    })
-    await appendVideoAuditEvent(tx, {
-      type: 'SOURCE_REJECTED',
-      sourceId,
-      actorUserId: ctx.user.sub,
-      payload: { reason: reason.trim() },
-    })
-    return rejected
+  const updated = await ctx.prisma.kBVideoSource.updateMany({
+    where: { id: sourceId, status: 'SUBMITTED' },
+    data: {
+      status: 'REJECTED',
+      rejectionReason: reason.trim(),
+      reviewedById: ctx.user.sub,
+      reviewedAt: new Date(),
+    },
+  })
+  if (updated.count !== 1) {
+    throw new GraphQLError(
+      'Only a submitted source can be rejected; revoke an approved one instead'
+    )
+  }
+  return ctx.prisma.kBVideoSource.findUniqueOrThrow({
+    where: { id: sourceId },
+    include: SOURCE_INCLUDE,
   })
 }
 
@@ -406,25 +308,17 @@ export function videoSourceProviderConfigured() {
 }
 
 /**
- * Everything an admin needs to add a source from its two links, as the
+ * Everything an admin needs to verify a source from its two links, as the
  * provider resolves it: the link kind, the course directory entry (title,
  * period, who will be asked to approve) and the proposed recording
  * collections. Each half reports its own error so one outage does not hide
  * the other. The provider looks up the recording platform through the
- * Kaltura gateway, which audits each call; Klicker records that an admin
- * asked and for which links.
+ * Kaltura gateway, which audits each call with the admin passed as actor.
  */
 export async function resolveVideoSource(
   args: { sourceUrl: string; directoryUrl: string; period?: string | null },
   ctx: ContextWithUser,
-  deps: {
-    provider?: CourseSourcesProvider | null
-    audit?: (
-      type: string,
-      payload: Record<string, unknown>,
-      actor: { id: string; email: string }
-    ) => Promise<void>
-  } = {}
+  deps: { provider?: CourseSourcesProvider | null } = {}
 ) {
   const provider =
     deps.provider === undefined ? defaultProvider() : deps.provider
@@ -436,26 +330,6 @@ export async function resolveVideoSource(
     )
   }
   const actor = await loadActor(ctx)
-  const audit =
-    deps.audit ??
-    ((type, payload, who) =>
-      ctx.prisma.$transaction(async (tx) => {
-        await appendVideoAuditEvent(tx, {
-          type,
-          actorUserId: who.id,
-          actorEmail: who.email,
-          payload,
-        })
-      }))
-  await audit(
-    'KALTURA_LOOKUP_REQUESTED',
-    {
-      sourceUrl: args.sourceUrl.trim(),
-      directoryUrl: args.directoryUrl.trim(),
-      period: args.period?.trim() || null,
-    },
-    actor
-  )
   const result = await provider.resolve({
     sourceUrl: args.sourceUrl.trim(),
     directoryUrl: args.directoryUrl.trim(),
@@ -504,7 +378,6 @@ export async function requestVideoSourceApproval(
     // there. Without a provider these are the only recipients.
     additionalRecipients?: Array<{ name: string; email: string }> | null
     excludedEmails?: string[] | null
-    reason?: string | null
   },
   ctx: ContextWithUser,
   deps: { provider?: CourseSourcesProvider | null; now?: () => Date } = {}
@@ -520,11 +393,7 @@ export async function requestVideoSourceApproval(
   })
   if (!source) throw new GraphQLError('Video source not found')
   const kalturaCategoryId = source.kalturaCategoryId
-  if (
-    !kalturaCategoryId ||
-    source.status === 'SUBMITTED' ||
-    source.status === 'REJECTED'
-  ) {
+  if (!kalturaCategoryId || source.status === 'REJECTED') {
     throw new GraphQLError('Verify the source before requesting approval')
   }
 
@@ -533,11 +402,9 @@ export async function requestVideoSourceApproval(
     periodEnd: Date
     courseTitle: string
     courseShortName: string
-    canonicalUrl: string
     recipients: ApprovalRecipientDraft[]
     withoutEmail: string[]
     warnings: string[]
-    snapshot: Record<string, unknown>
   }
   if (provider) {
     const resolved = await provider.directory({
@@ -549,11 +416,9 @@ export async function requestVideoSourceApproval(
       periodEnd: resolved.period.end,
       courseTitle: resolved.directory.title,
       courseShortName: resolved.directory.shortName,
-      canonicalUrl: resolved.directory.canonicalUrl || source.directoryUrl,
       recipients: resolved.directory.recipients,
       withoutEmail: resolved.directory.withoutEmail,
       warnings: resolved.directory.warnings,
-      snapshot: resolved.directory.snapshot,
     }
   } else {
     const manual = args.manual
@@ -570,17 +435,9 @@ export async function requestVideoSourceApproval(
       periodEnd: manual.periodEnd,
       courseTitle: manual.courseTitle.trim(),
       courseShortName: manual.courseShortName?.trim() ?? '',
-      canonicalUrl: source.directoryUrl,
       recipients: [],
       withoutEmail: [],
       warnings: [],
-      snapshot: {
-        manual: true,
-        courseTitle: manual.courseTitle.trim(),
-        courseShortName: manual.courseShortName?.trim() ?? '',
-        periodLabel: manual.periodLabel.trim(),
-        periodEnd: manual.periodEnd.toISOString(),
-      },
     }
   }
   const { periodLabel, periodEnd } = directory
@@ -594,12 +451,9 @@ export async function requestVideoSourceApproval(
   )
   const added = new Set<string>()
   const recipients = [
-    ...directory.recipients
-      .filter((r) => !excluded.has(normalizeEmail(r.email)))
-      .map((r) => ({
-        ...r,
-        origin: DB.KBVideoApprovalRecipientOrigin.DIRECTORY,
-      })),
+    ...directory.recipients.filter(
+      (r) => !excluded.has(normalizeEmail(r.email))
+    ),
     ...(args.additionalRecipients ?? [])
       .filter((r) => {
         const email = normalizeEmail(r.email)
@@ -613,7 +467,6 @@ export async function requestVideoSourceApproval(
         name: r.name.trim(),
         email: r.email.trim(),
         roles: [] as string[],
-        origin: DB.KBVideoApprovalRecipientOrigin.ADMIN_ADDED,
       })),
   ]
   if (recipients.length === 0) {
@@ -623,16 +476,6 @@ export async function requestVideoSourceApproval(
         : 'Nobody to ask: add at least one recipient'
     )
   }
-  // Overriding the directory needs a reason; without a provider the admin's
-  // list is the directory.
-  if (
-    provider &&
-    (excluded.size > 0 || added.size > 0) &&
-    !args.reason?.trim()
-  ) {
-    throw new GraphQLError('Changing the recipients requires a reason')
-  }
-
   const minted = recipients.map((recipient) => ({
     recipient,
     ...mintApprovalToken(),
@@ -662,7 +505,7 @@ export async function requestVideoSourceApproval(
     if (superseded.length > 0) {
       await tx.kBVideoApprovalRequest.updateMany({
         where: { id: { in: superseded.map((r) => r.id) } },
-        data: { status: 'SUPERSEDED', supersededAt: now },
+        data: { status: 'SUPERSEDED' },
       })
     }
 
@@ -677,18 +520,13 @@ export async function requestVideoSourceApproval(
         requestedByEmail: actor.email,
         courseTitle: directory.courseTitle,
         courseShortName: directory.courseShortName,
-        directoryCanonicalUrl: directory.canonicalUrl,
-        directorySnapshot: directory.snapshot as DB.Prisma.InputJsonValue,
-        directorySnapshotSha256: snapshotSha256(directory.snapshot),
         consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
-        consentTextSha256: consentTextSha256(),
         grantExpiresAt,
         recipients: {
           create: minted.map(({ recipient, tokenSha256 }) => ({
             name: recipient.name,
             email: recipient.email,
             roles: recipient.roles,
-            origin: recipient.origin,
             tokenSha256,
           })),
         },
@@ -704,41 +542,12 @@ export async function requestVideoSourceApproval(
         data: { status: 'PENDING_APPROVAL' },
       })
     }
-
-    await appendVideoAuditEvent(tx, {
-      type: 'APPROVAL_REQUESTED',
-      sourceId: source.id,
-      requestId: created.id,
-      actorUserId: actor.id,
-      actorEmail: actor.email,
-      payload: {
-        periodLabel,
-        periodEnd: periodEnd.toISOString(),
-        kalturaCategoryId,
-        directorySource: provider ? 'PROVIDER' : 'MANUAL',
-        directorySnapshotSha256: created.directorySnapshotSha256,
-        consentVersion: created.consentVersion,
-        consentTextSha256: created.consentTextSha256,
-        grantExpiresAt: grantExpiresAt.toISOString(),
-        recipients: created.recipients.map((r) => ({
-          id: r.id,
-          email: r.email,
-          roles: r.roles,
-          origin: r.origin,
-        })),
-        contactsWithoutEmail: directory.withoutEmail,
-        supersededRequestIds: superseded.map((r) => r.id),
-        reason: args.reason?.trim() || null,
-      },
-    })
     return created
   })
 
   const chatbotNames = source.kb.chatbots.map((b) => b.chatbot.name)
   const sent: string[] = []
-  const failed: string[] = []
-  for (const { recipient, tokenSha256, token } of minted) {
-    const row = request.recipients.find((r) => r.tokenSha256 === tokenSha256)!
+  for (const { recipient, token } of minted) {
     const ok = await sendApprovalRequestEmail({
       to: recipient.email,
       recipientName: recipient.name,
@@ -752,27 +561,8 @@ export async function requestVideoSourceApproval(
       link: approvalLinkUrl(token),
       ctx,
     })
-    if (ok) {
-      await ctx.prisma.kBVideoApprovalRecipient.update({
-        where: { id: row.id },
-        data: { sentAt: new Date() },
-      })
-      sent.push(recipient.email)
-    } else {
-      failed.push(recipient.email)
-    }
+    if (ok) sent.push(recipient.email)
   }
-
-  await ctx.prisma.$transaction((tx) =>
-    appendVideoAuditEvent(tx, {
-      type: 'APPROVAL_EMAILS_SENT',
-      sourceId: source.id,
-      requestId: request.id,
-      actorUserId: actor.id,
-      actorEmail: actor.email,
-      payload: { sent, failed },
-    })
-  )
 
   return {
     requestId: request.id,
@@ -821,12 +611,7 @@ export async function adminApproveVideoSourceRequest(
 
     const updated = await tx.kBVideoApprovalRequest.updateMany({
       where: { id: request.id, status: 'APPROVED' },
-      data: {
-        status: 'ACTIVE',
-        adminApprovedAt: now,
-        adminApprovedById: actor.id,
-        validUntil,
-      },
+      data: { status: 'ACTIVE', validUntil },
     })
     if (updated.count !== 1) {
       throw new GraphQLError('The request changed meanwhile; reload')
@@ -841,33 +626,18 @@ export async function adminApproveVideoSourceRequest(
         identityMatched: true,
       },
     })
-    const source = await tx.kBVideoSource.update({
+    return tx.kBVideoSource.update({
       where: { id: request.sourceId },
       data: { status: 'APPROVED', activeRequestId: request.id, validUntil },
     })
-    await appendVideoAuditEvent(tx, {
-      type: 'ADMIN_APPROVED',
-      sourceId: request.sourceId,
-      requestId: request.id,
-      actorUserId: actor.id,
-      actorEmail: actor.email,
-      payload: {
-        periodLabel: request.periodLabel,
-        kalturaCategoryId: request.kalturaCategoryId,
-        validUntil: validUntil.toISOString(),
-      },
-    })
-    return source
   })
 }
 
 export async function adminRevokeVideoSource(
   { sourceId, reason }: { sourceId: string; reason: string },
-  ctx: ContextWithUser,
-  deps: { now?: () => Date } = {}
+  ctx: ContextWithUser
 ) {
   if (!reason.trim()) throw new GraphQLError('Revoking requires a reason')
-  const now = deps.now?.() ?? new Date()
   const actor = await loadActor(ctx)
 
   return ctx.prisma.$transaction(async (tx) => {
@@ -878,7 +648,6 @@ export async function adminRevokeVideoSource(
     for (const request of requests) {
       await revokeRequestInTx(tx, {
         requestId: request.id,
-        now,
         decision: {
           kind: 'ADMIN_REVOKE',
           recipientId: null,
@@ -892,7 +661,7 @@ export async function adminRevokeVideoSource(
     }
     return tx.kBVideoSource.update({
       where: { id: sourceId },
-      data: { status: 'REVOKED', activeRequestId: null, validUntil: null },
+      data: { status: 'REVOKED' },
     })
   })
 }
@@ -995,25 +764,6 @@ export async function getVideoApprovalLink(
   const recipient = await resolveLink(token, ctx)
   const actor = await loadActor(ctx)
   const { request } = recipient
-  if (!recipient.firstOpenedAt) {
-    await ctx.prisma.$transaction(async (tx) => {
-      const marked = await tx.kBVideoApprovalRecipient.updateMany({
-        where: { id: recipient.id, firstOpenedAt: null },
-        data: { firstOpenedAt: now },
-      })
-      if (marked.count === 1) {
-        await appendVideoAuditEvent(tx, {
-          type: 'APPROVAL_LINK_OPENED',
-          sourceId: request.sourceId,
-          requestId: request.id,
-          actorUserId: actor.id,
-          actorEmail: actor.email,
-          payload: { recipientId: recipient.id },
-        })
-      }
-    })
-  }
-
   const recipientDecisions = request.decisions.filter(
     (d) => d.kind === 'APPROVE' || d.kind === 'REVOKE'
   )
@@ -1043,7 +793,7 @@ export async function getVideoApprovalLink(
     eduIdRequired: requiresEduId(),
     courseTitle: request.courseTitle,
     courseShortName: request.courseShortName,
-    directoryUrl: request.directoryCanonicalUrl,
+    directoryUrl: request.source.directoryUrl,
     responsibleNames: request.recipients
       .filter((r) => r.roles.includes('RESPONSIBLE'))
       .map((r) => r.name),
@@ -1095,11 +845,7 @@ export async function approveVideoSourceByLink(
   await ctx.prisma.$transaction(async (tx) => {
     const updated = await tx.kBVideoApprovalRequest.updateMany({
       where: { id: request.id, status: 'OPEN', grantExpiresAt: { gt: now } },
-      data: {
-        status: 'APPROVED',
-        approvedAt: now,
-        approvedByRecipientId: recipient.id,
-      },
+      data: { status: 'APPROVED' },
     })
     if (updated.count !== 1) {
       throw new GraphQLError('This link can no longer approve.', {
@@ -1116,7 +862,6 @@ export async function approveVideoSourceByLink(
         eduIdSubject: actor.eduIdSubject,
         identityMatched,
         consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
-        consentTextSha256: consentTextSha256(),
       },
     })
     if (request.source.status !== 'APPROVED') {
@@ -1125,21 +870,6 @@ export async function approveVideoSourceByLink(
         data: { status: 'AWAITING_ADMIN' },
       })
     }
-    await appendVideoAuditEvent(tx, {
-      type: 'APPROVAL_GRANTED',
-      sourceId: request.sourceId,
-      requestId: request.id,
-      actorUserId: actor.id,
-      actorEmail: actor.email,
-      payload: {
-        recipientId: recipient.id,
-        recipientEmail: recipient.email,
-        eduIdSubject: actor.eduIdSubject,
-        identityMatched,
-        consentVersion: VIDEO_APPROVAL_CONSENT_VERSION,
-        consentTextSha256: consentTextSha256(),
-      },
-    })
   })
 
   // Tell the other recipients; their links can still revoke.
@@ -1179,7 +909,6 @@ export async function revokeVideoSourceByLink(
   await ctx.prisma.$transaction((tx) =>
     revokeRequestInTx(tx, {
       requestId: request.id,
-      now,
       decision: {
         kind: 'REVOKE',
         recipientId: recipient.id,
@@ -1200,18 +929,16 @@ export async function revokeVideoSourceByLink(
 /**
  * Revokes one request. If it is the one the source currently runs on (or the
  * one it waits for), the source stops at once: the gateway checks the source
- * before every Kaltura call. Recordings ingested under the request are
- * removed by the discovery worker, which acts on REVOCATION_PURGE_REQUESTED.
+ * before every Kaltura call. The source keeps activeRequestId, so the worker
+ * can remove the recordings ingested under the revoked request.
  */
 async function revokeRequestInTx(
   tx: Tx,
   {
     requestId,
-    now,
     decision,
   }: {
     requestId: string
-    now: Date
     decision: {
       kind: 'REVOKE' | 'ADMIN_REVOKE'
       recipientId: string | null
@@ -1231,7 +958,7 @@ async function revokeRequestInTx(
 
   const updated = await tx.kBVideoApprovalRequest.updateMany({
     where: { id: requestId, status: { in: ['OPEN', 'APPROVED', 'ACTIVE'] } },
-    data: { status: 'REVOKED', revokedAt: now },
+    data: { status: 'REVOKED' },
   })
   if (updated.count !== 1) {
     throw new GraphQLError('There is nothing left to revoke with this link.')
@@ -1247,35 +974,7 @@ async function revokeRequestInTx(
   if (sourceRunsOnRequest || sourceWaitsForRequest) {
     await tx.kBVideoSource.update({
       where: { id: request.sourceId },
-      data: sourceRunsOnRequest
-        ? { status: 'REVOKED', activeRequestId: null, validUntil: null }
-        : { status: 'REVOKED' },
-    })
-  }
-
-  await appendVideoAuditEvent(tx, {
-    type: decision.kind === 'REVOKE' ? 'APPROVAL_REVOKED' : 'ADMIN_REVOKED',
-    sourceId: request.sourceId,
-    requestId,
-    actorUserId: decision.userId,
-    actorEmail: decision.userEmail,
-    payload: {
-      recipientId: decision.recipientId,
-      eduIdSubject: decision.eduIdSubject,
-      identityMatched: decision.identityMatched,
-      reason: decision.reason,
-      previousStatus: request.status,
-      sourceStopped: sourceRunsOnRequest || sourceWaitsForRequest,
-    },
-  })
-  if (request.status === 'ACTIVE') {
-    await appendVideoAuditEvent(tx, {
-      type: 'REVOCATION_PURGE_REQUESTED',
-      sourceId: request.sourceId,
-      requestId,
-      actorUserId: decision.userId,
-      actorEmail: decision.userEmail,
-      payload: { scope: 'ALL_RECORDINGS_INGESTED_UNDER_REQUEST' },
+      data: { status: 'REVOKED' },
     })
   }
 }
@@ -1414,7 +1113,7 @@ export type VideoSourceScopeResult =
  * Read-only scope check for the Kaltura gateway, the only Kaltura token
  * holder. It must call this before every Kaltura call for a source and act
  * only when `approved` holds (isVideoSourceApprovedAt). Answers from the
- * database without caching and audits each read as SCOPE_READ.
+ * database without caching.
  */
 export async function handleVideoSourceScope({
   prisma,
@@ -1444,44 +1143,28 @@ export async function handleVideoSourceScope({
     return { statusCode: 400, body: { error: 'Invalid sourceId' } }
   }
 
-  return prisma.$transaction(async (tx) => {
-    const source = await tx.kBVideoSource.findUnique({
-      where: { id: sourceId },
-    })
-    const at = now()
-    const approved = source ? isVideoSourceApprovedAt(source, at) : false
-    await appendVideoAuditEvent(tx, {
-      type: 'SCOPE_READ',
-      sourceId: source?.id ?? null,
-      requestId: source?.activeRequestId ?? null,
-      payload: {
-        requestedSourceId: sourceId,
-        found: Boolean(source),
-        status: source?.status ?? null,
-        validUntil: source?.validUntil?.toISOString() ?? null,
-        approved,
-        checkedAt: at.toISOString(),
-      },
-    })
-    return {
-      statusCode: 200 as const,
-      body: {
-        source: source
-          ? {
-              sourceId: source.id,
-              status: source.status,
-              activeRequestId: source.activeRequestId,
-              validUntil: source.validUntil?.toISOString() ?? null,
-              kalturaCategoryId: source.kalturaCategoryId,
-              cutMode: source.cutMode,
-              namePattern: source.namePattern,
-              captionLanguage: source.captionLanguage,
-              approved,
-            }
-          : null,
-      },
-    }
+  const source = await prisma.kBVideoSource.findUnique({
+    where: { id: sourceId },
   })
+  const approved = source ? isVideoSourceApprovedAt(source, now()) : false
+  return {
+    statusCode: 200 as const,
+    body: {
+      source: source
+        ? {
+            sourceId: source.id,
+            status: source.status,
+            activeRequestId: source.activeRequestId,
+            validUntil: source.validUntil?.toISOString() ?? null,
+            kalturaCategoryId: source.kalturaCategoryId,
+            cutMode: source.cutMode,
+            namePattern: source.namePattern,
+            captionLanguage: source.captionLanguage,
+            approved,
+          }
+        : null,
+    },
+  }
 }
 
 // #endregion

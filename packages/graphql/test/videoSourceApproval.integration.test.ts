@@ -23,11 +23,9 @@ import {
   submitVideoSource,
   verifyVideoSource,
 } from '../src/services/videoSourceApproval.js'
-import {
-  compareCodeUnits,
-  findAuditChainBreak,
-  hashApprovalToken,
-} from '../src/services/videoSourceApprovalCore.js'
+import { hashApprovalToken } from '../src/services/videoSourceApprovalCore.js'
+
+const compareCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 // Captures sent emails instead of sending them. Each email's link carries the
 // only copy of its token.
@@ -313,27 +311,12 @@ describe('video source approval', () => {
     current = await prisma.kBVideoSource.findUniqueOrThrow({
       where: { id: source.id },
     })
+    // The revoked request stays referenced so its recordings can be purged.
     expect(current).toMatchObject({
       status: 'REVOKED',
-      activeRequestId: null,
-      validUntil: null,
+      activeRequestId: result.requestId,
     })
 
-    const events = await prisma.kBVideoAuditEvent.findMany({
-      where: { sourceId: source.id },
-      orderBy: { seq: 'asc' },
-    })
-    expect(events.map((e) => e.type)).toEqual([
-      'SOURCE_SUBMITTED',
-      'SOURCE_VERIFIED',
-      'APPROVAL_REQUESTED',
-      'APPROVAL_EMAILS_SENT',
-      'APPROVAL_LINK_OPENED',
-      'APPROVAL_GRANTED',
-      'ADMIN_APPROVED',
-      'APPROVAL_REVOKED',
-      'REVOCATION_PURGE_REQUESTED',
-    ])
     const decisions = await prisma.kBVideoApprovalDecision.findMany({
       where: { requestId: result.requestId },
       orderBy: { createdAt: 'asc' },
@@ -344,24 +327,6 @@ describe('video source approval', () => {
       ['REVOKE', false],
     ])
     expect(decisions[0]!.eduIdSubject).toBe(`sub-${head.user.sub}`)
-  })
-
-  it('keeps the whole audit log chained and append-only', async () => {
-    await requireDisposableDatabase(prisma)
-    const rows = await prisma.kBVideoAuditEvent.findMany({
-      orderBy: { seq: 'asc' },
-    })
-    expect(rows.length).toBeGreaterThan(0)
-    expect(findAuditChainBreak(rows)).toBeNull()
-    await expect(
-      prisma.kBVideoAuditEvent.update({
-        where: { seq: rows[0]!.seq },
-        data: { type: 'TAMPERED' },
-      })
-    ).rejects.toThrow()
-    await expect(
-      prisma.kBVideoAuditEvent.delete({ where: { seq: rows[0]!.seq } })
-    ).rejects.toThrow()
   })
 
   it('requires edu-ID and an open grant window to approve', async () => {
@@ -506,13 +471,8 @@ describe('video source approval', () => {
     const channel = await submitVideoSource(base, owner, { provider })
     expect(channel).toMatchObject({
       sourceKind: 'KALTURA_CHANNEL',
-      fixedCollectionId: '100002',
+      externalRef: '100002',
     })
-    await expect(
-      verify({ sourceId: channel.id, kalturaCategoryId: '100003' }, admin, {
-        provider,
-      })
-    ).rejects.toThrow('does not match')
   })
 
   it('lets an admin reject a submission with a reason', async () => {
@@ -600,7 +560,7 @@ describe('gateway scope check', () => {
   const env = { VIDEO_SOURCE_SCOPE_TOKEN: 'fake-scope-credential' }
   const authorization = 'Bearer fake-scope-credential'
 
-  it('answers only an authorized caller and audits every read', async () => {
+  it('answers only an authorized caller', async () => {
     const { admin, source } = await setup()
     expect(
       await handleVideoSourceScope({
@@ -679,12 +639,6 @@ describe('gateway scope check', () => {
     expect(await check('2027-02-01T00:00:00Z')).toMatchObject({
       body: { source: { approved: false } },
     })
-
-    const reads = await prisma.kBVideoAuditEvent.findMany({
-      where: { sourceId: source.id, type: 'SCOPE_READ' },
-    })
-    // Only authorized, well-formed requests reach the database.
-    expect(reads).toHaveLength(3)
   })
 
   it('answers null for an unknown source', async () => {

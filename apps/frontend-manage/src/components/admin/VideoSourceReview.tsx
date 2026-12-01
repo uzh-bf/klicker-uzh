@@ -25,7 +25,6 @@ type ReviewSource =
 
 const OPEN_STATUSES = [
   KbVideoSourceStatus.Submitted,
-  KbVideoSourceStatus.Verified,
   KbVideoSourceStatus.AwaitingAdmin,
 ]
 
@@ -139,7 +138,7 @@ function VideoSourceReviewDetail({
     !providerLoading && providerData?.videoSourceProviderConfigured === false
 
   const [period, setPeriod] = useState('')
-  const [categoryId, setCategoryId] = useState(source.fixedCollectionId ?? '')
+  const [categoryId, setCategoryId] = useState('')
   const [cutMode, setCutMode] = useState<KbVideoCutMode>(KbVideoCutMode.Clip)
   const [namePattern, setNamePattern] = useState('')
   const [captionLanguage, setCaptionLanguage] = useState('de')
@@ -160,9 +159,7 @@ function VideoSourceReviewDetail({
     useMutation(AdminApproveVideoSourceRequestDocument)
 
   const resolution = data?.resolveVideoSource
-  const reviewable =
-    source.status === KbVideoSourceStatus.Submitted ||
-    source.status === KbVideoSourceStatus.Verified
+  const reviewable = source.status === KbVideoSourceStatus.Submitted
   const approvedRequest = source.requests.find(
     (r) => r.status === KbVideoApprovalRequestStatus.Approved
   )
@@ -474,7 +471,6 @@ function VideoSourceReviewDetail({
           <TextField
             label={t('manage.admin.videoSourceCategoryId')}
             value={categoryId}
-            disabled={Boolean(source.fixedCollectionId)}
             onChange={(value: string) => setCategoryId(value)}
             data={{ cy: 'video-source-category-id' }}
           />

@@ -2176,13 +2176,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     videoSourcesTitle: 'Lecture recordings',
     videoStatusSUBMITTED: 'Waiting for an administrator to check the links',
     videoStatusREJECTED: 'Not accepted: {reason}',
-    videoStatusVERIFIED: 'Links checked, approval request not sent yet',
     videoStatusPENDING_APPROVAL:
       'Waiting for approval by the lecturers ({count, plural, one {# person} other {# people}} asked)',
     videoStatusAWAITING_ADMIN:
       'Approved by a lecturer, waiting for final approval by an administrator',
     videoStatusAPPROVED: 'Approved until {date}',
-    videoStatusPAUSED: 'Approval period ended; a new request is needed',
     videoStatusREVOKED: 'Approval revoked',
     comingSoon: 'Coming soon',
     configure: 'Configure',
@@ -2584,12 +2582,10 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       videoSourceSubmitted: 'Submitted',
       videoSourceStatusSUBMITTED: 'Submitted, not verified',
       videoSourceStatusREJECTED: 'Rejected',
-      videoSourceStatusVERIFIED: 'Verified, approval request not sent',
       videoSourceStatusPENDING_APPROVAL: 'Waiting for a lecturer',
       videoSourceStatusAWAITING_ADMIN:
         'Approved by a lecturer, final approval due',
       videoSourceStatusAPPROVED: 'Approved',
-      videoSourceStatusPAUSED: 'Period ended',
       videoSourceStatusREVOKED: 'Revoked',
       videoSourceAwaitingFinal:
         'A lecturer approved {course} for {period}. Give the final approval to start processing.',

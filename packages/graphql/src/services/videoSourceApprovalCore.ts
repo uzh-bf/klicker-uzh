@@ -1,6 +1,5 @@
 // Pure rules of the lecture video approval flow: link tokens, what a link
-// may do at a given time, recipient deduplication, the consent text, and the
-// audit hash chain. Institution-specific rules (link formats, semesters,
+// may do at a given time, recipient deduplication and the consent text. Institution-specific rules (link formats, semesters,
 // catalogue parsing, collection ranking) belong to the course-sources
 // provider. Database access lives in videoSourceApproval.ts.
 
@@ -165,7 +164,7 @@ export function identityMatchesRecipient(
 export const VIDEO_APPROVAL_CONSENT_VERSION = '2026-11-v1'
 
 /**
- * Shown on the approval page and hashed into every decision. Changing the
+ * Shown on the approval page; every decision records its version. Changing the
  * wording requires a new version. Pending legal review (design doc, open
  * question on consent text and languages).
  */
@@ -174,89 +173,6 @@ export const VIDEO_APPROVAL_CONSENT_TEXT = [
   'KlickerUZH takes the slide video and the captions Kaltura created. It does not process the audio track or the camera stream. Frames and captions are analysed by an AI model hosted in the EU. Full videos and transcripts are deleted after processing; the chatbot keeps text excerpts with timestamps.',
   'I can exclude single recordings with the MediaSpace tag ai-skip or on this page. I can revoke this approval at any time with the link from the email, also after it expired; KlickerUZH then stops processing and removes everything it created from these recordings.',
 ].join('\n\n')
-
-export function consentTextSha256(text = VIDEO_APPROVAL_CONSENT_TEXT): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex')
-}
-
-export function snapshotSha256(snapshot: unknown): string {
-  return createHash('sha256').update(canonicalJson(snapshot)).digest('hex')
-}
-
-// #endregion
-
-// #region Audit hash chain
-
-export interface AuditEventContent {
-  type: string
-  sourceId: string | null
-  requestId: string | null
-  actorUserId: string | null
-  actorEmail: string | null
-  payload: unknown
-  createdAt: Date
-}
-
-// Plain UTF-16 code unit order, independent of locale, so audit hashes are
-// stable across runtimes.
-export function compareCodeUnits(a: string, b: string): number {
-  if (a < b) return -1
-  if (a > b) return 1
-  return 0
-}
-
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value ?? null)
-  }
-  if (value instanceof Date) return JSON.stringify(value.toISOString())
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  const record = value as Record<string, unknown>
-  return `{${Object.keys(record)
-    .filter((key) => record[key] !== undefined)
-    .sort(compareCodeUnits)
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-    .join(',')}}`
-}
-
-export function auditEventHash(
-  prevHash: string | null,
-  event: AuditEventContent
-): string {
-  return createHash('sha256')
-    .update(prevHash ?? '')
-    .update('\n')
-    .update(
-      canonicalJson({
-        type: event.type,
-        sourceId: event.sourceId,
-        requestId: event.requestId,
-        actorUserId: event.actorUserId,
-        actorEmail: event.actorEmail,
-        payload: event.payload,
-        createdAt: event.createdAt.toISOString(),
-      })
-    )
-    .digest('hex')
-}
-
-/**
- * Checks rows ordered by seq. Returns the seq of the first row whose link or
- * hash does not hold, or null when the chain is intact.
- */
-export function findAuditChainBreak(
-  rows: Array<
-    AuditEventContent & { seq: number; prevHash: string | null; hash: string }
-  >
-): number | null {
-  let previous: string | null = null
-  for (const row of rows) {
-    if (row.prevHash !== previous) return row.seq
-    if (auditEventHash(row.prevHash, row) !== row.hash) return row.seq
-    previous = row.hash
-  }
-  return null
-}
 
 // #endregion
 

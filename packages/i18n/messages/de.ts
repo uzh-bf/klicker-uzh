@@ -2205,14 +2205,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     videoSourcesTitle: 'Vorlesungsaufzeichnungen',
     videoStatusSUBMITTED: 'Wartet auf die Prüfung der Links',
     videoStatusREJECTED: 'Nicht angenommen: {reason}',
-    videoStatusVERIFIED:
-      'Links geprüft, Zustimmungsanfrage noch nicht versandt',
     videoStatusPENDING_APPROVAL:
       'Wartet auf die Zustimmung der Dozierenden ({count, plural, one {# Person} other {# Personen}} angefragt)',
     videoStatusAWAITING_ADMIN:
       'Von Dozierenden freigegeben, wartet auf die abschliessende Freigabe',
     videoStatusAPPROVED: 'Freigegeben bis {date}',
-    videoStatusPAUSED: 'Zeitraum abgelaufen; eine neue Anfrage ist nötig',
     videoStatusREVOKED: 'Zustimmung widerrufen',
     comingSoon: 'Demnächst verfügbar',
     configure: 'Konfigurieren',
@@ -2633,12 +2630,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       videoSourceSubmitted: 'Eingereicht',
       videoSourceStatusSUBMITTED: 'Eingereicht, nicht geprüft',
       videoSourceStatusREJECTED: 'Abgelehnt',
-      videoSourceStatusVERIFIED: 'Geprüft, Zustimmungsanfrage nicht versandt',
       videoSourceStatusPENDING_APPROVAL: 'Wartet auf Dozierende',
       videoSourceStatusAWAITING_ADMIN:
         'Von Dozierenden freigegeben, abschliessende Freigabe offen',
       videoSourceStatusAPPROVED: 'Freigegeben',
-      videoSourceStatusPAUSED: 'Zeitraum abgelaufen',
       videoSourceStatusREVOKED: 'Widerrufen',
       videoSourceAwaitingFinal:
         'Eine dozierende Person hat {course} für {period} freigegeben. Mit der abschliessenden Freigabe startet die Verarbeitung.',

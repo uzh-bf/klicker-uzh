@@ -1,7 +1,7 @@
 ---
 type: Solution
 title: Lecturer approval links for lecture video sources
-description: How a lecture video source gets approved per teaching period through emailed per-recipient links that grant for 14 days and revoke forever, with edu-ID identity, admin final approval and a hash-chained audit log.
+description: How a lecture video source gets approved per teaching period through emailed per-recipient links that grant for 14 days and revoke forever, with edu-ID identity, admin final approval and the decisions table as the consent record.
 module: graphql
 date: 2026-11-24
 problem_type: integration
@@ -10,7 +10,6 @@ tags:
   - video-ingestion
   - kaltura
   - approval
-  - audit
   - personal-data
 ---
 
@@ -34,9 +33,8 @@ course-sources provider over HTTP. The contract is
 `courseSources.ts` (`COURSE_SOURCES_URL`, bearer `COURSE_SOURCES_TOKEN`). The
 UZH provider is the Catalyst Kaltura gateway. Klicker never holds the Kaltura
 token and never calls the Kaltura gateway (a Catalyst service) for lookups: the provider does,
-and the gateway audits each Kaltura call. Klicker appends
-`KALTURA_LOOKUP_REQUESTED` with the actor and the links before every
-`resolve`.
+and the gateway audits each Kaltura call with the admin Klicker passes as
+`actor` to `resolve`.
 
 Without a configured provider the flow still works by hand: the source kind
 is `MANUAL`, and the admin enters the course title, the period label and end,
@@ -59,8 +57,7 @@ client), `packages/prisma/src/prisma/schema/videoSource.prisma`,
    node or MediaSpace channel) and the course directory link. With a provider
    configured, its `source-link` call validates the link, and its message is
    shown to the owner if it does not know the link. The source is stored as
-   `SUBMITTED` with the provider's kind, reference and `fixedCollectionId`; no
-   category, cut mode or caption language yet, and nobody is emailed. The
+   `SUBMITTED` with the provider's kind and reference; no category, cut mode or caption language yet, and nobody is emailed. The
    owner sees the status on the knowledge base page (`getKbVideoSources`).
 2. An admin reviews it under Admin > Lecture video sources
    (`getVideoSourcesForReview`). Look up calls `resolveVideoSource` with the
@@ -70,17 +67,16 @@ client), `packages/prisma/src/prisma/schema/videoSource.prisma`,
    one proposal. Each half carries its own error. The admin either rejects
    the submission with a reason the owner sees (`rejectVideoSource`,
    `REJECTED`) or verifies it (`verifyVideoSource`): confirms the category
-   (which must equal a non-null `fixedCollectionId`), the cut mode, the name
-   pattern and the caption language. Verification sets `VERIFIED`, records
-   the admin as `categoryConfirmedById`, and sends the approval request in
-   the same call. If sending fails, the source stays `VERIFIED` and
-   `requestVideoSourceApproval` can be retried.
+   (prefilled from the provider's `fixedCollectionId` or proposal), the cut
+   mode, the name pattern and the caption language. Verification stores them
+   with the admin as `reviewedById` and sends the approval request in the
+   same call. If sending fails, the source stays `SUBMITTED` with its
+   settings and `requestVideoSourceApproval` can be retried.
 3. `requestVideoSourceApproval` calls the provider's `directory` at request
-   time, stores the snapshot with its SHA-256 plus the course title, short
-   name, canonical link, period label and period end on the request, and
-   emails every listed recipient their own link. Excluding or adding
-   recipients needs a reason. Without a provider the admin's recipients are
-   the list. The requester's name and email are copied onto the request and
+   time, stores the course title, short name, period label and period end on
+   the request and one recipient row per person, and emails every recipient
+   their own link. The admin can exclude or add recipients. Without a
+   provider the admin's recipients are the list. The requester's name and email are copied onto the request and
    shown in the email and on the page.
 4. The link opens `/video-approval?token=…` in Manage. The lecturer signs in;
    approving and revoking need an edu-ID account (`Account.provider` equal to
@@ -104,8 +100,7 @@ checks approval itself before every Kaltura call for a source:
 `{source: null | {sourceId, status, activeRequestId, validUntil, kalturaCategoryId, cutMode, namePattern, captionLanguage, approved}}`,
 where `approved` is `isVideoSourceApprovedAt(source, now)` and `validUntil`
 is an ISO string or null. The route is registered before the JWT middleware,
-reads the database without caching (`Cache-Control: no-store`) and appends a
-`SCOPE_READ` audit event per authorized read. Unknown sources answer
+reads the database without caching (`Cache-Control: no-store`). Unknown sources answer
 `{source: null}`; a missing token answers 503, a wrong one 401, a malformed
 id 400. The gateway proceeds only when `approved` is true and records the
 `activeRequestId` in its own audit.
@@ -124,25 +119,26 @@ id 400. The gateway proceeds only when `approved` is true and records the
   superseded link forwards to the same person's place in the newest request,
   for revoking only.
 - Revoking the request a source runs on sets the source to `REVOKED` at once
-  and appends `REVOCATION_PURGE_REQUESTED`. The discovery worker must remove
-  everything ingested under that request; recordings therefore need to record
-  the request they were ingested under.
+  and keeps `activeRequestId` pointing at the revoked request. When the scope
+  check answers `REVOKED`, the discovery worker must remove everything
+  ingested under that request; recordings therefore need to record the
+  request they were ingested under.
 
-## Audit log
+## Consent record
 
-`KBVideoAuditEvent` is append-only: a trigger rejects `UPDATE` and `DELETE`,
-and each row stores `sha256(prevHash + canonical JSON of the row)`.
-`appendVideoAuditEvent` takes a transaction-scoped advisory lock so the chain
-has one order; `findAuditChainBreak` verifies it. Decisions are also kept in
-`KBVideoApprovalDecision` with edu-ID subject, consent version and consent
-text hash.
+`KBVideoApprovalDecision` is the evidence: one row per approval, revocation
+and admin decision, with the signed-in account, its edu-ID subject, whether
+its email matched the recipient, the consent version and any reason.
+Rows are only ever inserted. Request timestamps (approved, admin-approved,
+revoked) are read from these rows rather than stored twice. Kaltura calls are
+audited by the gateway, not by Klicker.
 
 ## Operations
 
 - Email templates live in the `EmailTemplate` table. After deploying, run the
   transactional `update-templates` script for the target environment, or the
-  request fails to send (the request row and audit entry still exist and the
-  result lists the unsent recipients).
+  request fails to send (the request row still exists and the result lists
+  the unsent recipients).
 - The backend needs egress to the course-sources provider only
   (`COURSE_SOURCES_URL`, `COURSE_SOURCES_TOKEN`). Provider errors with HTTP
   422 are shown to the admin as written; other failures show a generic

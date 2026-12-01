@@ -1,19 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   APPROVAL_GRANT_WINDOW_DAYS,
-  auditEventHash,
-  canonicalJson,
-  consentTextSha256,
   escapeHtml,
   evaluateApprovalLink,
-  findAuditChainBreak,
   grantExpiryFor,
   hashApprovalToken,
   identityMatchesRecipient,
   isVideoSourceApprovedAt,
   isWellFormedApprovalToken,
   mintApprovalToken,
-  snapshotSha256,
 } from '../src/services/videoSourceApprovalCore.js'
 
 describe('approval tokens', () => {
@@ -126,62 +121,10 @@ describe('identityMatchesRecipient', () => {
   })
 })
 
-describe('audit hash chain', () => {
-  function row(
-    seq: number,
-    prevHash: string | null,
-    payload: Record<string, unknown>
-  ) {
-    const content = {
-      type: 'APPROVAL_REQUESTED',
-      sourceId: 's1',
-      requestId: 'r1',
-      actorUserId: 'u1',
-      actorEmail: 'admin@example.org',
-      payload,
-      createdAt: new Date(`2026-11-23T10:00:0${seq}.000Z`),
-    }
-    return {
-      ...content,
-      seq,
-      prevHash,
-      hash: auditEventHash(prevHash, content),
-    }
-  }
-
-  it('detects edited and removed rows', () => {
-    const first = row(1, null, { a: 1 })
-    const second = row(2, first.hash, { b: 2 })
-    const third = row(3, second.hash, { c: 3 })
-    expect(findAuditChainBreak([first, second, third])).toBeNull()
-    expect(findAuditChainBreak([first, third])).toBe(3)
-    expect(
-      findAuditChainBreak([first, { ...second, payload: { b: 3 } }, third])
-    ).toBe(2)
-  })
-
-  it('hashes key order independently', () => {
-    expect(canonicalJson({ b: 1, a: [{ d: 2, c: 1 }] })).toBe(
-      '{"a":[{"c":1,"d":2}],"b":1}'
-    )
-  })
-})
-
-describe('email and consent helpers', () => {
+describe('email helpers', () => {
   it('escapes directory and user text before it enters HTML', () => {
     expect(escapeHtml('<b>"A" & \'B\'</b>')).toBe(
       '&lt;b&gt;&quot;A&quot; &amp; &#39;B&#39;&lt;/b&gt;'
-    )
-  })
-
-  it('hashes the consent text deterministically', () => {
-    expect(consentTextSha256('x')).toBe(consentTextSha256('x'))
-    expect(consentTextSha256()).toMatch(/^[0-9a-f]{64}$/)
-  })
-
-  it('hashes a provider snapshot independent of key order', () => {
-    expect(snapshotSha256({ b: 1, a: [2, { d: 3, c: 4 }] })).toBe(
-      snapshotSha256({ a: [2, { c: 4, d: 3 }], b: 1 })
     )
   })
 })

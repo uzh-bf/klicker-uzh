@@ -4,7 +4,6 @@ mutation RequestVideoSourceApproval(
   $manual: VideoApprovalManualDirectoryInput
   $additionalRecipients: [VideoApprovalRecipientInput!]
   $excludedEmails: [String!]
-  $reason: String
 ) {
   requestVideoSourceApproval(
     sourceId: $sourceId
@@ -12,7 +11,6 @@ mutation RequestVideoSourceApproval(
     manual: $manual
     additionalRecipients: $additionalRecipients
     excludedEmails: $excludedEmails
-    reason: $reason
   ) {
     requestId
     periodLabel

@@ -1,7 +1,7 @@
 # Video source directory contract, v1
 
 Klicker owns lecture video source approval: sources, approval requests,
-personal links, the audit chain, e-mails and pages. It does not know where an
+personal links, approval decisions, e-mails and pages. It does not know where an
 institution keeps its course catalogue or recordings. It calls a provider
 through this contract. The UZH provider is served by the Catalyst Kaltura
 gateway (`apps/kaltura-gateway`) under `/course-sources/v1`. The
@@ -41,7 +41,7 @@ type Directory = {
   recipients: Recipient[] // one per distinct e-mail, responsible first
   withoutEmail: string[] // display names Klicker cannot reach
   warnings: string[]
-  snapshot: object // opaque, contains personal data; store, hash, never log
+  snapshot: object // opaque, contains personal data; never log
 }
 
 type CollectionCandidate = {
@@ -63,12 +63,12 @@ type Actor = { userId: string; email: string | null }
 ## Endpoints
 
 `POST /course-sources/v1/source-link` `{sourceUrl}` → `{source: SourceLink}`.
-Klicker calls it when a source is created and rejects a confirmed collection
-id that differs from a non-null `fixedCollectionId`.
+Klicker calls it when a source is created to validate the link and store its
+kind and reference.
 
 `POST /course-sources/v1/directory` `{directoryUrl, period?: string | null}`
 → `{period: Period, directory: Directory}`. Klicker calls it when it sends an
-approval request and stores the result as the request's recipient snapshot.
+approval request and stores the recipients and course title on the request.
 The period is the explicit label, else the one in the link, else the current.
 
 `POST /course-sources/v1/resolve`

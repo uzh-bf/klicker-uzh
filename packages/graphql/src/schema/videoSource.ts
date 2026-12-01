@@ -93,11 +93,6 @@ export const KBVideoApprovalRecipientRef = builder
       name: t.exposeString('name'),
       email: t.exposeString('email'),
       roles: t.exposeStringList('roles'),
-      sentAt: t.expose('sentAt', { type: 'Date', nullable: true }),
-      firstOpenedAt: t.expose('firstOpenedAt', {
-        type: 'Date',
-        nullable: true,
-      }),
     }),
   })
 
@@ -134,16 +129,9 @@ export const KBVideoApprovalRequestRef = builder
       kalturaCategoryId: t.exposeString('kalturaCategoryId'),
       requestedByName: t.exposeString('requestedByName'),
       requestedByEmail: t.exposeString('requestedByEmail'),
-      directorySnapshotSha256: t.exposeString('directorySnapshotSha256'),
       consentVersion: t.exposeString('consentVersion'),
       grantExpiresAt: t.expose('grantExpiresAt', { type: 'Date' }),
       validUntil: t.expose('validUntil', { type: 'Date', nullable: true }),
-      approvedAt: t.expose('approvedAt', { type: 'Date', nullable: true }),
-      adminApprovedAt: t.expose('adminApprovedAt', {
-        type: 'Date',
-        nullable: true,
-      }),
-      revokedAt: t.expose('revokedAt', { type: 'Date', nullable: true }),
       createdAt: t.expose('createdAt', { type: 'Date' }),
       recipients: t.field({
         type: [KBVideoApprovalRecipientRef],
@@ -167,9 +155,6 @@ export const KBVideoSourceRef = builder
       externalRef: t.exposeString('externalRef', { nullable: true }),
       sourceUrl: t.exposeString('sourceUrl'),
       directoryUrl: t.exposeString('directoryUrl'),
-      fixedCollectionId: t.exposeString('fixedCollectionId', {
-        nullable: true,
-      }),
       kalturaCategoryId: t.exposeString('kalturaCategoryId', {
         nullable: true,
       }),
@@ -185,7 +170,7 @@ export const KBVideoSourceRef = builder
         resolve: (s) => s.status,
       }),
       rejectionReason: t.exposeString('rejectionReason', { nullable: true }),
-      rejectedAt: t.expose('rejectedAt', { type: 'Date', nullable: true }),
+      reviewedAt: t.expose('reviewedAt', { type: 'Date', nullable: true }),
       createdAt: t.expose('createdAt', { type: 'Date' }),
       // Admin review list only; null where the KB is not loaded.
       kbName: t.string({ nullable: true, resolve: (s) => s.kb?.name ?? null }),

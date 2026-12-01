@@ -206,9 +206,7 @@ describe('resolveVideoSource', () => {
     },
   } as unknown as ContextWithUser
 
-  it('audits the lookup, identifies the admin and returns the preview', async () => {
-    const audited: Array<{ type: string; payload: Record<string, unknown> }> =
-      []
+  it('identifies the admin to the provider and returns the preview', async () => {
     let seenActor: unknown
     const provider: CourseSourcesProvider = {
       sourceLink: async () => {
@@ -246,23 +244,8 @@ describe('resolveVideoSource', () => {
         directoryUrl: directory.canonicalUrl,
       },
       ctx,
-      {
-        provider,
-        audit: async (type, payload) => {
-          audited.push({ type, payload })
-        },
-      }
+      { provider }
     )
-    expect(audited).toEqual([
-      {
-        type: 'KALTURA_LOOKUP_REQUESTED',
-        payload: {
-          sourceUrl: 'https://lms.example.org/node/2000001',
-          directoryUrl: directory.canonicalUrl,
-          period: null,
-        },
-      },
-    ])
     expect(seenActor).toEqual(actor)
     expect(result).toMatchObject({
       sourceKind: 'OLAT_NODE',

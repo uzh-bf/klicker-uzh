@@ -2185,7 +2185,6 @@ export const Mutation = builder.mutationType({
             required: false,
           }),
           excludedEmails: t.arg.stringList({ required: false }),
-          reason: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await VideoSourceApprovalService.verifyVideoSource(args, ctx)
@@ -2219,7 +2218,6 @@ export const Mutation = builder.mutationType({
             required: false,
           }),
           excludedEmails: t.arg.stringList({ required: false }),
-          reason: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await VideoSourceApprovalService.requestVideoSourceApproval(

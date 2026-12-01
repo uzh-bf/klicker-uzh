@@ -6,14 +6,13 @@ fragment KBVideoSourceData on KBVideoSource {
   externalRef
   sourceUrl
   directoryUrl
-  fixedCollectionId
   kalturaCategoryId
   cutMode
   namePattern
   captionLanguage
   status
   rejectionReason
-  rejectedAt
+  reviewedAt
   createdAt
   validUntil
   requests {
@@ -25,21 +24,15 @@ fragment KBVideoSourceData on KBVideoSource {
     kalturaCategoryId
     requestedByName
     requestedByEmail
-    directorySnapshotSha256
     consentVersion
     grantExpiresAt
     validUntil
-    approvedAt
-    adminApprovedAt
-    revokedAt
     createdAt
     recipients {
       id
       name
       email
       roles
-      sentAt
-      firstOpenedAt
     }
     decisions {
       id

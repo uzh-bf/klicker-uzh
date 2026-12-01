@@ -2708,21 +2708,16 @@ enum KBVideoApprovalDecisionKind {
 
 type KBVideoApprovalRecipient {
   email: String!
-  firstOpenedAt: Date
   id: ID!
   name: String!
   roles: [String!]!
-  sentAt: Date
 }
 
 type KBVideoApprovalRequest {
-  adminApprovedAt: Date
-  approvedAt: Date
   consentVersion: String!
   courseTitle: String!
   createdAt: Date!
   decisions: [KBVideoApprovalDecision!]!
-  directorySnapshotSha256: String!
   grantExpiresAt: Date!
   id: ID!
   kalturaCategoryId: String!
@@ -2731,7 +2726,6 @@ type KBVideoApprovalRequest {
   recipients: [KBVideoApprovalRecipient!]!
   requestedByEmail: String!
   requestedByName: String!
-  revokedAt: Date
   status: KBVideoApprovalRequestStatus!
   validUntil: Date
 }
@@ -2756,7 +2750,6 @@ type KBVideoSource {
   cutMode: KBVideoCutMode
   directoryUrl: String!
   externalRef: String
-  fixedCollectionId: String
   id: ID!
   kalturaCategoryId: String
   kbId: ID!
@@ -2764,9 +2757,9 @@ type KBVideoSource {
   kbOwnerEmail: String
   name: String!
   namePattern: String
-  rejectedAt: Date
   rejectionReason: String
   requests: [KBVideoApprovalRequest!]!
+  reviewedAt: Date
   sourceKind: String!
   sourceUrl: String!
   status: KBVideoSourceStatus!
@@ -2776,12 +2769,10 @@ type KBVideoSource {
 enum KBVideoSourceStatus {
   APPROVED
   AWAITING_ADMIN
-  PAUSED
   PENDING_APPROVAL
   REJECTED
   REVOKED
   SUBMITTED
-  VERIFIED
 }
 
 type KnowledgeGraphEdge {
@@ -3148,7 +3139,7 @@ type Mutation {
   requestCourseDeletion(deleteDraftActivities: Boolean, id: String!): CourseDeletionRequestPayload
   requestKbFileReplacement(contentType: String!, fileName: String!, kbId: ID!, resourceId: ID!, sizeBytes: Int!): KBFileUpload!
   requestKbFileUpload(contentType: String!, fileName: String!, kbId: ID!, sizeBytes: Int!): KBFileUpload!
-  requestVideoSourceApproval(additionalRecipients: [VideoApprovalRecipientInput!], excludedEmails: [String!], manual: VideoApprovalManualDirectoryInput, period: String, reason: String, sourceId: ID!): VideoApprovalRequestResult!
+  requestVideoSourceApproval(additionalRecipients: [VideoApprovalRecipientInput!], excludedEmails: [String!], manual: VideoApprovalManualDirectoryInput, period: String, sourceId: ID!): VideoApprovalRequestResult!
   resetAssessmentLiveQuiz(id: String!): ActivityInfo
   resolveActivityLogEntry(id: Int!): ActivityLogEntry
   resolveFeedback(id: Int!, isResolved: Boolean!, liveQuizId: String!): Feedback
@@ -3202,7 +3193,7 @@ type Mutation {
   updateUserLogin(id: String!, password: String!): UserLogin
   updateWeeklyTimelineEntriesCourse(courseId: String!): Boolean
   upvoteFeedback(feedbackId: Int!, increment: Int!): Feedback
-  verifyVideoSource(additionalRecipients: [VideoApprovalRecipientInput!], captionLanguage: String!, cutMode: KBVideoCutMode!, excludedEmails: [String!], kalturaCategoryId: String!, manual: VideoApprovalManualDirectoryInput, namePattern: String, period: String, reason: String, sourceId: ID!): VideoApprovalRequestResult!
+  verifyVideoSource(additionalRecipients: [VideoApprovalRecipientInput!], captionLanguage: String!, cutMode: KBVideoCutMode!, excludedEmails: [String!], kalturaCategoryId: String!, manual: VideoApprovalManualDirectoryInput, namePattern: String, period: String, sourceId: ID!): VideoApprovalRequestResult!
   voteFeedbackResponse(id: Int!, incrementDownvote: Int!, incrementUpvote: Int!): FeedbackResponse
   withdrawChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!): Chatbot
 }

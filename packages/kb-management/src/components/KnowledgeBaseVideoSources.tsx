@@ -32,7 +32,6 @@ function KnowledgeBaseVideoSources({
     const request = source.requests[0]
     switch (source.status) {
       case KbVideoSourceStatus.Submitted:
-      case KbVideoSourceStatus.Verified:
         return t('kb.videoStatusSUBMITTED')
       case KbVideoSourceStatus.Rejected:
         return t('kb.videoStatusREJECTED', {

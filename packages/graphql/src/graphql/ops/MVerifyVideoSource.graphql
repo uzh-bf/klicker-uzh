@@ -8,7 +8,6 @@ mutation VerifyVideoSource(
   $manual: VideoApprovalManualDirectoryInput
   $additionalRecipients: [VideoApprovalRecipientInput!]
   $excludedEmails: [String!]
-  $reason: String
 ) {
   verifyVideoSource(
     sourceId: $sourceId
@@ -20,7 +19,6 @@ mutation VerifyVideoSource(
     manual: $manual
     additionalRecipients: $additionalRecipients
     excludedEmails: $excludedEmails
-    reason: $reason
   ) {
     requestId
     periodLabel
