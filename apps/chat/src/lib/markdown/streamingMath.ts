@@ -338,7 +338,7 @@ function findInlineMathClose(input: string, opening: number) {
 // KaTeX renders `\char36` as the same dollar sign without a `$` character.
 export function protectEscapedDollars(math: string) {
   return math.replace(/(?<!\\)((?:\\\\)*)\\\$/g, (_, evenBackslashes) => {
-    return `${evenBackslashes}\\char36 `
+    return String.raw`${evenBackslashes}\char36 `
   })
 }
 
