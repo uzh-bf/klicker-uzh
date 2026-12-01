@@ -1,6 +1,7 @@
 import type { AppLogger } from '@klicker-uzh/logging/node'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
 import { signChatTabHandoffToken } from '@/src/lib/server/pwaEmbed'
 import { createLoggedRoute } from '@/src/lib/server/requestLogging'
@@ -20,6 +21,12 @@ async function handlePOST(
   { params }: { params: Promise<{ chatbotId: string }> },
   log: AppLogger
 ) {
+  // The exam chat is opened full-page and accepts only the assessment
+  // session, so a new-tab handoff has nothing to carry over.
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const { chatbotId } = await params
   const authResult = await withChatbotAuth(req, chatbotId, log)
   if ('response' in authResult) {

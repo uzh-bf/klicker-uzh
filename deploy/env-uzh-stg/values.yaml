@@ -14,6 +14,7 @@ global:
     control: 'https://control.klicker.stg.df-app.ch'
     assessmentApi: 'https://assessment-api.klicker.stg.df-app.ch'
     assessmentPwa: 'https://assessment.klicker.stg.df-app.ch'
+    assessmentChat: 'https://assessment-chat.klicker.stg.df-app.ch'
 
 podAnnotations:
   reloader.stakater.com/auto: 'true'
@@ -273,6 +274,12 @@ chat:
     primaryId: auto
     fallbackId: gpt-6-luna
 
+  # GPT-6.1 Sol is the tested exam model. Only the exam chat serves it, so its
+  # Azure deployment and quota stay free for exam chatbots; a regular chatbot
+  # that still names it falls back to GPT-6 Luna.
+  assessmentOnlyModelIds:
+    - gpt-6.1-sol
+
   modelRegistry:
     # Staging makes Auto the global automatic-model primary, so chatbots using
     # automatic model selection exercise auto-router-v4, as in production.
@@ -457,6 +464,71 @@ chat:
     limits:
       cpu: 200m
       memory: 768Mi
+
+chatAssessment:
+  enabled: true
+  priorityClassName: staging-workload
+  podAnnotations:
+    rollout.klicker.uzh.ch/release: '047f147261bd'
+  # Matches the production sizing so the exam test run measures what the exam
+  # will get.
+  replicaCount: 3
+
+  # Same reserved nodes as the assessment PWA and backend, one pod per node
+  # where possible.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - chat-assessment
+            topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: klickerasm
+                operator: In
+                values:
+                  - reserved
+  tolerations:
+    - key: klickerasm
+      operator: Equal
+      value: reserved
+      effect: NoSchedule
+
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-stg-apps-default
+    className: haproxy
+    hosts:
+      - host: assessment-chat.klicker.stg.df-app.ch
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls:
+      - secretName: klicker-chat-assessment-tls
+        hosts:
+          - assessment-chat.klicker.stg.df-app.ch
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: '1'
+      memory: 1Gi
 
 mcpStudent:
   priorityClassName: staging-workload

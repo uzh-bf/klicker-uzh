@@ -64,14 +64,14 @@ async function handlePOST(
       resolveElearningThreadOrigin({
         learnerBinding: authResult.learnerBinding,
       }) ?? undefined
-    const thread = await ThreadService.createThread(
+    const { thread, created } = await ThreadService.createThread(
       participantId,
       chatbotId,
       body.title,
       undefined,
       origin
     )
-    return NextResponse.json(thread)
+    return NextResponse.json({ ...thread, created })
   } catch {
     return NextResponse.json(
       { error: 'Failed to create thread' },

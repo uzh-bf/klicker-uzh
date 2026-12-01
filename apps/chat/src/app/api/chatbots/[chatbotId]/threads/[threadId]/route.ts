@@ -1,5 +1,6 @@
 import type { AppLogger } from '@klicker-uzh/logging/node'
 import { type NextRequest, NextResponse } from 'next/server'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
 import { withRouteLogging } from '@/src/lib/server/requestLogging'
 import { ThreadService } from '@/src/services/threads'
@@ -19,6 +20,15 @@ async function handleDELETE(
     return authResult.response
   }
   const { participantId } = authResult
+
+  // The exam conversation is a record; students cannot delete it. 409 rather
+  // than 403, which the client reads as a participation notice.
+  if (isAssessmentMode()) {
+    return NextResponse.json(
+      { error: 'Conversations cannot be deleted' },
+      { status: 409 }
+    )
+  }
 
   try {
     const deleted = await ThreadService.deleteThread(
