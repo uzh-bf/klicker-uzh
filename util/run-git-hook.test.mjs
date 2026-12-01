@@ -10,6 +10,7 @@ import {
   assertHostDependencies,
   checkTasks,
   cleanGitEnvironment,
+  installHooks,
   loadPrettier,
   runHook,
 } from './run-git-hook.mjs'
@@ -312,6 +313,21 @@ test('host dependencies reject ancestor resolution and accept checkout-local ins
   fs.mkdirSync(localPackage, { recursive: true })
   fs.writeFileSync(path.join(localPackage, 'package.json'), '{"name":"yaml"}')
   assert.doesNotThrow(() => assertHostDependencies(installed.root))
+})
+
+test('hook installation fails loudly when Git would skip the hooks', (t) => {
+  const f = fixture(t)
+  fs.symlinkSync(
+    path.join(fixtureBin, 'husky'),
+    path.join(f.root, 'node_modules/husky')
+  )
+  assert.throws(
+    () => installHooks(f.root, { ...f.env, HUSKY: '0' }),
+    /pre-commit, pre-push missing/
+  )
+  installHooks(f.root, f.env)
+  for (const hook of ['pre-commit', 'pre-push'])
+    fs.accessSync(path.join(f.root, '.husky/_', hook), fs.constants.X_OK)
 })
 
 test('Prettier resolution rejects an ancestor package', (t) => {

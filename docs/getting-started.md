@@ -213,6 +213,9 @@ them on every change. Those commits need the root tooling dependencies in this
 checkout; an ancestor checkout's installation does not count. Install them
 explicitly:
 `pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts`.
+`--ignore-scripts` also skips husky, and Git silently runs no hooks when the
+worktree's `.husky/_` is missing, so install them once per worktree with
+`node util/run-git-hook.mjs install`. It fails when the hooks are still absent.
 This partial host install does not change the default container routing.
 `KLICKER_GIT_HOOK_RUNTIME=container` explicitly retains that routing.
 `KLICKER_GIT_HOOK_RUNTIME=host` explicitly selects a complete native installation.
