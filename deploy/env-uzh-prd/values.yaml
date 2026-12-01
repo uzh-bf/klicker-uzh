@@ -14,6 +14,7 @@ global:
     control: 'https://control.klicker.uzh.ch'
     assessmentApi: 'https://assessment-api.klicker.uzh.ch'
     assessmentPwa: 'https://assessment.klicker.uzh.ch'
+    assessmentChat: 'https://assessment-chat.klicker.uzh.ch'
 
 podAnnotations:
   reloader.stakater.com/auto: 'true'
@@ -32,10 +33,10 @@ hatchet:
     apiUrl: 'http://app-hatchet-svc-api.prd-hatchet-svc.svc.cluster.local:8080'
     tlsStrategy: 'none'
     workflowName: 'course-kg-ingestion'
-    standardGenerationModel: 'klickeruzh/azure/gpt-5.6-luna'
-    standardCleaningModel: 'klickeruzh/azure/gpt-5.6-luna'
-    highGenerationModel: 'klickeruzh/azure/gpt-5.6-luna'
-    highCleaningModel: 'klickeruzh/azure/gpt-5.6-luna'
+    standardGenerationModel: 'klickeruzh/azure/gpt-6-luna'
+    standardCleaningModel: 'klickeruzh/azure/gpt-6-luna'
+    highGenerationModel: 'klickeruzh/azure/gpt-6-luna'
+    highCleaningModel: 'klickeruzh/azure/gpt-6-luna'
   workers:
     general:
       replicaCount: 4
@@ -45,10 +46,12 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-general-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.80
+        tag: v3.4.0-alpha.101
       resources:
+        # Near the per-pod CPU of a busy lecture, so a crowded node does not
+        # throttle this tier first. Usage above the request is still allowed.
         requests:
-          cpu: 50m
+          cpu: 75m
           memory: 512Mi
         limits:
           memory: 2Gi
@@ -79,17 +82,17 @@ hatchet:
               app.kubernetes.io/component: hatchet-worker-general
 
     responseProcessor:
-      replicaCount: 6
+      replicaCount: 4
       podDisruptionBudget:
         minAvailable: 2
       priorityClassName: production-workload
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.80
+        tag: v3.4.0-alpha.101
       resources:
         requests:
-          cpu: 50m
+          cpu: 25m
           memory: 192Mi
         limits:
           memory: 512Mi
@@ -127,7 +130,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.80
+        tag: v3.4.0-alpha.101
       resources:
         requests:
           cpu: 50m
@@ -194,7 +197,7 @@ auth:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/auth-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   ingress:
     annotations:
@@ -218,7 +221,7 @@ auth:
 
   resources:
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 192Mi
     limits:
       memory: 512Mi
@@ -231,43 +234,91 @@ chat:
     baseUrl: 'http://litellm.prd-litellm.svc.cluster.local:4000/v1'
     storeResponses: true
 
+  # Metadata-only Langfuse tracing of chat turns (no prompts, answers or tool
+  # arguments/results; see docs/chat-platform.md). It starts only when
+  # secret-chat also provides LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and
+  # LANGFUSE_BASE_URL; otherwise the pod logs a warning and stays untraced.
   telemetry:
-    enabled: false
+    enabled: true
     environment: 'production'
+    # The keys come from secret-chat; the base URL is not secret, so it is
+    # rendered into config-chat instead of an Infisical entry.
+    baseUrl: 'https://langfuse.df-app.ch'
 
-  replicaCount: 2
+  # Offers the Tutor and Explainer the interactive-explanation tool. A chatbot
+  # still needs its own setting and the owner's `interactive-explanations`
+  # GrowthBook flag; without both, the tool stays off.
+  explainer:
+    enabled: true
+    serviceUrl: 'http://explainer-service.prd-explainer.svc.cluster.local:3018'
+
+  # Account usage stays inert in production: the base-budget backfill has not
+  # run there, so turning enforcement on would refuse every unbudgeted account.
+  # The lifecycle switch alone records usage without refusing anything. Both
+  # values are written out explicitly so the production cutover is a deliberate
+  # change with the procedure in docs/chat-platform.md, "Account usage
+  # activation".
+  lifecycleWritersEnabled: false
+  accountUsageEnforcementEnabled: false
+
+  replicaCount: 3
 
   automaticModels:
     primaryId: auto
-    fallbackId: gpt-5.6-luna
+    fallbackId: gpt-6-luna
+
+  # GPT-6.1 Sol is the tested exam model. Only the exam chat serves it, so its
+  # Azure deployment and quota stay free for exam chatbots; a regular chatbot
+  # that still names it falls back to GPT-6 Luna.
+  assessmentOnlyModelIds:
+    - gpt-6.1-sol
 
   modelRegistry:
-    # "Auto" routes through the LiteLLM auto-router, which self-selects the
-    # tier per request (SIMPLE=gpt-5.6-luna-medium, MEDIUM=gpt-5.6-luna-high,
-    # COMPLEX=gpt-5.6-luna-xhigh, REASONING=gpt-5.6-sol-medium; match_threshold
-    # 0.55). It is a normal selectable model (fallback: false) and is also the
-    # global automatic-model primary. Chatbots using automatic model selection
-    # therefore use Auto by default; explicit model selections remain respected.
+    # Auto is the global automatic-model primary, so chatbots using automatic
+    # model selection route through auto-router-v5, as on staging. Explicit
+    # model selections remain respected. GPT-6 Luna is the participant-credit
+    # fallback.
+    # "Auto" routes through the LiteLLM auto-router-v5 (complexity router,
+    # classifier decision-1.1, as deployed 2026-12-01): SIMPLE=gpt-6.1-terra-low,
+    # MEDIUM=auto-v5-gpt-6.1-terra-medium, COMPLEX=auto-v5-gpt-6.2-sol-low,
+    # REASONING=auto-v5-gpt-6.2-sol-medium, default=gpt-6-luna-high. No tier
+    # uses GPT-6.1 Sol, which stays free for the exam chatbot; per-tier
+    # fallbacks live in the external LiteLLM router_settings. The separate
+    # `auto-v5` entry below is retired once its chatbots are migrated to `auto`.
+    # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
-    # The accounting rate is the accepted rounded blend for an observed
-    # generation mix of about 90% Luna and 10% Sol. Classifier and embedding
-    # overhead remain outside the registry's selected-model token fields.
+    # Auto's accounting rate is the v4 basis (about 50% Luna and 50% Sol at
+    # GPT-6 list prices), kept until v5's generation mix is confirmed.
+    # Classifier overhead remains outside the registry's selected-model token
+    # fields.
     - id: auto
-      deploymentId: klickeruzh/azure/auto-router
+      deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
       description: Automatic model selection (routes to the best model per request)
       supportsImageAttachments: true
       usesResponsesApi: true
       fallback: false
-      usageClass: ADVANCED
+      usageClass: BASE
       maxOutputTokens: 4096
       cost:
         input: 1.0
         output: 5.0
-    - id: gpt-5.6-luna
-      deploymentId: klickeruzh/azure/gpt-5.6-luna
-      name: GPT-5.6 Luna
+    - id: auto-v5
+      deploymentId: klickeruzh/azure/auto-router-v5
+      name: Auto v5
+      description: Automatic model selection (routes to the best model per request)
+      supportsImageAttachments: true
+      usesResponsesApi: true
+      fallback: false
+      usageClass: BASE
+      maxOutputTokens: 4096
+      cost:
+        input: 1.0
+        output: 5.0
+    - id: gpt-6-luna
+      deploymentId: klickeruzh/azure/gpt-6-luna
+      name: GPT-6 Luna
       description: OpenAI reasoning model
       supportsImageAttachments: true
       supportsReasoning: true
@@ -280,55 +331,88 @@ chat:
       usageClass: BASE
       maxOutputTokens: 4096
       cost:
-        input: 0.2
-        output: 1.2
-    - id: gpt-4.1
-      deploymentId: klickeruzh/azure/gpt-4.1
-      name: GPT-4.1
-      description: OpenAI model
+        input: 0.1
+        output: 0.5
+    - id: gpt-6-sol
+      deploymentId: klickeruzh/azure/gpt-6-sol
+      name: GPT-6 Sol
+      description: OpenAI frontier reasoning model
       supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
       fallback: false
       usageClass: ADVANCED
       maxOutputTokens: 4096
       cost:
         input: 2.0
-        output: 8.0
-    - id: gpt-5.1
-      deploymentId: klickeruzh/azure/gpt-5.1
-      name: GPT-5.1
-      description: OpenAI reasoning model
-      supportsImageAttachments: true
-      supportsReasoning: true
-      supportedReasoningEfforts:
-        - none
-        - minimal
-        - low
-        - medium
-        - high
-      fallback: false
-      usageClass: ADVANCED
-      maxOutputTokens: 4096
-      cost:
-        input: 1.25
         output: 10.0
-    - id: gpt-5.4
-      deploymentId: klickeruzh/azure/gpt-5.4
-      name: GPT-5.4
-      description: OpenAI reasoning model
+    - id: gpt-6.1-sol
+      deploymentId: klickeruzh/azure/gpt-6.1-sol
+      name: GPT-6.1 Sol
+      description: OpenAI frontier reasoning model
       supportsImageAttachments: true
       supportsReasoning: true
       supportedReasoningEfforts:
-        - minimal
         - low
         - medium
         - high
-        - xhigh
       fallback: false
       usageClass: ADVANCED
       maxOutputTokens: 4096
       cost:
-        input: 2.5
-        output: 15.0
+        input: 2.0
+        output: 10.0
+    - id: gpt-6.2-sol
+      deploymentId: klickeruzh/azure/gpt-6.2-sol
+      name: GPT-6.2 Sol
+      description: OpenAI frontier reasoning model
+      supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
+      fallback: false
+      usageClass: ADVANCED
+      maxOutputTokens: 4096
+      cost:
+        input: 2.4
+        output: 12.0
+    - id: gpt-6.2-astra
+      deploymentId: klickeruzh/azure/gpt-6.2-astra
+      name: GPT-6.2 Astra
+      description: OpenAI frontier reasoning model
+      supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
+      fallback: false
+      usageClass: ADVANCED
+      maxOutputTokens: 4096
+      cost:
+        input: 9.6
+        output: 48.0
+    - id: gpt-5.6-sol
+      deploymentId: klickeruzh/azure/gpt-5.6-sol
+      name: GPT-5.6 Sol
+      description: OpenAI frontier reasoning model
+      supportsImageAttachments: true
+      supportsReasoning: true
+      supportedReasoningEfforts:
+        - low
+        - medium
+        - high
+      fallback: false
+      usageClass: ADVANCED
+      maxOutputTokens: 4096
+      cost:
+        input: 5.0
+        output: 30.0
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
@@ -344,7 +428,7 @@ chat:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/chat-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   ingress:
     annotations:
@@ -372,6 +456,72 @@ chat:
       memory: 384Mi
     limits:
       cpu: 200m
+      memory: 1Gi
+
+chatAssessment:
+  # Production renders deploy/ from v3, so this takes effect only with the v3
+  # change that pins chat.image.tag to a release containing the assessment
+  # mode; an older tag serves a regular chat on the exam host.
+  enabled: true
+  priorityClassName: production-workload
+  # Sized for one exam sitting of about 100 students; each turn streams for
+  # 10-60 s and carries a large persona prompt.
+  replicaCount: 3
+
+  # Same reserved nodes as the assessment PWA and backend, one pod per node
+  # where possible.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/component
+                  operator: In
+                  values:
+                    - chat-assessment
+            topologyKey: kubernetes.io/hostname
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: klickerasm
+                operator: In
+                values:
+                  - reserved
+  tolerations:
+    - key: klickerasm
+      operator: Equal
+      value: reserved
+      effect: NoSchedule
+
+  ingress:
+    annotations:
+      cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+    className: haproxy
+    hosts:
+      - host: assessment-chat.klicker.uzh.ch
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls:
+      - secretName: klicker-chat-assessment-tls
+        hosts:
+          - assessment-chat.klicker.uzh.ch
+
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: '1'
       memory: 1Gi
 
 mcpStudent:
@@ -412,7 +562,7 @@ mcpStudent:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-student-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   strategy:
     type: RollingUpdate
@@ -420,9 +570,9 @@ mcpStudent:
   resources:
     requests:
       cpu: 25m
-      memory: 50Mi
+      memory: 160Mi
     limits:
-      memory: 200Mi
+      memory: 320Mi
 
 mcpLecturer:
   priorityClassName: production-workload
@@ -462,7 +612,7 @@ mcpLecturer:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-lecturer-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   strategy:
     type: RollingUpdate
@@ -470,18 +620,47 @@ mcpLecturer:
   resources:
     requests:
       cpu: 25m
-      memory: 50Mi
+      memory: 160Mi
     limits:
-      memory: 200Mi
+      memory: 320Mi
 
 frontendPWA:
   allowedFrameAncestors: 'https://*.klicker.uzh.ch https://lms.uzh.ch https://*.olat.uzh.ch https://elearning.klicker.uzh.ch https://ius.zone https://*.df-app.ch https://moodle.fernuni.ch https://*.localhost'
   priorityClassName: production-workload
 
-  replicaCount: 6
+  # Three static replicas leave one voluntary disruption under the baseline
+  # budget's minimum of two; the burst tier adds up to five on spot.
+  replicaCount: 3
 
   autoscaling:
     enabled: false
+
+  # Spot burst tier next to the static replicas, which carry full load on
+  # their own. Its replicas are owned by the burst HPA, which the prd Argo CD
+  # Application excludes from replica drift.
+  burst:
+    enabled: true
+    maxReplicas: 5
+    # Soft spread, so losing one spot node does not remove the whole tier
+    # while a tight pool can still place every burst pod. The selector names
+    # the tier label, so baseline pods do not count toward the skew.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: frontend-pwa
+            klicker.uzh.ch/tier: burst
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: frontend-pwa
+            klicker.uzh.ch/tier: burst
+
+  preStopSleepSeconds: 5
 
   affinity:
     podAntiAffinity:
@@ -499,7 +678,7 @@ frontendPWA:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-pwa-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -522,11 +701,18 @@ frontendPWA:
       maxSurge: 1
 
   resources:
+    # Near the per-pod CPU of a busy lecture, so a crowded node does not
+    # throttle this tier first. Usage above the request is still allowed.
     requests:
-      cpu: 100m
+      cpu: 150m
       memory: 320Mi
     limits:
       memory: 1Gi
+
+  # Serves /_next/static from its own Deployment, so pages of an earlier
+  # release keep their assets during and after a rollout.
+  releaseAssets:
+    enabled: true
 
 frontendManage:
   priorityClassName: production-workload
@@ -552,7 +738,7 @@ frontendManage:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-manage-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -576,7 +762,7 @@ frontendManage:
 
   resources:
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 256Mi
     limits:
       memory: 512Mi
@@ -590,7 +776,7 @@ frontendControl:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-control-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   affinity:
     podAntiAffinity:
@@ -627,7 +813,7 @@ frontendControl:
 
   resources:
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 96Mi
     limits:
       memory: 512Mi
@@ -637,16 +823,20 @@ backendGraphql:
   priorityClassName: production-workload
 
   knowledgeGraph:
-    host: 'prd-falkordb-aigeneric-falkordb-falkordb.prd-kb-falkordb-aigeneric.svc.cluster.local'
+    host: 'prd-falkordb-aigeneric-ha-falkordb-falkordb.prd-kb-falkordb-aigeneric.svc.cluster.local'
     port: '6379'
     tls: 'false'
     queryTimeoutMs: '5000'
+    # Opens explicit subject and language selection and lets scheduled graph
+    # preparation run. It must equal the revision of the domain catalog the
+    # deployed images ship.
+    domainCatalogRevision: 'kg-domains-v1-793deb4279a163c357bd976868bee17606d6a352f9596a7b961dc4c200f65e72'
     cost:
       currency: 'CHF'
       standardEstimateMinorUnits: '100'
       highEstimateMinorUnits: '200'
       maxCostMinorUnits: '250'
-      semesterQuotaMinorUnits: '1000'
+      semesterQuotaMinorUnits: '10000'
       pricingVersion: 'prd-graph-v1'
       billingMode: 'SEMESTER_QUOTA'
       semesterKey: '2026-H2'
@@ -660,13 +850,14 @@ backendGraphql:
     inputContainer: 'question-inputs'
     outputContainer: 'question-results'
     outputPrefix: 'question-builds'
+    revisionWorkerEnabled: true
     cost:
       questionMinorUnits: '1'
       flashcardMinorUnits: '1'
       flashcardRetryMinorUnits: '1'
       pricingVersion: 'prd-elements-v1'
 
-  replicaCount: 6
+  replicaCount: 4
 
   autoscaling:
     enabled: false
@@ -687,7 +878,7 @@ backendGraphql:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   appManageSubdomain: manage
   appStudentSubdomain: pwa
@@ -726,8 +917,10 @@ backendGraphql:
       maxSurge: 1
 
   resources:
+    # Near the per-pod CPU of a busy lecture, so a crowded node does not
+    # throttle this tier first. Usage above the request is still allowed.
     requests:
-      cpu: 100m
+      cpu: 150m
       memory: 448Mi
     limits:
       memory: 1Gi
@@ -735,12 +928,12 @@ backendGraphql:
 olatApi:
   priorityClassName: production-workload
 
-  replicaCount: 2
+  replicaCount: 1
 
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/olat-api-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   affinity:
     podAntiAffinity:
@@ -777,7 +970,7 @@ olatApi:
 
   resources:
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 128Mi
     limits:
       memory: 512Mi
@@ -810,7 +1003,7 @@ lti:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/lti-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
 
   ingress:
     className: haproxy
@@ -828,7 +1021,7 @@ lti:
 
   resources:
     requests:
-      cpu: 200m
+      cpu: 50m
       memory: 200Mi
     limits:
       memory: 1Gi
@@ -838,11 +1031,11 @@ responseApi:
 
   priorityClassName: production-workload
 
-  replicaCount: 6
+  replicaCount: 4
 
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
-    tag: v3.4.0-alpha.80
+    tag: v3.4.0-alpha.101
     pullPolicy: IfNotPresent
 
   affinity:
@@ -880,7 +1073,7 @@ responseApi:
 
   resources:
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 96Mi
     limits:
       memory: 512Mi
@@ -932,7 +1125,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/frontend-assessment-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.80
+      tag: v3.4.0-alpha.101
 
     ingress:
       className: haproxy
@@ -960,6 +1153,26 @@ assessment:
         memory: 200Mi
       limits:
         memory: 1Gi
+
+    # Serves /_next/static from its own Deployment, so pages of an earlier
+    # release keep their assets during and after a rollout. It runs on the
+    # reserved assessment nodes like the frontend it serves.
+    releaseAssets:
+      enabled: true
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: klickerasm
+                    operator: In
+                    values:
+                      - reserved
+      tolerations:
+        - key: klickerasm
+          operator: Equal
+          value: reserved
+          effect: NoSchedule
 
   backendGraphql:
     priorityClassName: production-workload
@@ -1007,7 +1220,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.80
+      tag: v3.4.0-alpha.101
 
     appManageSubdomain: manage
     appStudentSubdomain: assessment
@@ -1083,7 +1296,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.80
+      tag: v3.4.0-alpha.101
 
     ingress:
       className: haproxy
@@ -1112,11 +1325,11 @@ assessment:
       limits:
         memory: 512Mi
 
-# Migration hook image: only the repo is pinned; the tag auto-tracks the
-# backendGraphql image tag above (see chart job-migrate.yaml).
+# Migration hook image: the tag defaults to the backendGraphql image tag
+# (see chart job-migrate.yaml).
 #
 # Enabled because the pinned production tags have matching migrator images; the
-# tag auto-tracks backendGraphql.image.tag. Keep this true for migrator-bearing
+# tag defaults to backendGraphql.image.tag. Keep this true for migrator-bearing
 # release tags. Rolling back to a pre-hook tag requires setting this back to
 # false and using the manual migration path. See docs/data-and-migrations.md →
 # Recovering a failed hook.
@@ -1125,4 +1338,17 @@ migrator:
   priorityClassName: production-workload
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-migrator-arm
+    tag: '' # Clear this override when the backend image reaches this version.
     pullPolicy: IfNotPresent
+
+# Modern Klicker KB retrieval authenticates with a fresh five-minute ES256
+# scope token on the dedicated Doc Query route instead of the shared transport
+# bearer. All three values move together: the chart refuses to render a partial
+# triple, and scope mode ignores the stored credential for this server. The
+# server id and legacy URL are this environment's existing KB MCP server row, so
+# a database edit cannot redirect a scope token.
+docQuery:
+  scopedMcp:
+    serverId: 'e05030e6-d799-4e9b-91c7-da2e074d14a8'
+    legacyUrl: 'http://mcp-doc-query.prd-doc-query.svc.cluster.local:1417/mcp/klicker'
+    url: 'http://mcp-doc-query.prd-doc-query.svc.cluster.local:1417/mcp/klicker/kb'

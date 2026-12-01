@@ -484,6 +484,79 @@ describe('validateManageChatRequest', () => {
     expect(result?.proposalTokens).toEqual([])
   })
 
+  test('keeps a feedback card turn in the history with its content', async () => {
+    const result = await validateManageChatRequest({
+      messages: [
+        textMessage('My draft paragraph'),
+        {
+          id: 'assistant-card',
+          parts: [
+            {
+              input: {},
+              output: {
+                kind: 'feedback',
+                content: {
+                  format: 'feedback/1',
+                  title: '',
+                  summary: '',
+                  strengths: [],
+                  criteria: [],
+                  improvements: [
+                    { label: 'Focus', comment: 'synthetic-marker', quote: '' },
+                  ],
+                  nextStep: '',
+                },
+              },
+              state: 'output-available',
+              toolCallId: 'tool-1',
+              type: 'tool-show_feedback',
+            },
+          ],
+          role: 'assistant',
+        },
+        textMessage('Make it more concrete'),
+      ],
+    })
+
+    const assistant = result?.messages.find(
+      (message) => message.role === 'assistant'
+    )
+    expect(assistant?.parts).toEqual([
+      { text: expect.stringContaining('synthetic-marker'), type: 'text' },
+    ])
+  })
+
+  test('removes response-example receipts before model conversion', async () => {
+    const result = await validateManageChatRequest({
+      messages: [
+        {
+          id: 'assistant-1',
+          parts: [
+            { text: 'Earlier grounded answer [1]', type: 'text' },
+            {
+              data: {
+                token: 'signed-response-example-receipt',
+                expiresAt: 1_788_437_400,
+              },
+              type: 'data-response-example-receipt',
+            },
+          ],
+          role: 'assistant',
+        },
+        textMessage('Continue'),
+      ],
+    })
+
+    expect(result?.messages).toEqual([
+      {
+        id: 'assistant-1',
+        parts: [{ text: 'Earlier grounded answer [1]', type: 'text' }],
+        role: 'assistant',
+      },
+      expect.objectContaining({ role: 'user' }),
+    ])
+  })
+
   test('extracts only opaque tokens from the exact signed proposal tool part', async () => {
     const result = await validateManageChatRequest({
       messages: [

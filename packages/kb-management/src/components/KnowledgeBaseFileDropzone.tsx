@@ -35,16 +35,22 @@ function KnowledgeBaseFileDropzone({
   replaceResource,
   onUploadStateChange,
   onResourceCreated,
+  onUploadFinished,
 }: {
   kbId: string
   embedded?: boolean
   replaceResource?: { id: string; title: string }
   onUploadStateChange?: (uploading: boolean) => void
   onResourceCreated: () => Promise<unknown>
+  onUploadFinished?: (outcome: { succeeded: number; failed: number }) => void
 }) {
   const t = useTranslations()
   const [uploading, setUploading] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [progress, setProgress] = useState<{
+    current: number
+    total: number
+  } | null>(null)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [attestation, setAttestation] = useState(EMPTY_KB_TRANSFER_ATTESTATION)
   const [materialType, setMaterialType] = useState(
     KbResourceMaterialType.CourseContent
@@ -58,124 +64,201 @@ function KnowledgeBaseFileDropzone({
     onUploadStateChange?.(uploading)
   }, [onUploadStateChange, uploading])
 
-  const uploadFile = async (files: File[]) => {
-    const file = files[0]
-    if (!file || uploading) return
-
+  // Each file is transferred on its own so that one rejected or failed file
+  // leaves the others in the batch intact. Returns the message to report when
+  // this file did not reach the knowledge base.
+  const transferFile = async (
+    file: File,
+    rightsConfirmed: boolean,
+    personalDataConfirmed: boolean,
+    selectedMaterialType: KbResourceMaterialType
+  ): Promise<{ reason: string; retryable: boolean } | null> => {
     const extension = file.name.split('.').pop()?.toLowerCase()
     const contentType = extension ? CONTENT_TYPES[extension] : undefined
     if (!contentType) {
-      toast({ type: 'error', message: t('kb.fileRejected') })
-      return
+      return { reason: t('kb.fileRejected'), retryable: true }
     }
 
-    setUploading(true)
     try {
-      try {
-        const requestVariables = {
-          kbId,
-          fileName: file.name,
-          contentType,
-          sizeBytes: file.size,
-          rightsConfirmed: attestation.rightsConfirmed,
-          personalDataConfirmed: attestation.personalDataConfirmed,
-        }
-        const uploadReservation = replaceResource
-          ? (
-              await requestReplacement({
-                variables: {
-                  ...requestVariables,
-                  resourceId: replaceResource.id,
-                },
-              })
-            ).data?.requestKbFileReplacement
-          : (await requestUpload({ variables: requestVariables })).data
-              ?.requestKbFileUpload
-        if (!uploadReservation)
-          throw new Error('Upload reservation was not returned')
-
-        const { BlobServiceClient } = await import('@azure/storage-blob')
-        const serviceClient = new BlobServiceClient(
-          uploadReservation.uploadSasURL
-        )
-        const blockBlobClient = serviceClient
-          .getContainerClient(uploadReservation.containerName)
-          .getBlockBlobClient(uploadReservation.blobName)
-        await blockBlobClient.uploadData(file, {
-          blobHTTPHeaders: { blobContentType: contentType },
-        })
-
-        if (replaceResource) {
-          await confirmReplacement({
-            variables: {
-              kbId,
-              resourceId: replaceResource.id,
-              blobName: uploadReservation.blobName,
-              originalFilename: file.name,
-              mimeType: contentType,
-              sizeBytes: file.size,
-            },
-          })
-        } else {
-          await confirmUpload({
-            variables: {
-              kbId,
-              blobName: uploadReservation.blobName,
-              title: file.name,
-              originalFilename: file.name,
-              mimeType: contentType,
-              sizeBytes: file.size,
-              materialType,
-            },
-          })
-        }
-      } catch (error) {
-        console.error('Failed to upload KB file', error)
-        const code = getGraphQLErrorCode(error)
-        if (replaceResource && code === 'KB_INGESTION_QUEUE_FAILED') {
-          await refreshAfterMutation(
-            onResourceCreated,
-            'KB resources after replacement queue failure'
-          )
-          setSelectedFile(null)
-          setAttestation(EMPTY_KB_TRANSFER_ATTESTATION)
-        }
-        let message = t('kb.fileUploadError')
-        switch (code) {
-          case 'KB_RESOURCE_LIMIT_REACHED':
-            message = t('kb.resourceLimitError')
-            break
-          case 'KB_STORAGE_LIMIT_REACHED':
-            message = t('kb.storageLimitError')
-            break
-          case 'KB_UPLOAD_TICKET_MISMATCH':
-            message = t('kb.uploadMismatchError')
-            break
-          case 'KB_INGESTION_QUEUE_FAILED':
-            message = t('kb.ingestResourceError')
-            break
-          case 'KB_INGESTION_DISABLED':
-            message = t('kb.ingestionDisabledError')
-            break
-        }
-        toast({ type: 'error', message })
-        return
+      const requestVariables = {
+        kbId,
+        fileName: file.name,
+        contentType,
+        sizeBytes: file.size,
+        rightsConfirmed,
+        personalDataConfirmed,
       }
+      const uploadReservation = replaceResource
+        ? (
+            await requestReplacement({
+              variables: {
+                ...requestVariables,
+                resourceId: replaceResource.id,
+              },
+            })
+          ).data?.requestKbFileReplacement
+        : (await requestUpload({ variables: requestVariables })).data
+            ?.requestKbFileUpload
+      if (!uploadReservation)
+        throw new Error('Upload reservation was not returned')
 
-      await refreshAfterMutation(onResourceCreated, 'KB resources after upload')
-      setSelectedFile(null)
-      setAttestation(EMPTY_KB_TRANSFER_ATTESTATION)
-      if (!replaceResource) {
-        setMaterialType(KbResourceMaterialType.CourseContent)
-      }
-      toast({
-        type: 'success',
-        message: replaceResource
-          ? t('kb.replaceFileSuccess')
-          : t('kb.fileUploadSuccess'),
+      const { BlobServiceClient } = await import('@azure/storage-blob')
+      const serviceClient = new BlobServiceClient(
+        uploadReservation.uploadSasURL
+      )
+      const blockBlobClient = serviceClient
+        .getContainerClient(uploadReservation.containerName)
+        .getBlockBlobClient(uploadReservation.blobName)
+      await blockBlobClient.uploadData(file, {
+        blobHTTPHeaders: { blobContentType: contentType },
       })
+
+      if (replaceResource) {
+        await confirmReplacement({
+          variables: {
+            kbId,
+            resourceId: replaceResource.id,
+            blobName: uploadReservation.blobName,
+            originalFilename: file.name,
+            mimeType: contentType,
+            sizeBytes: file.size,
+          },
+        })
+      } else {
+        await confirmUpload({
+          variables: {
+            kbId,
+            blobName: uploadReservation.blobName,
+            title: file.name,
+            originalFilename: file.name,
+            mimeType: contentType,
+            sizeBytes: file.size,
+            materialType: selectedMaterialType,
+          },
+        })
+      }
+      return null
+    } catch (error) {
+      console.error('Failed to upload KB file', error)
+      const code = getGraphQLErrorCode(error)
+      let retryable = true
+      if (code === 'KB_INGESTION_QUEUE_FAILED') {
+        await refreshAfterMutation(
+          onResourceCreated,
+          'KB resources after upload queue failure'
+        )
+        retryable = false
+      }
+      switch (code) {
+        case 'KB_RESOURCE_LIMIT_REACHED':
+          return { reason: t('kb.resourceLimitError'), retryable }
+        case 'KB_STORAGE_LIMIT_REACHED':
+          return { reason: t('kb.storageLimitError'), retryable }
+        case 'KB_UPLOAD_TICKET_MISMATCH':
+          return { reason: t('kb.uploadMismatchError'), retryable }
+        case 'KB_INGESTION_QUEUE_FAILED':
+          return { reason: t('kb.ingestResourceError'), retryable }
+        case 'KB_INGESTION_DISABLED':
+          return { reason: t('kb.ingestionDisabledError'), retryable }
+        default:
+          return { reason: t('kb.fileUploadError'), retryable }
+      }
+    }
+  }
+
+  const uploadFiles = async (
+    files: File[],
+    confirmedAttestation: {
+      rightsConfirmed: boolean
+      personalDataConfirmed: boolean
+    },
+    materialTypeForBatch: KbResourceMaterialType
+  ) => {
+    if (
+      files.length === 0 ||
+      uploading ||
+      !isKbTransferAttestationGiven(confirmedAttestation)
+    )
+      return
+
+    const batchFiles = [...files]
+    setUploading(true)
+    const failed: {
+      file: File
+      name: string
+      reason: string
+      retryable: boolean
+    }[] = []
+    let succeeded = 0
+    try {
+      for (const [index, file] of batchFiles.entries()) {
+        setProgress({ current: index + 1, total: batchFiles.length })
+        const failure = await transferFile(
+          file,
+          confirmedAttestation.rightsConfirmed,
+          confirmedAttestation.personalDataConfirmed,
+          materialTypeForBatch
+        )
+        if (failure === null) {
+          succeeded += 1
+        } else {
+          failed.push({
+            file,
+            name: file.name,
+            reason: failure.reason,
+            retryable: failure.retryable,
+          })
+          // A single file keeps its precise reason; a batch reports the names
+          // once the whole transfer is done.
+          if (batchFiles.length === 1) {
+            toast({ type: 'error', message: failure.reason })
+          }
+        }
+      }
+
+      if (succeeded > 0) {
+        await refreshAfterMutation(
+          onResourceCreated,
+          'KB resources after upload'
+        )
+        if (
+          !replaceResource &&
+          failed.length === 0 &&
+          succeeded === batchFiles.length
+        ) {
+          setMaterialType(KbResourceMaterialType.CourseContent)
+        }
+      }
+
+      if (failed.length > 0 && batchFiles.length > 1) {
+        toast({
+          type: 'error',
+          message: t('kb.fileUploadBatchPartial', {
+            succeeded,
+            total: batchFiles.length,
+            files: failed.map(({ name }) => name).join(', '),
+            // Files that failed for the same reason report it once.
+            reason: [...new Set(failed.map(({ reason }) => reason))].join(' '),
+          }),
+        })
+      } else if (failed.length === 0) {
+        toast({
+          type: 'success',
+          message: replaceResource
+            ? t('kb.replaceFileSuccess')
+            : batchFiles.length > 1
+              ? t('kb.fileUploadBatchSuccess', { count: batchFiles.length })
+              : t('kb.fileUploadSuccess'),
+        })
+      }
     } finally {
+      setSelectedFiles(
+        failed.filter(({ retryable }) => retryable).map(({ file }) => file)
+      )
+      setAttestation(EMPTY_KB_TRANSFER_ATTESTATION)
+      setProgress(null)
       setUploading(false)
+      onUploadFinished?.({ succeeded, failed: failed.length })
     }
   }
 
@@ -183,14 +266,26 @@ function KnowledgeBaseFileDropzone({
     accept: ACCEPTED_FILES,
     disabled: uploading,
     maxSize: MAX_FILE_SIZE,
-    multiple: false,
+    multiple: !replaceResource,
     onDropAccepted: (files) => {
-      setSelectedFile(files[0] ?? null)
+      setSelectedFiles(replaceResource ? files.slice(0, 1) : files)
       setAttestation(EMPTY_KB_TRANSFER_ATTESTATION)
     },
-    onDropRejected: () =>
-      toast({ type: 'error', message: t('kb.fileRejected') }),
+    onDropRejected: (rejections) => {
+      const names = rejections.map((rejection) => rejection.file.name)
+      toast({
+        type: 'error',
+        message:
+          names.length > 1
+            ? t('kb.filesRejected', { files: names.join(', ') })
+            : t('kb.fileRejected'),
+      })
+    },
   })
+
+  const dropPrompt = replaceResource
+    ? t('kb.fileDropPrompt')
+    : t('kb.filesDropPrompt')
 
   const content = (
     <>
@@ -239,7 +334,7 @@ function KnowledgeBaseFileDropzone({
       <div
         {...getRootProps({
           role: 'button',
-          'aria-label': t('kb.fileDropPrompt'),
+          'aria-label': dropPrompt,
           'aria-busy': uploading,
           'data-cy': 'kb-file-dropzone',
           className: `mt-4 flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed px-4 py-6 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-100 ${
@@ -252,17 +347,26 @@ function KnowledgeBaseFileDropzone({
         <input {...getInputProps()} data-cy="kb-file-input" />
         <span className="font-medium" aria-live="polite">
           {uploading
-            ? t('kb.uploading')
-            : (selectedFile?.name ?? t('kb.fileDropPrompt'))}
+            ? progress && progress.total > 1
+              ? t('kb.uploadingProgress', {
+                  current: progress.current,
+                  total: progress.total,
+                })
+              : t('kb.uploading')
+            : selectedFiles.length > 0
+              ? selectedFiles.map((file) => file.name).join(', ')
+              : dropPrompt}
         </span>
         <span className="mt-1 text-xs text-slate-500">
           {t('kb.fileUploadFormats')}
         </span>
       </div>
-      {selectedFile ? (
+      {selectedFiles.length > 0 ? (
         <>
           <Button
-            onClick={() => void uploadFile([selectedFile])}
+            onClick={() =>
+              void uploadFiles(selectedFiles, attestation, materialType)
+            }
             disabled={uploading || !isKbTransferAttestationGiven(attestation)}
             data={{
               cy: replaceResource

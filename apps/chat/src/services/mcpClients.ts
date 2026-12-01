@@ -11,10 +11,14 @@ import { signDocQueryScopeToken } from '@/src/lib/server/docQueryScopeToken'
 import type { AuthMode } from '@/src/lib/server/ltiGuest'
 import { mintParticipantMcpJwt } from '@/src/lib/server/mcpAuthMint'
 import {
+  isToolAllowed,
   parseMCPRuntimePolicy,
   RequiredMCPUnavailableError,
 } from '@/src/lib/server/mcpRuntimePolicy'
-import { sanitizeDocQueryResult } from './docQueryResult'
+import {
+  sanitizeDocQueryResult,
+  serializeDocQueryExecution,
+} from './docQueryResult'
 import {
   assertDocQueryRequestScope,
   assertDocQueryTransportSecurity,
@@ -53,6 +57,8 @@ export interface MCPServerWithConfig {
 export interface MCPRequestContext {
   chatbotId: string
   participantId?: string
+  /** Manage user running an owner preview; never combined with participantId. */
+  ownerPreviewUserId?: string
   courseId?: string
   authMode: AuthMode
   kbIds?: readonly string[]
@@ -429,27 +435,6 @@ export async function createMCPClient(
 }
 
 /**
- * Checks if a tool name matches any of the allowed patterns
- * Supports wildcard patterns like "search*", "*plot*", "execute_*"
- */
-function isToolAllowed(toolName: string, allowedTools: string[]): boolean {
-  if (!allowedTools || allowedTools.length === 0) {
-    return true // If no filters specified, allow all tools
-  }
-
-  return allowedTools.some((pattern) => {
-    // Escape regex syntax so only the documented wildcards stay special.
-    const regexPattern = pattern
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*/g, '.*') // Replace * with .*
-      .replace(/\?/g, '.') // Replace ? with .
-
-    const regex = new RegExp(`^${regexPattern}$`, 'i')
-    return regex.test(toolName)
-  })
-}
-
-/**
  * Loads tools from a single MCP server and applies filtering
  */
 async function loadServerTools(
@@ -504,6 +489,23 @@ async function loadServerTools(
     }
     client = await createMCPClient(server, context, options)
     const rawTools = await client.tools()
+    // Serialize the raw client calls, including graph-expanded searches. An
+    // augmentation timeout must not release an unfinished provider operation.
+    for (const [name, tool] of Object.entries(rawTools)) {
+      if (
+        (name === 'doc_query' ||
+          (name === requiredRawToolName &&
+            runtimePolicy.required &&
+            runtimePolicy.toolAlias === 'doc_query')) &&
+        typeof tool.execute === 'function'
+      ) {
+        const execute = tool.execute.bind(tool)
+        rawTools[name] = {
+          ...tool,
+          execute: serializeDocQueryExecution(execute) as typeof execute,
+        }
+      }
+    }
     if (
       server.name === DOC_QUERY_MCP_SERVER_NAME &&
       context.knowledgeGraphRetrievalEnabled === true
@@ -517,13 +519,17 @@ async function loadServerTools(
             import('./graphQueryScope'),
           ])
         const execute = tool.execute.bind(tool)
+        const dependencies = graphQueryDependencies(context)
+        dependencies.observe = (diagnostic) => {
+          console.info('[chat.graph_retrieval]', diagnostic)
+        }
         rawTools[rawName] = {
           ...tool,
           // MCP callTool resolves one response. The SDK's generic tool type
           // also permits streaming implementations, which this client does not use.
           execute: graphAssistedDocumentQuery(
             execute,
-            graphQueryDependencies(context)
+            dependencies
           ) as typeof execute,
         }
       }

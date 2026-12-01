@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation'
+import { isAssessmentMode } from '../../lib/assessmentMode'
 import Link from 'next/link'
 import { ManageAssistant } from '../../components/manage-assistant'
-import { getManageAiCapability } from '../../lib/server/featureFlags'
+import { getManageAssistantCapability } from '../../lib/server/featureFlags'
 import { getAuthenticatedManageUser } from '../../lib/server/manageAuth'
 
 interface ManageAssistantPageProps {
@@ -11,6 +12,8 @@ interface ManageAssistantPageProps {
 export default async function ManageAssistantPage({
   searchParams,
 }: ManageAssistantPageProps) {
+  if (isAssessmentMode()) notFound()
+
   const manageUser = await getAuthenticatedManageUser()
   const resolvedSearchParams = (await searchParams) ?? {}
   const embedded = isEmbeddedParam(resolvedSearchParams.embed)
@@ -23,7 +26,7 @@ export default async function ManageAssistantPage({
     return <ManageLoginRequired embedded={embedded} />
   }
 
-  const capability = await getManageAiCapability(manageUser)
+  const capability = await getManageAssistantCapability(manageUser)
   if (capability === 'disabled') {
     notFound()
   }

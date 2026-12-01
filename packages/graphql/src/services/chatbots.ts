@@ -3,14 +3,23 @@ import { Prisma, type PrismaClient } from '@klicker-uzh/prisma/client'
 import type {
   ChatbotAuthoringRevision,
   ChatbotAuthoringRevisionProjection,
+  ChatbotCustomModeConfigInput,
   ChatbotStandardModeConfigInput,
 } from '@klicker-uzh/types'
 import {
   CHAT_BASE_MODEL_ID,
+  CHATBOT_CUSTOM_MODE_PERSONA_EXTENDED_MAX_LENGTH,
+  CHATBOT_CUSTOM_MODE_PERSONA_MAX_LENGTH,
+  getAvailableChatbotCustomModeKeys,
   getChatModelAutoPolicyIssues,
   getChatModelBasePolicyIssues,
+  getEffectiveChatbotStandardModeFlags,
+  isChatUsageClassEntitled,
+  normalizeChatbotCustomModeConfig,
   normalizeChatbotStandardModeConfig,
-  parseChatbotStandardModeConfigInput,
+  parseChatbotCustomModeConfigInput,
+  parseChatbotStandardModeConfigForStorage,
+  parseStoredChatbotStandardModeConfig,
 } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import remarkGfm from 'remark-gfm'
@@ -23,11 +32,14 @@ import {
   isFeatureFlagEnabled,
   requireFeatureFlagAccess,
 } from '../lib/featureFlags.js'
+import { assertManageAiEnabled } from '../lib/manageAiFeatureGate.js'
 import {
   type ChatbotCreditPolicy,
+  DEFAULT_CHATBOT_CREDIT_POLICY,
   MAX_SIGNED_INT32,
   normalizeAndValidateCreditPolicy,
 } from './chatbotCreditPolicy.js'
+import { getKbMetricsMap } from './knowledge.js'
 
 const chatModelSchema = z
   .object({
@@ -116,7 +128,7 @@ export function parseChatModelRegistry(value: unknown): ChatModelCapability[] {
 const DEFAULT_CHAT_MODEL_REGISTRY_INPUT = [
   {
     id: 'auto',
-    deploymentId: 'auto-router',
+    deploymentId: 'auto-router-v2',
     name: 'Auto Mode',
     description: 'Automatic model selection through the LiteLLM auto router',
     fallback: false,
@@ -129,9 +141,9 @@ const DEFAULT_CHAT_MODEL_REGISTRY_INPUT = [
     cost: { input: 1.0, output: 5.0 },
   },
   {
-    id: 'gpt-5.6-luna',
-    deploymentId: 'gpt-5.6-luna',
-    name: 'GPT-5.6 Luna',
+    id: 'gpt-6-luna',
+    deploymentId: 'gpt-6-luna',
+    name: 'GPT-6 Luna',
     description: 'OpenAI reasoning model',
     fallback: true,
     supportsReasoning: true,
@@ -140,7 +152,35 @@ const DEFAULT_CHAT_MODEL_REGISTRY_INPUT = [
     maxOutputTokens: 4096,
     usageClass: 'BASE',
     apiVersion: 'preview',
-    cost: { input: 0.2, output: 1.2 },
+    cost: { input: 0.1, output: 0.5 },
+  },
+  {
+    id: 'gpt-6-sol',
+    deploymentId: 'gpt-6-sol',
+    name: 'GPT-6 Sol',
+    description: 'OpenAI reasoning model',
+    fallback: false,
+    supportsReasoning: true,
+    usesResponsesApi: true,
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 4096,
+    usageClass: 'ADVANCED',
+    apiVersion: 'preview',
+    cost: { input: 2.0, output: 10.0 },
+  },
+  {
+    id: 'gpt-6.1-sol',
+    deploymentId: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    description: 'OpenAI reasoning model',
+    fallback: false,
+    supportsReasoning: true,
+    usesResponsesApi: true,
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 4096,
+    usageClass: 'ADVANCED',
+    apiVersion: 'preview',
+    cost: { input: 2.0, output: 10.0 },
   },
   {
     id: 'gpt-5.4',
@@ -154,19 +194,6 @@ const DEFAULT_CHAT_MODEL_REGISTRY_INPUT = [
     maxOutputTokens: 4096,
     apiVersion: 'preview',
     cost: { input: 2.5, output: 15.0 },
-  },
-  {
-    id: 'gpt-5.1',
-    deploymentId: 'gpt-5.1',
-    name: 'GPT-5.1',
-    description: 'OpenAI reasoning model',
-    fallback: false,
-    supportsReasoning: true,
-    usesResponsesApi: true,
-    supportedReasoningEfforts: ['none', 'minimal', 'low', 'medium', 'high'],
-    maxOutputTokens: 4096,
-    apiVersion: 'preview',
-    cost: { input: 1.25, output: 10.0 },
   },
   {
     id: 'gpt-4.1',
@@ -415,10 +442,13 @@ const chatbotOwnerSelect = {
   avatar: true,
   systemPrompts: true,
   standardModeConfig: true,
+  customModeConfig: true,
   draftConfig: true,
   modelSelection: true,
   allowedModelIds: true,
   allowedReasoningEffortsByModel: true,
+  answerPreferencesEnabled: true,
+  interactiveExplanationsEnabled: true,
   knowledgeGraphVisible: true,
   knowledgeGraphRetrievalEnabled: true,
   creditInitialCredits: true,
@@ -446,9 +476,12 @@ type ChatbotWithOwnerCourse = {
   avatar: string | null
   systemPrompts: unknown
   standardModeConfig: unknown
+  customModeConfig: unknown
   modelSelection: boolean
   allowedModelIds: string[]
   allowedReasoningEffortsByModel: unknown
+  answerPreferencesEnabled: boolean
+  interactiveExplanationsEnabled: boolean
   knowledgeGraphVisible: boolean
   knowledgeGraphRetrievalEnabled: boolean
   creditInitialCredits: number
@@ -534,6 +567,9 @@ function shapeChatbotResponse<T extends ChatbotWithOwnerCourse>(
       chatbot.standardModeConfig,
       systemPrompts
     ),
+    customModeConfig: normalizeChatbotCustomModeConfig(
+      chatbot.customModeConfig
+    ),
     allowedModelIds: normalizeAllowedModelIds(
       chatbot.allowedModelIds,
       chatbot.modelSelection,
@@ -602,15 +638,18 @@ function cloneJson(value: unknown): unknown {
   )
 }
 
-type ChatbotKnowledgeGraphPolicy = Pick<
+type ChatbotRevisionLiveFlags = Pick<
   DB.Chatbot,
-  'knowledgeGraphVisible' | 'knowledgeGraphRetrievalEnabled'
+  | 'answerPreferencesEnabled'
+  | 'interactiveExplanationsEnabled'
+  | 'knowledgeGraphVisible'
+  | 'knowledgeGraphRetrievalEnabled'
 >
 
 // Live columns are the fallback for revisions saved before these fields existed.
 function parseStoredRevision(
   value: unknown,
-  live: ChatbotKnowledgeGraphPolicy
+  live: ChatbotRevisionLiveFlags
 ): ChatbotAuthoringRevision | null {
   if (!isRecord(value)) return null
 
@@ -712,6 +751,18 @@ function parseStoredRevision(
     return null
   }
   if (
+    value.answerPreferencesEnabled !== undefined &&
+    typeof value.answerPreferencesEnabled !== 'boolean'
+  ) {
+    return null
+  }
+  if (
+    value.interactiveExplanationsEnabled !== undefined &&
+    typeof value.interactiveExplanationsEnabled !== 'boolean'
+  ) {
+    return null
+  }
+  if (
     value.knowledgeGraphRetrievalEnabled !== undefined &&
     typeof value.knowledgeGraphRetrievalEnabled !== 'boolean'
   ) {
@@ -729,9 +780,20 @@ function parseStoredRevision(
         : (cloneJson(
             value.standardModeConfig
           ) as ChatbotAuthoringRevision['standardModeConfig']),
+    // Read-tolerant: a malformed stored value normalizes to no custom modes
+    // instead of invalidating the whole revision.
+    customModeConfig: normalizeChatbotCustomModeConfig(value.customModeConfig),
     modelSelection: value.modelSelection,
     allowedModelIds: [...value.allowedModelIds] as string[],
     allowedReasoningEffortsByModel,
+    answerPreferencesEnabled:
+      value.answerPreferencesEnabled === undefined
+        ? live.answerPreferencesEnabled
+        : value.answerPreferencesEnabled,
+    interactiveExplanationsEnabled:
+      value.interactiveExplanationsEnabled === undefined
+        ? live.interactiveExplanationsEnabled
+        : value.interactiveExplanationsEnabled,
     creditInitialCredits: value.creditInitialCredits as number,
     creditResetPeriod: value.creditResetPeriod as DB.CreditResetPeriod,
     creditResetAmount: value.creditResetAmount as number,
@@ -770,11 +832,16 @@ function buildRevisionFromLive(
     standardModeConfig: cloneJson(
       chatbot.standardModeConfig
     ) as ChatbotAuthoringRevision['standardModeConfig'],
+    customModeConfig: normalizeChatbotCustomModeConfig(
+      chatbot.customModeConfig
+    ),
     modelSelection: chatbot.modelSelection,
     allowedModelIds: [...chatbot.allowedModelIds],
     allowedReasoningEffortsByModel: cloneJson(
       chatbot.allowedReasoningEffortsByModel
     ) as ChatbotAuthoringRevision['allowedReasoningEffortsByModel'],
+    answerPreferencesEnabled: chatbot.answerPreferencesEnabled,
+    interactiveExplanationsEnabled: chatbot.interactiveExplanationsEnabled,
     creditInitialCredits: chatbot.creditInitialCredits,
     creditResetPeriod: chatbot.creditResetPeriod,
     creditResetAmount: chatbot.creditResetAmount,
@@ -806,6 +873,9 @@ function revisionProjection(
     standardModeConfig: normalizeChatbotStandardModeConfig(
       revision.standardModeConfig,
       chatbot.systemPrompts
+    ),
+    customModeConfig: normalizeChatbotCustomModeConfig(
+      revision.customModeConfig
     ),
     allowedReasoningEffortsByModel:
       reasoningEntries.length > 0
@@ -942,12 +1012,18 @@ function revisionLiveData(
       revision.standardModeConfig === null
         ? Prisma.JsonNull
         : (revision.standardModeConfig as PrismaJson.PrismaChatbotStandardModeConfig),
+    customModeConfig:
+      revision.customModeConfig === null
+        ? Prisma.JsonNull
+        : (revision.customModeConfig as PrismaJson.PrismaChatbotCustomModeConfig),
     modelSelection: revision.modelSelection,
     allowedModelIds: revision.allowedModelIds,
     allowedReasoningEffortsByModel:
       revision.allowedReasoningEffortsByModel === null
         ? Prisma.JsonNull
         : (revision.allowedReasoningEffortsByModel as Prisma.InputJsonValue),
+    answerPreferencesEnabled: revision.answerPreferencesEnabled,
+    interactiveExplanationsEnabled: revision.interactiveExplanationsEnabled,
     knowledgeGraphVisible: revision.knowledgeGraphVisible,
     knowledgeGraphRetrievalEnabled: revision.knowledgeGraphRetrievalEnabled,
     creditInitialCredits: revision.creditInitialCredits,
@@ -1047,7 +1123,8 @@ function validateRevisionModelConfig(revision: ChatbotAuthoringRevision) {
 
 function validateCompleteRevision(
   revision: ChatbotAuthoringRevision,
-  requirePublicationFields: boolean
+  requirePublicationFields: boolean,
+  systemPrompts: unknown
 ) {
   if (revision.name.trim().length === 0) {
     throw chatbotError('Chatbot name must not be empty', 'BAD_USER_INPUT')
@@ -1055,12 +1132,33 @@ function validateCompleteRevision(
 
   if (revision.standardModeConfig !== null) {
     try {
-      parseChatbotStandardModeConfigInput(revision.standardModeConfig)
+      parseStoredChatbotStandardModeConfig(
+        revision.standardModeConfig,
+        systemPrompts
+      )
     } catch (error) {
       throw chatbotError(
         error instanceof Error
           ? error.message
           : 'Invalid standard mode configuration',
+        'BAD_USER_INPUT'
+      )
+    }
+  }
+
+  if (revision.customModeConfig !== null) {
+    try {
+      // The stored keys are the identity the runtime matches; passing the
+      // config as its own existing set preserves them through validation.
+      parseChatbotCustomModeConfigInput(
+        revision.customModeConfig,
+        revision.customModeConfig
+      )
+    } catch (error) {
+      throw chatbotError(
+        error instanceof Error
+          ? error.message
+          : 'Invalid custom mode configuration',
         'BAD_USER_INPUT'
       )
     }
@@ -1081,6 +1179,22 @@ function validateCompleteRevision(
   }
 
   if (requirePublicationFields) {
+    const standardFlags = getEffectiveChatbotStandardModeFlags(
+      revision.standardModeConfig,
+      systemPrompts
+    )
+    const hasStandardMode = Object.values(standardFlags).some(Boolean)
+    const customModeKeys = getAvailableChatbotCustomModeKeys(
+      revision.customModeConfig,
+      systemPrompts
+    )
+    if (!hasStandardMode && customModeKeys.length === 0) {
+      throw chatbotError(
+        'Enable at least one chat mode before publication',
+        'CHATBOT_MODE_REQUIRED'
+      )
+    }
+
     const useCase = normalizedRevision.publicationUseCase
     if (
       typeof useCase !== 'string' ||
@@ -1135,6 +1249,8 @@ function validateCompleteRevision(
 type RevisionModelPolicyInput = {
   modelSelection: boolean
   allowedModelIds: string[]
+  answerPreferencesEnabled?: boolean | null
+  interactiveExplanationsEnabled?: boolean | null
   allowedReasoningEffortsByModel?: Array<{
     modelId: string
     efforts: string[]
@@ -1162,6 +1278,7 @@ export type ChatbotRevisionSaveInput = {
   } | null
   modelPolicy?: RevisionModelPolicyInput | null
   standardModeConfig?: ChatbotStandardModeConfigInput | null
+  customModeConfig?: ChatbotCustomModeConfigInput | null
   creditPolicy?: ChatbotCreditPolicy | null
   disclaimer?: RevisionDisclaimerInput | null
   knowledgeGraphPolicy?: RevisionKnowledgeGraphPolicyInput | null
@@ -1187,7 +1304,8 @@ async function assertGraphRetrievalTransition(
   try {
     allowed =
       owner !== null &&
-      ctx.featureFlags?.isEnabled('chatbot-graphrag', {
+      owner.betaEnabled === true &&
+      ctx.featureFlags?.isEnabled('ai-beta', {
         id: ownerId,
         actorType: 'user',
         role: owner.role,
@@ -1199,6 +1317,50 @@ async function assertGraphRetrievalTransition(
   }
   if (!allowed)
     throw chatbotError('Graph retrieval is not available', 'FORBIDDEN')
+}
+
+// Rejects a model policy that adds a model the owner's account cannot use, so
+// an owner cannot configure a chatbot whose turns are refused. Models the
+// current policy already allows stay saveable: an owner whose entitlement was
+// withdrawn must still be able to edit the chatbot and remove them.
+async function assertModelPolicyEntitled(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  currentModelIds: readonly string[],
+  nextModelIds: readonly string[]
+): Promise<void> {
+  const addedModelIds = nextModelIds.filter(
+    (modelId) => !currentModelIds.includes(modelId)
+  )
+  if (addedModelIds.length === 0) return
+
+  const owner = await tx.user.findUnique({
+    where: { id: ownerId },
+    select: { aiSubscriptionTier: true, aiChatbotCostCenter: true },
+  })
+  const modelById = new Map(
+    getChatModelRegistry().map((model) => [model.id, model])
+  )
+  const unavailableModelIds = addedModelIds.filter((modelId) => {
+    const model = modelById.get(modelId)
+    return (
+      !owner ||
+      !model ||
+      // Owners without AI access may still prepare drafts; publication
+      // checks that access, so only the subscription is checked here.
+      !isChatUsageClassEntitled({
+        usageClass: model.usageClass,
+        aiFeaturesEnabled: true,
+        ...owner,
+      })
+    )
+  })
+  if (unavailableModelIds.length > 0) {
+    throw chatbotError(
+      `Model(s) not available for this account: ${unavailableModelIds.join(', ')}`,
+      'BAD_USER_INPUT'
+    )
+  }
 }
 
 export async function saveChatbotRevision(
@@ -1220,6 +1382,7 @@ export async function saveChatbotRevision(
     'metadata',
     'modelPolicy',
     'standardModeConfig',
+    'customModeConfig',
     'creditPolicy',
     'disclaimer',
     'knowledgeGraphPolicy',
@@ -1251,13 +1414,6 @@ export async function saveChatbotRevision(
     ...(input.modelPolicy
       ? normalizeRevisionModelPolicy(input.modelPolicy)
       : {}),
-    ...(input.standardModeConfig
-      ? {
-          standardModeConfig: parseRevisionStandardModeConfig(
-            input.standardModeConfig
-          ),
-        }
-      : {}),
     ...(input.creditPolicy
       ? normalizeAndValidateCreditPolicy(input.creditPolicy)
       : {}),
@@ -1267,6 +1423,11 @@ export async function saveChatbotRevision(
   }
   const disclaimer = input.disclaimer
   await requireFeatureFlagAccess(ctx, 'ai-beta')
+  const personaMaxLength =
+    input.customModeConfig &&
+    (await isFeatureFlagEnabled(ctx, 'chatbot-long-custom-prompts'))
+      ? CHATBOT_CUSTOM_MODE_PERSONA_EXTENDED_MAX_LENGTH
+      : CHATBOT_CUSTOM_MODE_PERSONA_MAX_LENGTH
   return await ctx.prisma.$transaction(async (tx) => {
     await lockChatbotRevision(tx, args.chatbotId)
     const chatbot = await readChatbotRevision(tx, args.chatbotId, ctx.user.sub)
@@ -1280,11 +1441,57 @@ export async function saveChatbotRevision(
 
     const current = getRevisionSnapshot(chatbot)
     let next = { ...current, ...patch }
+    // An older client omits writingCoachEnabled; keep the stored choice instead
+    // of silently disabling the mode.
+    if (input.standardModeConfig) {
+      next = {
+        ...next,
+        standardModeConfig: parseRevisionStandardModeConfig({
+          ...input.standardModeConfig,
+          writingCoachEnabled:
+            input.standardModeConfig.writingCoachEnabled ??
+            normalizeChatbotStandardModeConfig(
+              current.standardModeConfig,
+              chatbot.systemPrompts
+            ).writingCoachEnabled,
+        }),
+      }
+    }
+    // Custom-mode keys are minted here so a stale version throws before any key
+    // is generated, and an existing mode keeps the key stored on messages.
+    if (input.customModeConfig) {
+      next = {
+        ...next,
+        customModeConfig: parseRevisionCustomModeConfig(
+          input.customModeConfig,
+          current.customModeConfig,
+          personaMaxLength
+        ),
+      }
+    }
     await assertGraphRetrievalTransition(
       ctx,
       chatbot.ownerId,
       current.knowledgeGraphRetrievalEnabled,
       next.knowledgeGraphRetrievalEnabled
+    )
+    // Only turning the setting on needs the flag; an unrelated save that
+    // carries an already-enabled value stays allowed.
+    if (
+      next.interactiveExplanationsEnabled &&
+      !current.interactiveExplanationsEnabled &&
+      !(await isFeatureFlagEnabled(ctx, 'interactive-explanations'))
+    ) {
+      throw chatbotError(
+        'Interactive explanations are not available',
+        'FORBIDDEN'
+      )
+    }
+    await assertModelPolicyEntitled(
+      tx,
+      chatbot.ownerId,
+      current.allowedModelIds,
+      next.allowedModelIds
     )
     if (disclaimer) {
       const title = normalizeDisclaimerText(disclaimer.title)
@@ -1453,6 +1660,12 @@ function normalizeRevisionModelPolicy(args: RevisionModelPolicyInput) {
   }
 
   return {
+    ...(typeof args.answerPreferencesEnabled === 'boolean'
+      ? { answerPreferencesEnabled: args.answerPreferencesEnabled }
+      : {}),
+    ...(typeof args.interactiveExplanationsEnabled === 'boolean'
+      ? { interactiveExplanationsEnabled: args.interactiveExplanationsEnabled }
+      : {}),
     modelSelection: args.modelSelection,
     allowedModelIds,
     allowedReasoningEffortsByModel:
@@ -1471,12 +1684,29 @@ function parseRevisionStandardModeConfig(
   input: ChatbotStandardModeConfigInput
 ) {
   try {
-    return parseChatbotStandardModeConfigInput(input)
+    return parseChatbotStandardModeConfigForStorage(input)
   } catch (error) {
     throw chatbotError(
       error instanceof Error
         ? error.message
         : 'Invalid standard mode configuration',
+      'BAD_USER_INPUT'
+    )
+  }
+}
+
+function parseRevisionCustomModeConfig(
+  input: ChatbotCustomModeConfigInput,
+  existing: ChatbotAuthoringRevision['customModeConfig'],
+  personaMaxLength: number
+) {
+  try {
+    return parseChatbotCustomModeConfigInput(input, existing, personaMaxLength)
+  } catch (error) {
+    throw chatbotError(
+      error instanceof Error
+        ? error.message
+        : 'Invalid custom mode configuration',
       'BAD_USER_INPUT'
     )
   }
@@ -1516,7 +1746,11 @@ export async function submitChatbotRevision(
     const revision = getRevisionSnapshot(chatbot)
     revision.publicationUseCase = args.useCase
     revision.expectedStudentCount = args.expectedStudentCount
-    const completeRevision = validateCompleteRevision(revision, true)
+    const completeRevision = validateCompleteRevision(
+      revision,
+      true,
+      chatbot.systemPrompts
+    )
     await assertGraphRetrievalTransition(
       ctx,
       chatbot.ownerId,
@@ -1679,7 +1913,11 @@ export async function approveChatbotRevision(
     }
 
     const revision = getRevisionSnapshot(chatbot)
-    const completeRevision = validateCompleteRevision(revision, true)
+    const completeRevision = validateCompleteRevision(
+      revision,
+      true,
+      chatbot.systemPrompts
+    )
     await assertGraphRetrievalTransition(
       ctx,
       chatbot.ownerId,
@@ -1717,17 +1955,32 @@ export async function getChatbotPublishingCapability(ctx: ContextWithUser) {
   return user.aiFeaturesEnabled
 }
 
-export async function getChatbotsInfo(ctx: ContextWithUser) {
-  if (!(await isFeatureFlagEnabled(ctx, 'ai-beta'))) return null
+export async function getPendingChatbotPublications(ctx: ContextWithUser) {
+  if (ctx.user.role !== DB.UserRole.ADMIN) {
+    throw new GraphQLError('Not authorized')
+  }
 
   const chatbots = await ctx.prisma.chatbot.findMany({
-    where: { ownerId: ctx.user.sub },
+    where: {
+      status: { not: DB.ChatbotStatus.PAUSED },
+      OR: [
+        { revisionStatus: DB.ChatbotStatus.PENDING_APPROVAL },
+        {
+          status: DB.ChatbotStatus.PENDING_APPROVAL,
+          revisionStatus: null,
+          revisionVersion: 0,
+          draftConfig: { equals: Prisma.AnyNull },
+        },
+      ],
+    },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
     select: {
       ...chatbotOwnerSelect,
-      course: { select: { id: true, name: true } },
-      disclaimer: {
-        select: { id: true, name: true, title: true, introText: true },
+      owner: {
+        select: { shortname: true, email: true, aiFeaturesEnabled: true },
       },
+      course: { select: { id: true, name: true } },
+      disclaimer: { select: { title: true, introText: true } },
       mcpConfigurations: {
         select: {
           chatMode: true,
@@ -1735,14 +1988,56 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
           priority: true,
           allowedTools: true,
           mcpServer: {
-            select: {
-              id: true,
-              name: true,
-              description: true,
-              isActive: true,
-            },
+            select: { id: true, name: true, isActive: true },
           },
         },
+      },
+    },
+  })
+
+  return chatbots.map(
+    ({ owner, disclaimer, mcpConfigurations, ...chatbot }) => ({
+      ownerShortname: owner.shortname,
+      ownerEmail: owner.email,
+      ownerPublishingEnabled: owner.aiFeaturesEnabled,
+      disclaimerTitle: disclaimer?.title ?? null,
+      disclaimerIntroText: disclaimer?.introText ?? null,
+      chatbot: shapeChatbotResponse(chatbot),
+      tools: mcpConfigurations.map((config) => ({
+        serverName: config.mcpServer.name,
+        chatMode: config.chatMode,
+        enabled: config.isEnabled && config.mcpServer.isActive,
+        // Empty/null allow-lists allow all tools in the existing MCP client.
+        // Unknown shapes stay null so review never mislabels them as unrestricted.
+        allowedTools:
+          config.allowedTools == null
+            ? []
+            : Array.isArray(config.allowedTools) &&
+                config.allowedTools.every((tool) => typeof tool === 'string')
+              ? (config.allowedTools as string[])
+              : null,
+      })),
+    })
+  )
+}
+
+export async function getChatbotsInfo(ctx: ContextWithUser) {
+  if (!(await isFeatureFlagEnabled(ctx, 'ai-beta'))) return null
+
+  const chatbots = await ctx.prisma.chatbot.findMany({
+    where: { ownerId: ctx.user.sub },
+    select: {
+      ...chatbotOwnerSelect,
+      course: {
+        select: {
+          id: true,
+          name: true,
+          // Prefills the expected student count of a publication request.
+          _count: { select: { participations: true } },
+        },
+      },
+      disclaimer: {
+        select: { id: true, name: true, title: true, introText: true },
       },
       knowledgeBases: {
         where: { isEnabled: true, kb: { deletedAt: null } },
@@ -1826,6 +2121,13 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
   const messageCountById = new Map(
     messageCountRows.map((row) => [row.chatbotId, Number(row.count)])
   )
+  const kbMetricsById = await getKbMetricsMap(ctx.prisma, [
+    ...new Set(
+      chatbots.flatMap((chatbot) =>
+        chatbot.knowledgeBases.map(({ kb }) => kb.id)
+      )
+    ),
+  ])
 
   return chatbots.map((chatbot) => {
     const creditAggregate = creditAggregateById.get(chatbot.id)
@@ -1862,30 +2164,28 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
         }
       : null
 
-    const mcpConfigurations = chatbot.mcpConfigurations.map((config) => ({
-      serverId: config.mcpServer.id,
-      serverName: config.mcpServer.name,
-      serverDescription: config.mcpServer.description,
-      serverIsActive: config.mcpServer.isActive,
-      chatMode: config.chatMode,
-      isEnabled: config.isEnabled,
-      priority: config.priority,
-      allowedToolsCount: Array.isArray(config.allowedTools)
-        ? config.allowedTools.length
-        : config.allowedTools
-          ? 1
-          : 0,
+    const enabledKnowledgeBases = chatbot.knowledgeBases.map(({ kb }) => ({
+      ...kb,
+      metrics: kbMetricsById.get(kb.id) ?? null,
     }))
 
     return {
       ...shapeChatbotResponse(chatbot),
+      courses: chatbot.course
+        ? [
+            {
+              id: chatbot.course.id,
+              name: chatbot.course.name,
+              numOfParticipants: chatbot.course._count.participations,
+            },
+          ]
+        : [],
       usageSummary,
       disclaimerSummary,
-      mcpConfigurations,
-      enabledKnowledgeBases: chatbot.knowledgeBases.map(({ kb }) => kb),
+      enabledKnowledgeBases,
       enabledKnowledgeBase:
-        chatbot.knowledgeBases.length === 1
-          ? (chatbot.knowledgeBases[0]?.kb ?? null)
+        enabledKnowledgeBases.length === 1
+          ? (enabledKnowledgeBases[0] ?? null)
           : null,
     }
   })
@@ -1975,12 +2275,36 @@ type CreateChatbotArgs = {
   description?: string | null
   avatar?: string | null
   courseId: string
+  disclaimerTitle?: string | null
+  disclaimerIntroText?: string | null
+}
+
+// New chatbots start on GPT-6 Luna, the BASE default model, which is also the
+// participant-credit fallback. A registry without it keeps the single-Auto
+// default.
+const NEW_CHATBOT_MODEL_ID = 'gpt-6-luna'
+
+export function getNewChatbotModelId(
+  registry: readonly ChatModelCapability[]
+): string | null {
+  const preferred = registry.find((model) => model.id === NEW_CHATBOT_MODEL_ID)
+  if (preferred?.usageClass === 'BASE') {
+    return preferred.id
+  }
+  const auto = registry.find((model) => model.id === 'auto')
+  return auto && getChatModelAutoPolicyIssues(registry).length === 0
+    ? auto.id
+    : null
 }
 
 export async function createChatbot(
   args: CreateChatbotArgs,
   ctx: ContextWithUser
 ) {
+  // Creating a chatbot needs the account's AI approval, like knowledge bases.
+  // Editing and withdrawing existing chatbots keep the authoring gate alone.
+  await assertManageAiEnabled(ctx)
+
   // Resource-level authorization: the target course must belong to the
   // requesting lecturer. Pothos already checked authenticate + catalyst; this
   // is the third (execute-time ownership) layer of the auth model.
@@ -1995,12 +2319,23 @@ export async function createChatbot(
     throw chatbotError('Chatbot name must not be empty', 'BAD_USER_INPUT')
   }
 
-  const modelRegistry = getChatModelRegistry()
-  const autoPolicyIssues = getChatModelAutoPolicyIssues(modelRegistry)
-  const auto = modelRegistry.find((model) => model.id === 'auto')
-  if (autoPolicyIssues.length > 0 || !auto) {
+  // The client passes its localized suggested disclaimer so a new chatbot can
+  // request publication without a separate disclaimer step. Both texts are
+  // required together; omitting them keeps the chatbot without a disclaimer.
+  const hasDisclaimer =
+    args.disclaimerTitle != null || args.disclaimerIntroText != null
+  const disclaimerTitle = normalizeDisclaimerText(args.disclaimerTitle ?? '')
+  const disclaimerIntroText = normalizeDisclaimerText(
+    args.disclaimerIntroText ?? ''
+  )
+  if (hasDisclaimer) {
+    validateDisclaimerContent(disclaimerTitle, disclaimerIntroText)
+  }
+
+  const defaultModelId = getNewChatbotModelId(getChatModelRegistry())
+  if (!defaultModelId) {
     throw new GraphQLError(
-      'Chatbot defaults require exactly one valid non-reasoning ADVANCED Auto model'
+      'Chatbot defaults require a BASE GPT-6 Luna model or exactly one valid Auto model'
     )
   }
 
@@ -2011,13 +2346,26 @@ export async function createChatbot(
       avatar: args.avatar ?? null,
       status: DB.ChatbotStatus.DRAFT,
       modelSelection: false,
-      allowedModelIds: [auto.id],
+      allowedModelIds: [defaultModelId],
       allowedReasoningEffortsByModel: Prisma.DbNull,
       // New chatbots start with the participant map off (lecturer opts in).
       knowledgeGraphVisible: false,
       knowledgeGraphRetrievalEnabled: false,
+      ...DEFAULT_CHATBOT_CREDIT_POLICY,
       owner: { connect: { id: ctx.user.sub } },
       course: { connect: { id: args.courseId } },
+      ...(hasDisclaimer
+        ? {
+            disclaimer: {
+              create: {
+                name: `${args.name} disclaimer`,
+                title: disclaimerTitle,
+                introText: disclaimerIntroText,
+                owner: { connect: { id: ctx.user.sub } },
+              },
+            },
+          }
+        : {}),
       // systemPrompts intentionally left unset (null): the chat runtime
       // composes its Tutor and Explainer platform defaults and exposes Quizzer
       // only when course retrieval is available. Custom modes are added and

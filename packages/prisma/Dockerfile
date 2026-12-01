@@ -27,18 +27,23 @@ WORKDIR /app
 
 # Install runs @prisma/engines postinstall → downloads the schema (migration) engine.
 #
-# Prisma 7.8.0 depends on mysql2 3.15.3 and @prisma/config on deepmerge-ts 7.1.5,
-# both below their published advisory fixes, and no Prisma release carries the
-# fixed versions yet. npm overrides pin them for this standalone install, so the
-# overrides file is written before the install runs.
+# Prisma 7.8.0 depends on mysql2 3.15.3 and @prisma/config on deepmerge-ts 7.1.5
+# and effect 3.20.0, all below their published advisory fixes, and no Prisma
+# release carries the fixed versions yet. npm overrides pin them for this
+# standalone install, so the overrides file is written before the install runs.
 RUN printf '%s\n' \
-      '{"private":true,"overrides":{"mysql2":"3.22.0","deepmerge-ts":"8.0.0"}}' \
+      '{"private":true,"overrides":{"mysql2":"3.22.0","deepmerge-ts":"8.0.0","effect":"3.22.1"}}' \
       > package.json
 
 # The pin stays on its own `RUN npm install prisma@` line because
 # util/check-prisma-sync.sh reads it from there and fails when it drifts from the
 # packages/prisma devDependency.
 RUN npm install prisma@7.8.0 --no-package-lock --no-audit --no-fund
+
+# npm's vendored undici and brace-expansion carry fixable HIGH advisories that no
+# npm release has picked up yet. The migration command runs the local binary, so
+# npm is removed once the install is done.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm
 
 # Prisma 7 keeps the datasource URL out of the schema: prisma.config.ts supplies it
 # from DATABASE_URL and points at the schema/migrations paths (relative to /app).

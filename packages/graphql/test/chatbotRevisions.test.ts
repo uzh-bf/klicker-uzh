@@ -19,6 +19,9 @@ describe('chatbot authoring revision transitions', () => {
 
   beforeAll(async () => {
     dependencies = await initializePrisma()
+    // Own the initial state: leftovers from a previous local run or browser
+    // seed would otherwise break the first test's fixture setup.
+    await testCleanup(dependencies.prisma)
   })
   beforeEach(async () => {
     const contexts = await testInitialization(
@@ -30,9 +33,7 @@ describe('chatbot authoring revision transitions', () => {
       ...contexts.userOneCtx,
       featureFlags: {
         ...contexts.userOneCtx.featureFlags,
-        isEnabled: vi.fn(
-          (key) => key === 'ai-beta' || key === 'chatbot-graphrag'
-        ),
+        isEnabled: vi.fn((key) => key === 'ai-beta'),
       } as NonNullable<ContextWithUser['featureFlags']>,
     }
     admin = {
@@ -42,7 +43,12 @@ describe('chatbot authoring revision transitions', () => {
     }
     await dependencies.prisma.user.update({
       where: { id: owner.user.sub },
-      data: { aiFeaturesEnabled: true },
+      // The built-in model registry classifies Auto as advanced.
+      data: {
+        aiFeaturesEnabled: true,
+        aiSubscriptionTier: 'ADVANCED',
+        aiChatbotCostCenter: 'KST-1',
+      },
     })
   })
   afterEach(async () => {
@@ -410,6 +416,132 @@ describe('chatbot authoring revision transitions', () => {
     })
   })
 
+  it('stages answer preferences until approval and preserves a disabled value', async () => {
+    const bot = await seed()
+    expect(bot.answerPreferencesEnabled).toBe(true)
+
+    const staged = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          modelPolicy: {
+            modelSelection: false,
+            allowedModelIds: ['auto'],
+            answerPreferencesEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+    expect(staged?.answerPreferencesEnabled).toBe(true)
+    expect(staged?.authoringRevision).toMatchObject({
+      answerPreferencesEnabled: false,
+      modelSelection: false,
+    })
+    expect(await read(bot.id)).toMatchObject({
+      answerPreferencesEnabled: true,
+      draftConfig: {
+        answerPreferencesEnabled: false,
+        modelSelection: false,
+      },
+    })
+
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 1,
+        input: { metadata: { description: 'Unrelated revision change' } },
+      },
+      owner
+    )
+    const resaved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 2,
+        input: {
+          modelPolicy: { modelSelection: false, allowedModelIds: ['auto'] },
+        },
+      },
+      owner
+    )
+    expect(resaved?.authoringRevision).toMatchObject({
+      description: 'Unrelated revision change',
+      answerPreferencesEnabled: false,
+    })
+    expect(await read(bot.id)).toMatchObject({
+      answerPreferencesEnabled: true,
+      draftConfig: {
+        description: 'Unrelated revision change',
+        answerPreferencesEnabled: false,
+      },
+    })
+
+    await submit(bot.id, 3)
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 4 },
+      admin
+    )
+    expect(await read(bot.id)).toMatchObject({
+      answerPreferencesEnabled: false,
+      draftConfig: null,
+    })
+  })
+
+  it('requires the interactive-explanations flag to turn the setting on', async () => {
+    const bot = await seed()
+    expect(bot.interactiveExplanationsEnabled).toBe(false)
+    const input = {
+      modelPolicy: {
+        modelSelection: false,
+        allowedModelIds: ['auto'],
+        interactiveExplanationsEnabled: true,
+      },
+    }
+
+    await expect(
+      service.saveChatbotRevision(
+        { chatbotId: bot.id, expectedRevisionVersion: 0, input },
+        owner
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
+    expect((await read(bot.id)).draftConfig).toBeNull()
+
+    const flagged: ContextWithUser = {
+      ...owner,
+      featureFlags: {
+        ...owner.featureFlags,
+        isEnabled: (key: string) =>
+          key === 'ai-beta' || key === 'interactive-explanations',
+      } as NonNullable<ContextWithUser['featureFlags']>,
+    }
+    const staged = await service.saveChatbotRevision(
+      { chatbotId: bot.id, expectedRevisionVersion: 0, input },
+      flagged
+    )
+    expect(staged?.authoringRevision).toMatchObject({
+      interactiveExplanationsEnabled: true,
+    })
+
+    // Turning it off never needs the flag.
+    const disabled = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 1,
+        input: {
+          modelPolicy: {
+            ...input.modelPolicy,
+            interactiveExplanationsEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+    expect(disabled?.authoringRevision).toMatchObject({
+      interactiveExplanationsEnabled: false,
+    })
+  })
+
   it('serializes competing saves and freezes pending content', async () => {
     const bot = await seed()
     const results = await Promise.allSettled(
@@ -681,56 +813,6 @@ describe('chatbot authoring revision transitions', () => {
     })
   })
 
-  it('requires the rollout for activation but permits unrelated edits and disabling', async () => {
-    const bot = await seed()
-    const denied = {
-      ...owner,
-      featureFlags: {
-        ...owner.featureFlags,
-        isEnabled: (key: string) => key !== 'chatbot-graphrag',
-      } as NonNullable<ContextWithUser['featureFlags']>,
-    }
-    await expect(
-      service.saveChatbotRevision(
-        {
-          chatbotId: bot.id,
-          expectedRevisionVersion: 0,
-          input: {
-            knowledgeGraphPolicy: { visible: true, retrievalEnabled: true },
-          },
-        },
-        denied
-      )
-    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
-    await dependencies.prisma.chatbot.update({
-      where: { id: bot.id },
-      data: { knowledgeGraphRetrievalEnabled: true },
-    })
-    await service.saveChatbotRevision(
-      {
-        chatbotId: bot.id,
-        expectedRevisionVersion: 0,
-        input: {
-          knowledgeGraphPolicy: { visible: true, retrievalEnabled: true },
-        },
-      },
-      denied
-    )
-    await service.saveChatbotRevision(
-      {
-        chatbotId: bot.id,
-        expectedRevisionVersion: 1,
-        input: {
-          knowledgeGraphPolicy: { visible: true, retrievalEnabled: false },
-        },
-      },
-      denied
-    )
-    expect((await read(bot.id)).draftConfig).toMatchObject({
-      knowledgeGraphRetrievalEnabled: false,
-    })
-  })
-
   it('checks the owner cohort when an administrator approves retrieval activation', async () => {
     const bot = await seed()
     await service.saveChatbotRevision(
@@ -804,11 +886,12 @@ describe('chatbot authoring revision transitions', () => {
     })
   })
 
-  it('inherits the live knowledge-graph flags for a revision that predates them', async () => {
+  it('inherits live flags for a revision that predates them', async () => {
     const bot = await seed()
     await dependencies.prisma.chatbot.update({
       where: { id: bot.id },
       data: {
+        answerPreferencesEnabled: false,
         knowledgeGraphVisible: true,
         knowledgeGraphRetrievalEnabled: true,
         revisionStatus: ChatbotStatus.DRAFT,
@@ -843,12 +926,15 @@ describe('chatbot authoring revision transitions', () => {
       owner
     )
     expect(saved?.authoringRevision).toMatchObject({
+      answerPreferencesEnabled: false,
       knowledgeGraphVisible: true,
       knowledgeGraphRetrievalEnabled: true,
     })
     const inherited = (await read(bot.id)).draftConfig as {
+      answerPreferencesEnabled: boolean
       knowledgeGraphRetrievalEnabled: boolean
     }
+    expect(inherited.answerPreferencesEnabled).toBe(false)
     expect(inherited.knowledgeGraphRetrievalEnabled).toBe(true)
   })
 
@@ -872,7 +958,7 @@ describe('chatbot authoring revision transitions', () => {
     expect((await read(bot.id)).revisionVersion).toBe(0)
   })
 
-  it('rejects a stored revision whose knowledge-graph flag is not a boolean', async () => {
+  it('rejects malformed stored revision flags', async () => {
     const bot = await seed()
     await service.saveChatbotRevision(
       {
@@ -903,5 +989,542 @@ describe('chatbot authoring revision transitions', () => {
         owner
       )
     ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
+
+    await dependencies.prisma.chatbot.update({
+      where: { id: bot.id },
+      data: {
+        draftConfig: {
+          ...(staged.draftConfig as object),
+          // @ts-expect-error Persist malformed data to exercise runtime validation.
+          answerPreferencesEnabled: 'yes',
+        },
+      },
+    })
+    await expect(
+      service.saveChatbotRevision(
+        {
+          chatbotId: bot.id,
+          expectedRevisionVersion: staged.revisionVersion,
+          input: { metadata: { description: 'Next' } },
+        },
+        owner
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
+  })
+
+  it('materializes an approved custom mode into the live column', async () => {
+    const bot = await seed()
+    const approvedWelcome = 'First synthetic welcome.\nAsk about interviews.'
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          customModeConfig: {
+            modes: [
+              {
+                name: 'Interview coach',
+                description: 'Practices interview questions',
+                personaText: 'You are an interview coach.',
+                welcomeMessage: approvedWelcome,
+              },
+            ],
+          },
+        },
+      },
+      owner
+    )
+    const key = saved?.authoringRevision?.customModeConfig?.modes[0]?.key
+    expect(key).toMatch(/^cm_/)
+    expect(
+      saved?.authoringRevision?.customModeConfig?.modes[0]?.welcomeMessage
+    ).toBe(approvedWelcome)
+    // A published chatbot keeps serving its live configuration until approval.
+    expect((await read(bot.id)).customModeConfig).toBeNull()
+
+    await submit(bot.id, 1)
+    expect(
+      await service.getChatbotPendingRevision({ id: bot.id }, admin)
+    ).toMatchObject({
+      customModeConfig: {
+        modes: [
+          {
+            key,
+            name: 'Interview coach',
+            description: 'Practices interview questions',
+            personaText: 'You are an interview coach.',
+            welcomeMessage: approvedWelcome,
+          },
+        ],
+      },
+    })
+
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 2 },
+      admin
+    )
+    const approved = await read(bot.id)
+    expect(approved.draftConfig).toBeNull()
+    expect(approved.customModeConfig).toMatchObject({
+      modes: [
+        {
+          key,
+          name: 'Interview coach',
+          description: 'Practices interview questions',
+          personaText: 'You are an interview coach.',
+          welcomeMessage: approvedWelcome,
+        },
+      ],
+    })
+  })
+
+  it('submits and approves a custom-only revision while preserving its marker', async () => {
+    const bot = await seed()
+    const allOff = {
+      tutorEnabled: false,
+      explainerEnabled: false,
+      quizzerEnabled: false,
+      writingCoachEnabled: false,
+      courseName: null,
+      subjectDomain: null,
+      languageOfInstruction: null,
+      scopeNote: null,
+    }
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: { standardModeConfig: allOff },
+      },
+      owner
+    )
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 1,
+        input: {
+          customModeConfig: {
+            modes: [
+              {
+                name: 'Interview coach',
+                personaText: 'Ask one interview question at a time.',
+              },
+            ],
+          },
+        },
+      },
+      owner
+    )
+    const key = saved?.authoringRevision?.customModeConfig?.modes[0]?.key
+    expect(key).toMatch(/^cm_/)
+    expect(saveRevisionStandardMarker(await read(bot.id))).toBe(true)
+
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 2,
+        input: { metadata: { description: 'Synthetic custom-only bot' } },
+      },
+      owner
+    )
+    expect(saveRevisionStandardMarker(await read(bot.id))).toBe(true)
+    expect((await read(bot.id)).standardModeConfig).toBeNull()
+
+    await submit(bot.id, 3)
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 4 },
+      admin
+    )
+
+    const approved = await read(bot.id)
+    expect(approved).toMatchObject({
+      status: ChatbotStatus.PUBLISHED,
+      revisionStatus: null,
+      draftConfig: null,
+      standardModeConfig: {
+        ...allOff,
+        explicitModeSelection: true,
+      },
+      customModeConfig: {
+        modes: [{ key, name: 'Interview coach' }],
+      },
+    })
+
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 5,
+        input: {
+          standardModeConfig: allOff,
+          customModeConfig: { modes: [] },
+        },
+      },
+      owner
+    )
+    await expect(submit(bot.id, 6)).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_MODE_REQUIRED' },
+    })
+    expect(await read(bot.id)).toMatchObject({
+      standardModeConfig: {
+        ...allOff,
+        explicitModeSelection: true,
+      },
+      customModeConfig: {
+        modes: [{ key, name: 'Interview coach' }],
+      },
+      revisionVersion: 6,
+    })
+  })
+
+  it('accepts custom modes saved before the all-off standard flags', async () => {
+    const bot = await seed()
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          customModeConfig: {
+            modes: [{ name: 'Case coach', personaText: 'Discuss one case.' }],
+          },
+        },
+      },
+      owner
+    )
+    const key = saved?.authoringRevision?.customModeConfig?.modes[0]?.key
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 1,
+        input: {
+          standardModeConfig: {
+            tutorEnabled: false,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+            writingCoachEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+
+    await submit(bot.id, 2)
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 3 },
+      admin
+    )
+
+    expect(await read(bot.id)).toMatchObject({
+      standardModeConfig: { explicitModeSelection: true },
+      customModeConfig: { modes: [{ key, name: 'Case coach' }] },
+    })
+  })
+
+  it('does not publish a custom mode disabled by its legacy prompt entry', async () => {
+    const bot = await seed()
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          standardModeConfig: {
+            tutorEnabled: false,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+            writingCoachEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 1,
+        input: {
+          customModeConfig: {
+            modes: [{ name: 'Disabled coach', personaText: 'Stay concise.' }],
+          },
+        },
+      },
+      owner
+    )
+    const key = saved?.authoringRevision?.customModeConfig?.modes[0]?.key
+    if (!key) throw new Error('Missing generated custom mode key')
+    await dependencies.prisma.chatbot.update({
+      where: { id: bot.id },
+      data: {
+        systemPrompts: { [key]: { enabled: false } },
+      },
+    })
+
+    await expect(submit(bot.id, 2)).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_MODE_REQUIRED' },
+    })
+    expect(await read(bot.id)).toMatchObject({
+      standardModeConfig: null,
+      customModeConfig: null,
+      revisionStatus: ChatbotStatus.DRAFT,
+      revisionVersion: 2,
+    })
+  })
+
+  it('submits and approves Quizzer alone with no knowledge base', async () => {
+    const bot = await seed()
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          standardModeConfig: {
+            tutorEnabled: false,
+            explainerEnabled: false,
+            quizzerEnabled: true,
+            writingCoachEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+
+    await submit(bot.id, 1)
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 2 },
+      admin
+    )
+
+    expect(await read(bot.id)).toMatchObject({
+      status: ChatbotStatus.PUBLISHED,
+      standardModeConfig: {
+        tutorEnabled: false,
+        explainerEnabled: false,
+        quizzerEnabled: true,
+        writingCoachEnabled: false,
+        explicitModeSelection: true,
+      },
+      customModeConfig: null,
+    })
+    await expect(
+      dependencies.prisma.kBChatbot.count({
+        where: { chatbotId: bot.id, isEnabled: true },
+      })
+    ).resolves.toBe(0)
+  })
+
+  it('rejects an empty candidate at submit and direct approval without changing live state', async () => {
+    const bot = await seed()
+    await dependencies.prisma.chatbot.update({
+      where: { id: bot.id },
+      data: {
+        systemPrompts: {
+          legacyPreview: { prompt: 'Owner-only synthetic preview' },
+        },
+      },
+    })
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          standardModeConfig: {
+            tutorEnabled: false,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+            writingCoachEnabled: false,
+          },
+        },
+      },
+      owner
+    )
+
+    await expect(submit(bot.id, 1)).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_MODE_REQUIRED' },
+    })
+    const afterSubmitFailure = await read(bot.id)
+    expect(afterSubmitFailure).toMatchObject({
+      status: ChatbotStatus.PUBLISHED,
+      revisionStatus: ChatbotStatus.DRAFT,
+      revisionVersion: 1,
+      standardModeConfig: null,
+      customModeConfig: null,
+    })
+
+    await dependencies.prisma.chatbot.update({
+      where: { id: bot.id },
+      data: {
+        status: ChatbotStatus.PENDING_APPROVAL,
+        revisionStatus: ChatbotStatus.PENDING_APPROVAL,
+        revisionVersion: 2,
+      },
+    })
+    await expect(
+      service.approveChatbotRevision(
+        { id: bot.id, expectedRevisionVersion: 2 },
+        admin
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_MODE_REQUIRED' },
+    })
+    expect(await read(bot.id)).toMatchObject({
+      status: ChatbotStatus.PENDING_APPROVAL,
+      revisionStatus: ChatbotStatus.PENDING_APPROVAL,
+      revisionVersion: 2,
+      standardModeConfig: null,
+      customModeConfig: null,
+    })
+  })
+
+  it('keeps draft presentation changes away from the live configuration', async () => {
+    const bot = await seed()
+    const approvedWelcome = 'First synthetic welcome.'
+    const draftWelcome = 'Draft synthetic welcome.'
+    const approvedStarters = ['Approved starter one.', 'Approved starter two.']
+    const draftStarters = ['Draft starter one.']
+    const readMode = (config: unknown) =>
+      (
+        config as {
+          modes: {
+            welcomeMessage?: string | null
+            starterPrompts?: string[] | null
+          }[]
+        } | null
+      )?.modes[0] ?? null
+    // The draft column holds a full revision snapshot, so its configuration is
+    // nested one level deeper than the live column.
+    const readDraftMode = (chatbot: { draftConfig: unknown }) =>
+      readMode(
+        (chatbot.draftConfig as { customModeConfig: unknown }).customModeConfig
+      )
+
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          customModeConfig: {
+            modes: [
+              {
+                name: 'Interview coach',
+                personaText: 'You are an interview coach.',
+                welcomeMessage: approvedWelcome,
+                starterPrompts: approvedStarters,
+              },
+            ],
+          },
+        },
+      },
+      owner
+    )
+    const key = saved?.authoringRevision?.customModeConfig?.modes[0]?.key
+
+    await submit(bot.id, 1)
+    await service.approveChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 2 },
+      admin
+    )
+    expect(readMode((await read(bot.id)).customModeConfig)).toMatchObject({
+      welcomeMessage: approvedWelcome,
+      starterPrompts: approvedStarters,
+    })
+
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 3,
+        input: {
+          customModeConfig: {
+            modes: [
+              {
+                key,
+                name: 'Interview coach',
+                personaText: 'You are an interview coach.',
+                welcomeMessage: draftWelcome,
+                starterPrompts: draftStarters,
+              },
+            ],
+          },
+        },
+      },
+      owner
+    )
+    const staged = await read(bot.id)
+    expect(readDraftMode(staged)).toMatchObject({
+      welcomeMessage: draftWelcome,
+      starterPrompts: draftStarters,
+    })
+    expect(readMode(staged.customModeConfig)).toMatchObject({
+      welcomeMessage: approvedWelcome,
+      starterPrompts: approvedStarters,
+    })
+
+    // A save that omits the presentation fields keeps the staged values.
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 4,
+        input: {
+          customModeConfig: {
+            modes: [
+              {
+                key,
+                name: 'Hiring panel',
+                personaText: 'You are an interview coach.',
+              },
+            ],
+          },
+        },
+      },
+      owner
+    )
+    const afterOmitted = await read(bot.id)
+    expect(
+      (afterOmitted.draftConfig as { customModeConfig: unknown })
+        .customModeConfig
+    ).toMatchObject({
+      modes: [
+        {
+          key,
+          welcomeMessage: draftWelcome,
+          starterPrompts: draftStarters,
+        },
+      ],
+    })
+    expect(readMode(afterOmitted.customModeConfig)).toMatchObject({
+      welcomeMessage: approvedWelcome,
+      starterPrompts: approvedStarters,
+    })
+  })
+
+  it('keeps a rejected custom mode out of the live column', async () => {
+    const bot = await seed()
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          customModeConfig: { modes: [{ name: 'Draft mode' }] },
+        },
+      },
+      owner
+    )
+    await submit(bot.id, 1)
+    await service.rejectChatbotRevision(
+      { id: bot.id, expectedRevisionVersion: 2, comment: 'Please revise' },
+      admin
+    )
+
+    const rejected = await read(bot.id)
+    expect(rejected.customModeConfig).toBeNull()
+    expect(rejected.revisionStatus).toBe(ChatbotStatus.REJECTED)
+    expect(rejected.draftConfig).toMatchObject({
+      customModeConfig: { modes: [{ name: 'Draft mode' }] },
+    })
   })
 })
+
+function saveRevisionStandardMarker(chatbot: { draftConfig: unknown }) {
+  return (
+    chatbot.draftConfig as {
+      standardModeConfig?: { explicitModeSelection?: boolean } | null
+    }
+  )?.standardModeConfig?.explicitModeSelection
+}

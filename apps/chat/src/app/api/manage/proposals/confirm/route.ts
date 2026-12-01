@@ -1,4 +1,5 @@
-import { getManageAiCapability } from '@/src/lib/server/featureFlags'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
 import {
   confirmManageProposal,
@@ -36,6 +37,10 @@ function getGraphqlEndpoint() {
 }
 
 export async function POST(req: NextRequest) {
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const manageUser = await getAuthenticatedManageUser()
   if (!manageUser) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -45,7 +50,7 @@ export async function POST(req: NextRequest) {
   // Proposals can only originate from the lecturer MCP tools, so confirmation
   // follows the same gate. A proposal token minted while the beta was open to
   // this lecturer must not stay redeemable after it is closed again.
-  const aiCapability = await getManageAiCapability(manageUser)
+  const aiCapability = await getManageAssistantCapability(manageUser)
   if (aiCapability === 'disabled') {
     return NextResponse.json({ error: 'Not available' }, { status: 403 })
   }
