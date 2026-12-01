@@ -254,6 +254,19 @@ describe('validateScanReceipt', () => {
       validateScanReceipt(partial, expected).reason,
       /fixable-only policy/
     )
+    const unknownHandling = receipt()
+    unknownHandling.policy.fixableFindings = 'gating'
+    assert.match(
+      validateScanReceipt(unknownHandling, expected).reason,
+      /fixable-only policy/
+    )
+  })
+
+  it('accepts receipts written before and after fixable findings warned', () => {
+    const warned = receipt()
+    warned.policy.fixableFindings = 'warned-not-gating'
+    assert.equal(validateScanReceipt(warned, expected).ok, true)
+    assert.equal(validateScanReceipt(receipt(), expected).ok, true)
   })
 
   it('rejects a receipt for an incomplete promoted digest', () => {

@@ -88,7 +88,9 @@ function validateScanReceipt(receipt, expected) {
   if (
     !Array.isArray(failOn) ||
     FAIL_SEVERITIES.some((severity) => !failOn.includes(severity)) ||
-    receipt.policy?.failOnUnfixed !== false
+    receipt.policy?.failOnUnfixed !== false ||
+    // Receipts written before fixable findings became warnings lack the field.
+    ![undefined, 'warned-not-gating'].includes(receipt.policy?.fixableFindings)
   ) {
     return rejected('receipt policy does not match the fixable-only policy')
   }
