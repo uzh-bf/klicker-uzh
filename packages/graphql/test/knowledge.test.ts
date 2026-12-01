@@ -2217,6 +2217,8 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        rightsConfirmed: true,
+        personalDataConfirmed: true,
       },
       userOneCtx
     )
@@ -2712,7 +2714,11 @@ describe('Integration tests for knowledge base CRUD', () => {
     // Confirmations given under earlier wording cannot be reused either.
     await prisma.kBUploadTicket.update({
       where: { kbId_blobName: { kbId: created.id, blobName: ticket.blobName } },
-      data: { transferAttestationVersion: '2020-01-01' },
+      data: {
+        transferAttestationVersion: '2020-01-01',
+        rightsConfirmedAt: new Date(),
+        personalDataConfirmedAt: new Date(),
+      },
     })
     await expect(confirmKbFileUpload(args, userOneCtx)).rejects.toMatchObject({
       extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
@@ -3362,6 +3368,8 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Lecture recording',
           url: 'https://video.example.com/watch?id=123',
+          rightsConfirmed: true,
+          personalDataConfirmed: true,
         },
         userOneCtx
       )
@@ -4517,8 +4525,6 @@ describe('Integration tests for knowledge base CRUD', () => {
                 : title === 'administrative'
                   ? KBResourceMaterialType.ADMINISTRATIVE
                   : undefined,
-            rightsConfirmed: true,
-            personalDataConfirmed: true,
           },
         })
       )
