@@ -510,7 +510,10 @@ the target. It is read-only for account owners, and it does not expose
 internal funding or provider details.
 
 On staging and production, the deployed Klicker Auto option is the LiteLLM
-`auto-router-v2` endpoint.
+`auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
+and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
+separate `auto-v5` id into it. The tier map described below is the earlier
+v2 record; confirm v5's map against the external LiteLLM config.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -543,7 +546,7 @@ primary, so chatbots using automatic model selection use Auto by default.
 Chatbots with an explicit model selection can continue using that selection.
 Keep the `v3-ai` staging values aligned with this block when resolving merges:
 `CHAT_PRIMARY_MODEL_ID=auto`, the `auto` registry entry targets
-`klickeruzh/azure/auto-router-v2`, and that entry sets `usesResponsesApi: true`.
+`klickeruzh/azure/auto-router-v5`, and that entry sets `usesResponsesApi: true`.
 This repository controls those consumer values but does not prove that the
 external LiteLLM key or team is authorized for the deployment.
 Model registry capabilities separate the student-facing reasoning-effort
