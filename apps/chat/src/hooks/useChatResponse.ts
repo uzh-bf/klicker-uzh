@@ -276,6 +276,9 @@ export function useChatResponse(
 
         // send request to API with streaming enabled
         const handoffSource = readHandoffSource()
+        const assignmentId = Number(
+          new URLSearchParams(globalThis.location?.search).get('assignment')
+        )
         const response = await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -297,6 +300,7 @@ export function useChatResponse(
                 content: serializeMessageContent(m),
               })),
             threadId,
+            assignmentInstanceId: assignmentId || undefined,
             selectedModel,
             selectedMode,
             reasoningEffort: selectedReasoningEffort,
@@ -962,6 +966,8 @@ export function useChatResponse(
           updateThreadRunOutcome('error')
         }
       } finally {
+        if (new URLSearchParams(globalThis.location?.search).has('assignment'))
+          window.dispatchEvent(new Event('klicker:assignment-updated'))
         updateThreadRunning(false)
         abortControllerRef.current = null
 

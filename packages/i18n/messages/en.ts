@@ -816,6 +816,13 @@ export default {
       text: 'Please enter a number.',
       richtext: 'Please enter a <b>number</b>.',
     },
+    ARTIFACT_ASSIGNMENT: {
+      chatInstruction:
+        'Describe the change you want to make to the model’s discount rule. You can preview it before choosing a version.',
+      short: 'AA',
+      typeLabel: 'Artifact assignment',
+      description: 'Adapt a runnable model and describe your work.',
+    },
     CONTENT: {
       short: 'CT',
       typeLabel: 'Content (CT)',
@@ -1173,6 +1180,7 @@ export default {
       SELECTION: 'Selection Question',
       CASE_STUDY: 'Case Study',
       FLASHCARD: 'Flashcard',
+      ARTIFACT_ASSIGNMENT: 'Artifact assignment',
       CONTENT: 'Content Element',
     },
     short: {
@@ -1658,6 +1666,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       resetAnswers: 'Reset answers',
       markAllAsRead: 'Mark all as read',
       read: 'Read',
+      activityArtifactUnavailable:
+        'This content includes an activity artifact that is currently unavailable.',
       feedbackTransmitted: 'Your feedback has been transmitted successfully.',
       feedbackRequired: 'Please add a text to your feedback.',
       flagElement: 'Report element',
@@ -2440,6 +2450,14 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       'Adding new content to knowledge bases is temporarily disabled.',
   },
   manage: {
+    artifacts: {
+      title: 'Activity artifact',
+      unavailable: 'This artifact could not be opened.',
+      resolving: 'Resolving artifact…',
+      accessDenied:
+        'This artifact could not be opened. Sign in with a linked lecturer account and check that the artifact exists.',
+      details: '{title} · revision v{version} · digest {digest}…',
+    },
     assistant: {
       open: 'Assistant',
       title: 'KlickerUZH Assistant',
@@ -2608,6 +2626,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'For some of the elements included in this template, newer versions are available in the library. This happens when you modify an elements without enabling updates in templates.<ul><li>To update outdated versions of elements, re-create the template.</li><li>Alternatively, when modifying the corresponding elements, you can also choose to update the instances included in templates.</li><li>To get a list of all outdated instances, please check out the template information by clicking on the template title in the overview.</li></ul>',
       automaticPublicationAt: 'Automatic publication at {date}',
       availability: 'Availability: {startDate} - {endDate}',
+      publicationDelayed:
+        'Publication is delayed. Return this microlearning to draft, then publish it again once the activity artifact service and feature flag are available.',
       removeActivity: 'Remove Activity',
       confirmActivityRemoval:
         'Please confirm the following consequences of removing the activity <b>{name}</b> from your user account.',
@@ -3728,6 +3748,45 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       scoringDocumentation: 'Scoring documentation',
       questionPlaceholder: 'Enter your question here...',
       contentPlaceholder: 'Enter your content here...',
+      activityArtifact: {
+        attachedTitle: 'Attached artifact',
+        attachTitle: 'Attach artifact',
+        tooltip:
+          'Attach an immutable publisher revision to this content element. Students receive only the trusted renderer.',
+        unavailableTitle: 'Activity artifact unavailable',
+        unavailableNotice:
+          'An artifact is attached to this element, but its controls and details are currently unavailable. The existing attachment will remain unchanged.',
+        usingRevision: 'Using v{version}',
+        latestRevisionAvailable: 'v{version} available',
+        noArtifactAttached:
+          'No artifact attached. The element renders its Markdown content as before.',
+        selectedRevision:
+          'v{version} is selected. Save the element to store it.',
+        linkLabel: 'Artifact link',
+        linkPlaceholder:
+          'https://publisher.example/a/00000000-0000-4000-8000-000000000000',
+        linkHint:
+          'Paste the permanent author link shown beside the saved artifact.',
+        resolving: 'Resolving…',
+        previewLatestRevision: 'Preview latest revision',
+        attachArtifact: 'Attach artifact',
+        previewRevision: 'Preview v{version}',
+        titleVersion: '{title} · v{version}',
+        updateRevision: 'Update to v{version}',
+        attachRevision: 'Attach v{version}',
+        cancel: 'Cancel',
+        keepCurrentPin:
+          'Saving without confirming a revision keeps the current pin.',
+        selectedToast: 'v{version} is selected. Save the element to store it.',
+        errorInvalidLink:
+          'Enter a valid canonical publisher link for an artifact and try again.',
+        errorForbidden:
+          'You do not have permission to open this artifact. Sign in with an account that can access it.',
+        errorUnavailable:
+          'Activity artifacts are temporarily unavailable. Try again later.',
+        errorGeneric:
+          'The artifact could not be resolved. Check that the link is a canonical publisher link for an authorized artifact.',
+      },
       instructionsPlaceholder: 'Enter your instructions here...',
       explanationTooltip:
         'Enter a generic explanation of your question here, which will be displayed to students in practice quizzes and microlearning regardless of their answer as an explanation of the correct solution.',
@@ -4624,6 +4683,61 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Please confirm that the active block should be closed. After your confirmation, the system will not accept any further answers from the students and the complete evaluation (including sample solution) can be displayed.',
     },
     evaluation: {
+      artifactReview: {
+        promptHelp:
+          'Student messages included with this revision, in the order they were sent.',
+        privateTab: 'Opens private review in a new tab',
+        analysisLanguage: 'Analysis in English',
+
+        title: 'Artifact variants',
+        present: 'Present variants',
+        exit: 'Exit presentation',
+        coverage: '{analyzed} of {total} submissions analyzed',
+        submitted: '{total} submitted',
+        loading: 'Loading variant overview…',
+        unavailable: 'Variant overview unavailable.',
+        empty: 'No saved analysis yet.',
+        stale:
+          'New submissions are available. The groups reflect the previous analysis.',
+        overlap: 'A submission may appear in more than one variant.',
+        discussion: 'Discussion question',
+        inspect:
+          '{count, plural, one {Inspect # submission} other {Inspect # submissions}}',
+        all: 'All submissions',
+        analyze: 'Analyze with Luna',
+        refresh: 'Refresh with Luna',
+        analyzing: 'Analyzing…',
+        private: 'Private submission review',
+        response: 'Response {id}',
+        previous: 'Previous page',
+        next: 'Next page',
+        noReview: 'Submission review unavailable.',
+        pending: 'Loading submissions…',
+        loadResponse: 'Loading response…',
+        noItems: 'No submissions in this group.',
+        reflection: 'Reflection or description',
+        model: 'Submitted model',
+        assigned: 'Assigned model',
+        revision: 'Submitted revision',
+        run: 'Run submission',
+        compare: 'Compare assigned version',
+        stop: 'Close preview',
+        ready: 'This revision has been approved for an isolated preview.',
+        blocked:
+          'This revision is awaiting a code review. You can read the reflection and prompts.',
+        runFailed:
+          'Preview unavailable. Reload the response to check its approval.',
+        history: 'Student prompts',
+        student: 'Student',
+        noPrompts: 'No prompts recorded.',
+        allLabel: 'All submissions',
+        unclassified: 'Unclassified',
+        unclassifiedText: 'No supported approach was identified.',
+        presentLabel: 'Artifact variants presentation',
+        awaitPreview: 'Opening preview…',
+        error:
+          'Could not load this review. Reopen it from the variant overview.',
+      },
       evaluationNotYetAvailable:
         'The evaluation for this question cannot be displayed yet. If you want to embed this page somewhere, e.g. via the PowerPoint plugin, the evaluation will be displayed automatically after starting the question.',
       noSignedInStudents:
@@ -5055,7 +5169,13 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       confirmPublishingMicrolearning:
         'Please confirm that you want to publish the microlearning <b>{name}</b>. This action will make it available to all participants in the following time window:',
       microlearningPublishingHint:
-        'This process can only be undone if the start time is in the future. Changes to the content of contained elements are no longer possible after publishing.',
+        'A scheduled microlearning can be returned to draft until it has been published, including after its start time. Changes to the content of contained elements are no longer possible after publishing.',
+      publishArtifactForbidden:
+        'This activity cannot be published with its attached activity artifact. Check that activity artifacts are enabled for the linked artifact owner and that you may administer this activity, then try again.',
+      publishArtifactInvalid:
+        'The attached activity artifact is invalid or no longer matches this activity. Reattach the intended revision and try again.',
+      publishArtifactUnavailable:
+        'Activity artifacts are temporarily unavailable. Try again later.',
       confirmPublishingGroupActivity:
         'Please confirm that you want to publish the group activity <b>{name}</b>. This action will make it available to all groups in the following time window:',
       groupActivityPublishingHint:

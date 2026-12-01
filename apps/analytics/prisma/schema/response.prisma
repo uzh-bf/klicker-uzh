@@ -2,6 +2,7 @@ enum ResponseCorrectness {
   CORRECT
   PARTIAL
   WRONG
+  UNGRADED
 }
 
 model QuestionResponse {
@@ -280,4 +281,68 @@ model TimelineEntry {
   @@index([courseId, type, timestamp])
   @@index([participationId, type, timestamp])
   @@index([type, timestamp])
+}
+
+// Accepted edits form an immutable linear history for this learner and instance.
+// Each row keeps the exact assignment prompts up to this revision.
+model ArtifactAssignmentRevision {
+  id            String @id @default(uuid()) @db.Uuid
+  instanceId    Int
+  participantId String @db.Uuid
+  sequence      Int
+  starterId     String @db.Uuid
+  digest        String
+  model         Json
+  prompts       String[]
+  instance      ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, participantId, sequence])
+}
+
+model ArtifactAssignmentTurn {
+  id            String @id @default(uuid()) @db.Uuid
+  instanceId    Int
+  participantId String @db.Uuid
+  baseRevision  String @db.Uuid
+  starterId     String? @db.Uuid
+  beforeHash    String?
+  proposalHash  String?
+  acceptedId    String? @db.Uuid
+  dismissed     Boolean @default(false)
+  recordedAt    DateTime @default(now())
+  prompts       String[]
+  discount      String?
+  instance      ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, participantId])
+}
+
+model ArtifactHistoryState {
+  instanceId Int
+  participantId String @db.Uuid
+  digest String
+  source Bytes
+  thumbnail Bytes?
+  instance ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([instanceId, participantId, digest])
+}
+
+// One fixed one-cent reservation per dispatched pilot explanation. A missing
+// explanation holds the reservation until its provider receipt is reconciled.
+model ArtifactFundedCall {
+  requestId String @id @db.Uuid
+  instanceId Int
+  participantId String @db.Uuid
+  courseId String @db.Uuid
+  revisionId String @db.Uuid
+  rates Float[]
+  generation String?
+  explanation String?
+  createdAt DateTime @default(now())
+  instance ElementInstance @relation(fields:[instanceId],references:[id],onDelete:Restrict)
+  @@index([courseId])
 }

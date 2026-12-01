@@ -54,6 +54,10 @@ fragment PointCorrectionData on PointCorrection {
         id
         name
       }
+      ... on ArtifactAssignmentElementData {
+        id
+        name
+      }
       ... on ContentElementData {
         id
         name

@@ -127,6 +127,8 @@ export const StackResponseInput = StackResponseInputRef.implement({
       type: FlashcardCorrectnessType,
       required: false,
     }),
+    artifactRevisionId: t.string(),
+    artifactReflection: t.string(),
     contentReponse: t.boolean({ required: false }),
     choicesResponse: t.field({
       type: [ChoicesResponse],
