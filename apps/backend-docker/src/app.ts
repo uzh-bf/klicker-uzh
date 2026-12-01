@@ -77,8 +77,8 @@ function prepareApp({
   async function jwtMiddleware(req: any, res: any, next: any) {
     // One verification for both choosing among duplicate cookies and
     // authenticating the request, so the two can never disagree.
-    const verifyToken = (value: string) =>
-      verifyJWT(value, process.env.APP_SECRET as string)
+    const verifyToken = (value: string, logFailure = true) =>
+      verifyJWT(value, process.env.APP_SECRET as string, { logFailure })
     let token = null
 
     // Assessment mode: only check for student NextAuth cookie
@@ -115,7 +115,8 @@ function prepareApp({
         token =
           (await pickVerifiedToken(
             readCookieValues(req.headers.cookie, 'participant_token'),
-            verifyToken
+            // A skipped expired duplicate is expected, so it is not logged.
+            (value) => verifyToken(value, false)
           )) ??
           req.cookies?.['temporary_participant_token'] ??
           req.cookies?.['next-auth.session-token']
