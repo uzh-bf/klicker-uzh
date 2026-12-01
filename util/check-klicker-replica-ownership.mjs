@@ -828,7 +828,7 @@ for (const environment of environments) {
   assertReplicaOwnership(
     resources,
     environment.name,
-    { base: 17, stg: 21, prd: 21 }[environment.name]
+    { base: 17, stg: 21, prd: 20 }[environment.name]
   )
   if (['stg', 'prd'].includes(environment.name)) {
     assertPwaBurstTier(resources, environment.name)
@@ -863,7 +863,7 @@ for (const environment of environments) {
     }[environment.name]
   )
   assertWorkerRuntimeContracts(resources, environment.name)
-  if (['stg', 'prd'].includes(environment.name)) {
+  if (environment.name === 'stg') {
     assertAssessmentChatContract(resources, environment.name)
   }
   assertArgoReplicaExceptions(resources, environment.name)

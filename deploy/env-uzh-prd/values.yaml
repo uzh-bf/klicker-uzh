@@ -448,7 +448,10 @@ chat:
       memory: 1Gi
 
 chatAssessment:
-  enabled: true
+  # Flip to true in the same change that pins chat.image.tag to a release
+  # containing the assessment mode; an older tag serves a regular chat on the
+  # exam host.
+  enabled: false
   priorityClassName: production-workload
   # Sized for one exam sitting of about 100 students; each turn streams for
   # 10-60 s and carries a large persona prompt.
