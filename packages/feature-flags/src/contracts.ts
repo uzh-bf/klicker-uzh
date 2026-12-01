@@ -18,6 +18,15 @@ export const FEATURE_FLAG_DEFAULTS = {
   // edits from 10,000 to 100,000 characters. Stored long personas stay
   // readable and savable unchanged without it.
   'chatbot-long-custom-prompts': false,
+  // Admits AI question and flashcard generation on top of the AI approval
+  // (`aiFeaturesEnabled`), so approved lecturers can use knowledge bases and
+  // chatbots without question generation. Without it, the generation entry
+  // points are hidden and every generation API call is denied.
+  'question-generation': false,
+  // Lets lecturers offer interactive step-by-step explanations in Tutor and
+  // Explainer chats per chatbot. Without it the Manage toggle is hidden, saving
+  // the setting as enabled is denied, and chat does not offer the tool.
+  'interactive-explanations': false,
 } as const satisfies Record<string, false>
 
 export type KlickerFeatureFlags = {

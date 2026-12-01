@@ -118,9 +118,10 @@ nextConfig.transpilePackages = Array.from(
 )
 
 if (process.env.NODE_ENV !== 'test' && !controlBundle) {
-  const withPWA = withPWAInit(
-    getNextPWAConfig({ NODE_ENV: process.env.NODE_ENV })
-  )
+  const withPWA = withPWAInit({
+    ...getNextPWAConfig({ NODE_ENV: process.env.NODE_ENV }),
+    reloadOnOnline: false,
+  })
   nextConfig = withPWA(nextConfig)
 }
 

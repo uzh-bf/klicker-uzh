@@ -1,4 +1,4 @@
-import { useQuery } from '@apollo/client'
+import { useApolloClient, useQuery } from '@apollo/client'
 import {
   GetControlCourseOverviewDocument,
   GetUnassignedControlLiveQuizzesDocument,
@@ -32,20 +32,36 @@ function countControllable(quizzes?: { status: PublicationStatus }[] | null) {
 function Index() {
   const t = useTranslations()
   const locale = useLocale()
+  const client = useApolloClient()
   // quizzes are started and ended on other screens, so revalidate on every
   // visit instead of showing a stale running banner or stale counts
-  const { loading, data } = useQuery(GetControlCourseOverviewDocument, {
-    fetchPolicy: 'cache-and-network',
-  })
-  const { data: runningData } = useQuery(GetUserRunningLiveQuizzesDocument, {
-    fetchPolicy: 'cache-and-network',
-  })
-  const { data: unassignedData } = useQuery(
+  const { loading, data: currentData } = useQuery(
+    GetControlCourseOverviewDocument,
+    {
+      fetchPolicy: 'cache-and-network',
+    }
+  )
+  const { data: currentRunningData } = useQuery(
+    GetUserRunningLiveQuizzesDocument,
+    {
+      fetchPolicy: 'cache-and-network',
+    }
+  )
+  const { data: currentUnassignedData } = useQuery(
     GetUnassignedControlLiveQuizzesDocument,
     {
       fetchPolicy: 'cache-and-network',
     }
   )
+
+  const data =
+    currentData ?? client.readQuery({ query: GetControlCourseOverviewDocument })
+  const runningData =
+    currentRunningData ??
+    client.readQuery({ query: GetUserRunningLiveQuizzesDocument })
+  const unassignedData =
+    currentUnassignedData ??
+    client.readQuery({ query: GetUnassignedControlLiveQuizzesDocument })
 
   const title = t('control.home.courseSelection')
   const header = <HomeHeader />

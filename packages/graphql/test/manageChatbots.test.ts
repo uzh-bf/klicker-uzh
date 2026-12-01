@@ -54,6 +54,7 @@ describe('Integration tests for lecturer chatbot management', () => {
       isEnabled: (key) => key === 'ai-beta',
     } as NonNullable<ContextWithUser['featureFlags']>
     userTwoCtx = ctx2
+    userTwoCtx.featureFlags = userOneCtx.featureFlags
     await prisma.user.updateMany({
       where: { id: { in: [userOneCtx.user.sub, userTwoCtx.user.sub] } },
       // The built-in model registry classifies Auto as advanced.
@@ -158,6 +159,21 @@ describe('Integration tests for lecturer chatbot management', () => {
           userOneCtx
         )
       ).rejects.toThrow()
+    })
+
+    it('rejects creation without the AI approval', async () => {
+      const course = await seedCourse({}, userOneCtx)
+      await prisma.user.update({
+        where: { id: userOneCtx.user.sub },
+        data: { aiFeaturesEnabled: false },
+      })
+
+      await expect(
+        createChatbot({ name: 'Unapproved', courseId: course.id }, userOneCtx)
+      ).rejects.toThrow()
+      await expect(
+        prisma.chatbot.count({ where: { courseId: course.id } })
+      ).resolves.toBe(0)
     })
 
     it('rejects creation against a course the caller does not own', async () => {
@@ -891,32 +907,54 @@ describe('Integration tests for lecturer chatbot management', () => {
       }
     })
 
-    it('rejects disabling all standard modes without writing', async () => {
+    it('stores an explicit all-off mode choice without exposing its marker', async () => {
       const chatbot = await seedOwnedChatbot()
+      const allOff = {
+        ...config,
+        tutorEnabled: false,
+        explainerEnabled: false,
+        quizzerEnabled: false,
+      }
 
       await expect(
         saveChatbotRevision(
           {
             chatbotId: chatbot.id,
             expectedRevisionVersion: chatbot.revisionVersion,
-            input: {
-              standardModeConfig: {
-                ...config,
-                tutorEnabled: false,
-                explainerEnabled: false,
-                quizzerEnabled: false,
-              },
-            },
+            input: { standardModeConfig: allOff },
           },
           userOneCtx
         )
-      ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
+      ).resolves.toMatchObject({
+        standardModeConfig: expect.objectContaining({
+          tutorEnabled: false,
+          explainerEnabled: false,
+          quizzerEnabled: false,
+          writingCoachEnabled: false,
+        }),
+        authoringRevision: {
+          standardModeConfig: expect.objectContaining({
+            tutorEnabled: false,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+          }),
+        },
+      })
       await expect(
         prisma.chatbot.findUniqueOrThrow({
           where: { id: chatbot.id },
           select: { standardModeConfig: true, revisionVersion: true },
         })
-      ).resolves.toEqual({ standardModeConfig: null, revisionVersion: 0 })
+      ).resolves.toMatchObject({
+        standardModeConfig: {
+          tutorEnabled: false,
+          explainerEnabled: false,
+          quizzerEnabled: false,
+          writingCoachEnabled: false,
+          explicitModeSelection: true,
+        },
+        revisionVersion: 1,
+      })
     })
 
     it('preserves an existing long framing note in a complete save', async () => {

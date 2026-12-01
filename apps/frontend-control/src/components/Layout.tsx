@@ -29,11 +29,14 @@ function Layout({ title, children, className, header }: LayoutProps) {
   const {
     loading: loadingUser,
     error: errorUser,
-    data: dataUser,
+    data: currentUserData,
   } = useQuery(UserProfileDocument, { notifyOnNetworkStatusChange: true })
 
+  const dataUser =
+    currentUserData ?? client.readQuery({ query: UserProfileDocument })
+
   const retry = useCallback(() => {
-    void client.reFetchObservableQueries().catch(() => {})
+    void client.refetchQueries({ include: 'active' }).catch(() => {})
   }, [client])
 
   useEffect(() => {

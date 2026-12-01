@@ -9,7 +9,11 @@ import { Toaster } from '@uzh-bf/design-system'
 import type { AppProps } from 'next/app'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
-import { type Locale, NextIntlClientProvider } from 'next-intl'
+import {
+  type AbstractIntlMessages,
+  type Locale,
+  NextIntlClientProvider,
+} from 'next-intl'
 import { useEffect, useState } from 'react'
 import {
   isNativeControl,
@@ -30,6 +34,50 @@ config.autoAddCss = false
 
 const MATOMO_URL = process.env.NEXT_PUBLIC_MATOMO_URL
 const MATOMO_SITE_ID = process.env.NEXT_PUBLIC_MATOMO_SITE_ID
+
+type AppLocale = (typeof routing.locales)[number]
+
+// last complete message bundle per locale (browser only); a page whose props
+// arrive without messages reuses it instead of rendering raw message keys
+const messageCache: Partial<Record<AppLocale, AbstractIntlMessages>> = {}
+
+function useAppMessages(
+  locale: AppLocale,
+  pageMessages: AbstractIntlMessages | undefined
+) {
+  // effects run only in the browser, so the server never fills the cache
+  useEffect(() => {
+    if (pageMessages) messageCache[locale] = pageMessages
+  }, [locale, pageMessages])
+
+  const [loaded, setLoaded] = useState<{
+    locale: AppLocale
+    messages: AbstractIntlMessages
+  } | null>(null)
+
+  const messages =
+    pageMessages ??
+    messageCache[locale] ??
+    (loaded?.locale === locale ? loaded.messages : undefined)
+
+  // nothing to reuse (e.g. the first page lacked messages): load the bundle
+  useEffect(() => {
+    if (messages) return
+    let cancelled = false
+    import(`@klicker-uzh/i18n/messages/${locale}`)
+      .then((module) => {
+        if (cancelled) return
+        messageCache[locale] = module.default
+        setLoaded({ locale, messages: module.default })
+      })
+      .catch((error) => console.error(error))
+    return () => {
+      cancelled = true
+    }
+  }, [locale, messages])
+
+  return messages
+}
 
 function App({ Component, pageProps }: AppProps) {
   const router = useRouter()
@@ -72,7 +120,7 @@ function App({ Component, pageProps }: AppProps) {
 
   // ensure locale is one of the supported locales
   const validLocale = routing.locales.includes(locale as Locale)
-    ? (locale as (typeof routing.locales)[number])
+    ? (locale as AppLocale)
     : routing.defaultLocale
 
   useEffect(() => {
@@ -99,6 +147,11 @@ function App({ Component, pageProps }: AppProps) {
   const screenKey = bundle
     ? `${route}:${typeof router.query.id === 'string' ? router.query.id : ''}`
     : undefined
+  const messages = useAppMessages(
+    validLocale,
+    (bundle ? pageProps.bundledMessages?.[validLocale] : undefined) ??
+      pageProps.messages
+  )
 
   return (
     <div
@@ -115,11 +168,7 @@ function App({ Component, pageProps }: AppProps) {
       </Head>
       <NextIntlClientProvider
         timeZone="Europe/Zurich"
-        messages={
-          bundle
-            ? (pageProps.bundledMessages?.[validLocale] ?? pageProps.messages)
-            : pageProps.messages
-        }
+        messages={messages}
         locale={validLocale}
         getMessageFallback={getMessageFallback}
         onError={onError}
