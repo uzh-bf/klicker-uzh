@@ -62,4 +62,37 @@ Start with focused failing fixtures and one bounded fix/rerun for a failed seam.
 
 ## Progress
 
-Planning baseline `2012f2da574962317f94c9e2993ab54b1fcd9620` on `origin/v3-ai`. One implementation branch, one draft PR, no existing PR. The user approved implementation through the verified draft PR, including the shared-history behavior. The migration and application changes are implemented. The guarded migration rehearsal, focused API and provisioning database suites, full chat suite and shared-history Chromium journey passed locally. Independent final review and hosted checks are pending. Fable 5.2's design consultation informed the choice of live links and revisioned selection. The reviewed batch ends at a verified draft.
+Planning baseline `2012f2da574962317f94c9e2993ab54b1fcd9620` on `origin/v3-ai`. One implementation branch and one PR: [#7027](https://github.com/uzh-bf/klicker-uzh/pull/7027) from `enhance/per-mode-kb` into `v3-ai`. The user approved implementation through the verified draft PR, including the shared-history behavior. Fable 5.2's design consultation informed the choice of live links and revisioned selection.
+
+### Status on 2026-12-01
+
+All six slices are implemented as of `e66de8acc0`. The PR has been marked ready for review. It is not merged, and nothing is deployed or enabled in any environment.
+
+Verified:
+
+* Hosted CI passed at `e66de8acc0` on 2026-11-27, including all eight Playwright shards and the SonarCloud quality gate.
+* The guarded migration rehearsal, focused API and provisioning database suites, full chat suite and shared-history Chromium journey passed locally on the first implementation. The later fixes added focused tests that ran in hosted CI.
+* The independent integrated review covered the first implementation (`2012f2da57..c1bfcfa37f`). Its two findings, on legacy attach while additive writes are disabled and on owner-preview revalidation, were corrected in `f0d8f9851b`, and the correction review passed.
+* All 26 review threads on the PR are resolved. The automated re-review found the five defects from its first pass fixed.
+
+Review follow-ups since the first implementation:
+
+* Course images and video frames in threads stored before source markers stay available while the original link is still the mode's live source (`99a6f07c49`).
+* The Doc Query cohort-activation scripts respect the rollout flag and the 32-link limit, and restore the default on rollback (`af79f9a249`).
+* Per-mode source access survives link changes (`8637e234dc`). Custom mode values stay mounted during publication saves (`40b74ed1b7`).
+* Quizzer retrieval works again when a default source returns after being cleared (`20c27cefb6`).
+* Media reads, response-example search and provisioning follow the mode's live source. Provisioning serializes against concurrent link writes. `PER_MODE_KB_LINKS_ENABLED` is in `turbo.json` `globalEnv` (`ed6fe070dc`).
+
+Open:
+
+* The branch conflicts with `v3-ai`, which has moved on since the baseline. There is one conflicting hunk each in the learner chat route and the owner-preview chat route. Both sit next to the exam-chat deployment changes (#6886, #6895, #7098, #7112). `v3-ai` added no schema or migration changes in that time. The last hosted results are for `e66de8acc0`, before the conflict.
+* The final AI review run of 2026-11-27 failed without a verdict. Its review step exited after about 55 minutes with cancelled model requests, which matches its 45-minute model timeout on a diff of this size. It has to run again on the merged head.
+* Staging and production data have not been checked against the migration's abort conditions.
+
+### Next steps
+
+1. Merge `origin/v3-ai` into `enhance/per-mode-kb`. In both chat routes, keep the per-mode canonical Doc Query source together with the newer MCP discovery handling and the assessment-mode import. Rerun the chat suite, the required-MCP route tests and the shared-history journey. Confirm that the exam deployment's media wiring and MCP deadline still hold with per-mode source resolution.
+2. Push, pass hosted CI on the new head, then request the final AI review again and resolve its findings. If it times out a second time, report that as a blocker instead of retrying.
+3. Human review and merge into `v3-ai`. Merging needs explicit authority.
+4. Before any deployment, run a read-only precheck of staging and production data for the migration's abort conditions (inconsistent ownership, unclassifiable bindings). This needs approved database access.
+5. Roll out as described under "Compatibility, recovery and ownership": quiesce legacy attachment mutations and provisioning jobs, apply the migration, upgrade readers and writers everywhere, then enable `PER_MODE_KB_LINKS_ENABLED`. Staging goes first: the change reaches it through the maintained sync from `v3-ai` into the staging source branch (`STG_SOURCE_BRANCH`, currently `v3-adaptive-learning`). Each deployment and the flag change need separate authority.
