@@ -825,8 +825,9 @@ Staging does not contain the re-landed stack yet.
   - The first CI run of #7105 failed `check`, `test-unit-status` and
     `test-playwright-status`. All three came from one call in
     `apps/chat/src/proxy.ts` that the merge left with its old arguments.
-  - The fix was pushed on 2026-12-01, together with one more `v3-ai` commit
-    (#7112) and this plan update. Read the new run before merging.
+  - The fix was pushed on 2026-12-01, together with three more `v3-ai`
+    commits (#7108, #7112 and #7114) and this plan update. They add two
+    chat migrations. Read the new run before merging.
   - Next's build reports only the first type error, and the sync worktree
     has no installed packages. A second type error in the chat app is
     therefore possible until the new run is green.
