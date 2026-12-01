@@ -2,6 +2,64 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.4.0-alpha.102](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.101...v3.4.0-alpha.102) (2026-12-01)
+
+
+### Bug Fixes
+
+* **chat:** continue matrix cases after a feedback-card-only turn ([#7071](https://github.com/uzh-bf/klicker-uzh/issues/7071)) ([1d993e1](https://github.com/uzh-bf/klicker-uzh/commit/1d993e114ddf33bc1f79edf20873780219f81013))
+* **chat:** exam chat media wiring, MCP deadline, no feedback cards ([#7098](https://github.com/uzh-bf/klicker-uzh/issues/7098)) ([c9fe639](https://github.com/uzh-bf/klicker-uzh/commit/c9fe639ec87072c8b83fe4fc805ddadfa811e2ed))
+* **chat:** keep partial text on failed exam answers and hide exam ratings ([#7112](https://github.com/uzh-bf/klicker-uzh/issues/7112)) ([3b67003](https://github.com/uzh-bf/klicker-uzh/commit/3b67003ae910bf396f005c0deec4a068468f3637))
+* **chat:** stop Tutor repeats and end tool-only turns with text ([#7037](https://github.com/uzh-bf/klicker-uzh/issues/7037)) ([90c7ad7](https://github.com/uzh-bf/klicker-uzh/commit/90c7ad781a10a983bc07e234842c1c2ecea2987d))
+* **ci:** make the v3 checks pass after [#7026](https://github.com/uzh-bf/klicker-uzh/issues/7026) and [#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056) ([#7059](https://github.com/uzh-bf/klicker-uzh/issues/7059)) ([22f92b1](https://github.com/uzh-bf/klicker-uzh/commit/22f92b11ed9f99b39be4bfa196bbdf73f75300a0))
+* **ci:** pin the v3 check executor to a commit on v3 ([#7029](https://github.com/uzh-bf/klicker-uzh/issues/7029)) ([d160775](https://github.com/uzh-bf/klicker-uzh/commit/d160775c9eba2b594ecb80acd96ffaf5bc307d79))
+* **ocr:** allow one draft continuation after verified tool use ([#7074](https://github.com/uzh-bf/klicker-uzh/issues/7074)) ([d3aaa2c](https://github.com/uzh-bf/klicker-uzh/commit/d3aaa2ce272a2bf72d66d3741512aaa733a5f090))
+* **ocr:** distinguish truncated advisor output for the reviewer ([#7091](https://github.com/uzh-bf/klicker-uzh/issues/7091)) ([54336b0](https://github.com/uzh-bf/klicker-uzh/commit/54336b03700c010e7149563affbf99f2b19d56a8))
+* **ocr:** preserve review continuations beyond diagnostic sampling ([6a3037e](https://github.com/uzh-bf/klicker-uzh/commit/6a3037e9a0d86d7df55cfebd9883962eb423d073))
+* **ocr:** retain draft context on unusable compression replies ([#7070](https://github.com/uzh-bf/klicker-uzh/issues/7070)) ([47990f8](https://github.com/uzh-bf/klicker-uzh/commit/47990f8b9f4d4c3d5f6a2314001018efe1ac69b9))
+
+
+### Deployment
+
+* **prd:** promote alpha.101 application images ([#7028](https://github.com/uzh-bf/klicker-uzh/issues/7028)) ([438d08d](https://github.com/uzh-bf/klicker-uzh/commit/438d08dfd8b6e0faaff788988b89a7cab4ec69cf))
+
+
+### Refactors
+
+* **chat:** generalize the workspace panel into an artifact canvas ([#7055](https://github.com/uzh-bf/klicker-uzh/issues/7055)) ([c746c85](https://github.com/uzh-bf/klicker-uzh/commit/c746c8541d05c73ef5436547f622edba549157c2))
+
+
+### Build and CI
+
+* **images:** report fixable scan findings without blocking the deployment ([#7117](https://github.com/uzh-bf/klicker-uzh/issues/7117)) ([d5a4406](https://github.com/uzh-bf/klicker-uzh/commit/d5a4406b35775a60967f1918f6d8f10ab8ac893f))
+* **ocr:** pin the reviewed continuation fixes ([55755a0](https://github.com/uzh-bf/klicker-uzh/commit/55755a06118462c6cedc846d2ccf47a1895c249e))
+* pin the OCR review action to the sync merge ([6b48238](https://github.com/uzh-bf/klicker-uzh/commit/6b48238db6182b9b5b52917b4e4380a78009380b)), closes [#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056)
+* **sync:** pin validation and draft review to the integrated workflows ([3c23c8b](https://github.com/uzh-bf/klicker-uzh/commit/3c23c8b79cfae03427bcc2bfa67748e2fa6b6c6f))
+
+
+### Enhancements
+
+* **chat:** add a server-only assessment mode for an exam chat deployment ([#6886](https://github.com/uzh-bf/klicker-uzh/issues/6886)) ([01a5ffd](https://github.com/uzh-bf/klicker-uzh/commit/01a5ffd42b048b5094ee9fa8258bc87f87b137f1))
+* **chat:** compare models on a deployed chat with one corpus ([#7038](https://github.com/uzh-bf/klicker-uzh/issues/7038)) ([cd3b5ba](https://github.com/uzh-bf/klicker-uzh/commit/cd3b5ba805cbb692a136c0699852617579948696))
+* **chat:** enforce exam conversation rules in the assessment chat ([#6895](https://github.com/uzh-bf/klicker-uzh/issues/6895)) ([f2d113d](https://github.com/uzh-bf/klicker-uzh/commit/f2d113dbd30613e5679e370e8d93a8477cc0287d))
+* **chat:** fold the auto-v5 model id into auto ([#7110](https://github.com/uzh-bf/klicker-uzh/issues/7110)) ([1a7afea](https://github.com/uzh-bf/klicker-uzh/commit/1a7afea330b598abe764b06267fa8413754aa1d2))
+* **chat:** record the model that served each answer ([#7108](https://github.com/uzh-bf/klicker-uzh/issues/7108)) ([29753d0](https://github.com/uzh-bf/klicker-uzh/commit/29753d010657b3eb0c3b909c9532c243e1b5b12a))
+* **chat:** reserve GPT-6.1 Sol for exam chatbots ([#7114](https://github.com/uzh-bf/klicker-uzh/issues/7114)) ([dba6659](https://github.com/uzh-bf/klicker-uzh/commit/dba6659e0393aa3b455f5c63a71a80ecfa74a927))
+* **chat:** run Doc Query operator proofs on the scoped route ([#7086](https://github.com/uzh-bf/klicker-uzh/issues/7086)) ([b078255](https://github.com/uzh-bf/klicker-uzh/commit/b0782550557dc1f6705652e2190c730e17ae3e8a))
+* **chat:** run production Doc Query proofs with scoped credentials ([#7085](https://github.com/uzh-bf/klicker-uzh/issues/7085)) ([b631218](https://github.com/uzh-bf/klicker-uzh/commit/b63121812430deed730e815ef53a5bbfcbcd4583))
+* **chat:** show feedback cards in the owner preview ([#7087](https://github.com/uzh-bf/klicker-uzh/issues/7087)) ([87f0bde](https://github.com/uzh-bf/klicker-uzh/commit/87f0bdee04de8a21b9ac0010dc8e711cbb4a3841))
+* **chat:** show feedback in the learner's text and beside the chat ([#7057](https://github.com/uzh-bf/klicker-uzh/issues/7057)) ([4dec8c5](https://github.com/uzh-bf/klicker-uzh/commit/4dec8c50f1da7050b0047d1e2ea9f48384f4bfc9))
+* **deploy:** enable the production exam chat ([#7122](https://github.com/uzh-bf/klicker-uzh/issues/7122)) ([b3c5a96](https://github.com/uzh-bf/klicker-uzh/commit/b3c5a96d1f6ada24bd9dbb04d6df3427f9bd3562))
+* **deploy:** route Klicker Auto through auto-router-v5 ([#7111](https://github.com/uzh-bf/klicker-uzh/issues/7111)) ([0dd5115](https://github.com/uzh-bf/klicker-uzh/commit/0dd51151d8bbbd927bace98a120f42a5fffe08cf))
+* **deploy:** run the assessment chat as a separate staging workload ([#6888](https://github.com/uzh-bf/klicker-uzh/issues/6888)) ([55cb310](https://github.com/uzh-bf/klicker-uzh/commit/55cb310ae49d070daa8024cdb39f8205da875b1d))
+* **deploy:** set the Langfuse base URL for the production chat ([#7052](https://github.com/uzh-bf/klicker-uzh/issues/7052)) ([de1c100](https://github.com/uzh-bf/klicker-uzh/commit/de1c10013df2c3ee75071d302909e10521e8d50e))
+* **deploy:** size the staging exam chat like production ([#7115](https://github.com/uzh-bf/klicker-uzh/issues/7115)) ([15116d4](https://github.com/uzh-bf/klicker-uzh/commit/15116d4db39ceeb75f09144cef03c050d3487a88))
+* **deploy:** turn on feedback cards in the staging chat ([#7026](https://github.com/uzh-bf/klicker-uzh/issues/7026)) ([446676d](https://github.com/uzh-bf/klicker-uzh/commit/446676d529692c1da5d510eb8a842d6a4f13ff15))
+* **deploy:** turn on metadata-only Langfuse tracing in the production chat ([#7043](https://github.com/uzh-bf/klicker-uzh/issues/7043)) ([9ae54a0](https://github.com/uzh-bf/klicker-uzh/commit/9ae54a0e0494389f702b138612676299d3e427d2))
+* **ocr:** guide draft second-pass completion near the deadline ([#7084](https://github.com/uzh-bf/klicker-uzh/issues/7084)) ([7fd2d0e](https://github.com/uzh-bf/klicker-uzh/commit/7fd2d0ef0e3ce0392d68ee277b436be295fa501f))
+* **ocr:** outline large single-file draft reviews locally ([#7062](https://github.com/uzh-bf/klicker-uzh/issues/7062)) ([cd1b947](https://github.com/uzh-bf/klicker-uzh/commit/cd1b947e7f98c5311e8fb4844374eb430221e14b))
+* **ocr:** use MOAT GLM Flash for reviews and full GLM for advice ([#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056)) ([66cd7de](https://github.com/uzh-bf/klicker-uzh/commit/66cd7de8dfa1b40d4c5c8eac58ed66044f668de5))
+
 ## [3.4.0-alpha.101](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.100...v3.4.0-alpha.101) (2026-11-25)
 
 
