@@ -862,8 +862,8 @@ for (const environment of environments) {
     // further audit Deployment. Staging also enables the audit sealer and runs
     // the adaptive engine Deployment, which owns its replicas statically, the
     // frontend PWA burst tier, the two release asset Deployments, and the
-    // assessment chat.
-    { base: 17, stg: 24, prd: 20 }[environment.name]
+    // assessment chat. Production runs the assessment chat as well.
+    { base: 17, stg: 24, prd: 21 }[environment.name]
   )
   if (['stg', 'prd'].includes(environment.name)) {
     assertPwaBurstTier(resources, environment.name)
@@ -905,7 +905,7 @@ for (const environment of environments) {
     }[environment.name]
   )
   assertWorkerRuntimeContracts(resources, environment.name)
-  if (environment.name === 'stg') {
+  if (['stg', 'prd'].includes(environment.name)) {
     assertAssessmentChatContract(resources, environment.name)
   }
   assertArgoReplicaExceptions(resources, environment.name)
