@@ -228,7 +228,6 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     return await coursePageProps(ctx, ctx.params.courseId, {
       id: ctx.params.id,
-      courseId: ctx.params.courseId,
     })
   } catch (error) {
     console.error('Error in getServerSideProps on microlearning:', error)

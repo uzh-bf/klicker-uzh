@@ -142,9 +142,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    return await coursePageProps(ctx, ctx.params.courseId, {
-      courseId: ctx.params.courseId,
-    })
+    return await coursePageProps(ctx, ctx.params.courseId)
   } catch (error) {
     console.error('Error in getServerSideProps on practice:', error)
 

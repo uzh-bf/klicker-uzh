@@ -7,10 +7,9 @@ import {
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
+import { addApolloState } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
-import getParticipantToken from '@lib/getParticipantToken'
-import { participantPageProps } from '@lib/participantRedirect'
+import { resolveCoursePageSession } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { H2, H3, UserNotification } from '@uzh-bf/design-system'
 import type { GetServerSidePropsContext } from 'next'
@@ -150,16 +149,10 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
-    const auth = await getParticipantToken({
-      apolloClient,
-      courseId: ctx.params.courseId,
+    const { apolloClient, auth, props } = await resolveCoursePageSession(
       ctx,
-    })
-    const props = {
-      courseId: ctx.params.courseId,
-      ...(await participantPageProps(auth, ctx)),
-    }
+      ctx.params.courseId
+    )
     const result = await apolloClient.query({
       query: GetCoursePublishedPracticeQuizzesDocument,
       variables: {

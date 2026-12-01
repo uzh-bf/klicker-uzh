@@ -2,11 +2,10 @@ import { useQuery } from '@apollo/client'
 import { faBookOpenReader } from '@fortawesome/free-solid-svg-icons'
 import { GetCoursePublishedMicroLearningsDocument } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
+import { addApolloState } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
-import getParticipantToken from '@lib/getParticipantToken'
 import {
-  participantPageProps,
+  resolveCoursePageSession,
   participantRedirect,
 } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
@@ -123,16 +122,10 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
-    const auth = await getParticipantToken({
-      apolloClient,
-      courseId: ctx.params.courseId,
+    const { apolloClient, auth, props } = await resolveCoursePageSession(
       ctx,
-    })
-    const props = {
-      courseId: ctx.params.courseId,
-      ...(await participantPageProps(auth, ctx)),
-    }
+      ctx.params.courseId
+    )
     const result = await apolloClient.query({
       query: GetCoursePublishedMicroLearningsDocument,
       variables: {

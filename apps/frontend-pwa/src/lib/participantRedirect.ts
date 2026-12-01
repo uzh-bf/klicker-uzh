@@ -24,7 +24,7 @@ export function participantSessionProps(auth: ParticipantAuth) {
   }
 }
 
-export async function participantPageProps(
+async function participantPageProps(
   auth: ParticipantAuth,
   ctx: GetServerSidePropsContext
 ) {
@@ -38,16 +38,29 @@ export async function participantPageProps(
   }
 }
 
-export async function coursePageProps(
+export async function resolveCoursePageSession(
   ctx: GetServerSidePropsContext,
-  courseId: string,
-  props: Record<string, unknown>
+  courseId: string
 ) {
   const apolloClient = initializeApollo()
   const auth = await getParticipantToken({ apolloClient, courseId, ctx })
-  const page = {
-    props: { ...props, ...(await participantPageProps(auth, ctx)) },
+  return {
+    apolloClient,
+    auth,
+    props: { courseId, ...(await participantPageProps(auth, ctx)) },
   }
+}
+
+export async function coursePageProps(
+  ctx: GetServerSidePropsContext,
+  courseId: string,
+  activityProps?: Record<string, unknown>
+) {
+  const { apolloClient, auth, props } = await resolveCoursePageSession(
+    ctx,
+    courseId
+  )
+  const page = { props: { ...props, ...activityProps } }
   return auth.participantToken ? page : addApolloState(apolloClient, page)
 }
 

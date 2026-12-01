@@ -443,7 +443,6 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     return await coursePageProps(ctx, ctx.params.courseId, {
       id: ctx.params.id,
-      courseId: ctx.params.courseId,
       embedded,
       focusedEmbedRequested,
     })
