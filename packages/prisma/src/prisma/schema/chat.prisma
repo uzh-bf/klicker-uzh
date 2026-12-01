@@ -136,6 +136,9 @@ model ChatMessage {
   content          Json // Array<{ type: string; text: string }>
   chatMode         String?
   modelId          String?
+  // Model the gateway reports as having answered; differs from modelId when
+  // the gateway fell back to another model. Null before it was recorded.
+  servedModelId    String?
   reasoningEffort  String?
   reasoningContent String?  @db.Text
   creditsUsed      Decimal? @db.Decimal(18, 6)

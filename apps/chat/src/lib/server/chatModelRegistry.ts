@@ -5,6 +5,7 @@ import {
   getChatModelBasePolicyIssues,
 } from '@klicker-uzh/util'
 import { z } from 'zod'
+import { isAssessmentMode } from '../assessmentMode'
 import type { ReasoningEffort } from '../config/reasoning'
 import { logger } from './logger'
 
@@ -218,6 +219,33 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
   },
 ])
 
+/**
+ * Registry ids the regular chat must not serve because they are reserved for
+ * exam chatbots, read from CHAT_ASSESSMENT_ONLY_MODEL_IDS (comma-separated).
+ * The exam chat serves them as usual. Auto and the base fallback are never
+ * reserved, so the registry policy and every chatbot's fallback still hold.
+ */
+export function getAssessmentOnlyModelIds(): Set<string> {
+  const ids = (process.env.CHAT_ASSESSMENT_ONLY_MODEL_IDS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id && id !== 'auto' && id !== CHAT_BASE_MODEL_ID)
+  return new Set(ids)
+}
+
+/**
+ * Drops exam-only models outside the exam chat. A regular chatbot that names
+ * only such a model then resolves to the base fallback, as for a retired id.
+ */
+export function withoutAssessmentOnlyModels(
+  registry: ChatModelConfig[]
+): ChatModelConfig[] {
+  if (isAssessmentMode()) return registry
+  const reserved = getAssessmentOnlyModelIds()
+  if (reserved.size === 0) return registry
+  return registry.filter((model) => !reserved.has(model.id))
+}
+
 let cachedRegistry: ChatModelConfig[] | null = null
 
 export function getChatModelRegistry(): ChatModelConfig[] {
@@ -225,13 +253,13 @@ export function getChatModelRegistry(): ChatModelConfig[] {
 
   const raw = process.env.CHAT_MODEL_REGISTRY_JSON
   if (!raw) {
-    cachedRegistry = DEFAULT_MODEL_REGISTRY
+    cachedRegistry = withoutAssessmentOnlyModels(DEFAULT_MODEL_REGISTRY)
     return cachedRegistry
   }
 
+  let parsed: ChatModelConfig[]
   try {
-    cachedRegistry = parseRegistryValue(JSON.parse(raw))
-    return cachedRegistry
+    parsed = parseRegistryValue(JSON.parse(raw))
   } catch {
     logger.error(
       {
@@ -244,6 +272,8 @@ export function getChatModelRegistry(): ChatModelConfig[] {
     )
     throw new Error('Invalid chat model registry configuration')
   }
+  cachedRegistry = withoutAssessmentOnlyModels(parsed)
+  return cachedRegistry
 }
 
 export function parseReasoningEffortByModel(
