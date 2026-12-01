@@ -274,9 +274,14 @@ export async function proxy(request: NextRequest) {
       !sessionToken ||
       !(await verifyAssessmentSessionInProxy(sessionToken))
     ) {
-      return redirectToNoLogin(request, false)
+      return respond(redirectToNoLogin(request, false))
     }
-    return passThroughWithScopedToken(request, null, promotedLocale)
+    return passThroughWithScopedToken(
+      request,
+      null,
+      requestContext,
+      promotedLocale
+    )
   }
 
   // 1. chat_participant_token (anonymous LTI guest) — checked first so a

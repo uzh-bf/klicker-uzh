@@ -209,7 +209,8 @@ class MCPDiscoveryDeadlineError extends Error {
  */
 function boundMCPDiscoveryByDeadline(
   discovery: Promise<MCPToolsHandle>,
-  deadlineMs: number
+  deadlineMs: number,
+  log: AppLogger
 ): Promise<MCPToolsHandle> {
   return new Promise((resolve, reject) => {
     let expired = false
@@ -231,10 +232,15 @@ function boundMCPDiscoveryByDeadline(
         }
         Promise.resolve()
           .then(() => handle.close())
-          .catch((closeError: unknown) =>
-            console.warn(
-              'Failed to close MCP tools discovered after the turn deadline',
-              closeError
+          .catch(() =>
+            log.warn(
+              {
+                event: 'chat.mcp.late_discovery_close_failed',
+                err: toSafeError(
+                  'Failed to close MCP tools discovered after the turn deadline'
+                ),
+              },
+              'Failed to close MCP tools discovered after the turn deadline'
             )
           )
       },
@@ -1538,7 +1544,7 @@ async function handlePOST(
       // otherwise slow discovery keeps the claim IN_PROGRESS past the bound
       // after which a resend treats it as abandoned.
       mcpToolsHandle = await (assessment
-        ? boundMCPDiscoveryByDeadline(mcpDiscovery, turnDeadlineMs)
+        ? boundMCPDiscoveryByDeadline(mcpDiscovery, turnDeadlineMs, log)
         : mcpDiscovery)
       mcpTools = mcpToolsHandle.tools
     } catch (error) {
@@ -1734,10 +1740,14 @@ async function handlePOST(
               )
             },
           })
-      } catch (error) {
-        console.warn('Explainer service unavailable; tool not offered', {
-          error: error instanceof Error ? error.message : String(error),
-        })
+      } catch {
+        log.warn(
+          {
+            event: 'chat.explainer.unavailable',
+            err: toSafeError('Explainer service unavailable'),
+          },
+          'Explainer service unavailable; tool not offered'
+        )
       }
     }
     const explanationToolActive = SHOW_EXPLANATION_TOOL_NAME in explanationTools
