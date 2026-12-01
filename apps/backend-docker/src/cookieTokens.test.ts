@@ -17,6 +17,13 @@ describe('readCookieValues', () => {
     )
   })
 
+  it('unwraps a quoted value', () => {
+    assert.deepEqual(
+      readCookieValues('participant_token="abc"', 'participant_token'),
+      ['abc']
+    )
+  })
+
   it('returns no values without a header', () => {
     assert.deepEqual(readCookieValues(undefined, 'participant_token'), [])
   })

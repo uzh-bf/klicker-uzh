@@ -15,7 +15,12 @@ export function readCookieValues(
     const separator = pair.indexOf('=')
     if (separator === -1 || pair.slice(0, separator).trim() !== name) continue
 
-    const raw = pair.slice(separator + 1).trim()
+    let raw = pair.slice(separator + 1).trim()
+    // Strip surrounding double quotes like cookie-parser does, so a quoted
+    // token reads the same as it did through req.cookies.
+    if (raw.length > 1 && raw.startsWith('"') && raw.endsWith('"')) {
+      raw = raw.slice(1, -1)
+    }
     try {
       values.push(decodeURIComponent(raw))
     } catch {
