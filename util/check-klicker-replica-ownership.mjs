@@ -832,8 +832,9 @@ for (const environment of environments) {
     // the 17 shared application ones; retiring the media-policy worker left no
     // further audit Deployment. Staging also enables the audit sealer and runs
     // the frontend PWA burst tier, the two release asset Deployments, and the
-    // separate assessment chat workload.
-    { base: 17, stg: 23, prd: 20 }[environment.name]
+    // separate assessment chat workload. Production also runs the assessment
+    // chat workload.
+    { base: 17, stg: 23, prd: 21 }[environment.name]
   )
   if (['stg', 'prd'].includes(environment.name)) {
     assertPwaBurstTier(resources, environment.name)
@@ -868,7 +869,7 @@ for (const environment of environments) {
     }[environment.name]
   )
   assertWorkerRuntimeContracts(resources, environment.name)
-  if (environment.name === 'stg') {
+  if (['stg', 'prd'].includes(environment.name)) {
     assertAssessmentChatContract(resources, environment.name)
   }
   assertArgoReplicaExceptions(resources, environment.name)
