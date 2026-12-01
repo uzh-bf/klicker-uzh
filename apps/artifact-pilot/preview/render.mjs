@@ -19,7 +19,7 @@ writeFileSync(
     '"></iframe>'
 )
 execFileSync(
-  'chromium',
+  '/usr/bin/chromium',
   [
     '--headless',
     '--disable-gpu',
@@ -35,7 +35,7 @@ execFileSync(
   ],
   { timeout: 12000, stdio: 'ignore' }
 )
-execFileSync('cwebp', [
+execFileSync('/usr/bin/cwebp', [
   '-quiet',
   '-resize',
   '640',

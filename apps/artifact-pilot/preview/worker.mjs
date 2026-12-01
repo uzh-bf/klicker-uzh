@@ -1,8 +1,17 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
+
+const docker = [
+  '/usr/bin/docker',
+  '/usr/local/bin/docker',
+  '/opt/homebrew/bin/docker',
+  '/Applications/Docker.app/Contents/Resources/bin/docker',
+].find((path) => existsSync(path))
+if (!docker) throw Error('The pilot preview worker requires a Docker CLI.')
 
 const database = new pg.Client({ connectionString: process.env.DATABASE_URL })
 if (!process.env.DATABASE_URL) throw Error('A pilot database URL is required.')
@@ -30,7 +39,7 @@ try {
         if (createHash('sha256').update(source).digest('hex') !== digest)
           throw Error()
         const run = spawnSync(
-          'docker',
+          docker,
           [
             'run',
             '--rm',
