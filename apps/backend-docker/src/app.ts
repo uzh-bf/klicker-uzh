@@ -71,10 +71,11 @@ function prepareApp({
 
   // Custom JWT middleware to replace passport-jwt
   async function jwtMiddleware(req: any, res: any, next: any) {
-    // One verification for both choosing among duplicate cookies and
-    // authenticating the request, so the two can never disagree.
-    const verifyToken = (value: string, logFailure = true) =>
-      verifyJWT(value, process.env.APP_SECRET as string, { logFailure })
+    // Checks one duplicate participant cookie with the same secret as the
+    // authentication below. A skipped expired copy is expected, so a failure
+    // is not logged here.
+    const verifyCandidate = (value: string) =>
+      verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
     let token = null
 
     // Assessment mode: only check for student NextAuth cookie
@@ -111,8 +112,7 @@ function prepareApp({
         token =
           (await pickVerifiedToken(
             readCookieValues(req.headers.cookie, 'participant_token'),
-            // A skipped expired duplicate is expected, so it is not logged.
-            (value) => verifyToken(value, false)
+            verifyCandidate
           )) ??
           req.cookies?.['temporary_participant_token'] ??
           req.cookies?.['next-auth.session-token']
@@ -126,7 +126,7 @@ function prepareApp({
     let user = null
     if (token) {
       try {
-        user = await verifyToken(token)
+        user = await verifyJWT(token, process.env.APP_SECRET as string)
       } catch (error) {
         // JWT verification failed, continue with user = null
         console.log('JWT verification failed:', error)
