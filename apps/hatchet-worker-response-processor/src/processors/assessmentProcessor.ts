@@ -67,6 +67,8 @@ function correctnessFromScore(score: number | null) {
       : ResponseCorrectness.PARTIAL
 }
 
+class QuarantineNotRecordedError extends Error {}
+
 export async function processAssessmentResponse(
   message: AssessmentCommand,
   ctx: AssessmentContext,
@@ -208,6 +210,11 @@ export async function processAssessmentResponse(
             },
           }
         )
+        // Stay retryable until the quarantine record commits: a command may
+        // only end terminally once durable evidence of its outcome exists.
+        throw new QuarantineNotRecordedError(reasonCode, {
+          cause: quarantineError,
+        })
       }
     }
     throw new NonRetryableError(reasonCode)
@@ -251,7 +258,14 @@ export async function processAssessmentResponse(
         })
         const commandBinding = previousBindings[0]
         if (commandBinding !== undefined) {
-          scope = { lifecycleEpoch: commandBinding.lifecycleEpoch }
+          // Keep the activation time of the current epoch, so a copy received
+          // before activation is still caught by the lifecycle check below.
+          scope = {
+            lifecycleEpoch: commandBinding.lifecycleEpoch,
+            ...(commandBinding.lifecycleEpoch === latestScope?.lifecycleEpoch
+              ? { activatedAt: latestScope.activatedAt }
+              : {}),
+          }
           coveredScope = scope
         }
         const scopeMismatch = previousBindings.some(
@@ -890,7 +904,13 @@ export async function processAssessmentResponse(
       xpAwarded: awardedXp,
     }
   } catch (error) {
-    if (error instanceof NonRetryableError) throw error
+    // A failed quarantine retries without failure evidence: the conflicting
+    // command must not record anything else under the shared submissionId.
+    if (
+      error instanceof NonRetryableError ||
+      error instanceof QuarantineNotRecordedError
+    )
+      throw error
     if (coveredScope !== null) {
       const reasonCode = 'TRANSIENT_PROCESSING_FAILURE'
       try {
