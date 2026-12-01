@@ -26,6 +26,7 @@ retaining `default-src 'none'`. The standalone starter source stays below
 
 LibreChat calls the internal `POST /v1/author` with its publisher bearer and
 exactly `subject`, `requestId` (UUID v4) and `prompt` (up to 2,048 UTF-8 bytes).
+The serialized system and user messages together must also fit in 3,072 UTF-8 bytes. JSON escaping counts toward this limit.
 The publisher maps the lecturer, validates the generated bond exercise, and
 returns `200 {"html":"…"}`. Saving that exact HTML still uses `/v1/revisions`.
 Only `/a` and `/frame` belong on the public ingress.

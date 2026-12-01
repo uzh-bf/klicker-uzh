@@ -150,6 +150,9 @@ export function authoringLocked() {
 
 export async function reserveAuthorRequest(pool, id, requestDigest, cents) {
   const db = await pool.connect()
+  const owner = new AbortController()
+  const onError = () => owner.abort()
+  db.on('error', onError)
   try {
     await db.query('BEGIN')
     // All authoring callers share this ledger. Commit the debit before dispatch.
@@ -173,6 +176,7 @@ export async function reserveAuthorRequest(pool, id, requestDigest, cents) {
           { status: 422 }
         )
       await db.query('COMMIT')
+      db.off('error', onError)
       db.release()
       return { html: existing.html }
     }
@@ -187,10 +191,12 @@ export async function reserveAuthorRequest(pool, id, requestDigest, cents) {
       const {
         rows: [probe],
       } = await db.query(
-        'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS abandoned',
+        `SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS abandoned,
+                live_until > clock_timestamp() AS live
+         FROM artifact_author_request WHERE id = $1::text::uuid`,
         [reservation.id]
       )
-      if (probe.abandoned) throw authoringLocked()
+      if (!probe?.live || probe.abandoned) throw authoringLocked()
       throw Object.assign(new Error('An authoring request is outstanding'), {
         status: 409,
       })
@@ -213,7 +219,18 @@ export async function reserveAuthorRequest(pool, id, requestDigest, cents) {
       id.toLowerCase(),
     ])
     await db.query('COMMIT')
-    return { db }
+    const sampledAt = performance.now()
+    const {
+      rows: [lease],
+    } = await db.query(
+      'SELECT EXTRACT(EPOCH FROM (live_until - clock_timestamp())) * 1000 AS remaining_ms FROM artifact_author_request WHERE id = $1',
+      [id]
+    )
+    return {
+      db,
+      signal: owner.signal,
+      deadline: sampledAt + Number(lease.remaining_ms),
+    }
   } catch (error) {
     try {
       await db.query('ROLLBACK')

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import test, { after, before } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Pool } from 'pg'
@@ -432,6 +432,20 @@ test('authoring admits one priced call and replays only its canonical result', a
   await stopPublisher()
   await startPublisher(env, args)
   assert.equal((await author(body, klickerToken)).response.status, 403)
+  const upload = httpRequest(baseUrl + '/v1/author', {
+    method: 'POST',
+    headers: { ...bearer(lecturerToken), 'Content-Type': 'application/json' },
+  })
+  try {
+    const reply = once(upload, 'response')
+    upload.setTimeout(5000, () => upload.destroy(new Error('Upload timed out')))
+    upload.write('x'.repeat(8193))
+    const [response] = await reply
+    assert.equal(response.statusCode, 413)
+    response.resume()
+  } finally {
+    upload.destroy()
+  }
   assert.equal(
     (await author({ ...body, subject: 'other' })).response.status,
     403
@@ -451,6 +465,30 @@ test('authoring admits one priced call and replays only its canonical result', a
       .rows[0].n,
     0
   )
+
+  // Shorten a fresh reservation at insertion to exercise expiry before dispatch.
+  await pool.query(`
+    CREATE FUNCTION expire_test_reservation() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN NEW.live_until := clock_timestamp(); RETURN NEW; END $$;
+    CREATE TRIGGER expire_test_reservation BEFORE INSERT ON artifact_author_request
+      FOR EACH ROW EXECUTE FUNCTION expire_test_reservation();
+  `)
+  const expired = { ...body, requestId: randomUUID() }
+  try {
+    assert.equal((await author(expired)).response.status, 503)
+    assert.equal((await author(expired)).response.status, 422)
+    assert.equal(calls, 0)
+    const { rows } = await pool.query(
+      'SELECT reserved_cents, closed_at IS NOT NULL AS closed FROM artifact_author_request WHERE id = $1',
+      [expired.requestId]
+    )
+    assert.deepEqual(rows, [{ reserved_cents: 18, closed: true }])
+  } finally {
+    await pool.query('DROP FUNCTION expire_test_reservation() CASCADE')
+    await pool.query('DELETE FROM artifact_author_request WHERE id = $1', [
+      expired.requestId,
+    ])
+  }
 
   // Leave room for exactly one reservation in the disposable ledger.
   await pool.query(
@@ -550,7 +588,15 @@ test('authoring admits one priced call and replays only its canonical result', a
   behavior = 'hang'
   const interrupted = { ...body, requestId: randomUUID() }
   const disconnected = assert.rejects(author(interrupted))
-  await crashDispatch.promise
+  await Promise.race([
+    crashDispatch.promise,
+    disconnected.then(() =>
+      assert.fail('Request disconnected before dispatch')
+    ),
+    delay(5000, undefined, { ref: false }).then(() =>
+      assert.fail('Dispatch timed out')
+    ),
+  ])
   const exit = once(server, 'exit')
   server.kill('SIGKILL')
   await Promise.all([exit, disconnected])

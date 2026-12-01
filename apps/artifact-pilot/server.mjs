@@ -48,6 +48,9 @@ const participants = new Set(
 if (participants.size > 2) throw new Error('Pilot has at most two participants')
 const shell = frame(parents)
 const pool = new Pool({ connectionString: config('DATABASE_URL'), max: 3 })
+pool.on('error', () =>
+  console.error('Idle publisher database connection closed')
+)
 await initialize(pool)
 
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
@@ -70,7 +73,7 @@ async function readBody(req, limit = 150000) {
     fail(415, 'JSON required')
   const parts = []
   let size = 0
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length
     if (size > limit) fail(413, 'Request too large')
     parts.push(chunk)
@@ -141,14 +144,11 @@ const instruction =
   'Use a plain title of 1-100 characters, 1-30 whole years and a positive face value up to 1000000. ' +
   'Include 1-8 cashflows, each with when (maturity or year-end) and amount (the string face or a number from 0 to 1000000).'
 
-async function generateAuthorSource(messages, ownerSignal) {
+async function generateAuthorSource(messages, ownerSignal, timeout) {
   const response = await fetch(authorBaseUrl + '/chat/completions', {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.any([
-      ownerSignal,
-      AbortSignal.timeout(Math.min(30000, expiry - Date.now())),
-    ]),
+    signal: AbortSignal.any([ownerSignal, AbortSignal.timeout(timeout)]),
     headers: {
       'Content-Type': 'application/json',
       Authorization: 'Bearer ' + authorKey,
@@ -242,14 +242,23 @@ async function authorExercise(req, res) {
     return json(res, 200, { html: reservation.html })
   }
 
-  const { db } = reservation
-  const owner = new AbortController()
-  db.once('error', () => owner.abort())
+  const { db, signal, deadline } = reservation
   try {
-    if (Date.now() >= expiry) fail(403, 'Pilot closed')
+    const timeout = Math.floor(
+      Math.min(30000, expiry - Date.now(), deadline - performance.now() - 1000)
+    )
+    if (timeout <= 0) {
+      // No dispatch took place. Keep the committed debit and mark its outcome known.
+      await db.query(
+        'UPDATE artifact_author_request SET closed_at = clock_timestamp() WHERE id = $1 AND closed_at IS NULL AND html IS NULL',
+        [requestId]
+      )
+      if (Date.now() >= expiry) fail(403, 'Pilot closed')
+      fail(503, 'Authoring reservation expired before dispatch')
+    }
     let html
     try {
-      html = await generateAuthorSource(messages, owner.signal)
+      html = await generateAuthorSource(messages, signal, timeout)
     } catch {
       await lockAuthorRequest(db, requestId)
       throw authoringLocked()
@@ -406,6 +415,7 @@ const server = createServer(async (req, res) => {
     if (!route) fail(404, 'Unavailable')
     await route.handler(req, res, route)
   } catch (error) {
+    if (error.status === 413) res.setHeader('Connection', 'close')
     json(res, error.status || 500, {
       error: error.status ? error.message : 'Request failed',
     })
