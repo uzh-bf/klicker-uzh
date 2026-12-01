@@ -9,6 +9,7 @@ import { GetShortnameQuizzesDocument } from '@klicker-uzh/graphql/dist/ops'
 import { addApolloState, initializeApollo } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
 import getParticipantToken from '@lib/getParticipantToken'
+import { participantSessionProps } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { H2, UserNotification } from '@uzh-bf/design-system'
 import type { GetServerSidePropsContext } from 'next'
@@ -200,18 +201,15 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const { participantToken, cookiesAvailable, tokenSource } =
-      await getParticipantToken({
-        apolloClient,
-        ctx,
-      })
+    const auth = await getParticipantToken({
+      apolloClient,
+      ctx,
+    })
 
-    if (participantToken) {
+    if (auth.participantToken) {
       return {
         props: {
-          participantToken,
-          cookiesAvailable,
-          tokenSource,
+          ...participantSessionProps(auth),
           shortname: ctx.params.shortname,
           messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
             .default,

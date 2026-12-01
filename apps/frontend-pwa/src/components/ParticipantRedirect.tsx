@@ -1,26 +1,17 @@
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
 import useParticipantToken from '@lib/useParticipantToken'
-import { useRouter } from 'next/router'
-import { useEffect } from 'react'
 
 export default function ParticipantRedirect({
-  participantToken,
   redirectTo,
-  cookiesAvailable,
-  tokenSource,
+  ...session
 }: {
-  participantToken: string
+  participantToken?: string | null
   redirectTo: string
   cookiesAvailable?: boolean
   tokenSource?: ParticipantTokenSource
+  relayToServer?: boolean
 }) {
-  useParticipantToken({ participantToken, cookiesAvailable, tokenSource })
-  const router = useRouter()
-
-  useEffect(() => {
-    void router.replace(redirectTo)
-  }, [redirectTo, router])
-
+  useParticipantToken({ ...session, replaceTo: redirectTo })
   return <Loader />
 }

@@ -12,9 +12,8 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
-import getParticipantToken from '@lib/getParticipantToken'
+import { coursePageProps } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { Button, H3, Prose, UserNotification } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
@@ -227,35 +226,9 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
-
-    const { participantToken, cookiesAvailable, tokenSource } =
-      await getParticipantToken({
-        apolloClient,
-        courseId: ctx.params.courseId,
-        ctx,
-      })
-
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          tokenSource,
-          id: ctx.params.id,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
-      props: {
-        id: ctx.params.id,
-        courseId: ctx.params.courseId,
-        messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-          .default,
-      },
+    return await coursePageProps(ctx, ctx.params.courseId, {
+      id: ctx.params.id,
+      courseId: ctx.params.courseId,
     })
   } catch (error) {
     console.error('Error in getServerSideProps on microlearning:', error)

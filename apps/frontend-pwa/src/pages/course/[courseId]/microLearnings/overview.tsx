@@ -17,7 +17,6 @@ import { useTranslations } from 'next-intl'
 import nookies from 'nookies'
 import LinkButton from '../../../../components/common/LinkButton'
 import Layout from '../../../../components/Layout'
-import ParticipantRedirect from '../../../../components/ParticipantRedirect'
 
 function MicroLearningsOverview({
   isInactive,
@@ -26,12 +25,14 @@ function MicroLearningsOverview({
   cookiesAvailable,
   tokenSource,
   redirectTo,
+  relayToServer,
 }: {
   isInactive: boolean
   courseId: string
   participantToken?: string | null
   cookiesAvailable?: boolean
   tokenSource?: ParticipantTokenSource
+  relayToServer?: boolean
   redirectTo?: string
 }) {
   const t = useTranslations()
@@ -40,6 +41,8 @@ function MicroLearningsOverview({
     participantToken,
     cookiesAvailable,
     tokenSource,
+    replaceTo: redirectTo,
+    relayToServer,
   })
 
   const { data, loading } = useQuery(GetCoursePublishedMicroLearningsDocument, {
@@ -47,18 +50,7 @@ function MicroLearningsOverview({
     skip: isInactive || !!redirectTo,
   })
 
-  if (redirectTo && participantToken) {
-    return (
-      <ParticipantRedirect
-        participantToken={participantToken}
-        redirectTo={redirectTo}
-        cookiesAvailable={cookiesAvailable}
-        tokenSource={tokenSource}
-      />
-    )
-  }
-
-  if (loading) {
+  if (redirectTo || loading) {
     return (
       <Layout>
         <Loader />
@@ -139,7 +131,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     })
     const props = {
       courseId: ctx.params.courseId,
-      ...(await participantPageProps(auth, ctx.locale)),
+      ...(await participantPageProps(auth, ctx)),
     }
     const result = await apolloClient.query({
       query: GetCoursePublishedMicroLearningsDocument,
@@ -159,8 +151,9 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     if (result.data.getCoursePublishedMicroLearnings.length === 1) {
       return participantRedirect({
         destination: `${ctx.locale ? `/${ctx.locale}` : ''}/course/${course.id}/microLearnings/${result.data.getCoursePublishedMicroLearnings[0].id}`,
-        ...auth,
-        locale: ctx.locale,
+        auth,
+        ctx,
+        relayToServer: true,
       })
     }
 

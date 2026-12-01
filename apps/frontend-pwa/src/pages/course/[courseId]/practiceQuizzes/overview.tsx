@@ -158,7 +158,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     })
     const props = {
       courseId: ctx.params.courseId,
-      ...(await participantPageProps(auth, ctx.locale)),
+      ...(await participantPageProps(auth, ctx)),
     }
     const result = await apolloClient.query({
       query: GetCoursePublishedPracticeQuizzesDocument,

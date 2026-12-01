@@ -1,9 +1,10 @@
 import { useQuery } from '@apollo/client'
 import { SelfDocument } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
+import { initializeApollo } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
 import getParticipantToken from '@lib/getParticipantToken'
+import { participantSessionProps } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { toast } from '@uzh-bf/design-system'
 import type { GetServerSidePropsContext } from 'next'
@@ -92,13 +93,12 @@ function EditProfile({
 export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   try {
     const apolloClient = initializeApollo()
-    const { participantToken, cookiesAvailable, tokenSource } =
-      await getParticipantToken({
-        apolloClient,
-        ctx,
-      })
+    const auth = await getParticipantToken({
+      apolloClient,
+      ctx,
+    })
 
-    if (!participantToken) {
+    if (!auth.participantToken) {
       return {
         redirect: {
           destination: `${ctx.locale ? `/${ctx.locale}` : ''}/createAccount`,
@@ -107,25 +107,13 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          tokenSource,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
+    return {
       props: {
-        cookiesAvailable,
+        ...participantSessionProps(auth),
         messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
           .default,
       },
-    })
+    }
   } catch (error) {
     console.error('Error in getServerSideProps on editProfile:', error)
 

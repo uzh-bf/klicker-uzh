@@ -6,11 +6,15 @@ export default function useParticipantToken({
   participantToken,
   cookiesAvailable,
   redirectTo,
+  replaceTo,
+  relayToServer,
   callback,
   tokenSource,
 }: {
   participantToken?: string | null
   cookiesAvailable?: boolean
+  replaceTo?: string
+  relayToServer?: boolean
   redirectTo?: string
   callback?: () => void
   tokenSource?: ParticipantTokenSource
@@ -18,48 +22,52 @@ export default function useParticipantToken({
   const router = useRouter()
 
   useEffect(() => {
-    if (typeof participantToken !== 'string') {
-      return
-    }
+    if (!cookiesAvailable && typeof participantToken !== 'string') return
 
     const storedToken = sessionStorage.getItem('participant_token')
-
-    // The cookie-backed session is authoritative: drop any shadowing storage
-    // copy so subsequent requests cannot pin an outdated bearer token.
+    let effectiveToken = storedToken
+    let changed = false
     if (cookiesAvailable) {
       if (storedToken) {
         sessionStorage.removeItem('participant_token')
-
-        if (redirectTo) {
-          router.push(redirectTo)
-        } else {
-          callback?.()
-        }
+        changed = true
       }
-      return
-    }
-
-    if (storedToken === participantToken) {
-      return
-    }
-
-    if (!storedToken || tokenSource === 'lti') {
+      effectiveToken = null
+    } else if (
+      participantToken &&
+      participantToken !== storedToken &&
+      (!storedToken || tokenSource === 'lti')
+    ) {
+      // Only a verified launch may replace an established browser session.
       sessionStorage.setItem('participant_token', participantToken)
-
-      if (redirectTo) {
-        router.push(`${redirectTo}?participantToken=${participantToken}`, {
-          query: {
-            ...router.query,
-            participantToken,
-          },
-        })
-      } else {
-        callback?.()
-      }
+      effectiveToken = participantToken
+      changed = true
     }
-    // An unverified relay token differing from the stored session is
-    // ignored: the established session stays authoritative. Only a freshly
-    // verified LTI handoff may replace it, or an induced link carrying a
-    // raw ?participantToken= value would substitute the identity.
-  }, [participantToken, cookiesAvailable, tokenSource])
+
+    if (replaceTo) {
+      // SSR cannot read sessionStorage. Relay the reconciled identity only
+      // when the destination needs it, keeping the visible course URL clean.
+      const href =
+        relayToServer && effectiveToken
+          ? { pathname: replaceTo, query: { participantToken: effectiveToken } }
+          : replaceTo
+      void router.replace(href, replaceTo)
+    } else if (changed && redirectTo) {
+      const href = effectiveToken
+        ? { pathname: redirectTo, query: { participantToken: effectiveToken } }
+        : redirectTo
+      void router.push(href, redirectTo)
+    } else if (changed) {
+      callback?.()
+    }
+  }, [
+    participantToken,
+    cookiesAvailable,
+    tokenSource,
+    replaceTo,
+    relayToServer,
+    redirectTo,
+    callback,
+    router,
+  ])
 }

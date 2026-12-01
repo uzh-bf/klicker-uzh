@@ -13,9 +13,8 @@ import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/Dynam
 import Leaderboard from '@klicker-uzh/shared-components/src/Leaderboard'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { Podium } from '@klicker-uzh/shared-components/src/Podium'
-import { addApolloState, initializeApollo } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
-import getParticipantToken from '@lib/getParticipantToken'
+import { coursePageProps } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import {
   Button,
@@ -667,34 +666,8 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
-
-    const { participantToken, cookiesAvailable, tokenSource } =
-      await getParticipantToken({
-        apolloClient,
-        courseId: ctx.params.courseId,
-        ctx,
-      })
-
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          tokenSource,
-          courseId: ctx.params.courseId,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
-      props: {
-        courseId: ctx.params.courseId,
-        messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-          .default,
-      },
+    return await coursePageProps(ctx, ctx.params.courseId, {
+      courseId: ctx.params.courseId,
     })
   } catch (error) {
     console.error('Error in getServerSideProps on course overview:', error)

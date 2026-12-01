@@ -47,7 +47,7 @@ export default async function getParticipantToken({
   try {
     let result
 
-    const cookiesAvailable = !!cookies['lti-token']
+    const cookiesAvailable = Boolean(cookies['lti-token'] || sessionCookie)
 
     // LTI 1.3 authentication flow
     if (cookies['lti-token'] || query.jwt) {

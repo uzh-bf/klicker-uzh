@@ -5,13 +5,6 @@ import getParticipantToken from '../../../../lib/getParticipantToken'
 import { participantRedirect } from '../../../../lib/participantRedirect'
 import { initializeApollo } from '../../../../lib/apollo'
 
-function CourseLiveQuiz(props: {
-  participantToken: string
-  redirectTo: string
-}) {
-  return <ParticipantRedirect {...props} />
-}
-
 export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   if (
     typeof ctx.params?.id !== 'string' ||
@@ -47,9 +40,9 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   const auth = await getParticipantToken({ apolloClient, courseId, ctx })
   return participantRedirect({
     destination: `${ctx.locale ? `/${ctx.locale}` : ''}/session/${quizId}`,
-    ...auth,
-    locale: ctx.locale,
+    auth,
+    ctx,
   })
 }
 
-export default CourseLiveQuiz
+export default ParticipantRedirect

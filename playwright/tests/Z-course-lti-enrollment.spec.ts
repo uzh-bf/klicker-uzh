@@ -254,7 +254,15 @@ test.describe('LTI course enrollment', () => {
       await context.addCookies([
         { name: 'lti-token', value: await token(), url: baseURL! },
       ])
-      await page.goto(`/course/${courseId}/docs`)
+      const launch = await page.goto(`/course/${courseId}/docs`)
+      const html = await launch!.text()
+      const nextData = html.match(
+        /<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)<\/script>/s
+      )
+      expect(nextData).toBeTruthy()
+      const pageProps = JSON.parse(nextData![1]!).props.pageProps
+      expect(pageProps.cookiesAvailable).toBe(true)
+      expect(Boolean(pageProps.participantToken)).toBe(false)
       await expect(page).toHaveURL(/\/docs$/)
       await assertMembership()
       expect(
@@ -279,6 +287,34 @@ test.describe('LTI course enrollment', () => {
       expect(sessionSubjects).toContain(participantId)
     })
   }
+
+  test('a linked account reaches its profile when the launch cookie is blocked', async ({
+    page,
+  }) => {
+    await page.route(
+      `**/course/${courseId}/createAccount?jwt=*`,
+      async (route) => {
+        const response = await route.fetch()
+        const headers = response.headers()
+        await page.context().clearCookies({ name: 'participant_token' })
+        delete headers['set-cookie']
+        await route.fulfill({ response, headers })
+      }
+    )
+    await page.goto(
+      `/course/${courseId}/createAccount?jwt=${encodeURIComponent(await token())}`
+    )
+    await expect(page).toHaveURL(/\/editProfile$/)
+    await expect(page.locator('input[name="username"]')).toHaveValue(
+      participantId
+    )
+    expect(
+      (await page.context().cookies()).some(
+        ({ name }) => name === 'participant_token'
+      )
+    ).toBe(false)
+    await assertMembership()
+  })
 
   test('query handoff replaces a different stored participant session before a redirect', async ({
     page,
@@ -324,7 +360,7 @@ test.describe('LTI course enrollment', () => {
   }) => {
     const coursePin = pinSequence - 1
     const username = `join-${randomUUID().slice(0, 8)}`
-    await page.goto(`/course/${courseId}/join?pin=${coursePin}`)
+    await page.goto(`/de/course/${courseId}/join?pin=${coursePin}`)
     await page
       .locator('input[name="email"]')
       .fill(`${randomUUID()}@example.com`)
@@ -347,7 +383,7 @@ test.describe('LTI course enrollment', () => {
     // Back on the join page, the prefilled PIN form completes the
     // enrollment that account creation alone no longer performs.
     await page.waitForURL(
-      new RegExp(`/course/${courseId}/join\\?pin=${coursePin}`)
+      new RegExp(`/de/course/${courseId}/join\\?pin=${coursePin}`)
     )
     await expect(page.locator('[data-cy="join-course"]')).toBeEnabled()
     await page.locator('[data-cy="join-course"]').click()

@@ -4,10 +4,6 @@ import { initializeApollo } from '../../../lib/apollo'
 import getParticipantToken from '../../../lib/getParticipantToken'
 import { participantRedirect } from '../../../lib/participantRedirect'
 
-function StudentDocs(props: { participantToken: string; redirectTo: string }) {
-  return <ParticipantRedirect {...props} />
-}
-
 export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   if (typeof ctx.params?.courseId !== 'string') return { notFound: true }
 
@@ -19,9 +15,9 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
   return participantRedirect({
     destination: `${ctx.locale ? `/${ctx.locale}` : ''}/docs`,
-    ...auth,
-    locale: ctx.locale,
+    auth,
+    ctx,
   })
 }
 
-export default StudentDocs
+export default ParticipantRedirect

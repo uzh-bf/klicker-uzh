@@ -1,6 +1,6 @@
 import type { GetServerSidePropsContext } from 'next'
-import type getParticipantToken from './getParticipantToken'
-import type { ParticipantTokenSource } from './getParticipantToken'
+import { addApolloState, initializeApollo } from './apollo'
+import getParticipantToken from './getParticipantToken'
 
 export function preserveLtiQuery(
   destination: string,
@@ -11,47 +11,66 @@ export function preserveLtiQuery(
   return `${destination}${separator}${new URLSearchParams({ jwt: query.jwt })}`
 }
 
+type ParticipantAuth = Awaited<ReturnType<typeof getParticipantToken>>
+
+// A confirmed cookie session only needs to clear a stale browser token.
+export function participantSessionProps(auth: ParticipantAuth) {
+  return {
+    ...(auth.participantToken && !auth.cookiesAvailable
+      ? { participantToken: auth.participantToken }
+      : {}),
+    cookiesAvailable: Boolean(auth.participantToken && auth.cookiesAvailable),
+    ...(auth.tokenSource ? { tokenSource: auth.tokenSource } : {}),
+  }
+}
+
+export async function participantPageProps(
+  auth: ParticipantAuth,
+  ctx: GetServerSidePropsContext
+) {
+  return {
+    ...participantSessionProps(auth),
+    messages: (
+      await import(
+        `@klicker-uzh/i18n/messages/${ctx.locale ?? ctx.defaultLocale ?? 'en'}`
+      )
+    ).default,
+  }
+}
+
+export async function coursePageProps(
+  ctx: GetServerSidePropsContext,
+  courseId: string,
+  props: Record<string, unknown>
+) {
+  const apolloClient = initializeApollo()
+  const auth = await getParticipantToken({ apolloClient, courseId, ctx })
+  const page = {
+    props: { ...props, ...(await participantPageProps(auth, ctx)) },
+  }
+  return auth.participantToken ? page : addApolloState(apolloClient, page)
+}
+
 export async function participantRedirect({
   destination,
-  participantToken,
-  cookiesAvailable,
-  tokenSource,
-  locale,
+  auth,
+  ctx,
+  relayToServer = false,
 }: {
   destination: string
-  participantToken?: string | null
-  cookiesAvailable?: boolean
-  tokenSource?: ParticipantTokenSource
-  locale?: string
+  auth: ParticipantAuth
+  ctx: GetServerSidePropsContext
+  relayToServer?: boolean
 }) {
-  // Reconcile browser storage with the resolved session before leaving the course page.
-  if (participantToken) {
+  if (auth.participantToken) {
     return {
       props: {
+        ...(await participantPageProps(auth, ctx)),
         redirectTo: destination,
-        participantToken,
-        cookiesAvailable: cookiesAvailable ?? false,
-        tokenSource,
-        messages: (await import(`@klicker-uzh/i18n/messages/${locale ?? 'en'}`))
-          .default,
+        relayToServer,
       },
     }
   }
 
   return { redirect: { destination, permanent: false } }
-}
-
-// Empty activity lists and populated course pages must carry the same resolved
-// identity, including its provenance, through Next.js serialization.
-export async function participantPageProps(
-  auth: Awaited<ReturnType<typeof getParticipantToken>>,
-  locale?: string
-) {
-  return {
-    participantToken: auth.participantToken ?? null,
-    cookiesAvailable: auth.cookiesAvailable,
-    ...(auth.tokenSource ? { tokenSource: auth.tokenSource } : {}),
-    messages: (await import(`@klicker-uzh/i18n/messages/${locale ?? 'en'}`))
-      .default,
-  }
 }
