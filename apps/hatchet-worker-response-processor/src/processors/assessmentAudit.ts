@@ -435,11 +435,6 @@ export async function getTerminalStageForCommand(input: {
   // duplicate for one submission. The rejection decides, so a resend ends as
   // previously rejected instead of retrying into failure evidence.
   if (stages.has('SUBMISSION_REJECTED')) return 'SUBMISSION_REJECTED'
-  if (stages.size > 1) {
-    throw new NonRetryableError(
-      'Submission command has multiple terminal stages'
-    )
-  }
   return [...stages][0]
 }
 

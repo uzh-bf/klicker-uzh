@@ -300,22 +300,22 @@ export async function processAssessmentResponse(
           scope.activatedAt !== null &&
           Date.parse(message.receivedAt) < scope.activatedAt.getTime())
       ) {
-        const terminal = await getTerminalStageForCommand({
-          tx: dependencies.client,
-          message,
-        })
-        if (terminal === 'SUBMISSION_REJECTED')
-          throw new NonRetryableError('SUBMISSION_PREVIOUSLY_REJECTED')
-        if (terminal !== undefined) {
-          await runInAuditTransaction(
-            dependencies.client,
-            async (tx, auditTx) => {
-              await lockSubmissionOutcome(tx, message)
+        // Read the recorded outcome under the submission lock, so a copy that
+        // is persisting concurrently decides first.
+        const terminal = await runInAuditTransaction(
+          dependencies.client,
+          async (tx, auditTx) => {
+            await lockSubmissionOutcome(tx, message)
+            const stage = await getTerminalStageForCommand({ tx, message })
+            if (stage !== undefined && stage !== 'SUBMISSION_REJECTED') {
               await recoverTerminalReplay({ tx, auditTx })
             }
-          )
-          return { status: 208 }
-        }
+            return stage
+          }
+        )
+        if (terminal === 'SUBMISSION_REJECTED')
+          throw new NonRetryableError('SUBMISSION_PREVIOUSLY_REJECTED')
+        if (terminal !== undefined) return { status: 208 }
         await reject('SUBMISSION_LIFECYCLE_CHANGED')
       }
     }
@@ -742,6 +742,12 @@ export async function processAssessmentResponse(
           }
           if (terminalStage === 'SUBMISSION_DUPLICATE') {
             return { kind: 'duplicate' as const }
+          }
+          if (terminalStage === 'SUBMISSION_REJECTED') {
+            return {
+              kind: 'rejected' as const,
+              reasonCode: 'SUBMISSION_PREVIOUSLY_REJECTED',
+            }
           }
           if (coveredScope !== null) {
             await assertTerminalStageAvailable({

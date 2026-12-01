@@ -992,6 +992,71 @@ describe.runIf(runDatabaseTests)(
       ).toBe(1)
     })
 
+    it('ends a resend as previously rejected after another submission took its answer slot', async () => {
+      const participationKey = {
+        courseId_participantId: {
+          courseId: COURSE_ID,
+          participantId: PARTICIPANT_ID,
+        },
+      }
+      const rejectedHarness = harness(SECOND_SUBMISSION_ID)
+      const rejectedCommand = (
+        overrides: Partial<
+          AssessmentResponseCommand<LiveQuizResponseInput>
+        > = {}
+      ) =>
+        command({
+          submissionId: SECOND_SUBMISSION_ID,
+          correlationId: SECOND_SUBMISSION_ID,
+          ...overrides,
+        })
+
+      await prisma.participation.delete({ where: participationKey })
+      await expect(
+        processAssessmentResponse(
+          rejectedCommand(),
+          rejectedHarness.context,
+          rejectedHarness.dependencies
+        )
+      ).rejects.toThrow('PARTICIPATION_NOT_FOUND')
+
+      await prisma.participation.create({
+        data: {
+          isActive: true,
+          courseId: COURSE_ID,
+          participantId: PARTICIPANT_ID,
+        },
+      })
+      const persistedHarness = harness()
+      await processAssessmentResponse(
+        command({
+          receivedAt: '2026-08-12T12:00:00.200Z',
+          transportAttemptedAt: '2026-08-12T12:00:00.300Z',
+        }),
+        persistedHarness.context,
+        persistedHarness.dependencies
+      )
+      const eventsBefore = await prisma.assessmentAuditOutboxEvent.count({
+        where: { liveQuizId: LIVE_QUIZ_ID },
+      })
+
+      await expect(
+        processAssessmentResponse(
+          rejectedCommand({
+            receivedAt: '2026-08-12T12:00:00.400Z',
+            transportAttemptedAt: '2026-08-12T12:00:00.500Z',
+          }),
+          rejectedHarness.context,
+          rejectedHarness.dependencies
+        )
+      ).rejects.toThrow('SUBMISSION_PREVIOUSLY_REJECTED')
+      expect(
+        await prisma.assessmentAuditOutboxEvent.count({
+          where: { liveQuizId: LIVE_QUIZ_ID },
+        })
+      ).toBe(eventsBefore)
+    })
+
     it('quarantines a command whose Hatchet metadata names another submission', async () => {
       const testHarness = harness(SECOND_SUBMISSION_ID)
 
