@@ -61,12 +61,14 @@ test('--turns removes the last questions with everything after them', () => {
     turns: 2,
     now: NOW,
   })
+  // Sorted only for stable output; the delete is one id = ANY(...) statement.
   assert.deepEqual(plan.deleteIds, ['a4', 'a5', 'u4', 'u5'])
   assert.equal(plan.keptTurns, 3)
   assert.equal(plan.removedTurns[0].answers[0].status, 'FAILED')
   // The first question stays, so the meeting clock keeps its start.
+  assert.equal(plan.clockStartBefore, new Date(T0 + 60_000).toISOString())
   assert.equal(plan.clockStartAfter, plan.clockStartBefore)
-  assert.equal(plan.clockStartBefore, clockStart(rows))
+  assert.equal(clockStart(rows), plan.clockStartBefore)
 })
 
 test('--all removes every message and restarts the clock', () => {
@@ -74,7 +76,63 @@ test('--all removes every message and restarts the clock', () => {
   const plan = buildPlan({ threadId: 't', rows, mode: 'all', now: NOW })
   assert.equal(plan.deleteIds.length, 4)
   assert.equal(plan.keptRows, 0)
+  assert.equal(plan.clockStartBefore, new Date(T0 + 60_000).toISOString())
   assert.equal(plan.clockStartAfter, null)
+})
+
+test('--turns equal to all turns clears the conversation like --all', () => {
+  const rows = conversation(3)
+  const plan = buildPlan({
+    threadId: 't',
+    rows,
+    mode: 'turns',
+    turns: 3,
+    now: NOW,
+  })
+  assert.equal(plan.keptRows, 0)
+  assert.equal(plan.clockStartAfter, null)
+})
+
+test('a branched conversation follows the newest leaf', () => {
+  const rows = [
+    ...conversation(2),
+    {
+      id: 'b2',
+      parentId: 'u2',
+      role: 'assistant',
+      lifecycleStatus: 'COMPLETED',
+      content: [{ type: 'text', text: 'Other answer' }],
+      createdAt: new Date(T0 + 3 * 60_000),
+      updatedAt: new Date(T0 + 3 * 60_000),
+    },
+  ]
+  assert.deepEqual(
+    activePath(rows).map((row) => row.id),
+    ['u1', 'a1', 'u2', 'b2']
+  )
+  const plan = buildPlan({
+    threadId: 't',
+    rows,
+    mode: 'turns',
+    turns: 1,
+    now: NOW,
+  })
+  // Both answers hang below the removed question.
+  assert.deepEqual(plan.deleteIds, ['a2', 'b2', 'u2'])
+})
+
+test('rejects zero turns', () => {
+  assert.throws(
+    () =>
+      buildPlan({
+        threadId: 't',
+        rows: conversation(2),
+        mode: 'turns',
+        turns: 0,
+        now: NOW,
+      }),
+    /positive integer/
+  )
 })
 
 test('rejects more turns than the conversation has', () => {
@@ -117,9 +175,44 @@ test('refuses while an answer is being generated', () => {
   )
 })
 
+test('an answer abandoned for longer than the bound no longer blocks', () => {
+  const rows = conversation(2)
+  rows.push({
+    id: 'u3',
+    parentId: 'a2',
+    role: 'user',
+    lifecycleStatus: 'COMPLETED',
+    content: [],
+    createdAt: new Date(NOW.getTime() - 180_000),
+    updatedAt: new Date(NOW.getTime() - 180_000),
+  })
+  rows.push({
+    id: 'a3',
+    parentId: 'u3',
+    role: 'assistant',
+    lifecycleStatus: 'IN_PROGRESS',
+    content: [],
+    createdAt: new Date(NOW.getTime() - 170_000),
+    updatedAt: new Date(NOW.getTime() - 170_000),
+  })
+  assert.doesNotThrow(() =>
+    buildPlan({ threadId: 't', rows, mode: 'all', now: NOW })
+  )
+})
+
 test('the plan hash changes when any row or the request changes', () => {
   const rows = conversation(2)
   const base = planHash({ threadId: 't', mode: 'turns', turns: 1, rows })
+  // Identical inputs reproduce the confirm hash, in any row order.
+  assert.equal(
+    base,
+    planHash({
+      threadId: 't',
+      mode: 'turns',
+      turns: 1,
+      rows: [...rows].reverse(),
+    })
+  )
   assert.notEqual(
     base,
     planHash({ threadId: 't', mode: 'turns', turns: 2, rows })
@@ -130,5 +223,17 @@ test('the plan hash changes when any row or the request changes', () => {
   assert.notEqual(
     base,
     planHash({ threadId: 't', mode: 'turns', turns: 1, rows: changed })
+  )
+  const grown = [...rows, ...conversation(3).slice(4)]
+  assert.notEqual(
+    base,
+    planHash({ threadId: 't', mode: 'turns', turns: 1, rows: grown })
+  )
+  const settled = rows.map((row) =>
+    row.id === 'a2' ? { ...row, lifecycleStatus: 'FAILED' } : row
+  )
+  assert.notEqual(
+    base,
+    planHash({ threadId: 't', mode: 'turns', turns: 1, rows: settled })
   )
 })

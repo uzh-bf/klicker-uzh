@@ -37,7 +37,10 @@ import { fileURLToPath } from 'node:url'
 
 export const EXPORT_VERSION = 1
 // The chat route aborts a turn after maxDuration (60 s) and treats an
-// IN_PROGRESS answer as abandoned after maxDuration + 30 s.
+// IN_PROGRESS answer as abandoned after maxDuration + 30 s. The script waits
+// longer (120 s) on purpose: finalizeChatTurn writes without the chat-thread
+// lock, so no late finalize can change a row between the export and the
+// delete. Do not lower this to the route's 90 s.
 export const IN_PROGRESS_BOUND_MS = 120 * 1000
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -230,6 +233,12 @@ function parseArgs(argv) {
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i]
     if (!arg.startsWith('--')) throw new Error(`Unexpected argument ${arg}`)
+    const eq = arg.indexOf('=')
+    if (eq > 2) {
+      // --key=value also accepts values that start with "--".
+      options[arg.slice(2, eq)] = arg.slice(eq + 1)
+      continue
+    }
     const key = arg.slice(2)
     if (['all', 'execute', 'preview'].includes(key)) options[key] = true
     else {
@@ -383,7 +392,9 @@ async function writeExclusive(path, text) {
 async function commandReset(options) {
   const chatbotId = requireUuid(options, 'chatbot')
   const participantId = requireUuid(options, 'participant')
-  const mode = options.all ? 'all' : options.turns ? 'turns' : null
+  let mode = null
+  if (options.all) mode = 'all'
+  else if (options.turns) mode = 'turns'
   if (!mode || (options.all && options.turns)) {
     throw new Error('Pass exactly one of --all or --turns <n>')
   }
