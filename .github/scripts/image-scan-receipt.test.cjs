@@ -264,7 +264,7 @@ test('policy CLI exits 1 for fixable findings and 0 for unfixed ones', () => {
       trivyDocument([
         {
           VulnerabilityID: 'CVE-3',
-          PkgName: 'pkg\n::error::forged 100%',
+          PkgName: 'pkg\r\n::error::forged 100%',
           Severity: 'HIGH',
           FixedVersion: '2.0.0',
         },
@@ -274,7 +274,7 @@ test('policy CLI exits 1 for fixable findings and 0 for unfixed ones', () => {
   const encoded = runCli(['check', '--report', injected])
   assert.equal(encoded.status, 0)
   assert.doesNotMatch(encoded.stdout, /^::error::/m)
-  assert.match(encoded.stdout, /in pkg%0A::error::forged 100%25 /)
+  assert.match(encoded.stdout, /in pkg%0D%0A::error::forged 100%25 /)
   assert.equal(runCli(['check', '--report', unfixedOnly]).status, 0)
   assert.equal(
     runCli(['check', '--report', path.join(directory, 'absent.json')]).status,

@@ -15,6 +15,9 @@ const path = require('node:path')
 
 const RECEIPT_SCHEMA_VERSION = 'klicker.image-scan-receipt/v1'
 
+// Recorded in the receipt policy; the staging admission check reads it too.
+const FIXABLE_FINDINGS_WARNED = 'warned-not-gating'
+
 // Report fixable HIGH and CRITICAL vulnerabilities as warnings. Unfixed
 // findings stay in the JSON report only, because no image rebuild can remove
 // them today; the report is their audit source.
@@ -99,7 +102,7 @@ function buildReceipt(input) {
     policy: {
       failOn: [...FAIL_SEVERITIES],
       failOnUnfixed: false,
-      fixableFindings: 'warned-not-gating',
+      fixableFindings: FIXABLE_FINDINGS_WARNED,
       unfixedFindings: 'reported-not-gating',
     },
     reports: {
@@ -315,6 +318,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  FIXABLE_FINDINGS_WARNED,
   RECEIPT_SCHEMA_VERSION,
   buildReceipt,
   evaluatePolicy,
