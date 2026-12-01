@@ -279,9 +279,10 @@ chat:
     # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
-    # Auto's accounting rate matches a generation mix of about 50% Luna and
-    # 50% Sol at GPT-6 list prices. Classifier overhead remains outside the
-    # registry's selected-model token fields.
+    # Auto's accounting rate is the v4 basis (about 50% Luna and 50% Sol at
+    # GPT-6 list prices), kept until v5's generation mix is confirmed.
+    # Classifier overhead remains outside the registry's selected-model token
+    # fields.
     - id: auto
       deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
