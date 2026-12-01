@@ -34,8 +34,11 @@ hatchet:
     workflowName: 'course-kg-ingestion'
     standardGenerationModel: 'klickeruzh/azure/gpt-6-luna'
     standardCleaningModel: 'klickeruzh/azure/gpt-6-luna'
-    highGenerationModel: 'klickeruzh/azure/gpt-6-luna'
-    highCleaningModel: 'klickeruzh/azure/gpt-6-luna'
+    # The High tier uses GPT-6.1 Terra at low reasoning effort, as on staging.
+    # Terra costs about ten times Luna per token, so the High estimate below
+    # follows it.
+    highGenerationModel: 'klickeruzh/azure/gpt-6.1-terra-low'
+    highCleaningModel: 'klickeruzh/azure/gpt-6.1-terra-low'
   workers:
     general:
       replicaCount: 4
@@ -756,10 +759,10 @@ backendGraphql:
     cost:
       currency: 'CHF'
       standardEstimateMinorUnits: '100'
-      highEstimateMinorUnits: '200'
-      maxCostMinorUnits: '250'
+      highEstimateMinorUnits: '2000'
+      maxCostMinorUnits: '2500'
       semesterQuotaMinorUnits: '10000'
-      pricingVersion: 'prd-graph-v1'
+      pricingVersion: 'prd-graph-v2'
       billingMode: 'SEMESTER_QUOTA'
       semesterKey: '2026-H2'
 
