@@ -8,6 +8,7 @@ import {
   emitAuditEvents,
   hashCanonicalValue,
   recordStandaloneAuditEvents,
+  runInAuditTransaction,
 } from '@klicker-uzh/audit'
 import { ElementType, Prisma } from '@klicker-uzh/prisma/client'
 import type {
@@ -154,10 +155,29 @@ export async function recordSubmissionMetadataQuarantine(input: {
     },
     correlationId: input.message.submissionId,
   })
-  return recordStandaloneAuditEvents(input.client, context, [
+  const producerOperationId = `assessment-submission:${input.message.submissionId}:metadata-quarantine:${input.reasonCode}`
+  // A later conflicting resend reuses this identity with new timestamps, which
+  // the outbox rejects as an idempotency conflict. Matching stored evidence
+  // already records the quarantine, so that resend ends without writing.
+  const { idempotencyKey } = deriveAuditEventIdentity({
+    eventType: 'AUDIT_DELIVERY_QUARANTINED',
+    liveQuizId: input.message.liveQuizId,
+    lifecycleEpoch: input.scope.lifecycleEpoch,
+    producerOperationId,
+  })
+  const recorded = await runInAuditTransaction(input.client, (tx) =>
+    tx.assessmentAuditOutboxEvent.findUnique({
+      where: { idempotencyKey },
+      select: { eventId: true },
+    })
+  )
+  if (recorded !== null) {
+    return
+  }
+  await recordStandaloneAuditEvents(input.client, context, [
     {
       eventType: 'AUDIT_DELIVERY_QUARANTINED',
-      producerOperationId: `assessment-submission:${input.message.submissionId}:metadata-quarantine:${input.reasonCode}`,
+      producerOperationId,
       outcome: 'QUARANTINED',
       payload: {
         operation: 'AUDIT_DELIVERY_QUARANTINED',

@@ -2,6 +2,7 @@ import type {
   DurableContext,
   UnknownInputType,
 } from '@hatchet-dev/typescript-sdk'
+import { NonRetryableError } from '@hatchet-dev/typescript-sdk/index.js'
 import {
   dispatchAssessmentAuditOutbox,
   PrismaAuditOutboxRepository,
@@ -567,6 +568,43 @@ describe.runIf(runDatabaseTests)(
       expect(JSON.parse(quarantine.canonicalEnvelope).payload).toMatchObject({
         reasonCode: 'SUBMISSION_ID_ANSWER_MISMATCH',
       })
+    })
+
+    it('ends a later conflicting resend once its quarantine is recorded', async () => {
+      const first = harness()
+      await processAssessmentResponse(
+        command(),
+        first.context,
+        first.dependencies
+      )
+      const changedAnswer = command({
+        response: { choices: [{ ix: 1, selected: true }] },
+      })
+      const firstConflict = harness()
+      await expect(
+        processAssessmentResponse(
+          changedAnswer,
+          firstConflict.context,
+          firstConflict.dependencies
+        )
+      ).rejects.toThrow('SUBMISSION_ID_ANSWER_MISMATCH')
+
+      const laterConflict = harness()
+      await expect(
+        processAssessmentResponse(changedAnswer, laterConflict.context, {
+          ...laterConflict.dependencies,
+          now: () => new Date('2026-08-12T12:05:00.000Z'),
+        })
+      ).rejects.toBeInstanceOf(NonRetryableError)
+
+      expect(
+        await prisma.assessmentAuditOutboxEvent.count({
+          where: {
+            liveQuizId: LIVE_QUIZ_ID,
+            eventType: 'AUDIT_DELIVERY_QUARANTINED',
+          },
+        })
+      ).toBe(1)
     })
 
     it('quarantines reuse of a submission ID in a different instance scope', async () => {
