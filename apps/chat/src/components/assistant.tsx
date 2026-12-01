@@ -150,6 +150,7 @@ export function Assistant({
     return (
       <ParticipantDataUseGate
         chatbotId={chatbot.id}
+        assessment={assessment}
         isGuest={isGuest}
         pwaUrl={pwaUrl}
         state={dataUseState}
@@ -770,7 +771,11 @@ export function AssistantLayout({
     <div className="flex h-dvh w-full flex-col overflow-hidden">
       <div className="bg-muted/50 flex shrink-0 items-center gap-2 border-b px-3 py-2">
         <EmbeddedToolbar />
-        <ParticipantDataUseSettings chatbotId={chatbot.id} compact />
+        <ParticipantDataUseSettings
+          chatbotId={chatbot.id}
+          assessment={assessment}
+          compact
+        />
       </div>
       <main
         id="main-content"

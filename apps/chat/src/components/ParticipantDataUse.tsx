@@ -1,6 +1,7 @@
 'use client'
 
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
+import ParticipantDataDisclosure from '@klicker-uzh/shared-components/src/participant/ParticipantDataDisclosure'
 import ParticipantDataUseChoices from '@klicker-uzh/shared-components/src/participant/ParticipantDataUseChoices'
 import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '@klicker-uzh/util/participant-account-data-use'
 import {
@@ -58,6 +59,7 @@ async function fetchDataUseState(
 interface ParticipantDataUseGateProps {
   chatbotId: string
   isGuest: boolean
+  assessment: boolean
   pwaUrl: string
   state: ChatDataUseState
 }
@@ -73,6 +75,7 @@ interface ParticipantDataUseGateProps {
 export function ParticipantDataUseGate({
   chatbotId,
   isGuest,
+  assessment,
   pwaUrl,
   state,
 }: ParticipantDataUseGateProps) {
@@ -164,7 +167,13 @@ export function ParticipantDataUseGate({
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 p-4 md:p-6">
       <H1>
-        {t(isGuest ? 'chat.dataUse.guestTitle' : 'chat.dataUse.accountTitle')}
+        {t(
+          assessment
+            ? 'pwa.createAccount.signup.assessmentTitle'
+            : isGuest
+              ? 'chat.dataUse.guestTitle'
+              : 'chat.dataUse.accountTitle'
+        )}
       </H1>
       <DynamicMarkdown
         withProse
@@ -173,12 +182,14 @@ export function ParticipantDataUseGate({
           isGuest ? 'chat.dataUse.guestIntro' : 'chat.dataUse.accountIntro'
         )}
       />
+      {assessment && <ParticipantDataDisclosure isAssessment />}
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2 rounded md:bg-slate-50 md:p-4">
           <H3 className={{ root: 'mb-0 border-b' }}>
             {t('pwa.createAccount.signup.dataUseTitle')}
           </H3>
           <ParticipantDataUseChoices
+            isAssessment={assessment}
             disabled={saving}
             researchConsent={researchConsent}
             learningAnalyticsConsent={learningAnalyticsConsent}
@@ -208,9 +219,11 @@ export function ParticipantDataUseGate({
                   withProse
                   withLinkButtons={false}
                   content={t(
-                    isGuest
-                      ? 'chat.dataUse.guestAcknowledgement'
-                      : 'pwa.createAccount.signup.acknowledgement'
+                    assessment
+                      ? 'pwa.createAccount.signup.assessmentAcknowledgement'
+                      : isGuest
+                        ? 'chat.dataUse.guestAcknowledgement'
+                        : 'pwa.createAccount.signup.acknowledgement'
                   )}
                 />
               </label>
@@ -249,6 +262,7 @@ export function ParticipantDataUseGate({
 
 interface ParticipantDataUseSettingsProps {
   chatbotId: string
+  assessment?: boolean
   compact?: boolean
 }
 
@@ -259,6 +273,7 @@ interface ParticipantDataUseSettingsProps {
  */
 export function ParticipantDataUseSettings({
   chatbotId,
+  assessment = false,
   compact = false,
 }: ParticipantDataUseSettingsProps) {
   const t = useTranslations()
@@ -395,6 +410,7 @@ export function ParticipantDataUseSettings({
                   {t('chat.dataUse.settingsIntro')}
                 </p>
                 <ParticipantDataUseChoices
+                  isAssessment={assessment}
                   disabled={saving}
                   researchConsent={state.researchConsent}
                   learningAnalyticsConsent={

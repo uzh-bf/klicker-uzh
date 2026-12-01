@@ -15,6 +15,7 @@ const { mocks, stub } = await vi.hoisted(async () => {
 })
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/synthetic-chatbot',
   useParams: () => ({ chatbotId: 'synthetic-chatbot' }),
   useRouter: () => ({ push: () => {} }),
   useSearchParams: () => new URLSearchParams(),
@@ -90,7 +91,7 @@ vi.mock('../src/app/RuntimeProvider', () => ({
   RuntimeProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
 
-import { AssistantLayout } from '../src/components/assistant'
+import { Assistant, AssistantLayout } from '../src/components/assistant'
 
 function render() {
   return renderToStaticMarkup(
@@ -119,4 +120,29 @@ describe('chat layout sidebar', () => {
     expect(markup).toContain('data-testid="thread"')
     expect(markup).toContain('Synthetic chatbot')
   })
+})
+
+test('an incomplete assessment account gets the data disclosure before the chatbot opens', () => {
+  vi.stubGlobal('React', React)
+  const markup = renderToStaticMarkup(
+    React.createElement(Assistant, {
+      chatbot: { id: 'synthetic-chatbot', name: 'Synthetic chatbot' },
+      initialModeOptions: {},
+      knowledgeGraphVisible: false,
+      assessment: true,
+      isGuest: false,
+      pwaUrl: '/',
+      dataUseState: {
+        complete: false,
+        dataUseRevision: 0,
+        researchConsent: true,
+        researchChoiceRecorded: false,
+        learningAnalyticsConsent: false,
+        learningAnalyticsChoiceRecorded: false,
+      },
+    })
+  )
+  expect(markup).toContain('data-cy="participant-data-disclosure-data-storage"')
+  expect(markup).toContain('data-cy="chat-data-use-submit"')
+  expect(markup).not.toContain('data-testid="thread"')
 })
