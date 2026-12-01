@@ -342,6 +342,16 @@ resolve through the current `CHAT_PRIMARY_MODEL_ID`-aware runtime semantics,
 while a retired-only list falls back to Luna. Participant-choice empty lists
 display all active models and are made explicit only by a strict save.
 
+Exam-only models: `chat.assessmentOnlyModelIds` (env
+`CHAT_ASSESSMENT_ONLY_MODEL_IDS`) lists registry ids that only the exam chat
+(`CHAT_ASSESSMENT_MODE=true`) serves, so a tested exam model keeps its Azure
+deployment and quota to itself. The regular chat drops them from its registry
+at load time, and a regular chatbot that names only such a model falls back to
+Luna like a retired id. `auto` and the base fallback can never be reserved. The
+backend registry keeps every id, so lecturers can still configure exam
+chatbots; migration `20261201080000_chat_move_non_exam_bots_off_gpt61_sol`
+moved non-exam chatbots from GPT-6.1 Sol to GPT-6.2 Sol.
+
 Registry costs use Azure Global Standard short-context USD prices per one
 million input and output tokens, verified on 2026-08-24. The schema does not
 model cached-input, cache-write, or long-context rates. Auto uses the accepted
