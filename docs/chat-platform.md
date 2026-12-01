@@ -512,8 +512,11 @@ internal funding or provider details.
 On staging and production, the deployed Klicker Auto option is the LiteLLM
 `auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
 and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
-separate `auto-v5` id into it. The tier map described below is the earlier
-v2 record; confirm v5's map against the external LiteLLM config.
+separate `auto-v5` id into it. The registry no longer lists `auto-v5`, and
+`20261201220000_chat_reapply_auto_v5_into_auto` repeats that fold for policies
+saved before the entry was removed. The v5 tier map is recorded in the
+comment above `modelRegistry` in both values files. The tier map described
+below is the earlier v2 record.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -700,7 +703,7 @@ selection shows up. A rerun with the same output resumes.
    node apps/chat/scripts/run-model-matrix.mjs \
      --corpus apps/chat/evaluation/tutor-task-support/corpus.json \
      --output project/_local/matrix.jsonl --repeats 3 \
-     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto-v5
+     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto
    ```
 
 3. Score the capture with `evaluation/scripts/model-matrix-report.mjs` in
