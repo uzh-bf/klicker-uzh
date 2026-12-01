@@ -121,6 +121,7 @@ import {
   loadResponseExampleRuntimeSkill,
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
+import { readServedModelId } from '@/src/lib/server/servedModel'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -1409,7 +1410,11 @@ async function handlePOST(
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
   if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string, partialText?: string) => {
+  const failAssistantClaim = async (
+    phase: string,
+    partialText?: string,
+    servedModelId?: string | null
+  ) => {
     const markFailed = (text?: string) =>
       failChatTurn({
         assistantMessageId,
@@ -1418,6 +1423,7 @@ async function handlePOST(
         // The export marks a broken exam answer as incomplete and keeps the
         // text the student already saw.
         ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
+        ...(servedModelId ? { servedModelId } : {}),
       })
     try {
       await markFailed(partialText)
@@ -2476,6 +2482,9 @@ async function handlePOST(
     let sawAbort = false
     let sawFinish = false
     let finalEmitted = false
+    // The gateway may answer with another model than requested (a fallback,
+    // or the tier an Auto router picked); keep what it reported last.
+    let servedModelId: string | null = null
 
     const finalizeAssistantLifecycle = async ({
       content,
@@ -2513,6 +2522,7 @@ async function handlePOST(
           content: content as Prisma.InputJsonValue,
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
+          servedModelId,
           reasoningEffort: appliedReasoningEffort,
           reasoningContent,
           rawCreditsUsed,
@@ -2530,7 +2540,11 @@ async function handlePOST(
         )
         // The student already saw the streamed text; keep it on the failed
         // exam record.
-        await failAssistantClaim(`finalize.${phase}`, partialContent)
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
@@ -2856,6 +2870,7 @@ async function handlePOST(
             hadAbort: sawAbort,
           })
 
+          servedModelId = readServedModelId(result) ?? servedModelId
           const completedContent = mapAssistantStepContent(result.steps)
           const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
           await finalizeAssistantLifecycle({
@@ -2916,6 +2931,10 @@ async function handlePOST(
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
             normalizeCredits(rawCreditsUsed, 'abort')
 
+          if (Array.isArray(steps?.steps)) {
+            servedModelId =
+              readServedModelId(steps.steps.at(-1)) ?? servedModelId
+          }
           const abortedAssistantContent = buildAbortedAssistantContent(
             Array.isArray(steps?.steps) ? steps.steps : undefined,
             currentStepContent
@@ -2957,6 +2976,7 @@ async function handlePOST(
 
         onStepEnd: async (step) => {
           currentStepContent = []
+          servedModelId = readServedModelId(step) ?? servedModelId
           const diagnostics = collectStepToolDiagnostics(step)
           // Names and content-derived digests stay out of log fields; only
           // counts and byte sizes pass the sanitizers allowlist.
@@ -3024,7 +3044,11 @@ async function handlePOST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
-          await failAssistantClaim('stream.error', partialContent)
+          await failAssistantClaim(
+            'stream.error',
+            partialContent,
+            servedModelId
+          )
         },
       })
     }
@@ -3110,7 +3134,11 @@ async function handlePOST(
           },
           'Error while streaming chat response'
         )
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
         finishLangfuseTrace('error', {
           errorClassification: classification.classification,
         })
