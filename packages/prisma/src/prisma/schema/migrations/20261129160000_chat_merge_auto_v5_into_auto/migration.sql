@@ -7,7 +7,9 @@
 -- Auto takes no reasoning effort, so an "auto-v5" effort entry is dropped.
 -- Historical ChatMessage.modelId values keep the id that answered. Every
 -- statement matches only rows that still name "auto-v5", so a re-run changes
--- nothing.
+-- nothing. Lecturers can still save "auto-v5" while the registry lists it, so
+-- the follow-up that removes the registry entry re-applies these statements
+-- as a fresh migration.
 
 UPDATE "Chatbot"
 SET "allowedModelIds" = CASE
