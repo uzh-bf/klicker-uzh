@@ -277,11 +277,13 @@ chat:
     # model selection route through auto-router-v5, as on staging. Explicit
     # model selections remain respected. GPT-6 Luna is the participant-credit
     # fallback.
-    # "Auto" routes through the LiteLLM auto-router-v5, which self-selects the
-    # tier per request. Its tier map lives in the external LiteLLM config. It
-    # moved off auto-router-v4 so that GPT-6.1 Sol stays free for the exam
-    # chatbot, which selects it directly. The separate `auto-v5` entry below
-    # is retired once its chatbots are migrated to `auto`.
+    # "Auto" routes through the LiteLLM auto-router-v5 (complexity router,
+    # classifier decision-1.1, as deployed 2026-12-01): SIMPLE=gpt-6.1-terra-low,
+    # MEDIUM=auto-v5-gpt-6.1-terra-medium, COMPLEX=auto-v5-gpt-6.2-sol-low,
+    # REASONING=auto-v5-gpt-6.2-sol-medium, default=gpt-6-luna-high. No tier
+    # uses GPT-6.1 Sol, which stays free for the exam chatbot; per-tier
+    # fallbacks live in the external LiteLLM router_settings. The separate
+    # `auto-v5` entry below is retired once its chatbots are migrated to `auto`.
     # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
