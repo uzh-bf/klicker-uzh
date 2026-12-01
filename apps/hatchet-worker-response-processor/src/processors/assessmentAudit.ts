@@ -358,7 +358,7 @@ export async function lockSubmissionOutcome(
   )
 }
 
-async function findSubmissionEvents(
+function findSubmissionEvents(
   tx: Pick<Prisma.TransactionClient, 'assessmentAuditOutboxEvent'>,
   message: SubmissionCommand,
   eventTypes: readonly string[]
