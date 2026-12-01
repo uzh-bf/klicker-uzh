@@ -829,8 +829,9 @@ Staging does not contain the re-landed stack yet.
     commits (#7108, #7112 and #7114) and this plan update. They add two
     chat migrations. Read the new run before merging.
   - Next's build reports only the first type error, and the sync worktree
-    has no installed packages. A second type error in the chat app is
-    therefore possible until the new run is green.
+    has no installed packages. Only the chat app's calls were checked by
+    hand. Another type error in any app the merges touched is therefore
+    possible until the new run is green.
 - **Open drafts into `v3-audit-merge`.** No required check fails on any of
   them, and GitHub reports no conflicts. Their checks ran before #7100.
 
@@ -862,7 +863,9 @@ Each is a separately gated action. None is covered by an earlier approval.
    This unblocks #6934.
 2. **Merge the four open drafts** (#7009, #7010, #7011, #7020) with squash
    merges, or name the ones to hold back. #7009 and #7011 both change the
-   audit package, so the second of them may need a rebase.
+   audit package, so the second of them may conflict. Resolve that by
+   merging `v3-audit-merge` into the draft branch; a rebase needs a force
+   push, which is gated.
 3. **Staging.** Decide when the integration branch merges into
    `v3-adaptive-learning`. Doing it after decisions 1 and 2 puts the
    simplified code on staging in one step.
@@ -952,7 +955,9 @@ approved.
    - **3g. Audit concurrency** (should-fix, one pull request, two tests).
      Partly done. #7039 serializes the four producers that create a course
      participation with one shared lock, and #7011 serializes outcome
-     decisions per submission. The two cases below are still open.
+     decisions per submission. The two cases below are still open. The
+     settings case was confirmed on 2026-12-01: the `before` snapshot is
+     still read without a row lock. The activation case was not re-verified.
      - `changeLiveQuizSettings` in `liveQuizzes.ts` loads the `before`
        snapshot before the update locks the row. Two concurrent reversals
        (`false → true` and `true → false`) can leave the setting disabled
@@ -969,7 +974,9 @@ approved.
      - Both need deterministic interleaving tests against PostgreSQL.
    - **3h. Smaller items.** Open. The chat proxy test now asserts the
      forwarded request and correlation IDs; check whether that closes the
-     first item before changing it.
+     first item before changing it. The LTI item was confirmed on
+     2026-12-01: the handoff and idle database-client errors still pass the
+     whole error object.
      - `apps/chat/test/proxy-correlation.test.ts`, chat guest case: when
        override headers exist, the test never copies the
        `x-middleware-request-*` values, so it checks freshly generated IDs.
@@ -1039,8 +1046,8 @@ releases and production enablement.
    branch. Then merge it on the user's approval (decision 1) and confirm
    that #6934 is mergeable.
 2. Read the `ocr-review` findings on #7009. Merge the four open drafts on
-   the user's approval (decision 2), rebasing where the earlier merges
-   conflict.
+   the user's approval (decision 2). Where an earlier merge makes a draft
+   conflict, merge `v3-audit-merge` into its branch.
 3. Confirm and fix the two open P1 items of 3i and the two open cases of
    3g, each as a draft into `v3-audit-merge` with a deterministic test.
 4. Deliver 3a (with browser screenshots), 3c and 3h as drafts.
@@ -1110,7 +1117,8 @@ three layers, and the stack was rebuilt once.
   with #6204. #6204 is replayed directly after #5320, two positions earlier
   than on the audit line. It changes one file that no commit in between
   touches, so every pick's diff and the tip tree stay the same. This is the
-  one departure from the historical order, and it awaits the user's ruling.
+  one departure from the historical order. The user accepted it on
+  2026-11-21 by landing the stack as is.
 
 ### External review (2026-11-21)
 
