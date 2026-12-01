@@ -165,7 +165,11 @@ export function ParticipantDataUseGate({
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4 p-4 md:p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto w-full max-w-2xl space-y-4 p-4 md:p-6"
+    >
       <H1>
         {t(
           assessment
@@ -256,7 +260,7 @@ export function ParticipantDataUseGate({
           </div>
         </div>
       </form>
-    </div>
+    </main>
   )
 }
 

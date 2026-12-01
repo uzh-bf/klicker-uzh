@@ -306,6 +306,10 @@ test.describe('LTI chatbot launch identity resolution', () => {
         },
       })
       await page.reload()
+      const skipLink = page.locator('a[href="#main-content"]')
+      await skipLink.focus()
+      await skipLink.press('Enter')
+      await expect(page.getByRole('main')).toBeFocused()
       const submit = page.getByTestId('chat-data-use-submit')
       const researchToggle = page.getByTestId('chat-data-use-research-toggle')
       const analyticsToggle = page.getByTestId('chat-data-use-analytics-toggle')
