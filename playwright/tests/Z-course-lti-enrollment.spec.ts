@@ -333,7 +333,7 @@ test.describe('LTI course enrollment', () => {
       `/course/${courseId}/createAccount?jwt=${encodeURIComponent(await token())}`
     )
     await expect(page).toHaveURL(/\/editProfile$/)
-    await expect(page.locator('input[name="username"]')).toHaveValue(
+    await expect(page.getByTestId('update-account-username')).toHaveValue(
       participantId
     )
     expect(
