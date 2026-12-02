@@ -2610,7 +2610,7 @@ describe('Integration tests for knowledge base CRUD', () => {
       { ...currentTransferConfirmation, transferAttestationVersion: null },
       {
         ...currentTransferConfirmation,
-        transferAttestationVersion: 'outdated',
+        transferAttestationVersion: '2026-09-09',
       },
     ]) {
       await expect(

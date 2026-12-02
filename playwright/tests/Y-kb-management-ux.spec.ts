@@ -595,6 +595,9 @@ test.describe('Knowledge base management workspace', () => {
       })
       const uploadButton = page.getByTestId('confirm-kb-file-upload')
       await expect(uploadButton).toBeDisabled()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-transfer-notice-en.png'),
+      })
       await page.getByTestId('kb-rights-confirmation').click()
       await expect(uploadButton).toBeDisabled()
       await page.getByTestId('kb-personal-data-confirmation').click()
@@ -915,6 +918,15 @@ test.describe('Knowledge base management workspace', () => {
         fullPage: true,
       })
       await page.getByTestId('done-kb-resource-inspector').click()
+      await page.getByTestId('add-kb-resource').click()
+      await page.getByTestId('choose-kb-resource-document').click()
+      await expect(
+        page.getByTestId('kb-personal-data-confirmation')
+      ).not.toBeChecked()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-transfer-notice-de.png'),
+      })
+      await page.getByTestId('close-kb-add-resource-modal').click()
       await expect(
         page.getByTestId('kb-chatbot-settings').getByText('Konfigurieren')
       ).toBeVisible()

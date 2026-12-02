@@ -405,7 +405,10 @@ function mentionNodes(
   return loaded
 }
 
-/** Concepts whose labels a text names verbatim, for linking them in the UI. */
+/**
+ * Concepts whose labels a text names, verbatim or in their singular or plural
+ * form, for linking them in the UI.
+ */
 export async function readKnowledgeGraphMentions(
   context: PublishedKnowledgeGraph,
   text: string

@@ -4,12 +4,12 @@
  * The identifier names the wording the transferring user confirmed, not a
  * publication date. It covers the two confirmations that precede a material
  * transfer into a knowledge base: the authority to use the material in the
- * knowledge base and in answers, and the absence of personal data beyond
- * ordinary author names and bibliographic details. Publishing wording that
- * changes what is confirmed requires a new identifier, so transfers requested
- * under the previous wording can no longer be confirmed.
+ * knowledge base and in answers, and the absence of personal data in the
+ * material. Publishing wording that changes what is confirmed requires a new
+ * identifier, so transfers requested under the previous wording can no longer
+ * be confirmed.
  */
-export const KB_TRANSFER_ATTESTATION_VERSION = '2026-09-09'
+export const KB_TRANSFER_ATTESTATION_VERSION = '2026-12-01'
 
 type TransferAttestationState = {
   transferAttestationVersion: string | null
