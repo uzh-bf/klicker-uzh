@@ -1,7 +1,9 @@
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { randomUUID } from 'node:crypto'
 import { prisma } from '@klicker-uzh/prisma'
-import { isChatUsageClassEntitled } from '@klicker-uzh/util'
+import {
+  isChatbotStandardModeKey,
+  isChatUsageClassEntitled,
+} from '@klicker-uzh/util'
 import {
   consumeStream,
   convertToModelMessages,
@@ -14,6 +16,7 @@ import {
 } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   DEFAULT_ANSWER_STYLE,
   DEFAULT_ANSWER_TONE,
@@ -419,7 +422,7 @@ export async function POST(
     // Review accepts standard modes and legacy prompt keys, but not newly
     // authored custom modes that exist only in the preview configuration.
     const captureModeSupported =
-      ['tutor', 'explainer', 'quizzer'].includes(selectedMode) ||
+      isChatbotStandardModeKey(selectedMode) ||
       (chatbot.systemPrompts !== null &&
         typeof chatbot.systemPrompts === 'object' &&
         !Array.isArray(chatbot.systemPrompts) &&
