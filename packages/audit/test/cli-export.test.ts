@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -190,8 +190,10 @@ describe('owner audit export', () => {
     const outputPath = join(directory, 'evidence.json')
     try {
       await writePrivateAtomicFile({ outputPath, content: '{"first":true}\n' })
-      expect(await readFile(outputPath, 'utf8')).toBe('{"first":true}\n')
-      expect((await stat(outputPath)).mode & 0o777).toBe(0o600)
+      expect(await readPrivateFile(outputPath)).toEqual({
+        content: '{"first":true}\n',
+        mode: 0o600,
+      })
 
       await expect(
         writePrivateAtomicFile({ outputPath, content: '{"second":true}\n' })
@@ -212,8 +214,10 @@ describe('owner audit export', () => {
         content: 'new',
         force: true,
       })
-      expect(await readFile(outputPath, 'utf8')).toBe('new')
-      expect((await stat(outputPath)).mode & 0o777).toBe(0o600)
+      expect(await readPrivateFile(outputPath)).toEqual({
+        content: 'new',
+        mode: 0o600,
+      })
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
@@ -340,3 +344,15 @@ describe('owner audit export', () => {
     expect(document.verification.verificationFailures).toHaveLength(1)
   })
 })
+
+// Reads content and permission bits through one handle, so both describe the
+// same file.
+async function readPrivateFile(path: string) {
+  const handle = await open(path, 'r')
+  try {
+    const { mode } = await handle.stat()
+    return { content: await handle.readFile('utf8'), mode: mode & 0o777 }
+  } finally {
+    await handle.close()
+  }
+}
