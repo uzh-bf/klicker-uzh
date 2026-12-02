@@ -558,8 +558,9 @@ async function observeAction(prisma: PrismaClient, action: DeletionAction) {
     chatbotDisclaimer: 'ChatbotDisclaimer',
     competencyTree: 'CompetencyTree',
   }
+  const idType = NUMERIC_ACTION_KINDS.has(action.kind) ? 'integer' : 'uuid'
   const rows = await prisma.$queryRawUnsafe<{ deleted: boolean }[]>(
-    `SELECT coalesce((to_jsonb(t)->>'isDeleted')::boolean, false) AS deleted FROM "public"."${tables[action.kind]}" t WHERE id::text = $1`,
+    `SELECT coalesce((to_jsonb(t)->>'isDeleted')::boolean, false) AS deleted FROM "public"."${tables[action.kind]}" t WHERE id = $1::${idType} LIMIT 1`,
     String(action.id)
   )
   return rows.length === 0
@@ -581,7 +582,7 @@ async function observeCourse(
   const rows = await prisma.$queryRawUnsafe<
     Array<{ pending: boolean; deletionRequestedAt: Date | string | null }>
   >(
-    `SELECT ("deletionRequestedAt" IS NOT NULL) AS pending, "deletionRequestedAt" FROM "public"."Course" WHERE id::text = $1 LIMIT 1`,
+    `SELECT ("deletionRequestedAt" IS NOT NULL) AS pending, "deletionRequestedAt" FROM "public"."Course" WHERE id = $1::uuid LIMIT 1`,
     id
   )
   const row = rows[0]
