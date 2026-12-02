@@ -336,8 +336,11 @@ async function assignRevision(req, res) {
     !new RegExp('^' + uuid + '$').test(body.revisionId)
   )
     fail(422, 'Invalid pin')
-  if (!(await bindAssignment(pool, lecturer, body)))
-    fail(409, 'Instance binding unavailable')
+  const accepted =
+    req.url === '/v1/assignment-check'
+      ? await readRevision(pool, lecturer, body.artifactId, body.revisionId)
+      : await bindAssignment(pool, lecturer, body)
+  if (!accepted) fail(409, 'Instance binding unavailable')
   json(res, 200, {
     artifactId: body.artifactId,
     revisionId: body.revisionId,
@@ -384,6 +387,7 @@ const routes = new Map([
   ['POST /v1/author', authorExercise],
   ['POST /v1/revisions', publishRevision],
   ['POST /v1/assignments', assignRevision],
+  ['POST /v1/assignment-check', assignRevision],
   ['POST /v1/assignment-source', assignmentSource],
 ])
 

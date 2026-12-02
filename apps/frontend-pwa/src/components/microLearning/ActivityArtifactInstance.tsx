@@ -1,6 +1,7 @@
 import { useQuery } from '@apollo/client'
 import { ActivityArtifactForInstanceDocument } from '@klicker-uzh/graphql/dist/ops'
 import ActivityArtifactFrame from '@klicker-uzh/shared-components/src/ActivityArtifactFrame'
+import Loader from '@klicker-uzh/shared-components/src/Loader'
 import type { ActivityArtifactExercise } from '@klicker-uzh/types'
 import { UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
@@ -19,10 +20,13 @@ function ActivityArtifactInstance({
   elementInstanceId: number
 }) {
   const t = useTranslations()
-  const { data, refetch } = useQuery(ActivityArtifactForInstanceDocument, {
-    variables: { elementInstanceId },
-    fetchPolicy: 'no-cache',
-  })
+  const { data, loading, refetch } = useQuery(
+    ActivityArtifactForInstanceDocument,
+    {
+      variables: { elementInstanceId },
+      fetchPolicy: 'no-cache',
+    }
+  )
 
   useEffect(() => {
     function handleVisibilityChange() {
@@ -39,6 +43,12 @@ function ActivityArtifactInstance({
   }, [refetch])
 
   const result = data?.activityArtifactForInstance
+  if (loading && !result)
+    return (
+      <div role="status" aria-label={t('shared.generic.loading')}>
+        <Loader />
+      </div>
+    )
   if (!result) return null
 
   if (!result.available || !result.artifact) {

@@ -1461,6 +1461,10 @@ describe('activity artifact publication binding', () => {
       updateMicroLearning,
       updateManyMicroLearning,
       prisma: {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: microLearningId }]),
+        $transaction<T>(run: (tx: unknown) => Promise<T>) {
+          return run(this)
+        },
         microLearning: {
           findUnique: findMicroLearning,
           update: updateMicroLearning,
@@ -1500,6 +1504,31 @@ describe('activity artifact publication binding', () => {
     expect(runtime.assign.mock.invocationCallOrder[0]).toBeLessThan(
       updateMicroLearning.mock.invocationCallOrder[0]!
     )
+  })
+
+  it('keeps an activity unpublished when its pins change after the publisher binds them', async () => {
+    const { prisma, findInstances, updateMicroLearning } = publicationPrisma()
+    const runtime = publicationRuntime()
+    runtime.assign.mockImplementationOnce(async () => {
+      findInstances.mockResolvedValue([])
+      return 'bound'
+    })
+    await expect(
+      publishMicroLearning({ id: microLearningId }, {
+        prisma,
+        activityArtifactRuntime: runtime,
+        featureFlags: publicationFeatureFlags(),
+        tasks: {
+          endExpiredMicroLearning: {
+            schedule: vi.fn().mockResolvedValue({ metadata: { id: 'task' } }),
+          },
+        },
+        emitter: { emit: vi.fn() },
+      } as unknown as ContextWithUser)
+    ).rejects.toMatchObject({
+      extensions: { activityArtifactPublish: 'invalid' },
+    })
+    expect(updateMicroLearning).not.toHaveBeenCalled()
   })
 
   it('does not publish or schedule completion after a binding conflict', async () => {
@@ -1732,6 +1761,38 @@ describe('activity artifact publication binding', () => {
     expect(updateMicroLearning).not.toHaveBeenCalled()
   })
 
+  it('checks the publisher course before creating scheduled tasks', async () => {
+    const { prisma, findMicroLearning, updateMicroLearning } =
+      publicationPrisma()
+    findMicroLearning.mockResolvedValue({
+      id: microLearningId,
+      status: PublicationStatus.DRAFT,
+      scheduledStartAt: new Date(Date.now() + 60000),
+      scheduledEndAt: new Date(Date.now() + 120000),
+    })
+    const runtime = publicationRuntime()
+    runtime.assign.mockRejectedValue(
+      new ActivityArtifactRequestError('Course unavailable', 403)
+    )
+    const schedule = vi.fn()
+    await expect(
+      publishMicroLearning({ id: microLearningId }, {
+        prisma,
+        activityArtifactRuntime: runtime,
+        featureFlags: publicationFeatureFlags(),
+        tasks: {
+          publishScheduledMicroLearning: { schedule },
+          endExpiredMicroLearning: { schedule },
+        },
+      } as unknown as ContextWithUser)
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
+    expect(runtime.assign).toHaveBeenCalledWith(
+      expect.objectContaining({ courseId, checkOnly: true })
+    )
+    expect(schedule).not.toHaveBeenCalled()
+    expect(updateMicroLearning).not.toHaveBeenCalled()
+  })
+
   it('uses a new binding key after an upgraded pin replaces a failed publication', async () => {
     const { prisma, findInstances, updateMicroLearning } = publicationPrisma()
     const nextRevisionId = 'b1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d'
@@ -1748,6 +1809,13 @@ describe('activity artifact publication binding', () => {
         },
       ])
       .mockResolvedValueOnce([
+        {
+          id: 42,
+          elementData: { options: { activityArtifact: contentArtifactPin } },
+          elementStack: { microLearning: { courseId } },
+        },
+      ])
+      .mockResolvedValue([
         {
           id: 42,
           elementData: { options: { activityArtifact: nextPin } },
@@ -1845,6 +1913,8 @@ describe('activity artifact publication binding', () => {
       where: {
         id: microLearningId,
         status: PublicationStatus.SCHEDULED,
+        isDeleted: false,
+        scheduledEndAt: { gt: expect.any(Date) },
         scheduledStartAt,
       },
       data: { status: PublicationStatus.PUBLISHED },

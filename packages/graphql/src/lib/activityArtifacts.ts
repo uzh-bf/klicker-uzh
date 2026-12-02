@@ -426,6 +426,7 @@ export interface ActivityArtifactRuntime {
     run?: ActivityArtifactRunClaim
   }): Promise<ActivityArtifactRevision>
   assign(input: {
+    checkOnly?: boolean
     subject: string
     courseId: string
     instanceId: string
@@ -658,7 +659,14 @@ export function createActivityArtifactRuntime({
       readRevision({ subject, artifactId }),
     getRevision: ({ subject, artifactId, revisionId, run }) =>
       readRevision({ subject, artifactId, revisionId, run }),
-    async assign({ subject, courseId, instanceId, artifactId, revisionId }) {
+    async assign({
+      subject,
+      courseId,
+      instanceId,
+      artifactId,
+      revisionId,
+      checkOnly,
+    }) {
       if (
         !isActivityArtifactId(artifactId) ||
         !isActivityArtifactId(revisionId)
@@ -668,7 +676,7 @@ export function createActivityArtifactRuntime({
 
       const { status } = await requestJson(
         fetchImpl,
-        `${serviceUrl}/v1/assignments`,
+        serviceUrl + (checkOnly ? '/v1/assignment-check' : '/v1/assignments'),
         {
           method: 'POST',
           headers: {

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import * as DB from '@klicker-uzh/prisma/client'
 import type { ActivityArtifactPin } from '@klicker-uzh/types'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
@@ -468,6 +469,7 @@ async function loadActivityArtifactPinsForPublication(
         not: DB.Prisma.AnyNull,
       },
     },
+    orderBy: { id: 'asc' },
     select: {
       id: true,
       elementData: true,
@@ -585,12 +587,13 @@ export async function assertActivityArtifactPinsPublishable(
     'derivedPermission' | 'elementInstance' | 'user'
   >
 ) {
-  const bindings = await loadActivityArtifactPinsForPublication(
+  await assignActivityArtifactPinsForPublication(
     microLearningId,
+    runtime,
     featureFlags,
-    prisma
+    prisma,
+    true
   )
-  if (bindings.length > 0) requirePublicationArtifactRuntime(runtime)
 }
 
 /**
@@ -606,14 +609,15 @@ export async function assignActivityArtifactPinsForPublication(
   prisma: Pick<
     PrismaTransactionClient,
     'derivedPermission' | 'elementInstance' | 'user'
-  >
+  >,
+  checkOnly = false
 ) {
   const bindings = await loadActivityArtifactPinsForPublication(
     microLearningId,
     featureFlags,
     prisma
   )
-  if (bindings.length === 0) return
+  if (bindings.length === 0) return bindings
 
   const artifactRuntime = requirePublicationArtifactRuntime(runtime)
 
@@ -621,6 +625,7 @@ export async function assignActivityArtifactPinsForPublication(
     let assignment: 'bound' | 'conflict'
     try {
       assignment = await artifactRuntime.assign({
+        ...(checkOnly ? { checkOnly: true } : {}),
         subject: pin.subject,
         courseId,
         instanceId: getActivityArtifactBindingInstanceId(
@@ -649,6 +654,30 @@ export async function assignActivityArtifactPinsForPublication(
         }
       )
     }
+  }
+  return bindings
+}
+
+/** Lock against edits while verifying the pins immediately before the publication write. */
+export async function lockActivityArtifactPublication(
+  microLearningId: string,
+  expected: ActivityArtifactPublicationBinding[],
+  flags: Pick<FeatureFlagEvaluator, 'isEnabled'> | undefined,
+  tx: PrismaTransactionClient
+) {
+  await tx.$queryRaw`SELECT "id" FROM "public"."MicroLearning" WHERE "id" = ${microLearningId}::uuid FOR UPDATE`
+  const current = await loadActivityArtifactPinsForPublication(
+    microLearningId,
+    flags,
+    tx
+  )
+  if (!isDeepStrictEqual(current, expected)) {
+    throw new GraphQLError('The activity artifact changed during publication', {
+      extensions: {
+        code: 'BAD_USER_INPUT',
+        [ACTIVITY_ARTIFACT_PUBLISH_EXTENSION]: 'invalid',
+      },
+    })
   }
 }
 

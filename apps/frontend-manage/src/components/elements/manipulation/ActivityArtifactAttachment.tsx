@@ -1,5 +1,8 @@
 import { useLazyQuery } from '@apollo/client'
-import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
+import {
+  useFeatureFlag,
+  useFeatureFlagsReady,
+} from '@klicker-uzh/feature-flags/react'
 import {
   PreviewActivityArtifactDocument,
   type PreviewActivityArtifactQuery,
@@ -87,6 +90,7 @@ function ActivityArtifactAttachment({
 }: ActivityArtifactAttachmentProps) {
   const t = useTranslations()
   const enabled = useFeatureFlag('activity-artifacts')
+  const flagsReady = useFeatureFlagsReady()
   const [url, setUrl] = useState(currentArtifact?.url ?? '')
   const [loadPreview, { loading }] = useLazyQuery(
     PreviewActivityArtifactDocument,
@@ -156,6 +160,17 @@ function ActivityArtifactAttachment({
       mounted.current = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!flagsReady || enabled) return
+    reviewSequence.current++
+    compareSequence.current++
+    setPreview(null)
+    setLatestArtifact(null)
+    setError(null)
+    if (pendingArtifact)
+      void setFieldValue('pendingActivityArtifact', undefined, false)
+  }, [enabled, flagsReady, pendingArtifact, setFieldValue])
 
   useEffect(() => {
     if (!enabled || !compareUrl || disabled) return

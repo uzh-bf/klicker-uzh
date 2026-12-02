@@ -25,6 +25,7 @@ import {
   assignActivityArtifactPinsForPublication,
   getActivityArtifactCheckInstanceIds,
   hasActivityArtifactPin,
+  lockActivityArtifactPublication,
 } from './activityArtifacts.js'
 import { splitActivityInstances } from './liveQuizzes.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -593,7 +594,7 @@ export async function publishMicroLearning(
   // Bind pinned revisions before scheduling completion or publishing the
   // activity. The publisher accepts a same-pin retry after a failed database
   // update; a different pin fails instead of publishing an unbound instance.
-  await assignActivityArtifactPinsForPublication(
+  const bindings = await assignActivityArtifactPinsForPublication(
     id,
     ctx.activityArtifactRuntime,
     ctx.featureFlags,
@@ -608,12 +609,24 @@ export async function publishMicroLearning(
   const completionTaskId = completionTask.metadata.id
 
   // if the start date is in the past, directly publish the microlearning
-  const updatedMicroLearning = await ctx.prisma.microLearning.update({
-    where: { id },
-    data: {
-      status: DB.PublicationStatus.PUBLISHED,
-      scheduledCompletionTaskId: completionTaskId,
-    },
+  const updatedMicroLearning = await ctx.prisma.$transaction(async (tx) => {
+    await lockActivityArtifactPublication(id, bindings, ctx.featureFlags, tx)
+    return tx.microLearning.update({
+      where: {
+        id,
+        isDeleted: false,
+        status: DB.PublicationStatus.DRAFT,
+        scheduledStartAt: microLearning.scheduledStartAt,
+        scheduledEndAt: {
+          equals: microLearning.scheduledEndAt,
+          gt: new Date(),
+        },
+      },
+      data: {
+        status: DB.PublicationStatus.PUBLISHED,
+        scheduledCompletionTaskId: completionTaskId,
+      },
+    })
   })
 
   ctx.emitter.emit('invalidate', { typename: 'MicroLearning', id })
@@ -1013,16 +1026,23 @@ export async function removeMicroLearning(
 export const handleEndExpiredMicroLearning: HatchetHandlers['handleEndExpiredMicroLearning'] =
   async ({ microLearningId }, globalCtx) => {
     try {
-      const microLearning = await globalCtx.prisma.microLearning.findUnique({
-        where: {
-          id: microLearningId,
-          isDeleted: false,
-          status: DB.PublicationStatus.PUBLISHED,
-          scheduledEndAt: { lte: new Date() },
-        },
-      })
+      const [updatedMicroLearning] =
+        await globalCtx.prisma.microLearning.updateManyAndReturn({
+          where: {
+            id: microLearningId,
+            isDeleted: false,
+            status: {
+              in: [
+                DB.PublicationStatus.PUBLISHED,
+                DB.PublicationStatus.SCHEDULED,
+              ],
+            },
+            scheduledEndAt: { lte: new Date() },
+          },
+          data: { status: DB.PublicationStatus.ENDED },
+        })
 
-      if (!microLearning) {
+      if (!updatedMicroLearning) {
         await sendTeamsNotification({
           scope: 'hatchet/microlearning-end',
           text: `Microlearning with ID ${microLearningId} not found or scheduled end time is not in the past yet.`,
@@ -1031,12 +1051,6 @@ export const handleEndExpiredMicroLearning: HatchetHandlers['handleEndExpiredMic
           `Microlearning with ID ${microLearningId} not found or scheduled end time is not in the past yet.`
         )
       }
-
-      // end the microlearning
-      const updatedMicroLearning = await globalCtx.prisma.microLearning.update({
-        where: { id: microLearningId },
-        data: { status: DB.PublicationStatus.ENDED },
-      })
 
       await sendTeamsNotification({
         scope: 'hatchet/microlearning-end',
@@ -1083,7 +1097,7 @@ export const handlePublishScheduledMicroLearning: HatchetHandlers['handlePublish
         )
       }
 
-      await assignActivityArtifactPinsForPublication(
+      const bindings = await assignActivityArtifactPinsForPublication(
         microLearningId,
         globalCtx.activityArtifactRuntime,
         globalCtx.featureFlags,
@@ -1092,13 +1106,23 @@ export const handlePublishScheduledMicroLearning: HatchetHandlers['handlePublish
       // Publish only while the row is still scheduled at the start time this
       // worker observed. A lecturer returning the activity to draft or
       // rescheduling it concurrently must win over the worker's stale read.
-      const publication = await globalCtx.prisma.microLearning.updateMany({
-        where: {
-          id: microLearningId,
-          status: DB.PublicationStatus.SCHEDULED,
-          scheduledStartAt: microLearning.scheduledStartAt,
-        },
-        data: { status: DB.PublicationStatus.PUBLISHED },
+      const publication = await globalCtx.prisma.$transaction(async (tx) => {
+        await lockActivityArtifactPublication(
+          microLearningId,
+          bindings,
+          globalCtx.featureFlags,
+          tx
+        )
+        return tx.microLearning.updateMany({
+          where: {
+            id: microLearningId,
+            isDeleted: false,
+            status: DB.PublicationStatus.SCHEDULED,
+            scheduledEndAt: { gt: new Date() },
+            scheduledStartAt: microLearning.scheduledStartAt,
+          },
+          data: { status: DB.PublicationStatus.PUBLISHED },
+        })
       })
 
       if (publication.count === 0) {

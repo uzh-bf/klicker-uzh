@@ -250,6 +250,22 @@ test('publisher routes keep admission strict and stored history readable', async
         body: { ...pin, artifactId: 'invalid' },
       })
       assert.equal(invalidPin.response.status, 422)
+      for (const [courseId, expectedStatus] of [
+        ['course', 200],
+        ['other', 403],
+      ]) {
+        const check = await request('/v1/assignment-check', {
+          method: 'POST',
+          headers: assignmentHeaders,
+          body: { ...pin, courseId },
+        })
+        assert.equal(check.response.status, expectedStatus)
+      }
+      const bindings = await pool.query(
+        'SELECT 1 FROM artifact_assignment WHERE course_id = $1 AND instance_id = $2',
+        [pin.courseId, pin.instanceId]
+      )
+      assert.equal(bindings.rowCount, 0)
       const assigned = await request('/v1/assignments', {
         method: 'POST',
         headers: assignmentHeaders,
