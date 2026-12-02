@@ -1,3 +1,4 @@
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { randomUUID } from 'node:crypto'
 import { prisma } from '@klicker-uzh/prisma'
 import { isChatUsageClassEntitled } from '@klicker-uzh/util'
@@ -13,6 +14,7 @@ import {
 } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import { resolveOwnerPreviewModel } from '@/src/lib/ownerPreviewPolicy'
 import {
   answerStyleSchema,
@@ -38,10 +40,10 @@ import {
 import { REQUIRED_MCP_UNAVAILABLE_CODE } from '@/src/lib/server/mcpRuntimePolicy'
 import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
 import { withOwnerPreviewAuth } from '@/src/lib/server/ownerPreviewAuth'
-import { prepareOwnerPreviewContext } from '@/src/lib/server/ownerPreviewExecution'
-import { resolveOwnerPreviewModeConfiguration } from '@/src/lib/server/previewAuthoringConfig'
+import { resolveOwnerPreviewModeConfigurations } from '@/src/lib/server/previewAuthoringConfig'
 import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
 import {
+  latestUserText,
   providerRefusalDeflection,
   providerRefusalTransform,
 } from '@/src/lib/server/providerRefusal'
@@ -49,7 +51,16 @@ import {
   issuePreviewResponseExampleReceipt,
   RESPONSE_EXAMPLE_RECEIPT_DATA_PART,
 } from '@/src/lib/server/responseExampleReceipt'
+import {
+  prepareOwnerPreviewContext,
+  previewDocQueryAllowedTools,
+} from '@/src/lib/server/ownerPreviewExecution'
 import { chatModelUnavailableResponse } from '@/src/services/accountUsage'
+import {
+  createShowFeedbackTool,
+  feedbackAttemptsLeft,
+  isFeedbackToolEnabled,
+} from '@/src/services/feedbackTool'
 import {
   getAggregatedMCPTools,
   type MCPServerWithConfig,
@@ -70,7 +81,7 @@ const previewRateLimiter = createRateLimiter(20, 5 * 60 * 1000)
 const previewOptionsSchema = z.object({
   answerStyle: answerStyleSchema,
   answerTone: answerToneSchema,
-  selectedMode: z.string().trim().min(1).max(100).default('tutor'),
+  selectedMode: z.string().trim().min(1).max(100).optional(),
   selectedModel: z.string().trim().min(1).max(100).optional(),
   reasoningEffort: z.string().trim().min(1).max(100).nullable().optional(),
 })
@@ -88,6 +99,10 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ chatbotId: string }> }
 ) {
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const { chatbotId } = await params
   const auth = await withOwnerPreviewAuth(chatbotId)
   if ('response' in auth) return auth.response
@@ -190,22 +205,28 @@ export async function POST(
   const enabledMCPConfigurations = chatbot.mcpConfigurations.filter(
     (configuration) => configuration.isEnabled !== false
   )
+  const previewModeConfigurations =
+    resolveOwnerPreviewModeConfigurations(chatbot)
   const modeOptions = resolveEffectiveChatModeOptions(
     chatbot.systemPrompts,
     chatbot.mcpConfigurations,
-    chatbot.standardModeConfig,
+    previewModeConfigurations.standardModeConfig,
     {
       allowUnapprovedModes: true,
-      customModeConfig: resolveOwnerPreviewModeConfiguration(chatbot),
+      customModeConfig: previewModeConfigurations.customModeConfig,
     }
   )
   const selectedMode = resolveRequestedChatMode(
     modeOptions,
     options.data.selectedMode
   )
-  if (!Object.hasOwn(modeOptions, selectedMode)) {
+  if (!selectedMode || !Object.hasOwn(modeOptions, selectedMode)) {
     return NextResponse.json(
-      { error: `Unsupported chat mode: ${selectedMode}` },
+      {
+        error: options.data.selectedMode
+          ? `Unsupported chat mode: ${options.data.selectedMode}`
+          : 'No chat mode is available',
+      },
       { status: 400 }
     )
   }
@@ -286,24 +307,33 @@ export async function POST(
       (configuration) =>
         configuration.mcpServer.name === DOC_QUERY_MCP_SERVER_NAME
     )
-    .map((configuration) => ({
-      server: {
-        id: configuration.mcpServer.id,
-        name: configuration.mcpServer.name,
-        url: configuration.mcpServer.url,
-        authType: configuration.mcpServer.authType,
-        authSecret: configuration.mcpServer.authSecret ?? '',
-        parameters: configuration.mcpServer.parameters,
-        isActive: configuration.mcpServer.isActive,
-        passChatbotId: configuration.mcpServer.passChatbotId,
-        chatbotIdHeader: configuration.mcpServer.chatbotIdHeader ?? undefined,
-      },
-      config: {
-        allowedTools: ['doc_query'],
-        parameters: configuration.parameters,
-        priority: configuration.priority,
-      },
-    }))
+    .flatMap((configuration) => {
+      const allowedTools = previewDocQueryAllowedTools(configuration)
+      return allowedTools === null
+        ? []
+        : [
+            {
+              server: {
+                id: configuration.mcpServer.id,
+                name: configuration.mcpServer.name,
+                url: configuration.mcpServer.url,
+                authType: configuration.mcpServer.authType,
+                authSecret: configuration.mcpServer.authSecret ?? '',
+                parameters: configuration.mcpServer.parameters,
+                isActive: configuration.mcpServer.isActive,
+                passChatbotId: configuration.mcpServer.passChatbotId,
+                chatbotIdHeader:
+                  configuration.mcpServer.chatbotIdHeader ?? undefined,
+              },
+              config: {
+                allowedTools,
+                parameters: configuration.parameters,
+                priority: configuration.priority,
+              },
+            },
+          ]
+    })
+  const configuredDocumentsBinding = kbConfigurations.length > 0
 
   let mcpToolsHandle: MCPToolsHandle | undefined
   const closeMcpTools = async () => {
@@ -312,7 +342,7 @@ export async function POST(
     await activeHandle?.close()
   }
 
-  let tools: ToolSet
+  let tools: ToolSet = {}
   let captureKbId: string | undefined
   try {
     const kbIds = resolveMcpScope(
@@ -335,15 +365,17 @@ export async function POST(
       chatbot.knowledgeBases[0]?.kbId === kbIds[0]
         ? kbIds[0]
         : undefined
-    mcpToolsHandle = await getAggregatedMCPTools(kbConfigurations, {
-      chatbotId,
-      authMode: 'account',
-      ownerPreviewUserId: auth.userId,
-      kbIds,
-      sessionId: randomUUID(),
-      knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
-    })
-    tools = mcpToolsHandle.tools
+    if (kbConfigurations.length > 0) {
+      mcpToolsHandle = await getAggregatedMCPTools(kbConfigurations, {
+        chatbotId,
+        authMode: 'account',
+        ownerPreviewUserId: auth.userId,
+        kbIds,
+        sessionId: randomUUID(),
+        knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
+      })
+      tools = mcpToolsHandle.tools
+    }
   } catch (error) {
     await closeMcpTools()
     console.error('Owner preview MCP discovery failed:', {
@@ -366,7 +398,19 @@ export async function POST(
       answerTone: options.data.answerTone,
       responseExampleRole: 'included',
     })
-    if (context.unavailable) {
+    tools = context.tools
+    const {
+      effectiveSystemPrompt,
+      turnSettings,
+      languageReminder,
+      docQueryToolName,
+      quizzerDocQueryToolName,
+    } = context
+    if (
+      selectedMode === 'quizzer' &&
+      configuredDocumentsBinding &&
+      !quizzerDocQueryToolName
+    ) {
       await closeMcpTools()
       return NextResponse.json(
         {
@@ -376,14 +420,25 @@ export async function POST(
         { status: 503 }
       )
     }
-    tools = context.tools
-    const {
-      effectiveSystemPrompt,
-      turnSettings,
-      languageReminder,
-      docQueryToolName,
-      quizzerDocQueryToolName,
-    } = context
+    // The same feedback card as the participant chat, so owners preview what
+    // learners will see. Quotes are checked against the owner's own messages.
+    // Added after the system prompt, like in the participant chat, so course
+    // grounding rules still see only course tools.
+    const feedbackToolActive = isFeedbackToolEnabled(selectedMode)
+    const modelTools: ToolSet = feedbackToolActive
+      ? {
+          ...tools,
+          [SHOW_FEEDBACK_TOOL_NAME]: createShowFeedbackTool({
+            learnerMessages: parsed.messages
+              .filter((message) => message.role === 'user')
+              .map((message) =>
+                message.parts
+                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                  .join('\n')
+              ),
+          }),
+        }
+      : tools
 
     const modelMessages = await convertToModelMessages(parsed.messages, {
       ignoreIncompleteToolCalls: true,
@@ -401,7 +456,7 @@ export async function POST(
               mode: selectedMode,
               threadId: 'owner-preview',
             },
-            tools,
+            tools: modelTools,
           })
         : null
 
@@ -433,11 +488,14 @@ export async function POST(
             : {}),
         },
       },
-      stopWhen: isStepCount(5),
+      // Each feedback attempt is a step; three attempts plus retrieval and the
+      // closing text need more than the usual five.
+      stopWhen: isStepCount(feedbackToolActive ? 7 : 5),
       // Same provider-refusal replacement as the participant chat.
       experimental_transform: providerRefusalTransform(
         providerRefusalDeflection(
           turnSettings.replyLanguage ?? null,
+          latestUserText(parsed.messages),
           req.cookies.get('NEXT_LOCALE')?.value
         ),
         (finish) =>
@@ -468,6 +526,13 @@ export async function POST(
               },
             }
           : {}),
+        ...(feedbackToolActive && !feedbackAttemptsLeft(steps)
+          ? {
+              activeTools: Object.keys(modelTools).filter(
+                (name) => name !== SHOW_FEEDBACK_TOOL_NAME
+              ),
+            }
+          : {}),
         messages: [
           ...initialMessages,
           ...(docQueryToolName && stepNumber > 0
@@ -476,7 +541,7 @@ export async function POST(
           languageReminder,
         ],
       }),
-      tools: promptCacheRequest?.tools ?? tools,
+      tools: promptCacheRequest?.tools ?? modelTools,
       toolOrder: promptCacheRequest?.toolOrder,
       onEnd: closeMcpTools,
       onAbort: closeMcpTools,

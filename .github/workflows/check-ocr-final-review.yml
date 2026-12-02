@@ -315,6 +315,7 @@ jobs:
     env:
       OCR_NO_UPDATE: '1'
       OCR_LLM_TIMEOUT: '2700'
+      OCR_ADAPTER_PROVIDER: moat-flash
     if: >-
       needs.authorize.outputs.authorized == 'true' &&
       needs.start.outputs.run_review == 'true'
@@ -411,31 +412,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Configure ephemeral Mistral access
+      - name: Configure ephemeral MOAT access
         id: configure
         if: needs.start.outputs.run_review == 'true'
+        env:
+          HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
+          OCR_ADVISOR_STATE_PATH: ${{ runner.temp }}/final-ai-review-advisor-state.json
+          OCR_ADVISOR_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl
         run: |
           set -euo pipefail
+          printf 'OCR_ADVISOR_STATE_PATH=%s\nOCR_ADVISOR_DIAGNOSTICS_PATH=%s\n' \
+            "${OCR_ADVISOR_STATE_PATH}" "${OCR_ADVISOR_DIAGNOSTICS_PATH}" >>"${GITHUB_ENV}"
+          node .github/scripts/final-ai-review.js initialize-advisor
           node .github/scripts/final-ai-review.js configure-ocr
           test -s "${HOME}/.opencodereview/config.json"
 
-      - name: Verify Mistral tool access
+      - name: Verify MOAT tool access
         id: preflight
         if: needs.start.outputs.run_review == 'true'
         env:
           OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
           OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          node .github/scripts/final-ai-review.js verify-mistral-tools
+          node .github/scripts/final-ai-review.js verify-moat-tools
 
       - name: Run final review
         id: run_review
         if: needs.start.outputs.run_review == 'true'
         env:
           OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
           BACKGROUND: ${{ needs.start.outputs.background }}
           HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
           REVIEW_FROM: ${{ steps.range.outputs.review_from }}
@@ -456,7 +467,7 @@ jobs:
             local version
             local exit_code=0
             if version=$(
-              unset MISTRAL_API_KEY
+              unset CMD_API_KEY
               ocr version 2>/dev/null
             ); then
               if ! node .github/scripts/install-patched-ocr.cjs verify-version "${version}"; then
@@ -471,7 +482,7 @@ jobs:
               return "${exit_code}"
             fi
             local prompt_limit=200000
-            if ! (unset MISTRAL_API_KEY; timeout --kill-after=10 120 ocr review --preview \
+            if ! (unset CMD_API_KEY; timeout --kill-after=10 120 ocr review --preview \
               --from "${REVIEW_FROM}" --to "${HEAD_SHA}" \
               --max-tokens "${prompt_limit}" --format json --audience agent \
               --rule .github/open-code-review/final-review-rules.json) \
@@ -600,7 +611,7 @@ jobs:
             echo 'The rejected input is retained as a restricted one-day artifact.'
           } >>"${GITHUB_STEP_SUMMARY}"
 
-      - name: Remove ephemeral Mistral access
+      - name: Remove ephemeral MOAT access
         id: cleanup
         if: always() && needs.start.outputs.run_review == 'true'
         run: node .github/scripts/final-ai-review.js cleanup-ocr
@@ -697,6 +708,10 @@ jobs:
           path: |
             ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
             ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.tools.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.expected.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -708,7 +723,7 @@ jobs:
           PREFLIGHT_RECEIPTS: ${{ steps.preflight.outcome == 'skipped' && '0' || '1' }}
           ADAPTER_RECEIPTS: ${{ steps.run_review.outputs.adapter_lifetimes || '0' }}
         run: >-
-          node .github/scripts/ocr-mistral-adapter.cjs summary "${DIAGNOSTICS_PATH}"
+          node .github/scripts/ocr-mistral-adapter.cjs final-summary "${DIAGNOSTICS_PATH}"
           "preflight=${PREFLIGHT_RECEIPTS}" "adapter=${ADAPTER_RECEIPTS}"
 
   finalize:
@@ -949,6 +964,7 @@ jobs:
     env:
       OCR_NO_UPDATE: '1'
       OCR_LLM_TIMEOUT: '1800'
+      OCR_ADAPTER_PROVIDER: moat-flash
     needs: [authorize_stack, start_stack]
     if: >-
       needs.authorize_stack.outputs.authorized == 'true' &&
@@ -1060,31 +1076,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Configure ephemeral Mistral access
+      - name: Configure ephemeral MOAT access
         id: configure
         if: needs.start_stack.outputs.run_review == 'true'
+        env:
+          HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
+          OCR_ADVISOR_STATE_PATH: ${{ runner.temp }}/final-ai-stack-advisor-state.json
+          OCR_ADVISOR_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl
         run: |
           set -euo pipefail
+          printf 'OCR_ADVISOR_STATE_PATH=%s\nOCR_ADVISOR_DIAGNOSTICS_PATH=%s\n' \
+            "${OCR_ADVISOR_STATE_PATH}" "${OCR_ADVISOR_DIAGNOSTICS_PATH}" >>"${GITHUB_ENV}"
+          node .github/scripts/final-ai-review.js initialize-advisor
           node .github/scripts/final-ai-review.js configure-ocr
           test -s "${HOME}/.opencodereview/config.json"
 
-      - name: Verify Mistral tool access
+      - name: Verify MOAT tool access
         id: preflight
         if: needs.start_stack.outputs.run_review == 'true'
         env:
           OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
           OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          node .github/scripts/final-ai-review.js verify-mistral-tools
+          node .github/scripts/final-ai-review.js verify-moat-tools
 
       - name: Run cumulative code review
         id: code_review
         if: needs.start_stack.outputs.run_review == 'true'
         env:
           OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
           BACKGROUND: ${{ needs.start_stack.outputs.background }}
           HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
           REVIEW_FROM: ${{ steps.range.outputs.review_from }}
@@ -1112,7 +1138,7 @@ jobs:
             local version
             local exit_code=0
             if version=$(
-              unset MISTRAL_API_KEY
+              unset CMD_API_KEY
               ocr version 2>/dev/null
             ); then
               if ! node .github/scripts/install-patched-ocr.cjs verify-version "${version}"; then
@@ -1127,7 +1153,7 @@ jobs:
               return "${exit_code}"
             fi
             local prompt_limit=200000
-            if ! (unset MISTRAL_API_KEY; timeout --kill-after=10 120 ocr review --preview \
+            if ! (unset CMD_API_KEY; timeout --kill-after=10 120 ocr review --preview \
               --from "${review_from}" --to "${review_to}" \
               --max-tokens "${prompt_limit}" --format json --audience agent \
               --rule .github/open-code-review/final-review-rules.json) \
@@ -1262,7 +1288,7 @@ jobs:
             echo 'Raw provider and result output is suppressed.'
           } >>"${GITHUB_STEP_SUMMARY}"
 
-      - name: Remove ephemeral Mistral access after code review
+      - name: Remove ephemeral MOAT access after code review
         id: cleanup
         if: always() && needs.start_stack.outputs.run_review == 'true'
         run: node .github/scripts/final-ai-review.js cleanup-ocr
@@ -1272,8 +1298,10 @@ jobs:
         if: steps.code_review.outcome == 'success' && steps.cleanup.outcome == 'success'
         env:
           OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
-          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
           OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
+          HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
           MANIFEST_DIGEST: ${{ needs.start_stack.outputs.manifest_digest }}
           MANIFEST_PATH: ${{ runner.temp }}/final-ai-stack-manifest.json
           CODE_RESULT_PATH: ${{ runner.temp }}/final-ai-stack-code-result.json
@@ -1393,6 +1421,10 @@ jobs:
           path: |
             ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
             ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.tools.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.expected.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -1405,7 +1437,7 @@ jobs:
           ADAPTER_RECEIPTS: ${{ steps.code_review.outputs.adapter_lifetimes || '0' }}
           TOPOLOGY_RECEIPTS: ${{ steps.topology_review.outcome == 'skipped' && '0' || '1' }}
         run: >-
-          node .github/scripts/ocr-mistral-adapter.cjs summary "${DIAGNOSTICS_PATH}"
+          node .github/scripts/ocr-mistral-adapter.cjs final-summary "${DIAGNOSTICS_PATH}"
           "preflight=${PREFLIGHT_RECEIPTS}" "adapter=${ADAPTER_RECEIPTS}"
           "topology=${TOPOLOGY_RECEIPTS}"
 

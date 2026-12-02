@@ -23,6 +23,37 @@ describe('native graph retrieval queries', () => {
     expect(selectGraphSearchSeeds(nodes, 'pooling policy')).toEqual([])
   })
 
+  it('anchors a concept named in its singular or plural form, preferring the written label', () => {
+    const nodes = [
+      'Bank',
+      'Zahlungsstrom',
+      'Bond',
+      'Forderung',
+      'Aktie',
+      'Aktien',
+      'Status',
+      'Preis',
+    ].map((displayLabel, index) => ({
+      id: String(index),
+      displayLabel,
+    })) as Parameters<typeof selectGraphSearchSeeds>[0]
+    const ids = (query: string) =>
+      selectGraphSearchSeeds(nodes, query).map((node) => node.id)
+    expect(ids('Wie bewerten Banken die Zahlungsströme von bonds?')).toEqual([
+      '1',
+      '0',
+      '2',
+    ])
+    // Two concepts share the folded form, so only the written label anchors.
+    expect(ids('Aktien')).toEqual(['5'])
+    expect(ids('Aktie')).toEqual(['4'])
+    // A different word that differs only by an umlaut is not a plural.
+    expect(ids('Was ist eine Förderung?')).toEqual([])
+    // A different word that shares the folded key is not a form of the label.
+    expect(ids('Eine Statue hat Preise und statuses.')).toEqual(['6', '7'])
+    expect(ids('Statue')).toEqual([])
+  })
+
   it('extracts bounded multilingual terms without adding query text to Cypher', () => {
     const terms = graphSearchTerms(
       'How does Korrelation affect diversification?'
@@ -75,6 +106,38 @@ describe('concept mentions in answer text', () => {
       ['1', 'Net Present Value'],
       ['0', 'present value'],
       ['5', 'discount rate'],
+    ])
+  })
+
+  it('links singular and plural forms of a label that name one concept', () => {
+    const mentions = selectGraphMentions(
+      nodes,
+      'Present values use discount rates, while risks stay unlinked.'
+    )
+    expect(mentions.map(({ node, text }) => [node.id, text])).toEqual([
+      ['0', 'Present values'],
+      ['5', 'discount rates'],
+    ])
+    const german = [
+      'Zahlungsstrom',
+      'Bank',
+      'Forderung',
+      'Status',
+      'Preis',
+    ].map((displayLabel, index) => ({
+      id: String(index),
+      displayLabel,
+    })) as Parameters<typeof selectGraphMentions>[0]
+    expect(
+      selectGraphMentions(
+        german,
+        'Banken bewerten Zahlungsströme; eine Förderung ist keine Forderung. Die Statue hat Preise.'
+      ).map(({ node, text }) => [node.id, text])
+    ).toEqual([
+      ['1', 'Banken'],
+      ['0', 'Zahlungsströme'],
+      ['2', 'Forderung'],
+      ['4', 'Preise'],
     ])
   })
 

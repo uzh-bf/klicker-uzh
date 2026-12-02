@@ -41,8 +41,8 @@ vi.mock('@/src/lib/server/chatModelRegistry', () => ({
   getChatModelRegistry: () => [modelConfig],
 }))
 vi.mock('@/src/services/mcpClients', () => ({
-  getAggregatedMCPTools: async () => ({
-    tools: mocks.tools(),
+  getAggregatedMCPTools: async (configurations: unknown) => ({
+    tools: mocks.tools(configurations),
     close: mocks.close,
   }),
 }))
@@ -75,6 +75,7 @@ const modelConfig = {
   supportedReasoningEfforts: [],
   cost: { input: 0.1, output: 0.5 },
 }
+const kbId = '66666666-6666-4666-8666-666666666666'
 const chatbot = {
   id: scope.chatbotId,
   ownerId: scope.ownerId,
@@ -86,8 +87,19 @@ const chatbot = {
   knowledgeGraphRetrievalEnabled: false,
   openaiApiKey: null,
   openaiBaseUrl: null,
-  knowledgeBases: [],
-  mcpConfigurations: [],
+  knowledgeBases: [{ kbId }],
+  mcpConfigurations: [
+    {
+      id: 'binding',
+      chatMode: 'tutor',
+      isEnabled: true,
+      priority: 1,
+      allowedTools: ['course_search'],
+      parameters: { required: true, toolAlias: 'doc_query', kb_id: kbId },
+      mcpServerId: 'kb',
+      mcpServer: { id: 'kb', name: 'KB' },
+    },
+  ],
   course: { displayName: 'Synthetic course' },
 }
 const evidence = {
@@ -181,6 +193,11 @@ describe('baseline execution boundary', () => {
     mocks.model.mockReturnValue(model)
     const result = await executeResponseExampleBaselineCase(scope)
     expect(result).toEqual({ continueRun: true })
+    expect(mocks.tools).toHaveBeenCalledWith([
+      expect.objectContaining({
+        config: expect.objectContaining({ allowedTools: ['course_search'] }),
+      }),
+    ])
     expect(model.doStreamCalls).toHaveLength(1)
     expect(JSON.stringify(model.doStreamCalls)).not.toContain(ideal)
     expect(
@@ -380,6 +397,42 @@ describe('baseline execution boundary', () => {
     expect(mocks.close).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    { allowedTools: ['course_outline'], parameters: {} },
+    {
+      allowedTools: ['course_search'],
+      parameters: {
+        required: true,
+        toolAlias: 'doc_query',
+        kb_id: '77777777-7777-4777-8777-777777777777',
+      },
+    },
+  ])('denies a disallowed document tool or mismatched KB before discovery and charging', async (override) => {
+    const binding = chatbot.mcpConfigurations[0]!
+    const restricted = {
+      ...chatbot,
+      mcpConfigurations: [{ ...binding, ...override }],
+    }
+    mocks.findBot.mockResolvedValue(restricted)
+    const findCase = mocks.findCase.getMockImplementation()!
+    mocks.findCase.mockImplementation(async (...args) => {
+      const entry = await findCase(...args)
+      return {
+        ...entry,
+        report: {
+          ...entry.report,
+          configurationDigest:
+            computeResponseExampleBaselineConfigurationDigest(restricted),
+        },
+      }
+    })
+    expect(await executeResponseExampleBaselineCase(scope)).toEqual({
+      continueRun: false,
+    })
+    expect(mocks.tools).not.toHaveBeenCalled()
+    expect(mocks.claim).not.toHaveBeenCalled()
+  })
+
   it('denies dispatch before accounting when source retrieval is unavailable', async () => {
     mocks.tools.mockReturnValue({})
     expect(await executeResponseExampleBaselineCase(scope)).toEqual({
@@ -429,6 +482,8 @@ describe('baseline execution boundary', () => {
     )
     expect((await POST(request(mismatched))).status).toBe(401)
     expect(mocks.claim).not.toHaveBeenCalled()
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
+    expect((await POST(request())).status).toBe(404)
     vi.unstubAllEnvs()
   })
 })

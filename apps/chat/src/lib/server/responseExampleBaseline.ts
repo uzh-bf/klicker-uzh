@@ -33,7 +33,10 @@ import { getChatModelRegistry } from './chatModelRegistry'
 import { withModelCitationIndices } from './citationInstructions'
 import { resolveEffectiveMCPConfigurations } from './effectiveChatModes'
 import { getOpenAIResponsesStore } from './openaiResponsesOptions'
-import { prepareOwnerPreviewContext } from './ownerPreviewExecution'
+import {
+  prepareOwnerPreviewContext,
+  previewDocQueryAllowedTools,
+} from './ownerPreviewExecution'
 import { mapAssistantStepContent } from './persistedAssistantContent'
 import {
   providerRefusalDeflection,
@@ -226,23 +229,36 @@ export async function executeResponseExampleBaselineCase(
       throw new Error('BASELINE_TOOLS_UNAVAILABLE')
     const kbConfigurations: MCPServerWithConfig[] = modeConfigurations
       .filter((item) => item.mcpServer.name === DOC_QUERY_MCP_SERVER_NAME)
-      .map((item) => ({
-        server: {
-          ...item.mcpServer,
-          authSecret: item.mcpServer.authSecret ?? '',
-          chatbotIdHeader: item.mcpServer.chatbotIdHeader ?? undefined,
-        },
-        config: {
-          allowedTools: ['doc_query'],
-          parameters: item.parameters,
-          priority: item.priority,
-        },
-      }))
+      .flatMap((item) => {
+        const allowedTools = previewDocQueryAllowedTools(item)
+        if (allowedTools === null) return []
+        return [
+          {
+            server: {
+              ...item.mcpServer,
+              authSecret: item.mcpServer.authSecret ?? '',
+              chatbotIdHeader: item.mcpServer.chatbotIdHeader ?? undefined,
+            },
+            config: {
+              allowedTools,
+              parameters: item.parameters,
+              priority: item.priority,
+            },
+          },
+        ]
+      })
+    if (!kbConfigurations.length) throw new Error('BASELINE_TOOLS_UNAVAILABLE')
     const kbIds = resolveMcpScope(
       chatbot.mcpConfigurations.filter((item) => item.isEnabled !== false),
       entry.chatMode,
       modeConfigurations
     )
+    if (
+      kbIds?.length !== 1 ||
+      chatbot.knowledgeBases.length !== 1 ||
+      kbIds[0] !== chatbot.knowledgeBases[0]?.kbId
+    )
+      throw new Error('BASELINE_TOOLS_UNAVAILABLE')
     const handle = await getAggregatedMCPTools(kbConfigurations, {
       chatbotId: scope.chatbotId,
       authMode: 'account',
@@ -267,8 +283,7 @@ export async function executeResponseExampleBaselineCase(
       selectedMode: entry.chatMode,
       responseExampleRole: 'excluded',
     })
-    if (context.unavailable || !context.docQueryToolName)
-      throw new Error('BASELINE_TOOLS_UNAVAILABLE')
+    if (!context.docQueryToolName) throw new Error('BASELINE_TOOLS_UNAVAILABLE')
     const { model } = getChatModel(
       { ...chatbot, openaiApiKey: null, openaiBaseUrl: null },
       modelConfig
@@ -315,6 +330,7 @@ export async function executeResponseExampleBaselineCase(
       experimental_transform: providerRefusalTransform(
         providerRefusalDeflection(
           context.turnSettings.replyLanguage ?? null,
+          entry.question,
           undefined
         )
       ),

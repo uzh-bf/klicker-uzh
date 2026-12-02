@@ -84,8 +84,6 @@ describe('response-example runtime skill', () => {
       selectedMode: 'tutor',
       responseExampleRole: 'excluded',
     })
-    expect(context.unavailable).toBe(false)
-    if (context.unavailable) throw new Error('Expected available context')
     expect(context.tools.configured_tool).toBe(configuredTool)
     const search = context.tools[RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]!
     const input = { query: 'synthetic question' }

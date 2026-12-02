@@ -12,7 +12,8 @@ import {
   formatMeetingClock,
   replyLanguageReminder,
 } from '@/src/lib/server/languageInstructions'
-import { resolveOwnerPreviewModeConfiguration } from '@/src/lib/server/previewAuthoringConfig'
+import { isToolAllowed } from '@/src/lib/server/mcpRuntimePolicy'
+import { resolveOwnerPreviewModeConfigurations } from '@/src/lib/server/previewAuthoringConfig'
 import {
   createResponseExampleSearchTool,
   loadResponseExampleRuntimeSkill,
@@ -20,6 +21,57 @@ import {
 } from '@/src/lib/server/responseExampleRuntime'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
+
+/**
+ * Narrows one effective preview binding to document retrieval without
+ * widening what its stored allow-list permits. A required alias keeps its
+ * single raw tool name so the MCP client can expose it as `doc_query`.
+ */
+export function previewDocQueryAllowedTools(configuration: {
+  allowedTools?: unknown
+  parameters?: unknown
+}): string[] | null {
+  const parameters =
+    configuration.parameters &&
+    typeof configuration.parameters === 'object' &&
+    !Array.isArray(configuration.parameters)
+      ? (configuration.parameters as Record<string, unknown>)
+      : null
+  const allowedTools = configuration.allowedTools
+
+  if (parameters?.required === true) {
+    if (parameters.toolAlias !== 'doc_query') return []
+    if (
+      Array.isArray(allowedTools) &&
+      allowedTools.length === 1 &&
+      typeof allowedTools[0] === 'string' &&
+      allowedTools[0].length > 0 &&
+      !/[*?]/.test(allowedTools[0])
+    ) {
+      return [allowedTools[0]]
+    }
+    return Array.isArray(allowedTools) &&
+      allowedTools.every((name) => typeof name === 'string') &&
+      allowedTools.length > 0 &&
+      isToolAllowed('doc_query', allowedTools)
+      ? ['doc_query']
+      : []
+  }
+
+  if (allowedTools !== undefined && allowedTools !== null) {
+    if (
+      !Array.isArray(allowedTools) ||
+      allowedTools.some((tool) => typeof tool !== 'string')
+    ) {
+      return null
+    }
+    if (allowedTools.length > 0 && !isToolAllowed('doc_query', allowedTools)) {
+      return null
+    }
+  }
+
+  return ['doc_query']
+}
 
 type OwnerPreviewPromptChatbot = Pick<
   Chatbot,
@@ -86,9 +138,8 @@ export async function prepareOwnerPreviewContext({
   const quizzerDocQueryToolName =
     selectedMode === 'quizzer' ? docQueryToolName : undefined
 
-  if (selectedMode === 'quizzer' && !quizzerDocQueryToolName) {
-    return { unavailable: true as const }
-  }
+  const previewModeConfigurations =
+    resolveOwnerPreviewModeConfigurations(chatbot)
 
   const draftConfig = chatbot.draftConfig
   const savedAnswerPreferencesEnabled =
@@ -111,10 +162,10 @@ export async function prepareOwnerPreviewContext({
         ? answerStyle
         : DEFAULT_ANSWER_STYLE,
       answerTone: answerPreferencesEnabled ? answerTone : DEFAULT_ANSWER_TONE,
-      standardModeConfig: chatbot.standardModeConfig,
+      standardModeConfig: previewModeConfigurations.standardModeConfig,
       // Owner preview is an authoring surface, so it compiles the saved
       // revision's custom modes rather than the currently approved set.
-      customModeConfig: resolveOwnerPreviewModeConfiguration(chatbot),
+      customModeConfig: previewModeConfigurations.customModeConfig,
     }
   )
   const effectiveSystemPrompt = responseExampleSummary
@@ -123,7 +174,7 @@ export async function prepareOwnerPreviewContext({
   // Preview persists no thread and its messages carry no timestamps, so a
   // meeting clock reports zero elapsed minutes here.
   const turnSettings = getCustomModeTurnSettings(
-    resolveOwnerPreviewModeConfiguration(chatbot),
+    previewModeConfigurations.customModeConfig,
     selectedMode
   )
   const languageReminder = replyLanguageReminder(
@@ -132,7 +183,6 @@ export async function prepareOwnerPreviewContext({
   )
 
   return {
-    unavailable: false as const,
     tools,
     effectiveSystemPrompt,
     turnSettings,

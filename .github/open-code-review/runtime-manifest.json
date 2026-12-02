@@ -9,13 +9,17 @@
       "taskTimeout": "15",
       "concurrency": "4"
     },
-    "model": "zai-glm-5-3-flash",
-    "advisor_model": "zai-glm-5-3",
+    "model": "z-ai/glm-5.3-flash",
+    "advisor_model": "zai-org/GLM-5.3",
     "publisher": {
       "repository": "alibaba/open-code-review",
       "revision": "1672852136fc87748249d22bce0819f33419ea79",
       "sha256": "1d5decf90627353f1e7a2cad291d4ee4ec0a661d9724b93b2d7d5246f33462e2"
-    }
+    },
+    "source": "1672852136fc87748249d22bce0819f33419ea79",
+    "archive_sha256": "a1378ddc336bb874349ad47ad370fdf725e8db1dd03753d7df73347342ae093f",
+    "go": "1.26.9",
+    "patch_sha256": "24669a46c52abd4d85bda548897001ce08d8c35c9fe81b90dafe0993ce34bfc2"
   },
   "final": {
     "execution": "repository-owned",
@@ -25,15 +29,16 @@
     "patch_sha256": "670d1782a56548f4a4571b6e6bbeb33c92ebcbe99247469ad1aa73329fc5e7c0"
   },
   "assets": {
-    ".github/actions/ocr-review/action.yml": "79b34d4003bdbc57e7076c1f5f9004376f77b32b7f81e22cb1e3da500be1d45a",
-    ".github/scripts/ocr-controller.cjs": "a8fe80e67094ab5c1f819cd8812ceb7e7c95948321138dcc41a9aa5aaedca69b",
-    ".github/scripts/ocr-draft-review.cjs": "85ca88a616f6c72c193103f7bc83d52c286c741b7207f26ad1562162fe53f046",
-    ".github/scripts/ocr-mistral-adapter.cjs": "f764953744a958fe4b8f28993544a50be02f261b5c7a70278fba8922701d22b9",
-    ".github/scripts/ocr-review-tools.cjs": "d7951049712e0f21c07f76f2e9ec41183e9220a09eda0d384244b9e8cfea8897",
+    ".github/actions/ocr-review/action.yml": "439b8b39e6bd5ef47ae0d0992dfc0a7dfa236bf5ab094db4d194239e90db9234",
+    ".github/scripts/ocr-controller.cjs": "8b9582ab4dda9ed5411da65930753de2925d34ed4da0da532b15be6779c254db",
+    ".github/scripts/ocr-draft-review.cjs": "647041d8350af8cd2c2976200d5e67bb8c3f3ad4fc6574543de6d13661134a10",
+    ".github/scripts/ocr-mistral-adapter.cjs": "0e0df0d37e6d4ac33ca6292da948ce2724d1050b67f58c5e5bf2beff36178e83",
+    ".github/scripts/ocr-review-tools.cjs": "0eeb1eb05949ef58f5904156c3063de244434f490999898863455d910b2f36d6",
     ".github/scripts/ocr-review-shared.cjs": "c12e084ae9bd5459791e8cd78e7c11b60eb494e8c6bb5804e7d223e5228c9676",
     ".github/scripts/ocr-runtime-config.cjs": "dfa184aff7e6ad048696086637223437adeee79ced4bcfa90139468c122f16b9",
-    ".github/scripts/install-patched-ocr.cjs": "4a74aeb596b0252cb1182660d28ff8a196c51e501b69397ca94713d2d59a5eea",
+    ".github/scripts/install-patched-ocr.cjs": "cd8ce3110803bc7b782d822ef276e822a08f482479fe91760cd638bc4372f7f4",
     ".github/open-code-review/ocr-compression.patch": "670d1782a56548f4a4571b6e6bbeb33c92ebcbe99247469ad1aa73329fc5e7c0",
-    ".agents/skills/ocr-reviewer/SKILL.md": "20db8b6c714a3d442913a3ece313697193bab5b8c35ec32110f8013e38ee84a3"
+    ".agents/skills/ocr-reviewer/SKILL.md": "79cae07133835d4b7a712e50cf5d691af55caa7e341e1d906c285d57f5b94928",
+    ".github/open-code-review/ocr-second-pass.patch": "24669a46c52abd4d85bda548897001ce08d8c35c9fe81b90dafe0993ce34bfc2"
   }
 }

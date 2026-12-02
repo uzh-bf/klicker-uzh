@@ -4,6 +4,7 @@ import {
 } from '@klicker-uzh/util/auth'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { readBoundedJson } from '@/src/lib/server/manageChatRequest'
 import { executeResponseExampleBaselineCase } from '@/src/lib/server/responseExampleBaseline'
 
@@ -19,6 +20,8 @@ const scopeSchema = z
   .strict()
 
 export async function POST(req: NextRequest) {
+  if (isAssessmentMode())
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const token = extractBearerToken(req.headers.get('authorization'))
   if (!token)
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })

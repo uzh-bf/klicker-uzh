@@ -3,7 +3,8 @@
 ## Approval summary
 
 A lecturer should test the chatbot against the same examples they have reviewed.
-They open the chatbot's Knowledge page, start a baseline test, and compare each
+They open Response examples under Knowledge graph in advanced chatbot settings,
+start a baseline test, and compare each
 actual answer with their ideal answer and its sources. The test withholds all
 response-example content from the chatbot. Normal chat continues to use approved
 examples as a skill. Both target answers and advisory assessment use the existing
@@ -50,8 +51,10 @@ entitlement and deliberately writes no usage row. Neither is a reusable owner-on
 reservation API. The report must add that operation rather than charge a synthetic
 participant or treat a read-only budget check as a reservation.
 
-The existing local `evaluation/` tooling owns capture adapters, private artifact
-handoff, provider-spend guards and optional DeepEval assessment. Reuse its
+At the October planning checkpoint, the local `evaluation/` tooling owned capture
+adapters, private artifact handoff, provider-spend guards and optional DeepEval
+assessment. The framework tooling has since moved to Catalyst. Klicker keeps
+its chat execution tools in `apps/chat/`. Reuse its
 structured contracts where applicable; do not invoke its CLI or private framework
 from lecturer requests. It provides no current application report service.
 The local dollar ledger is distinct from the application's BASE allowance.
@@ -287,3 +290,12 @@ merge or deployment is authorized by this source batch.
   GraphQL operations; format-only correction preserves their parsed AST.
   Full independent review remains pending after unavailable review routes.
   No readiness, merge, deployment or live-model acceptance is claimed.
+
+- On 2 December the owner approved updating the existing draft against
+  `v3-ai@f18494e66d`, resolving preview and retrieval differences, running
+  end-to-end tests and requesting final review. Preview uses the saved standard
+  and custom modes. Both paths apply the configured document-tool allow-list.
+  Baseline requires the retrieval scope to match the single attached knowledge
+  base before charging. The October implementation review and tests cover
+  the earlier candidate. Integration verification and review apply to the new
+  candidate on [the draft PR](https://github.com/uzh-bf/klicker-uzh/pull/6765).
