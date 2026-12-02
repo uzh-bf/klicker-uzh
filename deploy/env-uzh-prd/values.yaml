@@ -421,6 +421,9 @@ chat:
   ingress:
     annotations:
       cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+      # Streamed answers can stay silent past the 50s default while the model
+      # reasons; keep this above the chat route's 120s turn deadline.
+      haproxy.org/timeout-server: 180s
     className: haproxy
     hosts:
       - host: chat.klicker.uzh.ch
@@ -487,6 +490,9 @@ chatAssessment:
   ingress:
     annotations:
       cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+      # Streamed answers can stay silent past the 50s default while the model
+      # reasons; keep this above the chat route's 120s turn deadline.
+      haproxy.org/timeout-server: 180s
     className: haproxy
     hosts:
       - host: assessment-chat.klicker.uzh.ch

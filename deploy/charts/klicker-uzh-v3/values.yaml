@@ -223,8 +223,9 @@ chat:
   priorityClassName: production-workload
   accountUsageEnforcementEnabled: false
   lifecycleWritersEnabled: false
-  # Allows active requests and pending trace exports time to drain on shutdown.
-  terminationGracePeriodSeconds: 90
+  # Allows active requests (up to the 120s chat turn deadline) and pending
+  # trace exports time to drain on shutdown.
+  terminationGracePeriodSeconds: 150
 
   replicaCount: 1
 

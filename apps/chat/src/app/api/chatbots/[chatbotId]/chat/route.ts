@@ -188,7 +188,7 @@ import { ThreadService } from '@/src/services/threads'
 
 export const runtime = 'nodejs'
 
-export const maxDuration = 60
+export const maxDuration = 120
 
 class MCPDiscoveryDeadlineError extends Error {
   constructor() {
