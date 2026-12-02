@@ -3,6 +3,7 @@ FROM docker.io/library/node:24.21.0-alpine AS base
 # See apps/backend-docker/Dockerfile: patched Alpine packages and npm for every
 # stage, including any scanned runtime image.
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && npm i -g --ignore-scripts npm@11.19.1
 
 ARG NODE_ENV production

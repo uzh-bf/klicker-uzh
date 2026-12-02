@@ -1,6 +1,7 @@
 FROM docker.io/library/node:24.21.0-alpine AS base
 
-RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'
 
 
 FROM base AS deps

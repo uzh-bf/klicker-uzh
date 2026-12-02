@@ -6,6 +6,7 @@ FROM docker.io/library/node:24.21.0-alpine AS builder
 # Match the repository's patched Alpine/npm baseline. Prisma's musl engines
 # also require libc6-compat and OpenSSL.
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && apk add --no-cache libc6-compat openssl \
  && npm install --global --ignore-scripts npm@11.19.1
 
@@ -32,6 +33,7 @@ RUN node deploy/preview/prepare-fixtures.mjs /runtime
 FROM docker.io/library/node:24.21.0-alpine
 
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && apk add --no-cache libc6-compat openssl \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 

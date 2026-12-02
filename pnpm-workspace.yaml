@@ -24,6 +24,9 @@ minimumReleaseAgeExclude:
   - 'zod@4.6.6'
   - 'qs@6.16.1'
   - 'undici@6.29.1||7.30.1'
+  # Reviewed security fix for the 2026-12-02 Node image scans. The remaining
+  # patched releases are older than the 14-day policy window.
+  - 'cross-spawn@7.1.0'
   # Reviewed React Email 6 migration and its matching preview dependencies.
   - 'react-email@6.11.3'
   - '@react-email/ui@6.11.3'
@@ -121,6 +124,12 @@ overrides:
   # Keep each retained HTTP-client major on its patched release.
   'undici@>=6.0.0 <6.29.1': 6.29.1
   'undici@>=7.0.0 <7.30.1': 7.30.1
+  # Lift only the vulnerable lock entries recorded by the 2026-12-02 scans.
+  'cross-spawn@7.0.6': 7.1.0
+  'effect@3.20.0': 3.22.1
+  'follow-redirects@1.16.1': 1.16.2
+  'mongoose@9.11.1': 9.11.4
+  'ws@8.21.0': 8.23.0
   # Converge only consumers whose declared range accepts Zod 4; never force
   # a Zod 3-only dependency onto a different schema implementation.
   'zod@': 4.6.6

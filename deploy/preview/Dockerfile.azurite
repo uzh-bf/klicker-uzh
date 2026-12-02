@@ -3,10 +3,10 @@ FROM mcr.microsoft.com/azure-storage/azurite@sha256:830430c1da1a2d537e08f3e6764d
 USER root
 WORKDIR /opt/azurite
 
-# Keep the upstream application and its supported dependency majors, including
-# the Azure Identity/MSAL dependency contract.
+# Keep the upstream application on supported dependency majors while applying
+# the MSAL fix through the current Azure Identity 4.x patch release.
 RUN apk upgrade --no-cache \
- && node -e 'const fs = require("fs"); const p = require("./package.json"); p.dependencies.axios = "1.20.0"; Object.assign(p.overrides, { axios: "$axios", "@grpc/grpc-js": "1.14.5", "body-parser": "2.4.0", "follow-redirects": "1.16.1", "proxy-addr": "2.0.8" }); fs.writeFileSync("package.json", JSON.stringify(p));' \
+ && node -e 'const fs = require("fs"); const p = require("./package.json"); p.dependencies.axios = "1.20.0"; p.devDependencies["@azure/identity"] = "4.14.1"; Object.assign(p.overrides, { axios: "$axios", "@grpc/grpc-js": "1.14.5", "body-parser": "2.4.0", "follow-redirects": "1.16.3", "proxy-addr": "2.0.8" }); fs.writeFileSync("package.json", JSON.stringify(p));' \
  && npm install --omit=dev --ignore-scripts --no-audit --no-fund \
  && npm ls --omit=dev \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /root/.npm

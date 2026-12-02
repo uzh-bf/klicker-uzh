@@ -2,8 +2,23 @@ FROM ghcr.io/berriai/litellm@sha256:7d6ae6c8d73d1b6aea4cb75d07c4a8a953f0809b0764
 
 # The preview proxy uses no LiteLLM database. Keep dependency updates inside the
 # upstream package constraints.
-RUN apk add --no-cache 'py3-pip-wheel=26.2.2-r1' \
- && PYTHONPATH=/usr/share/python-wheels/pip-26.2.2-py3-none-any.whl python -m pip install --no-cache-dir 'ddtrace==4.15.6' 'dnspython==2.9.0' \
+RUN apk add --no-cache \
+      'libexpat1=2.10.0-r0' \
+      'nodejs-26=26.13.1-r0' \
+      'openssl-4.0=4.0.4-r0' \
+      'openssl-4.0-libcrypto=4.0.4-r0' \
+      'openssl-4.0-libssl=4.0.4-r0' \
+      'py3-pip-wheel=26.2.2-r2' \
+ && PYTHONPATH=/usr/share/python-wheels/pip-26.2.2-py3-none-any.whl python -m pip uninstall -y \
+      'litellm-admin-mcp' \
+ && PYTHONPATH=/usr/share/python-wheels/pip-26.2.2-py3-none-any.whl python -m pip install --no-cache-dir \
+      'ddtrace==4.15.6' \
+      'dnspython==2.9.2' \
+      'filelock==4.2.1' \
+      'litellm[proxy]==1.112.0' \
+      'oauthlib==4.0.1' \
+      'pyasn1==0.6.5' \
+      'pypdf==6.21.4' \
  && PYTHONPATH=/usr/share/python-wheels/pip-26.2.2-py3-none-any.whl python -m pip check
 
 COPY util/litellm/config.yaml /app/klicker-litellm.yaml

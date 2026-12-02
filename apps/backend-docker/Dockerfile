@@ -6,6 +6,7 @@ FROM docker.io/library/node:24.21.0-alpine AS base
 # image already installed, so the OS packages and npm are upgraded explicitly.
 # Every stage inherits this layer, including the scanned runtime image.
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && npm i -g --ignore-scripts npm@11.19.1
 
 FROM base AS deps
