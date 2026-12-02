@@ -109,16 +109,16 @@ describe('assessment audit event registry', () => {
     )
   })
 
-  it('declares participant, submission, and Hatchet requirements', () => {
+  it('declares participant, submission, and transport requirements', () => {
     expect(EVENT_REGISTRY.SUBMISSION_PERSISTED).toMatchObject({
       requiresParticipantScope: true,
       requiresSubmissionId: true,
-      requiresHatchetEventId: true,
+      requiresTransportAttempt: true,
     })
     expect(EVENT_REGISTRY.ASSESSMENT_STARTED).toMatchObject({
       requiresParticipantScope: false,
       requiresSubmissionId: false,
-      requiresHatchetEventId: false,
+      requiresTransportAttempt: false,
     })
     expect(EVENT_REGISTRY.ASSESSMENT_SESSION_STARTED).toMatchObject({
       requiresParticipantScope: false,
