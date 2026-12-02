@@ -29,7 +29,7 @@ function BlockProgress({ blocks }: BlockProgressProps) {
           className={twMerge(
             'bg-ctrl-border h-1.5 flex-1 rounded-sm',
             block.status === ElementBlockStatus.Executed && 'bg-ctrl-good',
-            block.status === ElementBlockStatus.Active && 'bg-uzh-blue'
+            block.status === ElementBlockStatus.Active && 'bg-ctrl-accent'
           )}
         />
       ))}

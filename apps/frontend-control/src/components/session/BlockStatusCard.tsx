@@ -29,7 +29,7 @@ const bigNumberClass =
 
 function QuestionList({ block }: { block: StatusBlock }) {
   return (
-    <ol className="text-ctrl-ink flex list-decimal flex-col gap-1 pl-5 text-[15px]">
+    <ol className="text-ctrl-ink flex list-decimal flex-col gap-1 pl-5 text-[0.9375rem]">
       {block.elements?.map((element) => (
         <li key={element.id}>{element.elementData?.name}</li>
       ))}
@@ -66,7 +66,7 @@ function ActiveBlockStatus({
       className={twMerge(cardClass, 'border-uzh-blue p-4')}
       data-cy="block-status-active"
     >
-      <div className="text-uzh-blue flex items-center gap-2 text-sm font-bold">
+      <div className="text-ctrl-accent flex items-center gap-2 text-sm font-bold">
         <LiveDot />
         {t('control.liveQuiz.blockRunning', {
           number: block.order + 1,
@@ -83,12 +83,12 @@ function ActiveBlockStatus({
             <div
               className={twMerge(
                 bigNumberClass,
-                remaining === 0 && 'text-uzh-red'
+                remaining === 0 && 'text-ctrl-danger'
               )}
             >
               {formatSeconds(remaining)}
             </div>
-            <div className="text-ctrl-muted mt-1 text-[13px]">
+            <div className="text-ctrl-muted mt-1 text-[0.8125rem]">
               {remaining === 0
                 ? t('control.liveQuiz.timeUp')
                 : t('control.liveQuiz.remaining')}
@@ -97,7 +97,7 @@ function ActiveBlockStatus({
         )}
         <div data-cy="block-status-answers">
           <div className={bigNumberClass}>{answers}</div>
-          <div className="text-ctrl-muted mt-1 text-[13px]">
+          <div className="text-ctrl-muted mt-1 text-[0.8125rem]">
             {isAssessment
               ? t('control.liveQuiz.submissions')
               : t('control.liveQuiz.answers')}
@@ -148,7 +148,7 @@ function BlockStatusCard({
 
   return (
     <div className={twMerge(cardClass, 'p-4')} data-cy="block-status-done">
-      <div className="text-ctrl-ink flex items-center gap-2 text-[17px] font-bold">
+      <div className="text-ctrl-ink flex items-center gap-2 text-[1.0625rem] font-bold">
         <FontAwesomeIcon icon={faCheck} className="text-ctrl-good h-5 w-5" />
         {t('control.liveQuiz.allBlocksDone')}
       </div>
