@@ -55,6 +55,13 @@ export class LecturerDeletionError extends Error {
   }
 }
 
+export class LecturerDeletionLeafRollbackError extends LecturerDeletionError {
+  constructor() {
+    super('RESIDUAL_DEPENDENCIES')
+    this.name = 'LecturerDeletionLeafRollbackError'
+  }
+}
+
 type Tx = Prisma.TransactionClient
 
 type ForeignKeyEdge = {
@@ -169,6 +176,13 @@ const SAFE_STRUCTURES = new Set([
   'GroupActivityClue',
   'ActivityLogEntry',
 ])
+const TEACHING_JOIN_TABLES = new Set([
+  '_ElementToTag',
+  '_ElementAnswerCollectionUsedItems',
+  '_TemplateAnswerCollectionUsages',
+  '_TemplateAnswerCollectionUsedItems',
+  '_ElementStackToParticipation',
+])
 const SHARING_TABLES = new Set([
   'Permission',
   'DerivedPermission',
@@ -247,6 +261,15 @@ const USER_FK_CLASSIFIER = new Map<string, 'allowed' | 'inspect' | 'block'>([
   ['_UserGroupMembers.B', 'block'],
   ['_UserGroupAdmins.A', 'block'],
   ['_UserGroupAdmins.B', 'block'],
+])
+
+// These owner edges are consumed by the root, leaf, unsupported-root and media
+// inventory loops before direct User relations are inspected.
+const INVENTORIED_USER_FKS = new Set([
+  'MediaFile.ownerId',
+  ...ROOT_DEFINITIONS.map((entry) => `${entry.table}.ownerId`),
+  ...LEAF_DEFINITIONS.map((entry) => `${entry.table}.ownerId`),
+  ...[...UNSUPPORTED_ROOTS.keys()].map((table) => `${table}.ownerId`),
 ])
 
 const FINAL_DELETE_USER_FKS = new Set([
@@ -756,9 +779,11 @@ async function inspectDirectUserRelations(
   blockers: DeletionBlocker[]
 ) {
   for (const edge of catalog.userEdges) {
-    const classification = USER_FK_CLASSIFIER.get(
-      `${edge.table}.${edge.column}`
-    )
+    const edgeKey = `${edge.table}.${edge.column}`
+    const classification = USER_FK_CLASSIFIER.get(edgeKey)
+    if (classification === 'inspect' && INVENTORIED_USER_FKS.has(edgeKey)) {
+      continue
+    }
     const result = await readRowsByReference(
       tx,
       catalog,
@@ -816,7 +841,16 @@ async function inspectDirectUserRelations(
           )
         }
       } else if (edge.table === 'ActivityLogEntry') {
-        if (!privateRows.has(rowKey(edge.table, id))) {
+        if (
+          !privateRows.has(rowKey(edge.table, id)) &&
+          !blockers.some(
+            (entry) =>
+              entry.table === edge.table &&
+              entry.id === id &&
+              entry.kind === 'attribution' &&
+              entry.reason === 'foreign-object'
+          )
+        ) {
           blockers.push(
             blocker(edge.table, id, 'attribution', 'foreign-object')
           )
@@ -1000,15 +1034,20 @@ async function inventory(
           leaf.numeric ? Number(row.pk) : row.pk,
         ])
         if (uses.more) addIncomplete(blockers, edge.table)
-        for (const use of uses.rows)
-          blockers.push(
-            blocker(
-              edge.table,
-              rowIdentity(edge.table, use),
-              'unsupported',
-              'leaf-in-use'
-            )
-          )
+        for (const use of uses.rows) {
+          const id = rowIdentity(edge.table, use)
+          // Owned roots are deleted before leaf helpers. The Course tree edge is
+          // SET NULL, so this dependency is covered by that normal order.
+          if (
+            edge.table === 'Course' &&
+            edge.column === 'competencyTreeId' &&
+            privateRows.has(rowKey(edge.table, id)) &&
+            userRefsAreTargetPrivate(use, target)
+          ) {
+            continue
+          }
+          blockers.push(blocker(edge.table, id, 'unsupported', 'leaf-in-use'))
+        }
       }
     }
   }
@@ -1077,7 +1116,7 @@ async function inventory(
           const key = rowKey(edge.table, id)
           rowHashes.add(`${edge.table}:${row.hash}`)
 
-          if (edge.table.startsWith('_')) {
+          if (TEACHING_JOIN_TABLES.has(edge.table)) {
             parentChecks.push({ table: edge.table, id, refs: row.refs })
             privateRows.add(key)
             for (const ref of row.refs) {
@@ -1131,7 +1170,9 @@ async function inventory(
             }
 
             const node = nodeFromRow(catalog, edge.table, row)
-            if (node && !visited.has(rowKey(edge.table, String(node.value)))) {
+            if (!node) {
+              addIncomplete(blockers, edge.table, 'node-representation')
+            } else if (!visited.has(rowKey(edge.table, String(node.value)))) {
               visited.add(nodeKey(node))
               nextFrontier.push(node)
             }
@@ -1165,6 +1206,33 @@ async function inventory(
               }
             }
             continue
+          }
+
+          if (edge.table === 'ActivityLogEntry') {
+            // userId is nullable. One target-owned object proves privacy, while
+            // any present attribution must also belong to the target.
+            const objectRefs = row.refs.filter((ref) => ref.table !== 'User')
+            if (
+              !userRefsAreTargetPrivate(row, target) ||
+              objectRefs.length !== 1 ||
+              !ROOT_TABLES.has(objectRefs[0]!.table) ||
+              !rootIds.get(objectRefs[0]!.table)?.has(objectRefs[0]!.value)
+            ) {
+              if (
+                !blockers.some(
+                  (entry) =>
+                    entry.table === edge.table &&
+                    entry.id === id &&
+                    entry.kind === 'attribution' &&
+                    entry.reason === 'foreign-object'
+                )
+              ) {
+                blockers.push(
+                  blocker(edge.table, id, 'attribution', 'foreign-object')
+                )
+              }
+              continue
+            }
           }
 
           if (SAFE_STRUCTURES.has(edge.table)) {
@@ -1207,7 +1275,9 @@ async function inventory(
             privateRows.add(key)
             parentChecks.push({ table: edge.table, id, refs: row.refs })
             const node = nodeFromRow(catalog, edge.table, row)
-            if (node && !visited.has(rowKey(edge.table, String(node.value)))) {
+            if (!node) {
+              addIncomplete(blockers, edge.table, 'node-representation')
+            } else if (!visited.has(rowKey(edge.table, String(node.value)))) {
               visited.add(nodeKey(node))
               nextFrontier.push(node)
             }
@@ -1395,7 +1465,7 @@ export async function previewLecturerDeletion(
     )
   } catch (error) {
     if (error instanceof LecturerDeletionError) throw error
-    if (!verifiedTarget) fail('INVALID_TARGET')
+    if (!verifiedTarget) fail('PREVIEW_INCOMPLETE')
     return buildPreview(
       verifiedTarget,
       [],
@@ -1453,13 +1523,12 @@ export async function purgePrivateElement(
           if (result.more) fail('ELEMENT_REFUSED')
           if (edge.table === 'ActivityLogEntry') {
             for (const row of result.rows) {
+              const objectRefs = row.refs.filter((ref) => ref.table !== 'User')
               if (
                 !userRefsAreTargetPrivate(row, target) ||
-                row.refs.some(
-                  (ref) =>
-                    ref.table !== 'User' &&
-                    (ref.table !== 'Element' || ref.value !== String(id))
-                )
+                objectRefs.length !== 1 ||
+                objectRefs[0]!.table !== 'Element' ||
+                objectRefs[0]!.value !== String(id)
               ) {
                 fail('ELEMENT_REFUSED')
               }
@@ -1615,39 +1684,56 @@ export async function deleteUnusedLecturerLeaf(
 ) {
   const definition = LEAF_DEFINITIONS.find((leaf) => leaf.kind === action.kind)
   if (!definition || !UUID_RE.test(target.id)) fail('RESIDUAL_DEPENDENCIES')
-  await prisma.$transaction(
-    async (tx) => {
-      await lockExactUser(tx, target)
-      const catalog = await loadCatalog(tx)
-      const table = quote(definition.table)
-      if (
-        definition.table === 'ChatbotDisclaimer' &&
-        (await hasDisclaimerAcceptance(tx, String(action.id)))
-      )
-        fail('RESIDUAL_DEPENDENCIES')
-      const rows = await tx.$queryRawUnsafe<Array<{ ownerId: string }>>(
-        `SELECT "ownerId"::text AS "ownerId" FROM ${table} WHERE "id" = $1 FOR UPDATE`,
-        action.id
-      )
-      if (rows.length !== 1 || rows[0]?.ownerId !== target.id)
-        fail('RESIDUAL_DEPENDENCIES')
-      for (const edge of catalog.byTarget.get(definition.table) ?? []) {
-        const uses = await readRowsByReference(
-          tx,
-          catalog,
-          edge,
-          [action.id],
-          1
-        )
-        if (uses.rows.length || uses.more) fail('RESIDUAL_DEPENDENCIES')
-      }
-      const deleted = await tx.$executeRawUnsafe(
-        `DELETE FROM ${table} WHERE "id" = $1 AND "ownerId" = $2::uuid`,
-        action.id,
-        target.id
-      )
-      if (deleted !== 1) fail('RESIDUAL_DEPENDENCIES')
-    },
-    { timeout: 15_000 }
+  const actionId = action.id
+  if (
+    definition.numeric
+      ? typeof actionId !== 'number' ||
+        !Number.isSafeInteger(actionId) ||
+        actionId <= 0
+      : typeof actionId !== 'string' || !UUID_RE.test(actionId)
   )
+    fail('RESIDUAL_DEPENDENCIES')
+
+  const tableName = definition.table
+  async function deleteLeaf(tx: Tx) {
+    await lockExactUser(tx, target)
+    const catalog = await loadCatalog(tx)
+    const table = quote(tableName)
+    if (
+      tableName === 'ChatbotDisclaimer' &&
+      (await hasDisclaimerAcceptance(tx, String(actionId)))
+    )
+      fail('RESIDUAL_DEPENDENCIES')
+    const rows = await tx.$queryRawUnsafe<Array<{ ownerId: string }>>(
+      `SELECT "ownerId"::text AS "ownerId" FROM ${table} WHERE "id" = $1 FOR UPDATE`,
+      actionId
+    )
+    if (rows.length !== 1 || rows[0]?.ownerId !== target.id)
+      fail('RESIDUAL_DEPENDENCIES')
+    for (const edge of catalog.byTarget.get(tableName) ?? []) {
+      const uses = await readRowsByReference(tx, catalog, edge, [actionId], 1)
+      if (uses.rows.length || uses.more) fail('RESIDUAL_DEPENDENCIES')
+    }
+    const deleted = await tx.$executeRawUnsafe(
+      `DELETE FROM ${table} WHERE "id" = $1 AND "ownerId" = $2::uuid`,
+      actionId,
+      target.id
+    )
+    if (deleted !== 1) fail('RESIDUAL_DEPENDENCIES')
+  }
+
+  try {
+    await prisma.$transaction(
+      (tx) =>
+        deleteLeaf(tx).catch(() => {
+          // A rejected callback cannot commit. An error after the callback returns
+          // leaves the commit outcome unknown and must keep the operator intent.
+          throw new LecturerDeletionLeafRollbackError()
+        }),
+      { timeout: 15_000 }
+    )
+  } catch (error) {
+    if (error instanceof LecturerDeletionError) throw error
+    fail('RESIDUAL_DEPENDENCIES')
+  }
 }
