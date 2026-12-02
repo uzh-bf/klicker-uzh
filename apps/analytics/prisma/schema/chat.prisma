@@ -138,6 +138,9 @@ model ChatMessage {
   content          Json // Array<{ type: string; text: string }>
   chatMode         String?
   modelId          String?
+  // Model the gateway reports as having answered; differs from modelId when
+  // the gateway fell back to another model. Null before it was recorded.
+  servedModelId    String?
   reasoningEffort  String?
   reasoningContent String?  @db.Text
   creditsUsed      Decimal? @db.Decimal(18, 6)
@@ -214,6 +217,9 @@ model Chatbot {
   // Whether students may choose an answer format and tone (ADR 0054). When
   // false, every student gets the default format and tone.
   answerPreferencesEnabled Boolean @default(true)
+  // Lets the chat offer interactive step-by-step explanations in Tutor and
+  // Explainer modes. Off by default; no existing chatbot is switched on.
+  interactiveExplanationsEnabled Boolean @default(false)
   // Independent lecturer controls for the participant concept map and for
   // graph-assisted document search; not the KB's own graph-generation flag.
   // The default keeps existing chatbots on the map they already had.

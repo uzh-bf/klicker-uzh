@@ -2,6 +2,215 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.4.0-alpha.102](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.101...v3.4.0-alpha.102) (2026-12-01)
+
+
+### Bug Fixes
+
+* **chat:** continue matrix cases after a feedback-card-only turn ([#7071](https://github.com/uzh-bf/klicker-uzh/issues/7071)) ([1d993e1](https://github.com/uzh-bf/klicker-uzh/commit/1d993e114ddf33bc1f79edf20873780219f81013))
+* **chat:** exam chat media wiring, MCP deadline, no feedback cards ([#7098](https://github.com/uzh-bf/klicker-uzh/issues/7098)) ([c9fe639](https://github.com/uzh-bf/klicker-uzh/commit/c9fe639ec87072c8b83fe4fc805ddadfa811e2ed))
+* **chat:** keep partial text on failed exam answers and hide exam ratings ([#7112](https://github.com/uzh-bf/klicker-uzh/issues/7112)) ([3b67003](https://github.com/uzh-bf/klicker-uzh/commit/3b67003ae910bf396f005c0deec4a068468f3637))
+* **chat:** stop Tutor repeats and end tool-only turns with text ([#7037](https://github.com/uzh-bf/klicker-uzh/issues/7037)) ([90c7ad7](https://github.com/uzh-bf/klicker-uzh/commit/90c7ad781a10a983bc07e234842c1c2ecea2987d))
+* **ci:** make the v3 checks pass after [#7026](https://github.com/uzh-bf/klicker-uzh/issues/7026) and [#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056) ([#7059](https://github.com/uzh-bf/klicker-uzh/issues/7059)) ([22f92b1](https://github.com/uzh-bf/klicker-uzh/commit/22f92b11ed9f99b39be4bfa196bbdf73f75300a0))
+* **ci:** pin the v3 check executor to a commit on v3 ([#7029](https://github.com/uzh-bf/klicker-uzh/issues/7029)) ([d160775](https://github.com/uzh-bf/klicker-uzh/commit/d160775c9eba2b594ecb80acd96ffaf5bc307d79))
+* **ocr:** allow one draft continuation after verified tool use ([#7074](https://github.com/uzh-bf/klicker-uzh/issues/7074)) ([d3aaa2c](https://github.com/uzh-bf/klicker-uzh/commit/d3aaa2ce272a2bf72d66d3741512aaa733a5f090))
+* **ocr:** distinguish truncated advisor output for the reviewer ([#7091](https://github.com/uzh-bf/klicker-uzh/issues/7091)) ([54336b0](https://github.com/uzh-bf/klicker-uzh/commit/54336b03700c010e7149563affbf99f2b19d56a8))
+* **ocr:** preserve review continuations beyond diagnostic sampling ([6a3037e](https://github.com/uzh-bf/klicker-uzh/commit/6a3037e9a0d86d7df55cfebd9883962eb423d073))
+* **ocr:** retain draft context on unusable compression replies ([#7070](https://github.com/uzh-bf/klicker-uzh/issues/7070)) ([47990f8](https://github.com/uzh-bf/klicker-uzh/commit/47990f8b9f4d4c3d5f6a2314001018efe1ac69b9))
+
+
+### Deployment
+
+* **prd:** promote alpha.101 application images ([#7028](https://github.com/uzh-bf/klicker-uzh/issues/7028)) ([438d08d](https://github.com/uzh-bf/klicker-uzh/commit/438d08dfd8b6e0faaff788988b89a7cab4ec69cf))
+
+
+### Refactors
+
+* **chat:** generalize the workspace panel into an artifact canvas ([#7055](https://github.com/uzh-bf/klicker-uzh/issues/7055)) ([c746c85](https://github.com/uzh-bf/klicker-uzh/commit/c746c8541d05c73ef5436547f622edba549157c2))
+
+
+### Build and CI
+
+* **images:** report fixable scan findings without blocking the deployment ([#7117](https://github.com/uzh-bf/klicker-uzh/issues/7117)) ([d5a4406](https://github.com/uzh-bf/klicker-uzh/commit/d5a4406b35775a60967f1918f6d8f10ab8ac893f))
+* **ocr:** pin the reviewed continuation fixes ([55755a0](https://github.com/uzh-bf/klicker-uzh/commit/55755a06118462c6cedc846d2ccf47a1895c249e))
+* pin the OCR review action to the sync merge ([6b48238](https://github.com/uzh-bf/klicker-uzh/commit/6b48238db6182b9b5b52917b4e4380a78009380b)), closes [#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056)
+* **sync:** pin validation and draft review to the integrated workflows ([3c23c8b](https://github.com/uzh-bf/klicker-uzh/commit/3c23c8b79cfae03427bcc2bfa67748e2fa6b6c6f))
+
+
+### Enhancements
+
+* **chat:** add a server-only assessment mode for an exam chat deployment ([#6886](https://github.com/uzh-bf/klicker-uzh/issues/6886)) ([01a5ffd](https://github.com/uzh-bf/klicker-uzh/commit/01a5ffd42b048b5094ee9fa8258bc87f87b137f1))
+* **chat:** compare models on a deployed chat with one corpus ([#7038](https://github.com/uzh-bf/klicker-uzh/issues/7038)) ([cd3b5ba](https://github.com/uzh-bf/klicker-uzh/commit/cd3b5ba805cbb692a136c0699852617579948696))
+* **chat:** enforce exam conversation rules in the assessment chat ([#6895](https://github.com/uzh-bf/klicker-uzh/issues/6895)) ([f2d113d](https://github.com/uzh-bf/klicker-uzh/commit/f2d113dbd30613e5679e370e8d93a8477cc0287d))
+* **chat:** fold the auto-v5 model id into auto ([#7110](https://github.com/uzh-bf/klicker-uzh/issues/7110)) ([1a7afea](https://github.com/uzh-bf/klicker-uzh/commit/1a7afea330b598abe764b06267fa8413754aa1d2))
+* **chat:** record the model that served each answer ([#7108](https://github.com/uzh-bf/klicker-uzh/issues/7108)) ([29753d0](https://github.com/uzh-bf/klicker-uzh/commit/29753d010657b3eb0c3b909c9532c243e1b5b12a))
+* **chat:** reserve GPT-6.1 Sol for exam chatbots ([#7114](https://github.com/uzh-bf/klicker-uzh/issues/7114)) ([dba6659](https://github.com/uzh-bf/klicker-uzh/commit/dba6659e0393aa3b455f5c63a71a80ecfa74a927))
+* **chat:** run Doc Query operator proofs on the scoped route ([#7086](https://github.com/uzh-bf/klicker-uzh/issues/7086)) ([b078255](https://github.com/uzh-bf/klicker-uzh/commit/b0782550557dc1f6705652e2190c730e17ae3e8a))
+* **chat:** run production Doc Query proofs with scoped credentials ([#7085](https://github.com/uzh-bf/klicker-uzh/issues/7085)) ([b631218](https://github.com/uzh-bf/klicker-uzh/commit/b63121812430deed730e815ef53a5bbfcbcd4583))
+* **chat:** show feedback cards in the owner preview ([#7087](https://github.com/uzh-bf/klicker-uzh/issues/7087)) ([87f0bde](https://github.com/uzh-bf/klicker-uzh/commit/87f0bdee04de8a21b9ac0010dc8e711cbb4a3841))
+* **chat:** show feedback in the learner's text and beside the chat ([#7057](https://github.com/uzh-bf/klicker-uzh/issues/7057)) ([4dec8c5](https://github.com/uzh-bf/klicker-uzh/commit/4dec8c50f1da7050b0047d1e2ea9f48384f4bfc9))
+* **deploy:** enable the production exam chat ([#7122](https://github.com/uzh-bf/klicker-uzh/issues/7122)) ([b3c5a96](https://github.com/uzh-bf/klicker-uzh/commit/b3c5a96d1f6ada24bd9dbb04d6df3427f9bd3562))
+* **deploy:** route Klicker Auto through auto-router-v5 ([#7111](https://github.com/uzh-bf/klicker-uzh/issues/7111)) ([0dd5115](https://github.com/uzh-bf/klicker-uzh/commit/0dd51151d8bbbd927bace98a120f42a5fffe08cf))
+* **deploy:** run the assessment chat as a separate staging workload ([#6888](https://github.com/uzh-bf/klicker-uzh/issues/6888)) ([55cb310](https://github.com/uzh-bf/klicker-uzh/commit/55cb310ae49d070daa8024cdb39f8205da875b1d))
+* **deploy:** set the Langfuse base URL for the production chat ([#7052](https://github.com/uzh-bf/klicker-uzh/issues/7052)) ([de1c100](https://github.com/uzh-bf/klicker-uzh/commit/de1c10013df2c3ee75071d302909e10521e8d50e))
+* **deploy:** size the staging exam chat like production ([#7115](https://github.com/uzh-bf/klicker-uzh/issues/7115)) ([15116d4](https://github.com/uzh-bf/klicker-uzh/commit/15116d4db39ceeb75f09144cef03c050d3487a88))
+* **deploy:** turn on feedback cards in the staging chat ([#7026](https://github.com/uzh-bf/klicker-uzh/issues/7026)) ([446676d](https://github.com/uzh-bf/klicker-uzh/commit/446676d529692c1da5d510eb8a842d6a4f13ff15))
+* **deploy:** turn on metadata-only Langfuse tracing in the production chat ([#7043](https://github.com/uzh-bf/klicker-uzh/issues/7043)) ([9ae54a0](https://github.com/uzh-bf/klicker-uzh/commit/9ae54a0e0494389f702b138612676299d3e427d2))
+* **ocr:** guide draft second-pass completion near the deadline ([#7084](https://github.com/uzh-bf/klicker-uzh/issues/7084)) ([7fd2d0e](https://github.com/uzh-bf/klicker-uzh/commit/7fd2d0ef0e3ce0392d68ee277b436be295fa501f))
+* **ocr:** outline large single-file draft reviews locally ([#7062](https://github.com/uzh-bf/klicker-uzh/issues/7062)) ([cd1b947](https://github.com/uzh-bf/klicker-uzh/commit/cd1b947e7f98c5311e8fb4844374eb430221e14b))
+* **ocr:** use MOAT GLM Flash for reviews and full GLM for advice ([#7056](https://github.com/uzh-bf/klicker-uzh/issues/7056)) ([66cd7de](https://github.com/uzh-bf/klicker-uzh/commit/66cd7de8dfa1b40d4c5c8eac58ed66044f668de5))
+
+## [3.4.0-alpha.101](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.100...v3.4.0-alpha.101) (2026-11-25)
+
+
+### Features
+
+* **chat:** show explanations and the knowledge graph in one docked workspace panel ([#7006](https://github.com/uzh-bf/klicker-uzh/issues/7006)) ([0945bca](https://github.com/uzh-bf/klicker-uzh/commit/0945bca6e448f43f6009b2ef06835a8d6de0b008))
+
+
+### Bug Fixes
+
+* **chat:** keep the reader's place when an explanation opens in a new frame ([#7014](https://github.com/uzh-bf/klicker-uzh/issues/7014)) ([75cb00f](https://github.com/uzh-bf/klicker-uzh/commit/75cb00fdfe61080e0694673aa7e5ec77ce8cfa67))
+* **ci:** match the sync controller trigger by workflow path ([#6962](https://github.com/uzh-bf/klicker-uzh/issues/6962)) ([75df954](https://github.com/uzh-bf/klicker-uzh/commit/75df954687ea57a32353873fb485c998efaacc92))
+* **ci:** promote staging runs after re-runs and stop the course pin flake ([#7005](https://github.com/uzh-bf/klicker-uzh/issues/7005)) ([4a75f71](https://github.com/uzh-bf/klicker-uzh/commit/4a75f71bc45e12f84ce19b3a23b46b7cb8541487))
+* **ci:** run required check suites for pull requests into any branch ([#7019](https://github.com/uzh-bf/klicker-uzh/issues/7019)) ([a01d779](https://github.com/uzh-bf/klicker-uzh/commit/a01d7798df4dbb9f53613df505645a7e1799aaaa))
+* **control:** keep translations when a page arrives without messages ([#6848](https://github.com/uzh-bf/klicker-uzh/issues/6848)) ([2012f2d](https://github.com/uzh-bf/klicker-uzh/commit/2012f2da574962317f94c9e2993ab54b1fcd9620))
+* **deploy:** align the staging explainer URL ([#6978](https://github.com/uzh-bf/klicker-uzh/issues/6978)) ([0554f67](https://github.com/uzh-bf/klicker-uzh/commit/0554f67c28682f5de991c1811101a2be6186930b))
+
+
+### Deployment
+
+* **prd:** offer interactive explanations in the chat ([#6988](https://github.com/uzh-bf/klicker-uzh/issues/6988)) ([bb5e668](https://github.com/uzh-bf/klicker-uzh/commit/bb5e668dffd9bacd69446561124f94d9ad64f60e))
+* **prd:** promote alpha.100 for chat only ([#7003](https://github.com/uzh-bf/klicker-uzh/issues/7003)) ([1c266f7](https://github.com/uzh-bf/klicker-uzh/commit/1c266f7cf30365c84bdd2e382c1a3d3c514d9477))
+* **prd:** promote alpha.97 application images ([#6956](https://github.com/uzh-bf/klicker-uzh/issues/6956)) ([0e15aaf](https://github.com/uzh-bf/klicker-uzh/commit/0e15aafc407568c4e9faf7d68e0d1010750068f0))
+* **prd:** promote alpha.98 for chat only ([#6986](https://github.com/uzh-bf/klicker-uzh/issues/6986)) ([f55554d](https://github.com/uzh-bf/klicker-uzh/commit/f55554da32f15d0e59d36e58660df716add9e902))
+* **prd:** promote alpha.99 for chat only ([#6994](https://github.com/uzh-bf/klicker-uzh/issues/6994)) ([b709b91](https://github.com/uzh-bf/klicker-uzh/commit/b709b91b70fd602ddd3fea7275e26a468c77cb0b))
+
+
+### Refactors
+
+* **eval:** move evaluation to klicker-uzh-catalyst ([#6845](https://github.com/uzh-bf/klicker-uzh/issues/6845)) ([ff9c37b](https://github.com/uzh-bf/klicker-uzh/commit/ff9c37b362f57d6ca4c054b177811b7e3581ad0a))
+
+
+### Enhancements
+
+* **chat:** add Sol and Astra 6.2 and Auto v5 ([#6947](https://github.com/uzh-bf/klicker-uzh/issues/6947)) ([bb84a1c](https://github.com/uzh-bf/klicker-uzh/commit/bb84a1cbb3e2f27a2827c9ca0e031220849c2023))
+* **chat:** allow custom-only chatbots and Quizzer without a knowledge base ([#7022](https://github.com/uzh-bf/klicker-uzh/issues/7022)) ([4774f53](https://github.com/uzh-bf/klicker-uzh/commit/4774f533e353e0ced92c7a63237ba244f5d8fdf4))
+* **manage:** add Chatbots to the main navigation ([#7007](https://github.com/uzh-bf/klicker-uzh/issues/7007)) ([6b7337f](https://github.com/uzh-bf/klicker-uzh/commit/6b7337f41db954c65467fe8c9705a521a71fd51d))
+
+
+### Build and CI
+
+* repin the check executor to the sync merge and regenerate the envelopes ([1ebdcb7](https://github.com/uzh-bf/klicker-uzh/commit/1ebdcb7b1f361647325c6ca9913fb6ed30c7f873))
+
+## [3.4.0-alpha.100](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.99...v3.4.0-alpha.100) (2026-11-23)
+
+
+### Bug Fixes
+
+* **chat:** dash inferred concept map relations ([#6991](https://github.com/uzh-bf/klicker-uzh/issues/6991)) ([2792982](https://github.com/uzh-bf/klicker-uzh/commit/2792982427bd27279fc5c66b741ef1a062c311cf))
+* **chat:** keep a tapped concept visible above the details sheet ([#6999](https://github.com/uzh-bf/klicker-uzh/issues/6999)) ([b1aa06c](https://github.com/uzh-bf/klicker-uzh/commit/b1aa06c4d2ffb4341fe612e856d0b998f8733728))
+* **chat:** show a repeated concept map description once ([#6996](https://github.com/uzh-bf/klicker-uzh/issues/6996)) ([5e202a9](https://github.com/uzh-bf/klicker-uzh/commit/5e202a9997509f4acf24a3004735eca00ac8fda9))
+
+
+### Enhancements
+
+* **chat:** write interactive explanations with a pinned writer model ([#6995](https://github.com/uzh-bf/klicker-uzh/issues/6995)) ([2c0d9c6](https://github.com/uzh-bf/klicker-uzh/commit/2c0d9c6e044729626c85dfa7c3b0d7edd269a0db))
+
+## [3.4.0-alpha.99](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.98...v3.4.0-alpha.99) (2026-11-23)
+
+
+### Bug Fixes
+
+* **chat:** show the preparing state while an interactive explanation is generated ([#6992](https://github.com/uzh-bf/klicker-uzh/issues/6992)) ([dc62235](https://github.com/uzh-bf/klicker-uzh/commit/dc622352b7bcf990891e4e02c2a7a4fe448b65b5))
+* **chat:** stop treating exam practice as assessed work ([#6982](https://github.com/uzh-bf/klicker-uzh/issues/6982)) ([5e74bdb](https://github.com/uzh-bf/klicker-uzh/commit/5e74bdbe0228acbc9833fbc6b7591bfbe65a86e6))
+
+
+### Enhancements
+
+* **chat:** keep rejected feedback drafts in the collapsed tool-call trace ([#6981](https://github.com/uzh-bf/klicker-uzh/issues/6981)) ([f107c56](https://github.com/uzh-bf/klicker-uzh/commit/f107c5670f2e076e1fd7868f8147214982f50cd0))
+* **chat:** show only that a calculation ran in the calculator chip ([#6983](https://github.com/uzh-bf/klicker-uzh/issues/6983)) ([a619d09](https://github.com/uzh-bf/klicker-uzh/commit/a619d09f4120d82459233aa835e12eef3381fc46))
+
+
+### Other
+
+* **chat:** pin the feedback tool flag off in the chat route tests ([#6987](https://github.com/uzh-bf/klicker-uzh/issues/6987)) ([4fcff15](https://github.com/uzh-bf/klicker-uzh/commit/4fcff15a199556580fb0f81af3e6ee5046d25be6))
+
+
+### Deployment
+
+* **prd:** offer interactive explanations in the chat ([#6989](https://github.com/uzh-bf/klicker-uzh/issues/6989)) ([d3aa58a](https://github.com/uzh-bf/klicker-uzh/commit/d3aa58a8cb36d4efc9eae4356ecf15f72925f829))
+
+## [3.4.0-alpha.98](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.97...v3.4.0-alpha.98) (2026-11-22)
+
+
+### Features
+
+* **chat:** prototype structured feedback cards ([#6964](https://github.com/uzh-bf/klicker-uzh/issues/6964)) ([d0f141d](https://github.com/uzh-bf/klicker-uzh/commit/d0f141daffbca2c7dec504cf888b082a667d6c4d))
+
+
+### Bug Fixes
+
+* **chat:** distinct concept type shapes and no overlaps after expanding in the concept map ([#6974](https://github.com/uzh-bf/klicker-uzh/issues/6974)) ([d9bf1d5](https://github.com/uzh-bf/klicker-uzh/commit/d9bf1d5974922409668b3df4f22912ffb486d39a))
+* **chat:** hide raw relationship properties from students in the concept map ([#6968](https://github.com/uzh-bf/klicker-uzh/issues/6968)) ([0819227](https://github.com/uzh-bf/klicker-uzh/commit/0819227f4e38c90134c6ae0393e274ea8b023f98))
+* **chat:** hide the new-tab button in the embedded chat layout ([#6967](https://github.com/uzh-bf/klicker-uzh/issues/6967)) ([2a02f19](https://github.com/uzh-bf/klicker-uzh/commit/2a02f1946cd65591432ccfd419cc2b4c074a7147))
+* **chat:** let guarded evaluations run against local chat ([#6971](https://github.com/uzh-bf/klicker-uzh/issues/6971)) ([cf440c0](https://github.com/uzh-bf/klicker-uzh/commit/cf440c007d59071371558739cafc0c8f9a10857a))
+* **devcontainer:** route graph blob sources through devrouter so worktree stacks stop colliding ([#6969](https://github.com/uzh-bf/klicker-uzh/issues/6969)) ([b392cb7](https://github.com/uzh-bf/klicker-uzh/commit/b392cb7f3ae9f500f782ecae3e76f0064f74f62d))
+* **manage:** show Writing Coach in chatbot approval summary ([#6959](https://github.com/uzh-bf/klicker-uzh/issues/6959)) ([dab67ff](https://github.com/uzh-bf/klicker-uzh/commit/dab67ff18a7d67ad4a95f6d19292788631d344de))
+
+
+### Other
+
+* **chat:** check declared model registry policy ([#6966](https://github.com/uzh-bf/klicker-uzh/issues/6966)) ([8503d60](https://github.com/uzh-bf/klicker-uzh/commit/8503d602c0ed1318bbc420b2ca7ad8766ba00349))
+
+
+### Enhancements
+
+* **chat:** add Sol and Astra 6.2 and Auto v5 ([#6948](https://github.com/uzh-bf/klicker-uzh/issues/6948)) ([14e2b4e](https://github.com/uzh-bf/klicker-uzh/commit/14e2b4ed9a8f8c3ad4906851efcc232194d0c9ca))
+* **chat:** give the Explainer the calculator for stated numbers ([#6979](https://github.com/uzh-bf/klicker-uzh/issues/6979)) ([271e0b0](https://github.com/uzh-bf/klicker-uzh/commit/271e0b0d0dbe107a9e702b3348cf9babec338ca8))
+* **chat:** keep rejected explanation drafts in the collapsed tool-call trace ([#6977](https://github.com/uzh-bf/klicker-uzh/issues/6977)) ([b1cff3b](https://github.com/uzh-bf/klicker-uzh/commit/b1cff3b66709d04bb1c5e114f3b3e27fe4dea500))
+* **chat:** let lecturers turn on interactive explanations per chatbot behind a feature flag ([#6957](https://github.com/uzh-bf/klicker-uzh/issues/6957)) ([310292d](https://github.com/uzh-bf/klicker-uzh/commit/310292d04bf67f599b59f5db92748d69bc7a171c))
+* **chat:** open framed chat in a new tab with a session handoff ([#6958](https://github.com/uzh-bf/klicker-uzh/issues/6958)) ([7e69ecb](https://github.com/uzh-bf/klicker-uzh/commit/7e69ecbb8308fdcd8c5b31876340bd01b02c8e3a))
+* **chat:** tighten the Writing Coach coaching contract ([#6953](https://github.com/uzh-bf/klicker-uzh/issues/6953)) ([23efe76](https://github.com/uzh-bf/klicker-uzh/commit/23efe763b186497e26dd5854f9bf1765a73d0b47))
+
+## [3.4.0-alpha.97](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.96...v3.4.0-alpha.97) (2026-11-22)
+
+
+### Features
+
+* **chat:** show interactive explanations in the tutor chat (prototype) ([#6840](https://github.com/uzh-bf/klicker-uzh/issues/6840)) ([7abb744](https://github.com/uzh-bf/klicker-uzh/commit/7abb744e35366d2963064a789a7c7f6eeebe5390))
+
+
+### Bug Fixes
+
+* **chat:** answer safety refusals in the learner's language ([#6954](https://github.com/uzh-bf/klicker-uzh/issues/6954)) ([e4e23d5](https://github.com/uzh-bf/klicker-uzh/commit/e4e23d5586c44cb7a8fd2b5fa6187ff6442ccd0c))
+* **chat:** fullscreen focus, detection and fine-pointer selector ([#6939](https://github.com/uzh-bf/klicker-uzh/issues/6939)) ([68a1344](https://github.com/uzh-bf/klicker-uzh/commit/68a1344e33fc85a43a3a7e6582d18b79ddbbbdf7))
+* **chat:** stop hiding Writing Coach behind other modes' bindings ([#6938](https://github.com/uzh-bf/klicker-uzh/issues/6938)) ([2d26717](https://github.com/uzh-bf/klicker-uzh/commit/2d26717fae992006cec9e1ced5caef39551dc16b))
+* **chat:** tighten framed welcome, clear history trigger and enlarge touch targets ([#6950](https://github.com/uzh-bf/klicker-uzh/issues/6950)) ([0db522a](https://github.com/uzh-bf/klicker-uzh/commit/0db522aec0c8b6273db80023d385389917b2f4f3))
+* **deploy:** restore production CPU requests dropped by a sync merge ([#6905](https://github.com/uzh-bf/klicker-uzh/issues/6905)) ([5dbc688](https://github.com/uzh-bf/klicker-uzh/commit/5dbc68811041d9b3b154787bbcfbd6e2e04dcd34))
+* **deps:** lift effect in the migrator image for CVE-2026-121707 ([#6943](https://github.com/uzh-bf/klicker-uzh/issues/6943)) ([84fc8e4](https://github.com/uzh-bf/klicker-uzh/commit/84fc8e4e0840410b627c0911bcdd5e6c98b27859))
+* **deps:** lift effect to 3.22.1 for CVE-2026-121707 ([#6941](https://github.com/uzh-bf/klicker-uzh/issues/6941)) ([2d35385](https://github.com/uzh-bf/klicker-uzh/commit/2d3538506ea797255e57a26ba09fcee11f3a97cc))
+* **deps:** point fastmcp effect peers at 3.22.1 after sync merge ([cdd8a56](https://github.com/uzh-bf/klicker-uzh/commit/cdd8a56408995cfdfd28b68343f96e3018f70512))
+
+
+### Deployment
+
+* **prd:** promote alpha.96 application images ([#6920](https://github.com/uzh-bf/klicker-uzh/issues/6920)) ([2389250](https://github.com/uzh-bf/klicker-uzh/commit/238925053ed246f67c0af20875850d3a648bfe36))
+
+
+### Enhancements
+
+* **chat:** compact framed layout with fullscreen and consistent controls ([#6936](https://github.com/uzh-bf/klicker-uzh/issues/6936)) ([897986d](https://github.com/uzh-bf/klicker-uzh/commit/897986dbc99f333ab2a738b5d4e38c7ff2d8d205))
+* **chat:** explain then check in Tutor and keep answers grounded ([#6933](https://github.com/uzh-bf/klicker-uzh/issues/6933)) ([7dc232e](https://github.com/uzh-bf/klicker-uzh/commit/7dc232e17aa3dd387feaa03d2ddc1841f884b5e1))
+* **chat:** make the concept map readable in the docked panel ([#6937](https://github.com/uzh-bf/klicker-uzh/issues/6937)) ([ebf492d](https://github.com/uzh-bf/klicker-uzh/commit/ebf492d7dca6f886d4f9c15663b3736e2c40c768))
+* **chat:** make the concept map usable, transparent and practice-oriented ([#6951](https://github.com/uzh-bf/klicker-uzh/issues/6951)) ([ede241f](https://github.com/uzh-bf/klicker-uzh/commit/ede241fa71d903bf0d1e2c2210bff767263b9702))
+* **chat:** make Tutor attempt-first for tasks and protect graded work ([#6949](https://github.com/uzh-bf/klicker-uzh/issues/6949)) ([8e406e5](https://github.com/uzh-bf/klicker-uzh/commit/8e406e5dd22974f21715fa565f25ccad3984751b))
+* **chat:** read course media with workload identity ([#6896](https://github.com/uzh-bf/klicker-uzh/issues/6896)) ([9de3af8](https://github.com/uzh-bf/klicker-uzh/commit/9de3af8bee89a1ef6f82f8ed96f493b36e0e5594))
+* **deploy:** enable question revisions in production ([#6900](https://github.com/uzh-bf/klicker-uzh/issues/6900)) ([9c43593](https://github.com/uzh-bf/klicker-uzh/commit/9c435933751ebda8fbce203f7f8e7265a1a74a9b))
+* **deploy:** raise the knowledge-graph semester quota to CHF 100 ([#6912](https://github.com/uzh-bf/klicker-uzh/issues/6912)) ([ac967b5](https://github.com/uzh-bf/klicker-uzh/commit/ac967b5abb9d0b978dfa2bf20c38eb5705cd1a8a))
+* **deploy:** test GPT-6.1 Terra low for the staging KG High tier ([#6932](https://github.com/uzh-bf/klicker-uzh/issues/6932)) ([0f15ff3](https://github.com/uzh-bf/klicker-uzh/commit/0f15ff36de9ab6666d39402db902c1fe0fc3b3aa))
+* **deploy:** turn on interactive explanations in the staging chat ([#6946](https://github.com/uzh-bf/klicker-uzh/issues/6946)) ([8271fa3](https://github.com/uzh-bf/klicker-uzh/commit/8271fa3f3fc3d4b8d913a04dd0e7f8f2595eaddd))
+
 ## [3.4.0-alpha.96](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.95...v3.4.0-alpha.96) (2026-11-17)
 
 
