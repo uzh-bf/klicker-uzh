@@ -5,8 +5,8 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { addApolloState } from '@lib/apollo'
 import type { ParticipantTokenSource } from '@lib/getParticipantToken'
 import {
-  resolveCoursePageSession,
   participantRedirect,
+  resolveCoursePageSession,
 } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { H2, UserNotification } from '@uzh-bf/design-system'

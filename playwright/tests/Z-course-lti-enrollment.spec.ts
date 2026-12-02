@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { PublicationStatus, UserRole } from '@klicker-uzh/prisma/client'
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Page, type Route, test } from '@playwright/test'
 import { acknowledgedParticipantDataUse, getPrisma } from '../global-setup.js'
 
 // Host-side Playwright cannot resolve the workspace util package, so sign the
@@ -86,14 +86,26 @@ test.describe('LTI course enrollment', () => {
     return signJwt({ sub: subject, email, scope: 'LTI1.3' }, expiresIn)
   }
 
-  async function blockLaunchCookie(page: Page, pattern: string) {
-    await page.route(pattern, async (route) => {
-      const response = await route.fetch()
-      const headers = response.headers()
-      await page.context().clearCookies({ name: 'participant_token' })
-      delete headers['set-cookie']
-      await route.fulfill({ response, headers })
+  // Keep the real launch response so Chromium retains its network address
+  // space. Clear its cookie before Next.js hydrates and starts navigation.
+  async function openWithoutLaunchCookie(page: Page, url: string) {
+    const scripts = '**/_next/static/**'
+    let resume!: () => void
+    const cleared = new Promise<void>((resolve) => {
+      resume = resolve
     })
+    const waitForCookieRemoval = async (route: Route) => {
+      await cleared
+      await route.continue()
+    }
+    await page.route(scripts, waitForCookieRemoval)
+    try {
+      await page.goto(url, { waitUntil: 'commit' })
+      await page.context().clearCookies({ name: 'participant_token' })
+    } finally {
+      resume()
+      await page.unroute(scripts, waitForCookieRemoval)
+    }
   }
 
   async function assertMembership() {
@@ -148,12 +160,6 @@ test.describe('LTI course enrollment', () => {
         const prisma = await getPrisma()
         const singleActivityId = randomUUID()
         const redirects = count === 1 && activity !== 'practiceQuizzes'
-        if (redirects) {
-          await blockLaunchCookie(
-            page,
-            `**/course/${courseId}/${activity}/overview?jwt=*`
-          )
-        }
         for (let i = 0; i < count; i++) {
           const data = {
             id: count === 1 ? singleActivityId : randomUUID(),
@@ -175,9 +181,9 @@ test.describe('LTI course enrollment', () => {
               },
             })
         }
-        await page.goto(
-          `/course/${courseId}/${activity}/overview?jwt=${encodeURIComponent(await token())}`
-        )
+        const launchUrl = `/course/${courseId}/${activity}/overview?jwt=${encodeURIComponent(await token())}`
+        if (redirects) await openWithoutLaunchCookie(page, launchUrl)
+        else await page.goto(launchUrl)
         await assertMembership()
         if (redirects) {
           const destination =
@@ -322,8 +328,8 @@ test.describe('LTI course enrollment', () => {
   test('a linked account reaches its profile when the launch cookie is blocked', async ({
     page,
   }) => {
-    await blockLaunchCookie(page, `**/course/${courseId}/createAccount?jwt=*`)
-    await page.goto(
+    await openWithoutLaunchCookie(
+      page,
       `/course/${courseId}/createAccount?jwt=${encodeURIComponent(await token())}`
     )
     await expect(page).toHaveURL(/\/editProfile$/)
