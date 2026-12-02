@@ -455,6 +455,11 @@ test.describe('Chatbot response-example review', () => {
               },
             ],
           }
+        } else if (startCount === 2) {
+          await route.fulfill({
+            json: { data: { startResponseExampleBaseline: null } },
+          })
+          return
         } else {
           report = completedReport
         }
@@ -509,9 +514,18 @@ test.describe('Chatbot response-example review', () => {
       .getByTestId('response-example-baseline-replace-modal')
       .getByTestId('response-example-baseline-replace-confirm')
       .click()
+    await expect(replacementModal).toBeHidden()
+    await expect(
+      baseline.getByTestId('response-example-baseline-action-error')
+    ).toBeVisible()
+    await expect(baseline).toHaveAttribute('data-report-status', 'RUNNING')
+    await baseline.getByTestId('response-example-baseline-start').click()
+    await replacementModal
+      .getByTestId('response-example-baseline-replace-confirm')
+      .click()
     await expect(baseline).toHaveAttribute('data-report-status', 'COMPLETED')
-    expect(startCount).toBe(2)
-    expect(replacementRequests).toEqual([false, true])
+    expect(startCount).toBe(3)
+    expect(replacementRequests).toEqual([false, true, true])
 
     const completedCase = baseline.getByTestId('response-example-baseline-case')
     await expect(completedCase).toHaveAttribute('data-case-status', 'COMPLETED')

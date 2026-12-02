@@ -236,10 +236,11 @@ function ChatbotResponseExampleBaseline({
         setActionError(true)
         return
       }
-      setConfirmReplacement(false)
       await refetch()
     } catch {
       setActionError(true)
+    } finally {
+      setConfirmReplacement(false)
     }
   }
 
@@ -357,11 +358,13 @@ function ChatbotResponseExampleBaseline({
         />
       )}
       {actionError && (
-        <UserNotification
-          className={{ root: 'mt-3' }}
-          type="error"
-          message={t('manage.resources.responseExampleBaselineActionError')}
-        />
+        <div role="alert" data-cy="response-example-baseline-action-error">
+          <UserNotification
+            className={{ root: 'mt-3' }}
+            type="error"
+            message={t('manage.resources.responseExampleBaselineActionError')}
+          />
+        </div>
       )}
       {error && report && (
         <UserNotification

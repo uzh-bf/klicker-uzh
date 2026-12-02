@@ -22,6 +22,8 @@ const scopeSchema = z
 export async function POST(req: NextRequest) {
   if (isAssessmentMode())
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  // Leave time inside the route limit to settle usage and close retrieval.
+  const caseSignal = AbortSignal.any([req.signal, AbortSignal.timeout(100_000)])
   const token = extractBearerToken(req.headers.get('authorization'))
   if (!token)
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -38,6 +40,9 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  const result = await executeResponseExampleBaselineCase(scope.data)
+  const result = await executeResponseExampleBaselineCase(
+    scope.data,
+    caseSignal
+  )
   return NextResponse.json(result)
 }

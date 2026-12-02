@@ -47,13 +47,17 @@ describe('baseline worker scope', () => {
     const config = {
       systemPrompts: { tutor: { prompt: 'synthetic' } },
       course: { displayName: 'synthetic course' },
-      mcpConfigurations: [{ id: 'synthetic', parameters: { b: 2, a: 1 } }],
+      mcpConfigurations: [
+        { id: 'synthetic', parameters: { '\u00e9': 2, 'e\u0301': 1 } },
+      ],
     }
     expect(computeResponseExampleBaselineConfigurationDigest(config)).toBe(
       computeResponseExampleBaselineConfigurationDigest({
         ...config,
         updatedAt: new Date(),
-        mcpConfigurations: [{ parameters: { a: 1, b: 2 }, id: 'synthetic' }],
+        mcpConfigurations: [
+          { parameters: { 'e\u0301': 1, '\u00e9': 2 }, id: 'synthetic' },
+        ],
       })
     )
     expect(computeResponseExampleBaselineConfigurationDigest(config)).not.toBe(

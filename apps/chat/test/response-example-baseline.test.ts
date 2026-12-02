@@ -191,7 +191,10 @@ describe('baseline execution boundary', () => {
       }),
     })
     mocks.model.mockReturnValue(model)
-    const result = await executeResponseExampleBaselineCase(scope)
+    const result = await executeResponseExampleBaselineCase(
+      scope,
+      new AbortController().signal
+    )
     expect(result).toEqual({ continueRun: true })
     expect(mocks.tools).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -322,7 +325,10 @@ describe('baseline execution boundary', () => {
       },
     })
     mocks.model.mockReturnValue(model)
-    const result = await executeResponseExampleBaselineCase(scope)
+    const result = await executeResponseExampleBaselineCase(
+      scope,
+      new AbortController().signal
+    )
     expect(result).toEqual({ continueRun: true })
     expect(model.doStreamCalls).toHaveLength(2)
     expect(model.doGenerateCalls).toHaveLength(1)
@@ -384,7 +390,12 @@ describe('baseline execution boundary', () => {
     })
     mocks.model.mockReturnValue(model)
     mocks.settle.mockResolvedValue('UNCERTAIN')
-    expect(await executeResponseExampleBaselineCase(scope)).toEqual({
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({
       continueRun: false,
     })
     expect(mocks.settle).toHaveBeenCalledWith(expect.anything(), {
@@ -426,16 +437,42 @@ describe('baseline execution boundary', () => {
         },
       }
     })
-    expect(await executeResponseExampleBaselineCase(scope)).toEqual({
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({
       continueRun: false,
     })
     expect(mocks.tools).not.toHaveBeenCalled()
     expect(mocks.claim).not.toHaveBeenCalled()
   })
 
+  it('releases a claim when the case deadline expires during admission', async () => {
+    const controller = new AbortController()
+    mocks.claim.mockImplementationOnce(async () => {
+      controller.abort()
+      return { id: 'operation-id' }
+    })
+    expect(
+      await executeResponseExampleBaselineCase(scope, controller.signal)
+    ).toEqual({ continueRun: false })
+    expect(mocks.release).toHaveBeenCalledWith(
+      expect.anything(),
+      'operation-id'
+    )
+    expect(mocks.dispatch).not.toHaveBeenCalled()
+  })
+
   it('denies dispatch before accounting when source retrieval is unavailable', async () => {
     mocks.tools.mockReturnValue({})
-    expect(await executeResponseExampleBaselineCase(scope)).toEqual({
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({
       continueRun: false,
     })
     expect(mocks.claim).not.toHaveBeenCalled()
@@ -447,7 +484,12 @@ describe('baseline execution boundary', () => {
     const model = new MockLanguageModelV4({})
     mocks.model.mockReturnValue(model)
     mocks.dispatch.mockResolvedValue(false)
-    expect(await executeResponseExampleBaselineCase(scope)).toEqual({
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({
       continueRun: false,
     })
     expect(model.doStreamCalls).toHaveLength(0)
