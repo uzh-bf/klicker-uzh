@@ -35,6 +35,7 @@ import {
 import { withModelCitationIndices } from '@/src/lib/server/citationInstructions'
 import {
   getCustomModeTurnSettings,
+  isStandardModeEnabled,
   resolveEffectiveChatModeOptions,
   resolveEffectiveMCPConfigurations,
   resolveRequestedChatMode,
@@ -419,14 +420,17 @@ export async function POST(
       selectedMode,
       modeConfigurations
     )
-    // Review accepts standard modes and legacy prompt keys, but not newly
-    // authored custom modes that exist only in the preview configuration.
-    const captureModeSupported =
-      isChatbotStandardModeKey(selectedMode) ||
-      (chatbot.systemPrompts !== null &&
+    // Capture is validated against live settings, even when preview uses a draft.
+    const captureModeSupported = isChatbotStandardModeKey(selectedMode)
+      ? isStandardModeEnabled(
+          chatbot.standardModeConfig,
+          chatbot.systemPrompts,
+          selectedMode
+        )
+      : chatbot.systemPrompts !== null &&
         typeof chatbot.systemPrompts === 'object' &&
         !Array.isArray(chatbot.systemPrompts) &&
-        Object.hasOwn(chatbot.systemPrompts, selectedMode))
+        Object.hasOwn(chatbot.systemPrompts, selectedMode)
     captureKbId =
       captureModeSupported &&
       kbIds?.length === 1 &&

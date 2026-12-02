@@ -626,10 +626,12 @@ describe('POST owner preview chat', () => {
   })
 
   it.each([
-    { bindingMode: 'writing-coach', kbId: originalKbId },
-    { bindingMode: 'tutor', kbId: undefined },
-  ])('scopes Writing Coach capture with a $bindingMode binding', async ({
+    { bindingMode: 'writing-coach', liveEnabled: true, kbId: originalKbId },
+    { bindingMode: 'tutor', liveEnabled: true, kbId: undefined },
+    { bindingMode: 'writing-coach', liveEnabled: false, kbId: undefined },
+  ])('scopes Writing Coach capture with a $bindingMode binding and live opt-in $liveEnabled', async ({
     bindingMode,
+    liveEnabled,
     kbId,
   }) => {
     const [binding] = createChatbot().mcpConfigurations as Record<
@@ -640,7 +642,13 @@ describe('POST owner preview chat', () => {
       createChatbot({
         standardModeConfig: {
           ...defaultStandardModeConfig,
-          writingCoachEnabled: true,
+          writingCoachEnabled: liveEnabled,
+        },
+        draftConfig: {
+          standardModeConfig: {
+            ...defaultStandardModeConfig,
+            writingCoachEnabled: true,
+          },
         },
         mcpConfigurations: [{ ...binding, chatMode: bindingMode }],
       })
