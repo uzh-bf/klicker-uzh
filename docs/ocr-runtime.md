@@ -168,9 +168,12 @@ For donor changes, include the runtime and caller adoption in one PR:
 
 1. Commit the complete runtime and updated asset manifest. Record that commit's
    full SHA before changing the caller.
-2. In a later commit on the same branch, pin
-   `OWNER/REPOSITORY/.github/actions/ocr-review@FULL_COMMIT_SHA` to that runtime
-   commit. Push both commits to the action's existing repository.
+2. Run `bash util/pin-ocr-runtime.sh` in the clean candidate checkout with the
+   workspace dependencies installed. Set `OCR_TEST_DRAFT_BINARY` to the absolute
+   path of the draft executable produced by `install-patched-ocr.cjs qualify-draft`
+   for this candidate. The command checks formatting across the checkout, runs
+   the complete draft suite with that executable, verifies the release manifest
+   and checks the proposed caller YAML before writing its SHA. Commit that pin on the same branch and push both commits.
 3. Qualify the selected release and compare its verified manifest with the final
    candidate's verified manifest. Equal manifests bind equal runtime assets;
    later runtime changes require another runtime commit and refreshed pin.
@@ -248,7 +251,11 @@ Shared-runtime changes select a hosted offline qualification step that installs
 stock OCR into a temporary prefix and supplies `OCR_TEST_BINARY`,
 `OCR_TEST_PUBLISHER` and `OCR_REQUIRE_STOCK_BINARY=1` to the central and existing
 native fixtures. Providers and tools are synthetic. Missing fixtures fail that
-step; a skipped native test in another suite is not qualification evidence.
+step. Patched draft qualification runs the entire draft suite with
+`OCR_TEST_DRAFT_BINARY` and `OCR_REQUIRE_DRAFT_BINARY=1`. Its version check
+binds the executable to the pinned source and draft patch. The shared review
+fixtures run on both binaries, and the two second-pass closure cases use the
+patched binary.
 
 Source checks, hosted offline qualification, merged policy and live provider
 acceptance are separate evidence. Observe the next genuine ordinary review at
