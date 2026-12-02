@@ -751,7 +751,7 @@ test('advisorTool exports the broker function schema without sharing mutable sta
   ])
 })
 
-test('advisor broker publishes only recoverable advisor error codes', async (t) => {
+test('advisor broker publishes recognized errors and sanitizes unknown codes', async (t) => {
   const source = fixture(t)
   let code
   const { tool } = await client(t, {
@@ -770,7 +770,7 @@ test('advisor broker publishes only recoverable advisor error codes', async (t) 
       },
     },
   })
-  for (code of RECOVERABLE_ADVISOR_ERRORS) {
+  for (code of [...RECOVERABLE_ADVISOR_ERRORS, 'invalid_advisor_allowance']) {
     const { result } = await tool('ask_review_advisor', question)
     assert.deepEqual(result, {
       isError: true,
@@ -1154,7 +1154,7 @@ test('focused advisor rejects unrecognized error codes from the broker', async (
         arguments: JSON.stringify(question),
       },
     })
-  for (code of RECOVERABLE_ADVISOR_ERRORS) {
+  for (code of [...RECOVERABLE_ADVISOR_ERRORS, 'invalid_advisor_allowance']) {
     assert.deepEqual(await consult(), {
       isError: true,
       content: [{ type: 'text', text: code }],

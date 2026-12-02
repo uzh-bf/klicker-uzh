@@ -30,6 +30,13 @@ const RECOVERABLE_ADVISOR_ERRORS = Object.freeze([
   'cancelled',
   'tool_failed',
 ])
+// An invalid persisted allowance must reach the caller as a terminal error.
+function isBrokerAdvisorError(code) {
+  return (
+    code === 'invalid_advisor_allowance' ||
+    RECOVERABLE_ADVISOR_ERRORS.includes(code)
+  )
+}
 const ALLOWANCE_SCHEMA = 'ocr-advisor-allowance/v1'
 
 const RANGE_SCHEMA = {
@@ -1280,7 +1287,7 @@ async function startReviewTools(options = {}) {
           toolNames.includes('ask_review_advisor')
         const code = error?.code
         const known = advisorCall
-          ? RECOVERABLE_ADVISOR_ERRORS.includes(code)
+          ? isBrokerAdvisorError(code)
           : otherToolErrors.has(code)
         result = contentResult(known ? code : 'tool_failed', true)
       }
@@ -1666,10 +1673,7 @@ async function startFocusedAdvisor(options = {}) {
       (result.isError !== undefined && typeof result.isError !== 'boolean')
     )
       return contentResult('broker_unavailable', true)
-    if (
-      result.isError &&
-      !RECOVERABLE_ADVISOR_ERRORS.includes(result.content[0].text)
-    )
+    if (result.isError && !isBrokerAdvisorError(result.content[0].text))
       throw failure('invalid_advisor_result')
     return contentResult(result.content[0].text, result.isError)
   }

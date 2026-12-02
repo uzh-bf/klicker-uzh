@@ -4388,6 +4388,7 @@ test('topology continues past bounded advisor errors and honors the remaining sh
     membership,
   })
   const rejected = [
+    'invalid_advisor_allowance',
     'diagnostics_unavailable',
     'invalid_tool_call',
     'docs_unavailable',
