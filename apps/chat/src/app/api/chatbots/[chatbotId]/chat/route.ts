@@ -190,6 +190,11 @@ export const runtime = 'nodejs'
 
 export const maxDuration = 60
 
+// Exam answers run on a high-effort reasoning model and, with a whole cohort
+// writing at once, can take longer than a minute. The self-hosted server does
+// not enforce maxDuration, so the assessment turn deadline below is the bound.
+const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
+
 class MCPDiscoveryDeadlineError extends Error {
   constructor() {
     super('MCP discovery exceeded the turn deadline')
@@ -1349,7 +1354,10 @@ export async function POST(
   }
 
   // Taken before the claim, so preparation and streaming share one bound.
-  const turnDeadlineMs = Date.now() + maxDuration * 1000
+  const turnDeadlineSeconds = assessment
+    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    : maxDuration
+  const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
@@ -1368,9 +1376,9 @@ export async function POST(
                 chatMode: selectedMode,
                 modelId: selectedModelConfig.id,
               },
-              // The answer stream is aborted after maxDuration, so a turn
+              // The answer stream is aborted at the turn deadline, so a turn
               // cannot outlive it; the margin covers finalization.
-              inProgressBoundMs: (maxDuration + 30) * 1000,
+              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
             },
           }
         : {}),
