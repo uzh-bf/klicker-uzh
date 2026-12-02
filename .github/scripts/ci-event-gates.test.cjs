@@ -4,6 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const YAML = require('yaml')
+const { execFileSync } = require('node:child_process')
 
 const root = path.join(__dirname, '../..')
 
@@ -1365,7 +1366,16 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   const pattern = new RegExp(selector.with.pattern)
   for (const file of [
     '.github/scripts/install-patched-ocr.cjs',
+    '.github/scripts/ocr-draft-review.cjs',
+    '.github/scripts/ocr-draft-review.test.cjs',
+    '.github/scripts/ocr-mistral-adapter.cjs',
+    '.github/scripts/ocr-runtime-config.cjs',
+    '.github/scripts/ocr-review-shared.cjs',
+    '.github/scripts/ocr-review-tools.cjs',
+    '.github/actions/ocr-review/action.yml',
+    '.github/workflows/check-execution.yml',
     '.github/open-code-review/ocr-compression.patch',
+    '.github/open-code-review/ocr-second-pass.patch',
     '.github/workflows/check.yml',
     '.github/workflows/check-ocr-final-review.yml',
   ])
@@ -1376,6 +1386,7 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   for (const name of [
     'Set up pinned OCR build toolchain',
     'Qualify the pinned OCR compression engine',
+    'Qualify the pinned draft review engine',
   ]) {
     const gate = steps.find((step) => step.name === name).if
     assert.equal(
@@ -1501,7 +1512,7 @@ test('regenerated executors cannot hide stale or mutable published execution ref
       if (name.endsWith('-execution.yml')) pinned.set(name, source)
     }
   }
-  const readPinned = (_root, _ref, file) => pinned.get(file)
+  const readPinned = (_ref, file) => pinned.get(file)
   assert.doesNotThrow(() => generate(fixture, false, readPinned))
 
   const file = path.join(directory, 'test-unit.yml')
@@ -1521,6 +1532,147 @@ test('regenerated executors cannot hide stale or mutable published execution ref
   assert.throws(
     () => generate(fixture, false, readPinned),
     /priority workflow requires an exact executor SHA: test-unit.yml/
+  )
+})
+
+test('an executor pin survives a squash merge and deletion with remote retention', (t) => {
+  const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-pin-'))
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
+  const origin = path.join(fixture, 'origin.git')
+  const checkout = path.join(fixture, 'checkout')
+  fs.mkdirSync(checkout)
+  const git = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        ...args,
+      ],
+      { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    ).trimEnd()
+
+  git('init', '--bare', origin)
+  git('init', '--initial-branch=v3')
+  git('remote', 'add', 'origin', origin)
+  git('commit', '--allow-empty', '-m', 'base')
+  git('push', 'origin', 'v3')
+  git('switch', '-c', 'task')
+  const directory = path.join(checkout, '.github/workflows')
+  fs.mkdirSync(directory, { recursive: true })
+  for (const file of Object.keys(TERMINALS)) {
+    const executor = file.replace('.yml', '-execution.yml')
+    fs.copyFileSync(
+      path.join(root, '.github/workflows', executor),
+      path.join(directory, executor)
+    )
+  }
+  git('add', '.github/workflows')
+  git('commit', '-m', 'executor')
+  const sha = git('rev-parse', 'HEAD')
+  const tag = `priority-ci-executor-${sha}`
+  const writeCallers = (ref) => {
+    for (const file of Object.keys(TERMINALS)) {
+      const workflow = readWorkflow(file)
+      workflow.jobs['priority-execution'].uses =
+        `uzh-bf/klicker-uzh/.github/workflows/${file.replace('.yml', '-execution.yml')}@${ref}`
+      fs.writeFileSync(path.join(directory, file), YAML.stringify(workflow))
+    }
+  }
+  git('push', 'origin', 'task')
+  writeCallers(sha)
+  assert.throws(
+    () => generate(checkout),
+    /pinned priority workflow is not retained/
+  )
+
+  git('tag', '-a', '-m', 'retain executor', tag, sha)
+  git('push', 'origin', `refs/tags/${tag}`)
+  assert.doesNotThrow(() => generate(checkout))
+  git('add', '.github/workflows')
+  git('commit', '-m', 'pin executor')
+  git('switch', 'v3')
+  git('merge', '--squash', 'task')
+  git('commit', '-m', 'squash task')
+  git('push', 'origin', 'v3', ':refs/heads/task')
+  const fresh = path.join(fixture, 'fresh')
+  git(
+    'clone',
+    '--no-local',
+    '--single-branch',
+    '--no-tags',
+    '-b',
+    'v3',
+    origin,
+    fresh
+  )
+  assert.throws(() => git('-C', fresh, 'cat-file', '-e', sha))
+  assert.doesNotThrow(() => generate(fresh))
+
+  const squash = git('rev-parse', 'HEAD')
+  git('push', 'origin', `+${squash}:refs/tags/${tag}`)
+  assert.throws(
+    () => generate(checkout),
+    /pinned priority workflow is not retained/
+  )
+  writeCallers(squash)
+  assert.doesNotThrow(() => generate(checkout))
+  git('add', '.github/workflows')
+  git('commit', '-m', 'pin protected history')
+  git('push', 'origin', 'v3')
+  const shallow = path.join(fixture, 'shallow')
+  git(
+    'clone',
+    '--no-local',
+    '--depth=1',
+    '--no-tags',
+    '-b',
+    'v3',
+    origin,
+    shallow
+  )
+  git('-C', shallow, 'fetch', '--no-tags', 'origin', squash)
+  assert.throws(
+    () => generate(shallow),
+    /cannot verify retention .* shallow checkout/
+  )
+
+  git('push', 'origin', `${sha}:refs/heads/v3-ai`)
+  writeCallers(sha)
+  assert.doesNotThrow(() => generate(checkout))
+})
+
+test('local pin validation finds Git in a nonstandard absolute PATH entry', {
+  skip: process.platform === 'win32',
+}, (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-git-'))
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit 79\n', {
+    mode: 0o755,
+  })
+  const command = `
+      try {
+        require(process.argv[1]).generate(process.cwd())
+      } catch (error) {
+        process.exitCode = error.cause?.status ?? 1
+      }
+    `
+  assert.throws(
+    () =>
+      execFileSync(
+        process.execPath,
+        ['-e', command, require.resolve('./priority-ci-workflows.cjs')],
+        {
+          cwd: root,
+          env: { ...process.env, PATH: bin, GITHUB_ACTIONS: '' },
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 10_000,
+        }
+      ),
+    (error) => error.status === 79
   )
 })
 
