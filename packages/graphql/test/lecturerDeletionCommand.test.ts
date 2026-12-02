@@ -2,7 +2,14 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+} from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +23,7 @@ import {
   main,
   mutationForDeletion,
   performDeletionAction,
+  prepareStateDirectory,
 } from '../src/scripts/deleteLecturerAccount.js'
 import { deleteCourse } from '../src/services/courses.js'
 import { deleteElement } from '../src/services/elements.js'
@@ -23,6 +31,7 @@ import type {
   DeletionAction,
   DeletionTarget,
 } from '../src/services/lecturerDeletion.js'
+import * as lecturerDeletion from '../src/services/lecturerDeletion.js'
 
 const { graphql } = createRequire(import.meta.url)(
   'graphql'
@@ -85,6 +94,29 @@ describe('lecturer deletion command contract', () => {
 
   it('rejects apply arguments before creating clients', async () => {
     await expect(main(['--apply'])).rejects.toThrow()
+  })
+
+  it('keeps run state outside the resolved repository boundary', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'lecturer-state-boundary-'))
+    const root = join(base, 'repository')
+    const outside = join(base, 'outside')
+    try {
+      await mkdir(root)
+      await mkdir(outside, { mode: 0o700 })
+      await expect(
+        prepareStateDirectory(join(root, '..state'), root)
+      ).rejects.toThrow('outside the repository')
+      await expect(prepareStateDirectory(outside, root)).resolves.toBe(
+        await realpath(outside)
+      )
+      const linkedRoot = join(outside, 'linked-repository')
+      await symlink(root, linkedRoot, 'dir')
+      await expect(prepareStateDirectory(linkedRoot, root)).rejects.toThrow(
+        'outside the repository'
+      )
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
   })
 })
 
@@ -495,6 +527,74 @@ describe('lecturer deletion operator orchestration', () => {
         await prisma.user.findUnique({ where: { id: target.id } })
       ).toBeNull()
     } finally {
+      await harness.close()
+    }
+  })
+
+  it('retries the same leaf after a proven transaction rollback', async () => {
+    const target = await user()
+    const leaf = await prisma.competencyTree.create({
+      data: { ownerId: target.id, name: randomUUID() },
+    })
+    const harness = await commandHarness(target)
+    const deletion = vi
+      .spyOn(lecturerDeletion, 'deleteUnusedLecturerLeaf')
+      .mockRejectedValueOnce(
+        new lecturerDeletion.LecturerDeletionLeafRollbackError()
+      )
+    try {
+      await harness.preview()
+      await expect(harness.apply()).rejects.toBeInstanceOf(
+        lecturerDeletion.LecturerDeletionLeafRollbackError
+      )
+      const receipt = JSON.parse(
+        await readFile(join(harness.dir, 'receipt.json'), 'utf8')
+      )
+      expect(receipt.intended).toEqual([])
+      expect(receipt.originalActions).toEqual([
+        { kind: 'competencyTree', id: leaf.id },
+      ])
+      expect(deletion).toHaveBeenCalledTimes(1)
+
+      await harness.apply(true)
+      expect(deletion).toHaveBeenCalledTimes(2)
+      expect(
+        await prisma.user.findUnique({ where: { id: target.id } })
+      ).toBeNull()
+    } finally {
+      deletion.mockRestore()
+      await harness.close()
+    }
+  })
+
+  it('keeps an unknown leaf outcome fail-closed across resume', async () => {
+    const target = await user()
+    const leaf = await prisma.competencyTree.create({
+      data: { ownerId: target.id, name: randomUUID() },
+    })
+    const harness = await commandHarness(target)
+    const deletion = vi
+      .spyOn(lecturerDeletion, 'deleteUnusedLecturerLeaf')
+      .mockRejectedValueOnce(new Error('synthetic unknown commit outcome'))
+    try {
+      await harness.preview()
+      await expect(harness.apply()).rejects.toThrow(
+        'synthetic unknown commit outcome'
+      )
+      const receipt = JSON.parse(
+        await readFile(join(harness.dir, 'receipt.json'), 'utf8')
+      )
+      expect(receipt.intended).toEqual([`competencyTree:${leaf.id}`])
+      await expect(harness.apply(true)).rejects.toThrow('uncertain outcome')
+      expect(deletion).toHaveBeenCalledTimes(1)
+      expect(
+        await prisma.competencyTree.count({ where: { id: leaf.id } })
+      ).toBe(1)
+      expect(
+        await prisma.user.findUnique({ where: { id: target.id } })
+      ).not.toBeNull()
+    } finally {
+      deletion.mockRestore()
       await harness.close()
     }
   })

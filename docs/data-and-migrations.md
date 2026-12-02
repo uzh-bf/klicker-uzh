@@ -235,6 +235,9 @@ Data-export gotchas that bite when touching report generation:
 for a cooperative account deletion. The lecturer must remain out of the account
 throughout the run, including anyone using its delegated credentials. Write-capable delegated logins block preview. Other accounts can stay online. Preview is read-only; there
 is no account freeze, authentication change or schema migration.
+Avoid concurrent changes involving the lecturer or their content. Audit entries
+reference users without a foreign key, so a writer can add attribution after
+the final account check.
 
 Run from `packages/graphql` in a checkout matching the target application
 revision. Generate the existing operation manifests with `pnpm run generate`.
@@ -289,6 +292,9 @@ private receipt and a new preview before adding `--resume` to the apply command.
 A crash leaves `.running`; remove that exact file only after proving the previous
 process ended and reconciling its receipt. Never edit receipt action IDs to make a
 run pass or discard state and restart an uncertain operation.
+Resume can retry cleanup of an unused disclaimer or competency tree when its
+transaction callback failed before commit. An unknown commit outcome still
+requires reconciliation.
 
 Pending or uncertain course deletion reports its UUID, request time and receipt
 action key. Fix/reconcile the worker or job manually; the command observes it

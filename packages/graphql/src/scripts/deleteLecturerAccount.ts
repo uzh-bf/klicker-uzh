@@ -10,7 +10,14 @@ import {
   stat,
   unlink,
 } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  relative,
+  resolve,
+  sep,
+} from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import type { PrismaClient } from '@klicker-uzh/prisma/client'
@@ -428,11 +435,13 @@ async function save(path: string, value: unknown) {
   }
 }
 
-async function prepareStateDirectory(dir: string, root: string) {
+export async function prepareStateDirectory(dir: string, root: string) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const [realDir, realRoot] = await Promise.all([realpath(dir), realpath(root)])
   const fromRoot = relative(realRoot, realDir)
-  if (!fromRoot.startsWith('..') && !isAbsolute(fromRoot))
+  const outsideRoot =
+    isAbsolute(fromRoot) || fromRoot === '..' || fromRoot.startsWith(`..${sep}`)
+  if (!outsideRoot)
     throw new LecturerDeletionCommandError(
       'Run state must resolve outside the repository'
     )
@@ -1172,7 +1181,10 @@ export async function main(args = process.argv.slice(2)) {
                 await performDeletionAction(action, request)
               }
             } catch (error) {
-              if (error instanceof OperatorLeaseLostError) {
+              if (
+                error instanceof OperatorLeaseLostError ||
+                error instanceof service.LecturerDeletionLeafRollbackError
+              ) {
                 run.intended = run.intended.filter((item) => item !== key)
                 await save(receiptPath, run)
                 throw error
