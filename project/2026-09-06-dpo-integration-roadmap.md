@@ -41,7 +41,8 @@ Retain the existing PR owners and topology while reconciling shared source. Inte
 - Normal and assessment accounts are intentionally separate. Assessment notices retain normal data categories plus identity, detailed answers/results, audit logs, authorized access and self-deletion restrictions. Add no account linking or auth redesign.
 - Persisted chat guests receive a simplified policy notice and both choices. Preserve persona scope and current identity resolution; do not treat them as unpersisted anonymous live-quiz participants. Account policy and bot disclaimer remain independent.
 - ADMINs may download attested research data without a human approval workflow. Free text/transcripts are permitted in principle; the precise media envelope still needs a ruling. Research and assessment exports have different purposes and eligibility.
-- Gamification group averages include all members. `Participation.isActive` controls leaderboard publication, not enrollment, security or LA consent. Ordinary author/bibliographic credits are allowed in KB material.
+- Gamification group averages include all members. `Participation.isActive` controls leaderboard publication, not enrollment, security or LA consent.
+- KB material must contain no personal data. Clarify with the DPO whether the published author byline of a source may be retained for attribution in the knowledge base and chatbot answers. Until clarified, the notice includes no byline exception.
 
 German source wording comes from the supplied DPO documents with tracked changes accepted. The prior source comparison confirmed substantive signup/assessment notice paragraphs and the policy, apart from the recorded grammatical correction `verwendete` → `verwendet`. Retain equivalent English meaning and clear current-availability wording. No copied private source document belongs in public Git.
 
