@@ -107,6 +107,92 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     ).toBe(1)
   })
 
+  it('classifies private object activity logs and blocks ambiguous attribution', async () => {
+    const target = await user()
+    const foreign = await user()
+    const privateElement = await question(target)
+    const foreignElement = await question(foreign)
+    const quiz = await prisma.liveQuiz.create({
+      data: { ownerId: target.id, name: '', displayName: '' },
+    })
+    await prisma.activityLogEntry.create({
+      data: {
+        userId: target.id,
+        elementId: privateElement.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+    const foreignObject = await prisma.activityLogEntry.create({
+      data: {
+        userId: target.id,
+        elementId: foreignElement.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+    const foreignUser = await prisma.activityLogEntry.create({
+      data: {
+        userId: foreign.id,
+        elementId: privateElement.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+    await prisma.activityLogEntry.create({
+      data: {
+        elementId: privateElement.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+    const mixedObject = await prisma.activityLogEntry.create({
+      data: {
+        userId: target.id,
+        elementId: privateElement.id,
+        liveQuizId: quiz.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+
+    const report = await previewLecturerDeletion(prisma, target)
+    expect(
+      report.blockers
+        .filter((entry) => entry.table === 'ActivityLogEntry')
+        .map((entry) => entry.id)
+        .sort()
+    ).toEqual(
+      [foreignObject, foreignUser, mixedObject]
+        .map((entry) => String(entry.id))
+        .sort()
+    )
+
+    const tombstone = await prisma.element.create({
+      data: {
+        ownerId: target.id,
+        name: randomUUID(),
+        content: '',
+        type: 'FLASHCARD',
+        options: {},
+        isDeleted: true,
+      },
+    })
+    const unattributedTombstoneLog = await prisma.activityLogEntry.create({
+      data: {
+        elementId: tombstone.id,
+        objectType: 'ELEMENT',
+        type: 'CREATION',
+      },
+    })
+    await purgePrivateElement(prisma, target, tombstone.id)
+    expect(
+      await prisma.activityLogEntry.findUnique({
+        where: { id: unattributedTombstoneLog.id },
+      })
+    ).toBeNull()
+  })
+
   it('blocks direct, derived and group access before any business mutation', async () => {
     const target = await user()
     const foreign = await user()
@@ -351,6 +437,27 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     }
   })
 
+  it('blocks unclassified join tables referencing a private question', async () => {
+    const target = await user()
+    const element = await question(target)
+    const table = `_ElementHistory${randomUUID().replaceAll('-', '')}`
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE "${table}" ("elementId" integer REFERENCES "Element"(id) ON DELETE CASCADE)`
+    )
+    try {
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO "${table}" VALUES ($1)`,
+        element.id
+      )
+      const report = await previewLecturerDeletion(prisma, target)
+      expect(report.blockers).toContainEqual(
+        expect.objectContaining({ table, kind: 'unclassifiedRelation' })
+      )
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TABLE "${table}"`)
+    }
+  })
+
   it('reports audit and user-group paths as preflight blockers', async () => {
     const target = await user()
     await prisma.userGroup.create({
@@ -368,6 +475,65 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     const report = await previewLecturerDeletion(prisma, target)
     expect(report.blockers.some((b) => b.table === 'UserGroup')).toBe(true)
     expect(report.blockers.some((b) => b.table === 'AuditLogEntry')).toBe(true)
+  })
+
+  it('allows owned course tree links and blocks foreign tree uses', async () => {
+    const target = await user()
+    const foreign = await user()
+    const now = new Date()
+    const tree = await prisma.competencyTree.create({
+      data: { ownerId: target.id, name: randomUUID() },
+    })
+    const course = await prisma.course.create({
+      data: {
+        ownerId: target.id,
+        competencyTreeId: tree.id,
+        authType: 'SSO',
+        name: randomUUID(),
+        displayName: '',
+        startDate: now,
+        endDate: now,
+        groupDeadlineDate: now,
+      },
+    })
+
+    const owned = await previewLecturerDeletion(prisma, target)
+    expect(owned.blockers.some((entry) => entry.reason === 'leaf-in-use')).toBe(
+      false
+    )
+
+    await prisma.course.update({
+      where: { id: course.id },
+      data: { ownerId: foreign.id },
+    })
+    const foreignUse = await previewLecturerDeletion(prisma, target)
+    expect(
+      foreignUse.blockers.some(
+        (entry) =>
+          entry.table === 'Course' &&
+          entry.id === course.id &&
+          entry.reason === 'leaf-in-use'
+      )
+    ).toBe(true)
+  })
+
+  it('maps infrastructure and leaf failures to safe error codes', async () => {
+    const target = { id: randomUUID(), email: 'synthetic@example.invalid' }
+    const unavailable = {
+      $transaction: async () => {
+        throw new Error('synthetic connection failure')
+      },
+    } as unknown as PrismaClient
+
+    await expect(
+      previewLecturerDeletion(unavailable, target)
+    ).rejects.toMatchObject({ code: 'PREVIEW_INCOMPLETE' })
+    await expect(
+      deleteUnusedLecturerLeaf(unavailable, target, {
+        kind: 'chatbotDisclaimer',
+        id: randomUUID(),
+      })
+    ).rejects.toMatchObject({ code: 'RESIDUAL_DEPENDENCIES' })
   })
 
   it('uses ordinary soft deletion, purges only unused tombstones, then removes authentication metadata', async () => {
