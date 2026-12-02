@@ -2281,6 +2281,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       'I am authorized to use this material in the AI knowledge base and in answers, and I will comply with the applicable usage terms and restrictions.',
     personalDataConfirmation:
       'I checked the selected material. It contains no personal data.',
+    transferNoticeExpired:
+      'The material transfer notice has changed. Reload this page and confirm the updated notice before submitting your material.',
     materialConfirmationRequired:
       'Confirm both statements to start the transfer.',
     replaceFile: 'Replace file',

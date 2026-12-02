@@ -2312,6 +2312,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       'Ich bin berechtigt, dieses Material in der KI-gestützten Wissensbasis und in Antworten zu verwenden, und halte die geltenden Nutzungsbedingungen und Beschränkungen ein.',
     personalDataConfirmation:
       'Ich habe die ausgewählten Materialien geprüft. Sie enthalten keine personenbezogenen Daten.',
+    transferNoticeExpired:
+      'Der Hinweis zur Materialübertragung wurde geändert. Laden Sie die Seite neu und bestätigen Sie den aktualisierten Hinweis, bevor Sie Ihr Material übermitteln.',
     materialConfirmationRequired:
       'Bestätigen Sie beide Erklärungen, um die Übertragung zu starten.',
     replaceFile: 'Datei ersetzen',

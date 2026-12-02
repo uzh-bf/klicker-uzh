@@ -2911,19 +2911,51 @@ describe('Integration tests for knowledge base CRUD', () => {
     })
     const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
 
-    const replaced = await confirmKbFileReplacement(
-      {
-        kbId: created.id,
-        resourceId: resource.id,
-        blobName: replacementTicket.blobName,
-        originalFilename: 'updated.pdf',
-        mimeType: 'application/pdf',
-        sizeBytes: 2048,
-      },
-      userOneCtx
-    )
+    const args = {
+      kbId: created.id,
+      resourceId: resource.id,
+      blobName: replacementTicket.blobName,
+      originalFilename: 'updated.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2048,
+    }
+    const where = {
+      kbId_blobName: { kbId: created.id, blobName: replacementTicket.blobName },
+    }
+    const evidence = {
+      transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+      rightsConfirmedAt: new Date('2026-01-10T10:00:00Z'),
+      personalDataConfirmedAt: new Date('2026-01-10T10:00:01Z'),
+    }
+    const original = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: resource.id },
+    })
+    for (const invalid of [
+      { ...evidence, rightsConfirmedAt: null },
+      { ...evidence, personalDataConfirmedAt: null },
+      { ...evidence, transferAttestationVersion: '2026-09-09' },
+    ]) {
+      const retained = await prisma.kBUploadTicket.update({
+        where,
+        data: invalid,
+      })
+      await expect(
+        confirmKbFileReplacement(args, userOneCtx)
+      ).rejects.toMatchObject({
+        extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+      })
+      await expect(
+        prisma.kBResource.findUnique({ where: { id: resource.id } })
+      ).resolves.toEqual(original)
+      await expect(
+        prisma.kBUploadTicket.findUnique({ where })
+      ).resolves.toEqual(retained)
+    }
+    await prisma.kBUploadTicket.update({ where, data: evidence })
+    const replaced = await confirmKbFileReplacement(args, userOneCtx)
 
     expect(replaced).toMatchObject({
+      ...evidence,
       id: resource.id,
       blobName: replacementTicket.blobName,
       originalFilename: 'updated.pdf',
@@ -3267,6 +3299,7 @@ describe('Integration tests for knowledge base CRUD', () => {
   it('creates and deletes an owned URL resource', async () => {
     const created = await createKb({ name: 'Finance notes' }, userOneCtx)
     const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+    const beforeTransfer = Date.now()
     const resource = await createKbUrlResource(
       {
         kbId: created.id,
@@ -3277,6 +3310,17 @@ describe('Integration tests for knowledge base CRUD', () => {
       userOneCtx
     )
 
+    const stored = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: resource.id },
+    })
+    expect(stored.transferAttestationVersion).toBe(
+      KB_TRANSFER_ATTESTATION_VERSION
+    )
+    expect(stored.rightsConfirmedAt?.getTime()).toBeGreaterThanOrEqual(
+      beforeTransfer
+    )
+    expect(stored.rightsConfirmedAt?.getTime()).toBeLessThanOrEqual(Date.now())
+    expect(stored.personalDataConfirmedAt).toEqual(stored.rightsConfirmedAt)
     expect(resource).toMatchObject({
       kbId: created.id,
       title: 'Lecture recording',

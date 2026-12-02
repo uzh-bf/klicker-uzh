@@ -41,6 +41,7 @@ function KnowledgeBaseUrlForm({
   const t = useTranslations()
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
+  const [noticeExpired, setNoticeExpired] = useState(false)
   const [urlTouched, setUrlTouched] = useState(false)
   const [attestation, setAttestation] = useState(EMPTY_KB_TRANSFER_ATTESTATION)
   const [materialType, setMaterialType] = useState(
@@ -55,7 +56,13 @@ function KnowledgeBaseUrlForm({
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!valid || loading || !isKbTransferAttestationGiven(attestation)) return
+    if (
+      !valid ||
+      noticeExpired ||
+      loading ||
+      !isKbTransferAttestationGiven(attestation)
+    )
+      return
 
     try {
       await createUrlResource({
@@ -72,6 +79,10 @@ function KnowledgeBaseUrlForm({
     } catch (error) {
       console.error('Failed to create KB URL resource', error)
       const code = getGraphQLErrorCode(error)
+      if (code === 'KB_TRANSFER_ATTESTATION_REQUIRED') {
+        setNoticeExpired(true)
+        return
+      }
       const message =
         code === 'KB_RESOURCE_LIMIT_REACHED'
           ? t('kb.resourceLimitError')
@@ -170,6 +181,7 @@ function KnowledgeBaseUrlForm({
         ) : null}
         <KnowledgeBaseMaterialConfirmation
           attestation={attestation}
+          noticeExpired={noticeExpired}
           onChange={setAttestation}
           disabled={loading}
         />
@@ -178,7 +190,10 @@ function KnowledgeBaseUrlForm({
           type="submit"
           loading={loading}
           disabled={
-            !valid || loading || !isKbTransferAttestationGiven(attestation)
+            !valid ||
+            noticeExpired ||
+            loading ||
+            !isKbTransferAttestationGiven(attestation)
           }
           data={{ cy: 'add-kb-url-resource' }}
         >

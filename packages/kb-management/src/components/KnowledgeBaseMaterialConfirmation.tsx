@@ -29,9 +29,11 @@ function KnowledgeBaseMaterialConfirmation({
   attestation,
   onChange,
   disabled = false,
+  noticeExpired,
 }: {
   attestation: KbTransferAttestation
   onChange: (attestation: KbTransferAttestation) => void
+  noticeExpired: boolean
   disabled?: boolean
 }) {
   const t = useTranslations()
@@ -39,6 +41,18 @@ function KnowledgeBaseMaterialConfirmation({
   const descriptionId = idPrefix + '-description'
   const rightsId = idPrefix + '-rights'
   const personalDataId = idPrefix + '-personal-data'
+
+  if (noticeExpired) {
+    return (
+      <p
+        role="alert"
+        className="mt-4 text-sm text-red-700"
+        data-cy="kb-transfer-notice-expired"
+      >
+        {t('kb.transferNoticeExpired')}
+      </p>
+    )
+  }
 
   return (
     <fieldset

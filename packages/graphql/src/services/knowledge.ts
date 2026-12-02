@@ -2024,7 +2024,9 @@ export async function confirmKbFileUpload(
   const { accountUrl, containerClient } = getKbBlobContainer(ctx.user.sub)
   const blobClient = containerClient.getBlobClient(blobName)
   if (!(await blobClient.exists())) {
-    throw new GraphQLError('KB blob was not found')
+    throw new GraphQLError('KB blob was not found', {
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
   }
 
   const properties = await blobClient.getProperties()
@@ -2033,7 +2035,9 @@ export async function confirmKbFileUpload(
     properties.contentType?.trim().toLowerCase() !== validated.contentType
   ) {
     await blobClient.deleteIfExists()
-    throw new GraphQLError('KB blob metadata is invalid')
+    throw new GraphQLError('KB blob metadata is invalid', {
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
   }
 
   const ingestionAttemptId = randomUUID()
@@ -2298,7 +2302,9 @@ export async function confirmKbFileReplacement(
   const { accountUrl, containerClient } = getKbBlobContainer(ctx.user.sub)
   const blobClient = containerClient.getBlobClient(blobName)
   if (!(await blobClient.exists())) {
-    throw new GraphQLError('KB blob was not found')
+    throw new GraphQLError('KB blob was not found', {
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
   }
 
   const properties = await blobClient.getProperties()
@@ -2307,7 +2313,9 @@ export async function confirmKbFileReplacement(
     properties.contentType?.trim().toLowerCase() !== validated.contentType
   ) {
     await blobClient.deleteIfExists()
-    throw new GraphQLError('KB blob metadata is invalid')
+    throw new GraphQLError('KB blob metadata is invalid', {
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
   }
 
   const ingestionAttemptId = randomUUID()

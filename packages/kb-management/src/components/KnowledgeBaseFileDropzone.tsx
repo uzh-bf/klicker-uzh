@@ -9,7 +9,7 @@ import {
 import { KB_TRANSFER_ATTESTATION_VERSION } from '@klicker-uzh/util/knowledge-transfer-attestation'
 import { Button, H3, SelectField, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useDropzone } from 'react-dropzone'
 import { getGraphQLErrorCode } from '../graphqlError'
 import { refreshAfterMutation } from '../refreshAfterMutation'
@@ -56,6 +56,10 @@ function KnowledgeBaseFileDropzone({
   const [materialType, setMaterialType] = useState(
     KbResourceMaterialType.CourseContent
   )
+  // A lost confirmation response can mean the resource already exists.
+  // Reconfirm the uploaded blob to recover the server's idempotent result.
+  const uploadedBlobs = useRef(new WeakMap<File, string>())
+  const [noticeExpired, setNoticeExpired] = useState(false)
   const [requestUpload] = useMutation(RequestKbFileUploadDocument)
   const [confirmUpload] = useMutation(ConfirmKbFileUploadDocument)
   const [requestReplacement] = useMutation(RequestKbFileReplacementDocument)
@@ -81,46 +85,51 @@ function KnowledgeBaseFileDropzone({
     }
 
     try {
-      const requestVariables = {
-        kbId,
-        fileName: file.name,
-        contentType,
-        sizeBytes: file.size,
-        transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
-        rightsConfirmed,
-        personalDataConfirmed,
-      }
-      const uploadReservation = replaceResource
-        ? (
-            await requestReplacement({
-              variables: {
-                ...requestVariables,
-                resourceId: replaceResource.id,
-              },
-            })
-          ).data?.requestKbFileReplacement
-        : (await requestUpload({ variables: requestVariables })).data
-            ?.requestKbFileUpload
-      if (!uploadReservation)
-        throw new Error('Upload reservation was not returned')
+      let blobName = uploadedBlobs.current.get(file)
+      if (!blobName) {
+        const requestVariables = {
+          kbId,
+          fileName: file.name,
+          contentType,
+          sizeBytes: file.size,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+          rightsConfirmed,
+          personalDataConfirmed,
+        }
+        const uploadReservation = replaceResource
+          ? (
+              await requestReplacement({
+                variables: {
+                  ...requestVariables,
+                  resourceId: replaceResource.id,
+                },
+              })
+            ).data?.requestKbFileReplacement
+          : (await requestUpload({ variables: requestVariables })).data
+              ?.requestKbFileUpload
+        if (!uploadReservation)
+          throw new Error('Upload reservation was not returned')
 
-      const { BlobServiceClient } = await import('@azure/storage-blob')
-      const serviceClient = new BlobServiceClient(
-        uploadReservation.uploadSasURL
-      )
-      const blockBlobClient = serviceClient
-        .getContainerClient(uploadReservation.containerName)
-        .getBlockBlobClient(uploadReservation.blobName)
-      await blockBlobClient.uploadData(file, {
-        blobHTTPHeaders: { blobContentType: contentType },
-      })
+        const { BlobServiceClient } = await import('@azure/storage-blob')
+        const serviceClient = new BlobServiceClient(
+          uploadReservation.uploadSasURL
+        )
+        const blockBlobClient = serviceClient
+          .getContainerClient(uploadReservation.containerName)
+          .getBlockBlobClient(uploadReservation.blobName)
+        await blockBlobClient.uploadData(file, {
+          blobHTTPHeaders: { blobContentType: contentType },
+        })
+        blobName = uploadReservation.blobName
+        uploadedBlobs.current.set(file, blobName)
+      }
 
       if (replaceResource) {
         await confirmReplacement({
           variables: {
             kbId,
             resourceId: replaceResource.id,
-            blobName: uploadReservation.blobName,
+            blobName,
             originalFilename: file.name,
             mimeType: contentType,
             sizeBytes: file.size,
@@ -130,7 +139,7 @@ function KnowledgeBaseFileDropzone({
         await confirmUpload({
           variables: {
             kbId,
-            blobName: uploadReservation.blobName,
+            blobName,
             title: file.name,
             originalFilename: file.name,
             mimeType: contentType,
@@ -139,6 +148,7 @@ function KnowledgeBaseFileDropzone({
           },
         })
       }
+      uploadedBlobs.current.delete(file)
       return null
     } catch (error) {
       console.error('Failed to upload KB file', error)
@@ -156,7 +166,11 @@ function KnowledgeBaseFileDropzone({
           return { reason: t('kb.resourceLimitError'), retryable }
         case 'KB_STORAGE_LIMIT_REACHED':
           return { reason: t('kb.storageLimitError'), retryable }
+        case 'KB_TRANSFER_ATTESTATION_REQUIRED':
+          setNoticeExpired(true)
+          return { reason: t('kb.transferNoticeExpired'), retryable }
         case 'KB_UPLOAD_TICKET_MISMATCH':
+          uploadedBlobs.current.delete(file)
           return { reason: t('kb.uploadMismatchError'), retryable }
         case 'KB_INGESTION_QUEUE_FAILED':
           return { reason: t('kb.ingestResourceError'), retryable }
@@ -179,6 +193,7 @@ function KnowledgeBaseFileDropzone({
     if (
       files.length === 0 ||
       uploading ||
+      noticeExpired ||
       !isKbTransferAttestationGiven(confirmedAttestation)
     )
       return
@@ -323,13 +338,17 @@ function KnowledgeBaseFileDropzone({
                 label: t('kb.materialTypeAdministrative'),
               },
             ]}
-            disabled={uploading}
+            disabled={
+              uploading ||
+              selectedFiles.some((file) => uploadedBlobs.current.has(file))
+            }
             data={{ cy: 'kb-file-material-type' }}
           />
         </>
       )}
       <KnowledgeBaseMaterialConfirmation
         attestation={attestation}
+        noticeExpired={noticeExpired}
         onChange={setAttestation}
         disabled={uploading}
       />
@@ -369,7 +388,11 @@ function KnowledgeBaseFileDropzone({
             onClick={() =>
               void uploadFiles(selectedFiles, attestation, materialType)
             }
-            disabled={uploading || !isKbTransferAttestationGiven(attestation)}
+            disabled={
+              noticeExpired ||
+              uploading ||
+              !isKbTransferAttestationGiven(attestation)
+            }
             data={{
               cy: replaceResource
                 ? 'confirm-kb-file-replacement'
@@ -383,7 +406,7 @@ function KnowledgeBaseFileDropzone({
                 : t('kb.fileUploadTitle')}
             </Button.Label>
           </Button>
-          {!isKbTransferAttestationGiven(attestation) ? (
+          {!noticeExpired && !isKbTransferAttestationGiven(attestation) ? (
             <p
               role="status"
               className="mt-2 text-sm text-slate-600"
