@@ -29,7 +29,11 @@ and registered tools stay unchanged between normal and examples-excluded runs.
 The initial lecturer baseline deliberately fixes both target and judge to the
 platform BASE model to keep the first report simple. Its report identifies that
 BASE, examples-excluded configuration; ordinary chat retains its configured
-model selection. Other controlled evaluations retain their selected model.
+model selection. The first report compares Markdown answers with a five-step
+target limit and omits the interactive feedback-card tool. This limits its
+comparability with feedback-enabled chat. The report records the requested
+model ID, leaving the serving identity of each stage unknown. Other controlled
+evaluations retain their selected model and registered tools.
 The evaluation projection removes the summary and makes the unchanged example
 search tool return no example content. Each run captures the current
 example-set content and its digest as its immutable input artifact.

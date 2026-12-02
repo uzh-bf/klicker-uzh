@@ -125,6 +125,12 @@ settlement does the advisory judge receive the ideal answer. Both stages use the
 fixed platform BASE model. Normal chat and owner preview retain their included
 example skill and existing model choices.
 
+The baseline compares Markdown answers over at most five target steps. Owner
+preview can also show interactive feedback cards. The baseline omits that
+tool, so it cannot assess feedback-card behavior. The stored model ID identifies
+the requested BASE route. The report does not identify which model actually
+served either stage when the gateway chose a fallback.
+
 One current report per set shows progress, actual and ideal Markdown, source
 anchors and advisory answer comparison. Source identity and current content hashes
 are validated, while semantic support remains unassessed without authorized
