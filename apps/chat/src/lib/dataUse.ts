@@ -9,6 +9,9 @@ import { isParticipantDataUseComplete } from '@klicker-uzh/util/participant-acco
 export const PARTICIPANT_DATA_USE_COMPLETION_REQUIRED =
   'PARTICIPANT_DATA_USE_COMPLETION_REQUIRED'
 
+export const PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED =
+  'PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED'
+
 export interface ChatDataUseState {
   complete: boolean
   dataUseRevision: number

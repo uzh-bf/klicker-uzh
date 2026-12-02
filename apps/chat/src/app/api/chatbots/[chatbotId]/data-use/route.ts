@@ -6,11 +6,16 @@ import { prisma } from '@klicker-uzh/prisma'
 import { UserRole } from '@klicker-uzh/prisma/client'
 import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '@klicker-uzh/util'
 import { type NextRequest, NextResponse } from 'next/server'
-import { toChatDataUseState } from '@/src/lib/dataUse'
+import {
+  PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED,
+  toChatDataUseState,
+} from '@/src/lib/dataUse'
 import {
   loadChatDataUseState,
   withChatbotAuth,
 } from '@/src/lib/server/apiGuards'
+
+import { getChatBaseUrl } from '@/src/lib/server/publicUrls'
 
 export const maxDuration = 60
 
@@ -56,6 +61,37 @@ function invalidInputResponse() {
     { error: 'PARTICIPANT_DATA_USE_INVALID_INPUT' },
     { status: 400 }
   )
+}
+
+// Embedded chat submits from the chat frame's origin. Non-browser JSON clients
+// may omit browser headers; a cross-origin browser JSON request needs preflight.
+function rejectUnsafeWrite(req: NextRequest) {
+  const origin = req.headers.get('origin')
+  const site = req.headers.get('sec-fetch-site')
+  if (
+    (origin !== null && origin !== new URL(getChatBaseUrl()).origin) ||
+    (site !== null && site !== 'same-origin')
+  ) {
+    return NextResponse.json({ error: 'Forbidden origin' }, { status: 403 })
+  }
+  if (
+    req.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !==
+    'application/json'
+  ) {
+    return NextResponse.json({ error: 'JSON required' }, { status: 415 })
+  }
+}
+
+function disclosureChanged(version: unknown) {
+  if (
+    typeof version === 'string' &&
+    version !== PARTICIPANT_DATA_USE_DISCLOSURE_VERSION
+  ) {
+    return NextResponse.json(
+      { error: PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED },
+      { status: 412 }
+    )
+  }
 }
 
 /** Both writers answer a failed write the same way; only the log differs. */
@@ -111,6 +147,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ chatbotId: string }> }
 ) {
+  const rejected = rejectUnsafeWrite(req)
+  if (rejected) return rejected
   const { chatbotId } = await params
   const authResult = await withChatbotAuth(req, chatbotId, {
     allowIncompleteDataUse: true,
@@ -130,6 +168,9 @@ export async function POST(
     payload && typeof payload === 'object'
       ? (payload as Record<string, unknown>)
       : {}
+
+  const stale = disclosureChanged(body.disclosureVersion)
+  if (stale) return stale
 
   try {
     const saved = await completeParticipantDataUse(
@@ -162,6 +203,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ chatbotId: string }> }
 ) {
+  const rejected = rejectUnsafeWrite(req)
+  if (rejected) return rejected
   const { chatbotId } = await params
   const authResult = await withChatbotAuth(req, chatbotId, {
     allowIncompleteDataUse: true,
@@ -177,6 +220,9 @@ export async function PATCH(
     // A truncated or non-JSON body is a client error, not a writer failure.
     return invalidInputResponse()
   }
+
+  const stale = disclosureChanged(body?.disclosureVersion)
+  if (stale) return stale
 
   const purpose = body?.purpose
   if (purpose !== 'research' && purpose !== 'analytics') {

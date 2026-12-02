@@ -194,6 +194,60 @@ test.describe('LTI chatbot launch identity resolution', () => {
     ).not.toBe(guestAccount?.participantId)
   })
 
+  test('a framed chat reloads outdated wording and requires a fresh acknowledgement', async ({
+    page,
+  }) => {
+    await launchChatbot(page, { sub: LTI_SUB_GUEST })
+    await expect(page.getByTestId('chat-data-use-submit')).toBeVisible()
+    await page.setContent(
+      `<iframe title="Chat" src="${chatUrl()}/${CHATBOT_ID}?embed=true"></iframe>`
+    )
+    const frame = page.frameLocator('iframe[title="Chat"]')
+    const submit = frame.getByTestId('chat-data-use-submit')
+    const acknowledge = frame.getByTestId('chat-data-use-acknowledged')
+    const analytics = frame.getByTestId('chat-data-use-analytics-false')
+    let submissions = 0
+    await page.route('**/api/chatbots/*/data-use', async (route) => {
+      if (route.request().method() === 'POST' && ++submissions === 1) {
+        await route.continue({
+          postData: JSON.stringify({
+            ...route.request().postDataJSON(),
+            disclosureVersion: 'previous-disclosure',
+          }),
+        })
+      } else {
+        await route.continue()
+      }
+    })
+    await analytics.check()
+    await acknowledge.check()
+    const reloaded = page.waitForEvent(
+      'framenavigated',
+      (frame) =>
+        frame.parentFrame() !== null && frame.url().includes(CHATBOT_ID)
+    )
+    await submit.click()
+    await (await reloaded).waitForLoadState('load')
+    await expect(acknowledge).not.toBeChecked()
+    await expect(submit).toBeDisabled()
+    expect(submissions).toBe(1)
+    // The new document can paint the radio before its React handlers attach.
+    await expect(async () => {
+      await analytics.click()
+      await expect(analytics).toBeChecked({ timeout: 500 })
+    }).toPass({ timeout: 10_000 })
+    await acknowledge.check()
+    const accepted = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/data-use') &&
+        r.request().method() === 'POST' &&
+        r.ok()
+    )
+    await submit.click()
+    await accepted
+    expect(submissions).toBe(2)
+  })
+
   test('onboarding can recover after a revision conflict and a failed reload', async ({
     page,
   }) => {
@@ -343,7 +397,7 @@ test.describe('LTI chatbot launch identity resolution', () => {
           },
         }
       )
-      expect(staleCompletion.status()).toBe(400)
+      expect(staleCompletion.status()).toBe(412)
       expect(
         await prisma.participant.findUniqueOrThrow({
           where: { id: participantId },
@@ -433,7 +487,7 @@ test.describe('LTI chatbot launch identity resolution', () => {
           },
         }
       )
-      expect(staleSettings.status()).toBe(400)
+      expect(staleSettings.status()).toBe(412)
 
       await page.getByTestId('chat-data-use-settings-toggle').click()
       await expect(

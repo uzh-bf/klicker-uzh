@@ -1,3 +1,4 @@
+import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '@klicker-uzh/util/participant-account-data-use'
 import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { acknowledgedParticipantDataUse } from './participant-data-use-support'
@@ -140,6 +141,26 @@ describe('chat participant data-use route', () => {
     }
   })
 
+  test.each([
+    POST,
+    PATCH,
+  ])('requires same-origin JSON and the displayed disclosure before writing', async (handler) => {
+    const req = () =>
+      request(handler === POST ? 'POST' : 'PATCH', {
+        disclosureVersion: 'previous',
+        purpose: 'research',
+      })
+    const foreign = req()
+    foreign.headers.set('Origin', 'https://other.example')
+    expect((await handler(foreign, { params: params() })).status).toBe(403)
+    const wrongType = req()
+    wrongType.headers.set('Content-Type', 'text/plain')
+    expect((await handler(wrongType, { params: params() })).status).toBe(415)
+    expect((await handler(req(), { params: params() })).status).toBe(412)
+    expect(mocks.completeParticipantDataUse).not.toHaveBeenCalled()
+    expect(mocks.updateParticipantDataUseChoice).not.toHaveBeenCalled()
+  })
+
   test('passes the displayed version and both choices to the canonical writer', async () => {
     mocks.completeParticipantDataUse.mockResolvedValue({
       id: participantId,
@@ -153,7 +174,7 @@ describe('chat participant data-use route', () => {
     const response = await POST(
       request('POST', {
         expectedRevision: 0,
-        disclosureVersion: '1999-01-01',
+        disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
         researchConsent: true,
         learningAnalyticsConsent: false,
         acknowledged: true,
@@ -169,7 +190,9 @@ describe('chat participant data-use route', () => {
       learningAnalyticsConsent: false,
       acknowledged: true,
     })
-    expect(input.disclosureVersion).toBe('1999-01-01')
+    expect(input.disclosureVersion).toBe(
+      PARTICIPANT_DATA_USE_DISCLOSURE_VERSION
+    )
     expect(context.user).toEqual({
       sub: participantId,
       role: 'PARTICIPANT',
@@ -214,7 +237,7 @@ describe('chat participant data-use route', () => {
         purpose: 'analytics',
         consent: true,
         expectedRevision: 1,
-        disclosureVersion: '1999-01-01',
+        disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
       }),
       { params: params() }
     )
@@ -230,7 +253,7 @@ describe('chat participant data-use route', () => {
       expect.objectContaining({
         consent: true,
         expectedRevision: 1,
-        disclosureVersion: '1999-01-01',
+        disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
       }),
       expect.objectContaining({
         user: { sub: participantId, role: 'PARTICIPANT' },
