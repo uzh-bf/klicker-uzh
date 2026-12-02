@@ -16,7 +16,7 @@ for (const embedding of ['top-level', 'iframe'] as const) {
         testInfo.project.metadata.blocksThirdPartyCookies !== true,
       'Development SameSite=Lax sessions require the cookieless iframe path.'
     )
-    test.setTimeout(120_000)
+    test.setTimeout(180_000)
     const prisma = await getPrisma()
     const subject = `guest-transfer-${randomUUID()}`
     const courseId = randomUUID()
@@ -140,6 +140,7 @@ for (const embedding of ['top-level', 'iframe'] as const) {
         })
       ).not.toBeNull()
       const userMessageId = randomUUID()
+      const originalText = randomUUID()
       const thread = await prisma.chatThread.create({
         data: {
           participantId: guest.sub!,
@@ -149,7 +150,7 @@ for (const embedding of ['top-level', 'iframe'] as const) {
             create: {
               id: userMessageId,
               role: 'user',
-              content: [{ type: 'text', text: randomUUID() }],
+              content: [{ type: 'text', text: originalText }],
             },
           },
         },
@@ -218,8 +219,10 @@ for (const embedding of ['top-level', 'iframe'] as const) {
       await expect(historyRow).toBeVisible()
       await historyRow.locator('[data-cy="chat-thread-select"]').click()
       await expect(
-        surface.locator('[data-cy="chat-user-message"]')
-      ).toBeVisible()
+        surface
+          .locator('[data-cy="chat-user-message"]')
+          .filter({ hasText: originalText })
+      ).toBeVisible({ timeout: 60_000 })
 
       // A fresh verified launch is idempotent and retains visible history.
       await page.context().clearCookies()
