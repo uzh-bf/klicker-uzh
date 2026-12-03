@@ -15,6 +15,7 @@ import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import { createYoga } from 'graphql-yoga'
+import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
 import { logger } from './logger.js'
 import {
@@ -77,6 +78,11 @@ function prepareApp({
 
   // Custom JWT middleware to replace passport-jwt
   async function jwtMiddleware(req: any, res: any, next: any) {
+    // Checks one duplicate participant cookie with the same secret as the
+    // authentication below. A skipped expired copy is expected, so a failure
+    // is not logged here.
+    const verifyCandidate = (value: string) =>
+      verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
     let token = null
 
     // Assessment mode: only check for student NextAuth cookie
@@ -111,7 +117,10 @@ function prepareApp({
         req.headers.origin?.includes(process.env.APP_STUDENT_SUBDOMAIN ?? 'pwa')
       ) {
         token =
-          req.cookies?.['participant_token'] ??
+          (await pickVerifiedToken(
+            readCookieValues(req.headers.cookie, 'participant_token'),
+            verifyCandidate
+          )) ??
           req.cookies?.['temporary_participant_token'] ??
           req.cookies?.['next-auth.session-token']
       }
