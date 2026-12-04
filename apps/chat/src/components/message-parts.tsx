@@ -229,7 +229,9 @@ type ChatStoppedPartData = {
  * see: there the turn cannot be regenerated, so the notice says to send the
  * message again. All strings come from the client's translations.
  */
-const ChatStoppedPart: FC<{ data?: ChatStoppedPartData }> = ({ data }) => {
+export const ChatStoppedPart: FC<{ data?: ChatStoppedPartData }> = ({
+  data,
+}) => {
   const t = useTranslations()
   const hasAvailableMode = useHasAvailableChatMode()
   // The exam conversation has no regeneration; the student retypes instead.
