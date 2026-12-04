@@ -304,8 +304,14 @@ function rowKey(table: string, id: string) {
   return `${table}:${id}`
 }
 
+// Explicit code-unit ordering, identical to the default sort
+function compareText(a: string, b: string) {
+  if (a < b) return -1
+  return a > b ? 1 : 0
+}
+
 function sortedUnique(values: Iterable<string>) {
-  return [...new Set(values)].sort()
+  return [...new Set(values)].sort(compareText)
 }
 
 function compareBlocker(a: DeletionBlocker, b: DeletionBlocker) {
@@ -1663,8 +1669,8 @@ export async function finalizeLecturerDeletion(
         const catalog = await loadCatalog(tx)
 
         const mediaRows = await mediaRowsForTarget(tx, target)
-        const actualMediaIds = mediaRows.map((row) => row.id).sort()
-        const expectedMediaIds = [...verifiedMedia.mediaIds].sort()
+        const actualMediaIds = mediaRows.map((row) => row.id).sort(compareText)
+        const expectedMediaIds = [...verifiedMedia.mediaIds].sort(compareText)
         if (
           actualMediaIds.length !== expectedMediaIds.length ||
           actualMediaIds.some((id, index) => id !== expectedMediaIds[index])
