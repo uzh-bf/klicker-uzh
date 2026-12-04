@@ -7,7 +7,9 @@ import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import Layout from '../../../../components/Layout'
 import { initializeApollo } from '../../../../lib/apollo'
-import getParticipantToken from '../../../../lib/getParticipantToken'
+import getParticipantToken, {
+  ltiContextRejectedRedirect,
+} from '../../../../lib/getParticipantToken'
 
 type ChatbotPageProps = {
   participationError?: boolean
@@ -34,11 +36,15 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     const embedded = parseEmbedParam(ctx.query.embed)
     const handoffParameters = buildChatbotRedirectParams(ctx.query, embedded)
 
-    const { participantToken } = await getParticipantToken({
+    const { participantToken, ltiContextRejected } = await getParticipantToken({
       apolloClient,
       courseId,
       ctx,
     })
+
+    if (ltiContextRejected) {
+      return ltiContextRejectedRedirect(ctx, ltiContextRejected)
+    }
 
     const localePrefix = ctx.locale ? `/${ctx.locale}` : ''
     const coursePath = `${localePrefix}/course/${courseId}`
