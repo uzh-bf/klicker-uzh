@@ -12,11 +12,11 @@ The action owns the repeated draft execution and publication steps. The
 The operator procedure remains `rs-ocr`; the model-facing procedure remains
 `.agents/skills/ocr-reviewer/SKILL.md`.
 
-Klicker's draft workflow selects the action through the full commit SHA in
-`.github/workflows/check-ocr-review.yml`. It retains one repository-owned
-job with the existing admission and execution policy; repeated draft steps live
-in that pinned release. Individual/stack final controllers retain their existing
-execution and admission. Other callers migrate independently after donor
+Klicker keeps a tested reference caller in
+`.github/workflows/check-ocr-review.yml` for adopters of automatic
+draft review. Klicker's own draft and stack reviews run on request through
+the [manual review workflow](ci-and-deployment.md#ai-review-routing).
+Other callers migrate independently after donor
 qualification. Native GitLab still needs a qualified trusted controller and
 publisher for its selected instance; the Node runtime alone does not establish
 that support.
