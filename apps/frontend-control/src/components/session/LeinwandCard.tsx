@@ -10,8 +10,9 @@ import {
   ACTIVE_CHART_TYPES,
   ChartType,
 } from '@klicker-uzh/shared-components/src/constants'
-import { Switch, toast } from '@uzh-bf/design-system'
+import { Button, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import { useCallback, useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { cardClass } from '../common/styles'
 
@@ -28,25 +29,41 @@ interface LeinwandCardProps {
   selected: number
   live: boolean
   isAssessment?: boolean
+  unavailable?: boolean
+  runAction: (action: () => Promise<unknown>) => Promise<boolean>
 }
 
-// Controls how the selected question is shown on the projected evaluation
-// (PPT embed); the embed picks the settings up within its polling interval.
+// Controls the persisted evaluation display settings for the selected question.
 function LeinwandCard({
   quizId,
   blockOrder,
   selected,
   live,
   isAssessment,
+  unavailable = false,
+  runAction,
 }: LeinwandCardProps) {
   const t = useTranslations()
+  const [projectionState, setProjectionState] = useState<
+    'pending' | 'saved' | 'failed'
+  >('pending')
 
   // the evaluation card keeps this query fresh; read the selected question from cache
-  const { data: evaluationData } = useQuery(
-    GetControlLiveQuizEvaluationDocument,
-    { variables: { id: quizId }, fetchPolicy: 'cache-first' }
-  )
-  const { data: displayData } = useQuery(GetLiveQuizEvaluationDisplayDocument, {
+  const {
+    data: evaluationData,
+    error: evaluationError,
+    loading: evaluationLoading,
+    refetch: refetchEvaluation,
+  } = useQuery(GetControlLiveQuizEvaluationDocument, {
+    variables: { id: quizId },
+    fetchPolicy: 'cache-first',
+  })
+  const {
+    data: displayData,
+    error: displayError,
+    loading: displayLoading,
+    refetch: refetchDisplay,
+  } = useQuery(GetLiveQuizEvaluationDisplayDocument, {
     variables: { id: quizId },
     skip: isAssessment,
     pollInterval: 5000,
@@ -56,6 +73,60 @@ function LeinwandCard({
     UpdateEvaluationDisplayDocument,
     { refetchQueries: [GetLiveQuizEvaluationDisplayDocument] }
   )
+  const refreshProjection = useCallback(async () => {
+    try {
+      const [displayResult, evaluationResult] = await Promise.all([
+        refetchDisplay(),
+        refetchEvaluation(),
+      ])
+      if (
+        !navigator.onLine ||
+        displayResult.error ||
+        displayResult.errors?.length ||
+        evaluationResult.error ||
+        evaluationResult.errors?.length
+      ) {
+        setProjectionState('failed')
+        return
+      }
+      setProjectionState('saved')
+    } catch {
+      setProjectionState('failed')
+    }
+  }, [refetchDisplay, refetchEvaluation])
+
+  useEffect(() => {
+    if (
+      !isAssessment &&
+      projectionState !== 'failed' &&
+      displayData !== undefined &&
+      !displayError &&
+      !displayLoading
+    ) {
+      setProjectionState('saved')
+    }
+  }, [displayData, displayError, displayLoading, isAssessment, projectionState])
+
+  useEffect(() => {
+    if (evaluationError || displayError) setProjectionState('failed')
+  }, [displayError, evaluationError])
+
+  useEffect(() => {
+    if (isAssessment) return
+
+    const refresh = () => {
+      if (navigator.onLine && document.visibilityState === 'visible') {
+        void refreshProjection()
+      }
+    }
+
+    window.addEventListener('online', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('online', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [isAssessment, refreshProjection])
 
   if (isAssessment) {
     return (
@@ -100,28 +171,58 @@ function LeinwandCard({
   const hasSolution =
     'hasSampleSolution' in instance && instance.hasSampleSolution
   const isChoices = instance.__typename === 'ChoicesActivityEvaluationData'
+  const projectionSaved =
+    !unavailable &&
+    !evaluationError &&
+    !displayError &&
+    !evaluationLoading &&
+    !displayLoading &&
+    !saving &&
+    projectionState === 'saved'
+  const controlsUnavailable = !projectionSaved
+  const projectionUnavailable =
+    unavailable ||
+    !!evaluationError ||
+    !!displayError ||
+    projectionState === 'failed'
 
   const save = async (changes: {
     chartType?: ChartType
     showSolution?: boolean
     showPercentages?: boolean
   }) => {
-    try {
-      await updateDisplay({
+    if (controlsUnavailable) return
+
+    const updated = await runAction(async () => {
+      const result = await updateDisplay({
         variables: { quizId, instanceId: instance.id, ...changes },
       })
+      if (!result.data?.updateEvaluationDisplay) {
+        throw new Error('evaluation display setting was not updated')
+      }
+    })
+    if (!updated) {
+      setProjectionState('failed')
+      void refreshProjection()
+      return
+    }
+
+    setProjectionState('pending')
+    try {
+      const refreshed = await refetchDisplay()
+      if (!navigator.onLine || refreshed.error || refreshed.errors?.length) {
+        setProjectionState('failed')
+        return
+      }
+      setProjectionState('saved')
     } catch {
-      toast({
-        type: 'error',
-        message: t('control.liveQuiz.actionFailed'),
-        options: { duration: 5000 },
-      })
+      setProjectionState('failed')
     }
   }
 
   return (
     <div className={twMerge(cardClass, 'p-4')} data-cy="leinwand-card">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <FontAwesomeIcon
           icon={faPersonChalkboard}
           className="text-ctrl-ink h-4 w-4"
@@ -130,28 +231,45 @@ function LeinwandCard({
           {t('control.liveQuiz.screen')}
         </b>
         <span
-          className="text-ctrl-good flex items-center gap-1.5 text-[13px] font-semibold"
+          className={twMerge(
+            'flex items-center gap-1.5 text-[0.8125rem] font-semibold',
+            projectionSaved
+              ? 'text-ctrl-good'
+              : projectionUnavailable
+                ? 'text-ctrl-danger'
+                : 'text-ctrl-muted'
+          )}
           aria-live="polite"
         >
           <span
             className={twMerge(
-              'bg-ctrl-good h-[7px] w-[7px] rounded-full',
-              saving && 'bg-ctrl-faint'
+              'h-[0.4375rem] w-[0.4375rem] rounded-full',
+              projectionSaved ? 'bg-ctrl-good' : 'bg-ctrl-faint'
             )}
           />
-          {saving
-            ? t('control.liveQuiz.screenSaving')
-            : t('control.liveQuiz.screenSynced')}
+          {projectionSaved
+            ? t('control.accessibility.saved')
+            : t('control.accessibility.unavailable')}
         </span>
       </div>
-      <p className="text-ctrl-muted mt-1 text-[13px]">
+      {projectionUnavailable && (
+        <Button
+          onClick={() => void refreshProjection()}
+          disabled={displayLoading || evaluationLoading}
+          className={{ root: 'min-h-11 mt-2' }}
+          data={{ cy: 'retry-projection-state' }}
+        >
+          {t('control.accessibility.retry')}
+        </Button>
+      )}
+      <p className="text-ctrl-muted mt-1 text-[0.8125rem]">
         {t('control.liveQuiz.screenHint')}
       </p>
 
       {chartOptions.length > 1 && (
         <fieldset
           aria-label={t('control.liveQuiz.screenDisplay')}
-          className="bg-ctrl-hair mt-3 flex min-w-0 gap-1 rounded-md border-0 p-[3px]"
+          className="bg-ctrl-hair mt-3 flex min-w-0 flex-wrap gap-1 rounded-md border-0 p-1"
         >
           {chartOptions.map((option) => {
             const active = option.value === chartType
@@ -160,12 +278,12 @@ function LeinwandCard({
                 key={option.value}
                 type="button"
                 aria-pressed={active}
-                disabled={saving}
+                disabled={controlsUnavailable}
                 onClick={() => save({ chartType: option.value })}
                 data-cy={`leinwand-chart-${option.value}`}
                 className={twMerge(
-                  'text-ctrl-ink-2 min-h-9 flex-1 rounded text-sm font-semibold',
-                  active && 'shadow-ctrl text-uzh-blue bg-white'
+                  'text-ctrl-ink-2 min-h-11 flex-1 rounded px-2 py-2.5 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-hair focus-visible:outline-none',
+                  active && 'shadow-ctrl text-ctrl-accent bg-ctrl-surface'
                 )}
               >
                 {t(option.label)}
@@ -177,27 +295,60 @@ function LeinwandCard({
 
       <div className="mt-3 flex flex-col gap-3">
         <div>
-          <Switch
-            checked={(setting?.showSolution ?? false) && hasSolution}
-            onCheckedChange={(value) => save({ showSolution: value })}
-            disabled={saving || live || !hasSolution}
-            label={t('control.liveQuiz.screenShowSolution')}
-            data={{ cy: 'leinwand-show-solution' }}
-          />
+          <div className="flex min-h-11 items-center gap-3">
+            <label
+              htmlFor="leinwand-show-solution"
+              className={twMerge(
+                'text-ctrl-ink flex min-h-11 min-w-0 flex-1 cursor-pointer items-center py-2 text-[0.9375rem] font-bold',
+                (controlsUnavailable || live || !hasSolution) &&
+                  'cursor-not-allowed'
+              )}
+            >
+              {t('control.liveQuiz.screenShowSolution')}
+            </label>
+            <Switch
+              id="leinwand-show-solution"
+              checked={(setting?.showSolution ?? false) && hasSolution}
+              onCheckedChange={(value) => save({ showSolution: value })}
+              disabled={controlsUnavailable || live || !hasSolution}
+              className={{
+                root: 'min-h-11',
+                element:
+                  'min-h-11 flex items-center focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+              }}
+              data={{ cy: 'leinwand-show-solution' }}
+            />
+          </div>
           {live && hasSolution && (
-            <p className="text-ctrl-muted mt-1 text-[13px]">
+            <p className="text-ctrl-muted mt-1 text-[0.8125rem]">
               {t('control.liveQuiz.screenSolutionAfterClose')}
             </p>
           )}
         </div>
         {isChoices && (
-          <Switch
-            checked={setting?.showPercentages ?? false}
-            onCheckedChange={(value) => save({ showPercentages: value })}
-            disabled={saving}
-            label={t('control.liveQuiz.screenShowPercentages')}
-            data={{ cy: 'leinwand-show-percentages' }}
-          />
+          <div className="flex min-h-11 items-center gap-3">
+            <label
+              htmlFor="leinwand-show-percentages"
+              className={twMerge(
+                'text-ctrl-ink flex min-h-11 min-w-0 flex-1 cursor-pointer items-center py-2 text-[0.9375rem] font-bold',
+                controlsUnavailable && 'cursor-not-allowed'
+              )}
+            >
+              {t('control.liveQuiz.screenShowPercentages')}
+            </label>
+            <Switch
+              id="leinwand-show-percentages"
+              checked={setting?.showPercentages ?? false}
+              onCheckedChange={(value) => save({ showPercentages: value })}
+              disabled={controlsUnavailable}
+              className={{
+                root: 'min-h-11',
+                element:
+                  'min-h-11 flex items-center focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+              }}
+              data={{ cy: 'leinwand-show-percentages' }}
+            />
+          </div>
         )}
       </div>
     </div>

@@ -5,7 +5,7 @@ import { Button, UserNotification } from '@uzh-bf/design-system'
 import Head from 'next/head'
 import { useRouter } from 'next/router'
 import { useLocale, useTranslations } from 'next-intl'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { nativeRoute } from '../lib/nativeRoute'
 import Header from './layout/Header'
@@ -26,6 +26,9 @@ function Layout({ title, children, className, header }: LayoutProps) {
   const locale = useLocale()
   const t = useTranslations()
   const client = useApolloClient()
+  const contentRef = useRef<HTMLDivElement>(null)
+  const textSizeRef = useRef<HTMLSpanElement>(null)
+  const [expandedLayout, setExpandedLayout] = useState(false)
   const {
     loading: loadingUser,
     error: errorUser,
@@ -34,6 +37,8 @@ function Layout({ title, children, className, header }: LayoutProps) {
 
   const dataUser =
     currentUserData ?? client.readQuery({ query: UserProfileDocument })
+
+  const layoutReady = Boolean(dataUser && header)
 
   const retry = useCallback(() => {
     void client.refetchQueries({ include: 'active' }).catch(() => {})
@@ -59,6 +64,31 @@ function Layout({ title, children, className, header }: LayoutProps) {
       void router.push(nativeRoute('/login', locale))
     }
   }, [dataUser, loadingUser, errorUser, router, locale])
+
+  useEffect(() => {
+    if (!layoutReady) return
+    const content = contentRef.current
+    const navigation = content?.firstElementChild
+    if (!content || !(navigation instanceof HTMLElement)) return
+
+    const update = () => {
+      content.style.setProperty(
+        '--control-header-height',
+        `${navigation.offsetHeight + 16}px`
+      )
+      // Let enlarged navigation scroll away before it obscures lecture controls.
+      setExpandedLayout(
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize) >
+          24 || navigation.offsetHeight > content.clientHeight / 3
+      )
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(content)
+    observer.observe(navigation)
+    if (textSizeRef.current) observer.observe(textSizeRef.current)
+    update()
+    return () => observer.disconnect()
+  }, [layoutReady])
 
   if (!dataUser) {
     return (
@@ -109,16 +139,30 @@ function Layout({ title, children, className, header }: LayoutProps) {
     return (
       <div className="bg-ctrl-bg flex h-full w-full flex-col font-sans">
         {head}
-        <div className="flex-1 overflow-y-auto">
+        <div
+          ref={contentRef}
+          className={twMerge(
+            'control-scroll-area min-w-0 flex-1 overflow-y-auto',
+            expandedLayout && 'control-expanded-layout'
+          )}
+        >
           {header}
-          <PageContainer
-            className={twMerge(
-              'animate-ctrl-screen-in relative pt-4 pb-6',
-              className
-            )}
-          >
-            {children}
-          </PageContainer>
+          <main id="control-main">
+            <PageContainer
+              className={twMerge(
+                'animate-ctrl-screen-in relative pt-4 pb-6',
+                className
+              )}
+            >
+              {children}
+            </PageContainer>
+          </main>
+          {/* A rem-sized box detects text changes even when the header height is unchanged. */}
+          <span
+            ref={textSizeRef}
+            aria-hidden
+            className="pointer-events-none invisible absolute h-[1rem] w-px"
+          />
         </div>
       </div>
     )

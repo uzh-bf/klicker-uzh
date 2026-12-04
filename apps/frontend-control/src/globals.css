@@ -182,7 +182,12 @@
   --color-ctrl-ink: #111111;
   --color-ctrl-ink-2: #333333;
   --color-ctrl-muted: #666666;
-  --color-ctrl-faint: #9a9a9a;
+  --color-ctrl-faint: #707070;
+  --color-ctrl-accent: #0028a5;
+  --color-ctrl-danger-fill: #b84d1c;
+  --color-ctrl-danger-fill-hover: #993e16;
+  --color-ctrl-danger: #b84d1c;
+  --color-ctrl-surface: #ffffff;
   --color-ctrl-border: #e0e0e0;
   --color-ctrl-hair: #efefef;
   --color-ctrl-bg: #fafafa;
@@ -247,7 +252,18 @@
   }
 
   html {
+    /* Layout spacing stays stable while rem typography follows system text size. */
+    --spacing: 4px;
     font-size: 16px;
+  }
+
+  /* WKWebView resolves the system body size and updates it with Dynamic Type. */
+  @supports (font: -apple-system-body) {
+    html.control-native {
+      /* biome-ignore lint/a11y/useGenericFontNames: The Apple system text style is required to follow Dynamic Type. */
+      font: -apple-system-body;
+      line-height: 1.5;
+    }
   }
 
   body {
@@ -376,4 +392,115 @@
       height: 0;
     }
   }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-ctrl-ink: #f4f4f5;
+    --color-ctrl-ink-2: #e0e0e4;
+    --color-ctrl-muted: #b6b6c0;
+    --color-ctrl-faint: #aaaab5;
+    --color-ctrl-border: #565662;
+    --color-ctrl-hair: #35353f;
+    --color-ctrl-bg: #19191f;
+    --color-ctrl-surface: #24242c;
+    --color-ctrl-good: #c3df86;
+    --color-ctrl-good-bg: #303d20;
+    --color-ctrl-info: #90d8e5;
+    --color-ctrl-info-bg: #173b44;
+    --color-ctrl-accent: #afc1ff;
+    --color-ctrl-danger: #f4a17d;
+    --background: #19191f;
+    --foreground: #f4f4f5;
+    --card: #24242c;
+    --card-foreground: #f4f4f5;
+    --popover: #24242c;
+    --popover-foreground: #f4f4f5;
+    --muted: #35353f;
+    --muted-foreground: #b6b6c0;
+    --border: #565662;
+    --input: #565662;
+    --ring: #9baeff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    /* biome-ignore lint/complexity/noImportantStyles: System motion preference overrides component animations. */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: System motion preference overrides component transitions. */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: System motion preference overrides smooth scrolling. */
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-ctrl-border: var(--color-ctrl-muted);
+    --color-ctrl-hair: var(--color-ctrl-muted);
+  }
+}
+
+@media (max-width: 719px) {
+  .control-action-bar {
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+}
+
+@media (min-width: 720px) {
+  .control-scroll-area .control-action-bar {
+    top: var(--control-header-height, 72px);
+  }
+}
+
+.control-expanded-layout > .sticky {
+  position: static;
+}
+
+.control-expanded-layout .control-action-bar {
+  position: static;
+  border: 0;
+  padding: 0;
+}
+
+.control-expanded-layout [role="tabpanel"] > .grid {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 0;
+}
+
+.control-expanded-layout [role="tabpanel"] > .grid > div {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+@media (max-height: 420px) and (max-width: 719px) {
+  .control-action-bar {
+    position: static;
+    border: 0;
+    padding: 0;
+  }
+}
+
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="combobox"]:focus-visible,
+  [role="switch"]:focus-visible {
+    outline: 2px solid var(--color-ctrl-accent);
+    outline-offset: 3px;
+  }
+}
+
+[data-slot="switch"] {
+  background-color: var(--color-ctrl-muted);
+}
+
+[data-slot="switch"][data-state="checked"] {
+  background-color: var(--color-ctrl-accent);
 }

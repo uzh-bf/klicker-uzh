@@ -67,7 +67,12 @@ function StartLiveQuizSheet({ quiz, onClose }: StartLiveQuizSheetProps) {
             onClick={async () => {
               if (!quiz) return
               try {
-                await startLiveQuiz({ variables: { id: quiz.id } })
+                const { data } = await startLiveQuiz({
+                  variables: { id: quiz.id },
+                })
+                if (data?.startLiveQuiz?.id !== quiz.id) {
+                  throw new Error('Quiz start was not confirmed')
+                }
                 router.push(
                   nativeRoute(`/session/${encodeURIComponent(quiz.id)}`, locale)
                 )

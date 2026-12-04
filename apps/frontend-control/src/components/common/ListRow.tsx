@@ -33,20 +33,20 @@ type ListRowProps = BaseRowProps &
   )
 
 const rowClass =
-  'flex min-h-[64px] items-center gap-3 border-b border-ctrl-hair bg-white px-4 py-3.5 last:border-b-0'
+  'flex min-h-[64px] items-center gap-3 border-b border-ctrl-hair bg-ctrl-surface px-4 py-3.5 last:border-b-0'
 
 function RowText({ title, meta }: Pick<BaseRowProps, 'title' | 'meta'>) {
   return (
-    <span className="block min-w-0 flex-1">
-      <span className="text-ctrl-ink block truncate text-base font-semibold">
+    <div className="min-w-0 flex-1">
+      <div className="text-ctrl-ink text-base leading-snug font-semibold [overflow-wrap:anywhere]">
         {title}
-      </span>
+      </div>
       {meta && (
-        <span className="text-ctrl-muted flex flex-wrap items-center gap-1.5 text-sm">
+        <div className="text-ctrl-muted flex flex-wrap items-center gap-1.5 text-sm">
           {meta}
-        </span>
+        </div>
       )}
-    </span>
+    </div>
   )
 }
 
@@ -92,7 +92,7 @@ function ListRow({
         <button
           type="button"
           onClick={onClick}
-          className="focus-visible:ring-uzh-blue -my-3.5 -ml-4 min-h-[64px] min-w-0 flex-1 cursor-pointer py-3.5 pl-4 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
+          className="focus-visible:ring-ctrl-accent -my-3.5 -ml-4 min-h-[64px] min-w-0 flex-1 cursor-pointer py-3.5 pl-4 text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
         >
           <RowText title={title} meta={meta} />
         </button>
