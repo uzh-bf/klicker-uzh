@@ -437,17 +437,32 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     }
   })
 
-  it('blocks unclassified join tables referencing a private question', async () => {
+  it.each([
+    'Element',
+    'Permission',
+  ] as const)('blocks unknown dependencies on a private %s', async (parentTable) => {
     const target = await user()
     const element = await question(target)
+    const parentId =
+      parentTable === 'Element'
+        ? element.id
+        : (
+            await prisma.permission.create({
+              data: {
+                elementId: element.id,
+                userId: target.id,
+                permissionLevel: 'READ',
+              },
+            })
+          ).id
     const table = `_ElementHistory${randomUUID().replaceAll('-', '')}`
     await prisma.$executeRawUnsafe(
-      `CREATE TABLE "${table}" ("elementId" integer REFERENCES "Element"(id) ON DELETE CASCADE)`
+      `CREATE TABLE "${table}" ("parentId" integer REFERENCES "${parentTable}"(id) ON DELETE CASCADE)`
     )
     try {
       await prisma.$executeRawUnsafe(
         `INSERT INTO "${table}" VALUES ($1)`,
-        element.id
+        parentId
       )
       const report = await previewLecturerDeletion(prisma, target)
       expect(report.blockers).toContainEqual(
