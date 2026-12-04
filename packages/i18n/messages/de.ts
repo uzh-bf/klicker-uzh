@@ -479,6 +479,8 @@ export default {
       studentResponsibilityTitle: 'Verantwortung der Studierenden',
       studentResponsibilityText:
         'Antworten des Chatbots können mehr oder weniger Informationen enthalten, als zum Bestehen des Kurses erforderlich sind, und sind daher für sich genommen nicht prüfungsrelevant (nur das zugrunde liegende Kursmaterial ist es). Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
+      studentResponsibilityTextAssessment:
+        'Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
       dataProtectionTitle: 'Datenschutz',
       dataProtectionText:
         'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. Unterhaltungen können in anonymisierter Form vom KlickerUZH-Team oder Deinen Dozierenden überprüft werden, um die Qualität des Chatbots und die Kursinhalte zu verbessern.',
@@ -694,6 +696,10 @@ export default {
       rateDown: 'Keine hilfreiche Antwort',
       ratingError: 'Bewertung konnte nicht gespeichert werden.',
       stoppedNotice: 'Du hast diese Antwort gestoppt.',
+      interruptedNotice:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war.',
+      interruptedNoticeAssessment:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war. Sende Deine Nachricht erneut, um eine vollständige Antwort zu erhalten.',
       toolCallsGroupLabel:
         '{count, plural, one {1 Tool-Aufruf} other {{count} Tool-Aufrufe}}',
     },

@@ -20,8 +20,27 @@ export interface CreateLoggerOptions {
   pretty?: boolean
 }
 
-export function createSafeError(message: string): Error {
-  return new Error(message)
+/**
+ * Build a synthetic error with a fixed message. When the underlying error is
+ * passed, only its constructor name and string or numeric `code` are kept; its
+ * message and stack may carry request data and are never copied.
+ */
+export function createSafeError(message: string, cause?: unknown): Error {
+  const error = new Error(message)
+  if (cause === null || typeof cause !== 'object') return error
+
+  const type = cause.constructor?.name
+  if (typeof type === 'string' && /^[A-Za-z0-9_$]{1,64}$/.test(type)) {
+    Object.assign(error, { errorType: type })
+  }
+  const code = (cause as { code?: unknown }).code
+  if (
+    (typeof code === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(code)) ||
+    (typeof code === 'number' && Number.isFinite(code))
+  ) {
+    Object.assign(error, { code })
+  }
+  return error
 }
 
 /** @deprecated Use createSafeError for synthetic, privacy-safe errors. */

@@ -17,6 +17,7 @@ const EMPTY: AuditMonitorCounts = {
   differentHashConflictCount: 0,
   deliveredUnsealedCount: 0,
   deliveredUnsealedBytes: 0,
+  oldestDeliveredUnsealedAt: null,
   activationFailureCount: 0,
   coveredSubmissionWithoutTerminalCount: 0,
   oldestCoveredSubmissionWithoutTerminalAt: null,
@@ -72,9 +73,14 @@ describe('assessment audit monitor', () => {
     const at = new Date('2026-08-11T08:10:00.000Z')
     recordAssessmentAuditDispatcherSuccess(at)
     const snapshot = await collectAssessmentAuditMonitorSnapshot({
-      repository: repository({ ...EMPTY, deliveredUnsealedBytes: 512 }),
+      repository: repository({
+        ...EMPTY,
+        deliveredUnsealedBytes: 512,
+        oldestDeliveredUnsealedAt: new Date('2026-08-11T08:00:00.000Z'),
+      }),
       now: at,
     })
+    expect(snapshot.oldestDeliveredUnsealedSeconds).toBe(600)
     recordAssessmentAuditMonitorSuccess(snapshot, at)
 
     const metrics = renderAssessmentAuditPrometheusMetrics('stg')
@@ -86,6 +92,9 @@ describe('assessment audit monitor', () => {
     )
     expect(metrics).toContain(
       'assessment_audit_monitor_status{environment="stg",role="dispatcher"} 0'
+    )
+    expect(metrics).toContain(
+      'assessment_audit_delivered_unsealed_oldest_seconds{environment="stg",role="dispatcher"} 600'
     )
     expect(metrics).toContain(
       'assessment_audit_worker_started_timestamp_seconds{environment="stg",role="dispatcher"}'
@@ -124,5 +133,15 @@ describe('assessment audit monitor', () => {
       value: 2.5,
       threshold: 4,
     })
+  })
+
+  it('omits snapshot-derived series until a snapshot exists', async () => {
+    vi.resetModules()
+    const fresh = await import('../src/index.js')
+    const metrics = fresh.renderAssessmentAuditPrometheusMetrics('stg')
+
+    expect(metrics).not.toContain('assessment_audit_monitor_status')
+    expect(metrics).not.toContain('assessment_audit_outbox_pending')
+    expect(metrics).toContain('assessment_audit_worker_info')
   })
 })

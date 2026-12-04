@@ -301,7 +301,7 @@ export async function createUserAffiliations(
 }
 
 // Helper function to create participant affiliations
-async function createParticipantAffiliations(
+export async function createParticipantAffiliations(
   tx: PrismaTransactionClient,
   participantId: string,
   affiliationIds: string[],
@@ -319,6 +319,30 @@ async function createParticipantAffiliations(
     try {
       const provider = extractProviderFromAffiliationId(affiliationId)
       if (!provider) continue
+
+      // ssoId is globally unique. This runs inside the login transaction, where
+      // a failed statement aborts the whole transaction even when the error is
+      // caught, so an affiliation already linked to a different participant
+      // must be skipped up front instead of letting the upsert hit P2002.
+      const linkedAccount = await tx.participantAccount.findUnique({
+        where: { ssoId: affiliationId },
+        select: { participantId: true, ssoType: true },
+      })
+      if (
+        linkedAccount &&
+        (linkedAccount.participantId !== participantId ||
+          linkedAccount.ssoType !== provider)
+      ) {
+        log?.warn(
+          {
+            event: 'auth.affiliation.linked_elsewhere',
+            outcome: 'skipped',
+            sameParticipant: linkedAccount.participantId === participantId,
+          },
+          'Skipping participant affiliation already linked to another account'
+        )
+        continue
+      }
 
       // upsert participant accounts for every affiliation
       await tx.participantAccount.upsert({

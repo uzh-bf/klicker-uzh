@@ -83,6 +83,37 @@ describe('assessment response validation', () => {
     ).toMatchObject({ valid: false, reasonCode: 'CHOICES_INDEX_INVALID' })
   })
 
+  it('rejects a malformed choices entry instead of throwing', () => {
+    expect(
+      validateStudentResponse({
+        type: 'MC',
+        response: { choices: [null] } as never,
+      })
+    ).toMatchObject({ valid: false, reasonCode: 'CHOICES_FORMAT_INVALID' })
+  })
+
+  it.each([
+    ['non-integer entries', { selection: [1.5] }, 4],
+    ['more entries than inputs', { selection: [1, 2, 3] }, 2],
+    ['non-numeric entries', { selection: ['x'] } as never, 4],
+  ])('rejects a selection with %s', (_label, response, numberOfInputs) => {
+    expect(
+      validateStudentResponse({ type: 'SELECTION', response, numberOfInputs })
+    ).toMatchObject({ valid: false, reasonCode: 'SELECTION_FORMAT_INVALID' })
+  })
+
+  it('rejects an oversized case-study answer', () => {
+    const items = Object.fromEntries(
+      Array.from({ length: 101 }, (_, ix) => [ix, { criterion: 1 }])
+    )
+    expect(
+      validateStudentResponse({
+        type: 'CASE_STUDY',
+        response: { assessment: { case: items } },
+      })
+    ).toMatchObject({ valid: false, reasonCode: 'CASE_STUDY_FORMAT_INVALID' })
+  })
+
   it('accepts the sparse choices payload the PWA sends', () => {
     expect(
       validateStudentResponse({

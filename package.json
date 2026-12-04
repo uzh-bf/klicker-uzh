@@ -83,7 +83,7 @@
     "format": "biome format --write . && prettier --write \"**/*.{md,mdx,yaml,yml}\" playwright/ --config .prettierrc.mjs",
     "format:check": "biome format . && prettier --check \"**/*.{md,mdx,yaml,yml}\" playwright/ --config .prettierrc.mjs",
     "knip": "knip",
-    "lint": "turbo run lint --parallel --continue",
+    "lint": "turbo run lint --parallel --continue && pnpm run check:server-console",
     "lint:biome": "biome lint .",
     "playwright:host": "node ./util/run-playwright-host.mjs",
     "prepare": "husky",

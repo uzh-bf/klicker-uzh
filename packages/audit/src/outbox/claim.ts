@@ -9,6 +9,13 @@ export const AUDIT_OUTBOX_LEASE_MILLISECONDS = 2 * 60 * 1000
 export const AUDIT_OUTBOX_CLAIM_MAX_EVENTS = 100
 export const AUDIT_OUTBOX_CLAIM_MAX_BYTES = 8 * 1024 * 1024
 
+export class AuditOutboxLeaseLostError extends Error {
+  constructor(eventId: string) {
+    super(`Audit delivery lease lost for ${eventId}`)
+    this.name = 'AuditOutboxLeaseLostError'
+  }
+}
+
 type ClaimClient = Pick<PrismaClient, '$transaction'>
 
 function assertWorkerId(workerId: string): void {
@@ -100,7 +107,7 @@ export async function markAuditOutboxDelivered(
     })
   )
   if (updated.count !== 1) {
-    throw new Error(`Audit delivery lease lost for ${eventId}`)
+    throw new AuditOutboxLeaseLostError(eventId)
   }
 }
 
@@ -123,7 +130,7 @@ export async function releaseAuditOutboxForRetry(
     })
   )
   if (updated.count !== 1) {
-    throw new Error(`Audit delivery lease lost for ${eventId}`)
+    throw new AuditOutboxLeaseLostError(eventId)
   }
 }
 
@@ -151,6 +158,6 @@ export async function quarantineAuditOutboxEvent(
     })
   )
   if (updated.count !== 1) {
-    throw new Error(`Audit delivery lease lost for ${eventId}`)
+    throw new AuditOutboxLeaseLostError(eventId)
   }
 }

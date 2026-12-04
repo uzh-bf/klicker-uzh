@@ -174,6 +174,41 @@ describe('assessment response receipt', () => {
     )
   })
 
+  it('answers 208 without transport when the participant already has a recorded answer', async () => {
+    const otherSubmissionId = '0d1f7a8e-5b2c-4d3e-9f40-112233445566'
+    const findRecordedSubmission = vi.fn().mockResolvedValue(otherSubmissionId)
+    const deps = dependencies({ findRecordedSubmission })
+    const baseUrl = await startServer(deps)
+
+    const response = await submit(baseUrl)
+
+    expect(response.status).toBe(208)
+    expect(findRecordedSubmission).toHaveBeenCalledWith(
+      `lq:${LIVE_QUIZ_ID}:i:7:participants`,
+      `1:${PARTICIPANT_ID}`
+    )
+    expect(deps.pushEvent).not.toHaveBeenCalled()
+  })
+
+  it('still transports a retry of the recorded submission and fails open on lookup errors', async () => {
+    const retry = dependencies({
+      findRecordedSubmission: vi.fn().mockResolvedValue(SUBMISSION_ID),
+    })
+    const unavailable = dependencies({
+      findRecordedSubmission: vi
+        .fn()
+        .mockRejectedValue(new Error('synthetic cache outage')),
+    })
+
+    const retryResponse = await submit(await startServer(retry))
+    const unavailableResponse = await submit(await startServer(unavailable))
+
+    expect(retryResponse.status).toBe(200)
+    expect(unavailableResponse.status).toBe(200)
+    expect(retry.pushEvent).toHaveBeenCalledTimes(1)
+    expect(unavailable.pushEvent).toHaveBeenCalledTimes(1)
+  })
+
   it('returns a retryable 503 and does not report success on Hatchet failure', async () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
     const deps = dependencies({
@@ -440,12 +475,10 @@ describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
       })
 
       expect(second.status).toBe(208)
-      expect(await second.json()).toEqual(
-        expect.objectContaining({
-          submissionId: SECOND_SUBMISSION_ID,
-          hatchetEventId: SECRET_BALLOT_RECEIPT,
-        })
-      )
+      expect(await second.json()).toEqual({
+        status: 'response_recorded_before',
+        submissionId: SECOND_SUBMISSION_ID,
+      })
       expect(deps.pushEvent).toHaveBeenCalledTimes(1)
       expect(await redis.get(keys.accepted)).toBe('1')
     })

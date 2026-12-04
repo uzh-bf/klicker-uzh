@@ -13,6 +13,9 @@ metadata:
     reloader.stakater.com/auto: 'true'
 spec:
   revisionHistoryLimit: 5
+  # Exactly one instance may run, so the old pod stops before the new starts.
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:

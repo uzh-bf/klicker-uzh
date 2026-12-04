@@ -398,7 +398,8 @@ describe('assessment lecturer and system producer snapshots', () => {
     } as unknown as ContextWithUser)
 
     expect(result).toBeNull()
-    expect(rows).toHaveLength(1)
+    // The rejection is recorded after the denied response returns.
+    await vi.waitFor(() => expect(rows).toHaveLength(1))
     const envelope = JSON.parse(rows[0]!.canonicalEnvelope)
     expect(envelope).toMatchObject({
       eventType: 'ASSESSMENT_ACTION_REJECTED',

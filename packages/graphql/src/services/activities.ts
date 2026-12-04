@@ -985,10 +985,17 @@ export async function applyActivityBatchOperations(
 
     updatedLiveQuizzes.push(updatedLiveQuiz.id)
     if (!liveQuiz.isAssessmentEnabled && updatedLiveQuiz.isAssessmentEnabled) {
-      await activateNewAssessmentAuditIfSelected({
-        client: ctx.prisma,
-        liveQuizId: updatedLiveQuiz.id,
-      })
+      try {
+        await activateNewAssessmentAuditIfSelected({
+          client: ctx.prisma,
+          liveQuizId: updatedLiveQuiz.id,
+        })
+      } catch {
+        ctx.log.warn({
+          event: 'live_quiz.audit.activation.pending',
+          liveQuizId: updatedLiveQuiz.id,
+        })
+      }
     }
   }
 
@@ -1876,7 +1883,7 @@ export async function setActivityReviewStatus(
               drafts: buildAssessmentMutationAuditDrafts({
                 before,
                 after,
-                producerOperationId: `assessment:${activityId}:review-status:${reviewStatus}`,
+                producerOperationId: `assessment:${activityId}:review-status:${reviewStatus}:${liveQuiz.updatedAt.toISOString()}`,
               }),
             })
           }

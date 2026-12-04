@@ -19,6 +19,7 @@ export type AuditMonitorCounts = {
   differentHashConflictCount: number
   deliveredUnsealedCount: number
   deliveredUnsealedBytes: number
+  oldestDeliveredUnsealedAt: Date | null
   activationFailureCount: number
   coveredSubmissionWithoutTerminalCount: number
   oldestCoveredSubmissionWithoutTerminalAt: Date | null
@@ -67,6 +68,7 @@ export class PrismaAuditMonitorRepository implements AuditMonitorRepository {
         where: { deliveryState: 'DELIVERED_UNSEALED' },
         _count: true,
         _sum: { canonicalByteLength: true },
+        _min: { deliveredAt: true },
       }),
       this.client.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
         SELECT COUNT(*)::bigint AS count
@@ -158,6 +160,7 @@ export class PrismaAuditMonitorRepository implements AuditMonitorRepository {
       differentHashConflictCount,
       deliveredUnsealedCount: unsealed._count,
       deliveredUnsealedBytes: unsealed._sum.canonicalByteLength ?? 0,
+      oldestDeliveredUnsealedAt: unsealed._min.deliveredAt,
       activationFailureCount,
       coveredSubmissionWithoutTerminalCount: Number(
         submissionGaps?.count ?? 0n
@@ -187,6 +190,7 @@ export type AuditMonitorSnapshot = AuditMonitorCounts & {
   oldestPendingSeconds: number
   dispatcherHeartbeatSeconds: number
   oldestCoveredSubmissionWithoutTerminalSeconds: number
+  oldestDeliveredUnsealedSeconds: number
   deliveredUnsealedCapacityWeeksRemaining: number | null
   signals: AuditMonitorSignal[]
   status: 'HEALTHY' | 'WARNING' | 'CRITICAL'
@@ -260,6 +264,10 @@ export async function collectAssessmentAuditMonitorSnapshot(input: {
   const oldestCoveredSubmissionWithoutTerminalSeconds = elapsedSeconds(
     now,
     counts.oldestCoveredSubmissionWithoutTerminalAt
+  )
+  const oldestDeliveredUnsealedSeconds = elapsedSeconds(
+    now,
+    counts.oldestDeliveredUnsealedAt
   )
   const capacityBytes = input.deliveredUnsealedCapacityBytes
   const growthBytesPerWeek = input.deliveredUnsealedGrowthBytesPerWeek
@@ -364,16 +372,14 @@ export async function collectAssessmentAuditMonitorSnapshot(input: {
     oldestPendingSeconds,
     dispatcherHeartbeatSeconds,
     oldestCoveredSubmissionWithoutTerminalSeconds,
+    oldestDeliveredUnsealedSeconds,
     deliveredUnsealedCapacityWeeksRemaining,
     signals,
     status,
   }
 }
 
-function prometheusNumber(value: number | undefined): string {
-  if (value === undefined) {
-    return '0'
-  }
+function prometheusNumber(value: number): string {
   if (value === Number.POSITIVE_INFINITY) {
     return '+Inf'
   }
@@ -386,85 +392,78 @@ export function renderAssessmentAuditPrometheusMetrics(
 ): string {
   const safeEnvironment = environment.replaceAll(/[^a-zA-Z0-9_.-]/g, '_')
   const safeRole = role.replaceAll(/[^a-zA-Z0-9_.-]/g, '_')
-  const metrics: Array<[string, string]> = [
+  // A series is omitted while its value is unknown so that a missing snapshot
+  // cannot read as a healthy zero.
+  const metrics: Array<[string, number | undefined]> = [
     [
       'assessment_audit_worker_started_timestamp_seconds',
-      prometheusNumber(auditWorkerStartedAt.getTime() / 1_000),
+      auditWorkerStartedAt.getTime() / 1_000,
     ],
     [
       'assessment_audit_dispatcher_last_success_timestamp_seconds',
-      prometheusNumber(
-        dispatcherLastSuccessAt === undefined
-          ? undefined
-          : dispatcherLastSuccessAt.getTime() / 1_000
-      ),
+      dispatcherLastSuccessAt === undefined
+        ? undefined
+        : dispatcherLastSuccessAt.getTime() / 1_000,
     ],
     [
       'assessment_audit_monitor_last_success_timestamp_seconds',
-      prometheusNumber(
-        monitorLastSuccessAt === undefined
-          ? undefined
-          : monitorLastSuccessAt.getTime() / 1_000
-      ),
+      monitorLastSuccessAt === undefined
+        ? undefined
+        : monitorLastSuccessAt.getTime() / 1_000,
     ],
-    [
-      'assessment_audit_outbox_pending',
-      prometheusNumber(latestSnapshot?.pendingCount),
-    ],
+    ['assessment_audit_outbox_pending', latestSnapshot?.pendingCount],
     [
       'assessment_audit_outbox_oldest_pending_seconds',
-      prometheusNumber(latestSnapshot?.oldestPendingSeconds),
+      latestSnapshot?.oldestPendingSeconds,
     ],
     [
       'assessment_audit_monitor_status',
-      prometheusNumber(
-        latestSnapshot === undefined
-          ? undefined
-          : latestSnapshot.status === 'CRITICAL'
-            ? 2
-            : latestSnapshot.status === 'WARNING'
-              ? 1
-              : 0
-      ),
+      latestSnapshot === undefined
+        ? undefined
+        : latestSnapshot.status === 'CRITICAL'
+          ? 2
+          : latestSnapshot.status === 'WARNING'
+            ? 1
+            : 0,
     ],
-    [
-      'assessment_audit_outbox_quarantined',
-      prometheusNumber(latestSnapshot?.quarantinedCount),
-    ],
+    ['assessment_audit_outbox_quarantined', latestSnapshot?.quarantinedCount],
     [
       'assessment_audit_delivery_conflicts',
-      prometheusNumber(latestSnapshot?.differentHashConflictCount),
+      latestSnapshot?.differentHashConflictCount,
     ],
     [
       'assessment_audit_delivered_unsealed_bytes',
-      prometheusNumber(latestSnapshot?.deliveredUnsealedBytes),
+      latestSnapshot?.deliveredUnsealedBytes,
+    ],
+    [
+      'assessment_audit_delivered_unsealed_oldest_seconds',
+      latestSnapshot?.oldestDeliveredUnsealedSeconds,
     ],
     [
       'assessment_audit_delivered_unsealed_capacity_weeks_remaining',
-      prometheusNumber(
-        latestSnapshot?.deliveredUnsealedCapacityWeeksRemaining ?? undefined
-      ),
+      latestSnapshot?.deliveredUnsealedCapacityWeeksRemaining ?? undefined,
     ],
     [
       'assessment_audit_activation_failures',
-      prometheusNumber(latestSnapshot?.activationFailureCount),
+      latestSnapshot?.activationFailureCount,
     ],
     [
       'assessment_audit_covered_submissions_without_terminal',
-      prometheusNumber(latestSnapshot?.coveredSubmissionWithoutTerminalCount),
+      latestSnapshot?.coveredSubmissionWithoutTerminalCount,
     ],
     [
       'assessment_audit_oldest_covered_submission_without_terminal_seconds',
-      prometheusNumber(
-        latestSnapshot?.oldestCoveredSubmissionWithoutTerminalSeconds
-      ),
+      latestSnapshot?.oldestCoveredSubmissionWithoutTerminalSeconds,
     ],
   ]
   return [
     `assessment_audit_worker_info{environment="${safeEnvironment}",role="${safeRole}"} 1`,
-    ...metrics.map(
-      ([name, value]) =>
-        `${name}{environment="${safeEnvironment}",role="${safeRole}"} ${value}`
+    ...metrics.flatMap(([name, value]) =>
+      value === undefined
+        ? []
+        : [
+            `${name}{environment="${safeEnvironment}",role="${safeRole}"} ${prometheusNumber(value)}`,
+          ]
     ),
     '',
   ].join('\n')

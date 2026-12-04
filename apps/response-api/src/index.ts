@@ -25,28 +25,23 @@ const redis = new Redis({
   lazyConnect: assessmentMode,
 })
 
-// Secret-vote voter marks live in the assessment Redis (ADR 0058). Only the
-// assessment deployment connects to it. Commands fail at once while it is
-// unreachable, so a ballot is rejected instead of waiting in a queue.
-const secretVoteRedis = assessmentMode
+// The assessment deployment reads the assessment Redis for the advisory
+// duplicate check and keeps the secret-vote voter marks there (ADR 0058).
+const assessmentRedis = assessmentMode
   ? new Redis({
       family: 4,
       host: process.env.REDIS_ASSESSMENT_HOST,
       password: process.env.REDIS_ASSESSMENT_PASS ?? '',
       port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6381),
       tls: process.env.REDIS_ASSESSMENT_TLS ? {} : undefined,
-      enableOfflineQueue: false,
+      // The duplicate check is advisory, so a slow cache must not hold up a
+      // submission; a secret-vote ballot is rejected instead of waiting.
+      commandTimeout: 500,
+      maxRetriesPerRequest: 1,
     })
   : undefined
-secretVoteRedis?.on('error', () => {
-  logger.error(
-    {
-      event: 'dependency.unavailable',
-      dependency: 'redis-assessment',
-      err: toSafeError('Assessment Redis connection failed'),
-    },
-    'Assessment Redis connection failed'
-  )
+assessmentRedis?.on('error', () => {
+  // Lookup failures are logged per request; the connection retries itself.
 })
 
 const serverDependencies: ResponseServerDependencies = {
@@ -59,7 +54,13 @@ const serverDependencies: ResponseServerDependencies = {
     hatchetClient.events.push(name, payload, options),
   verifyToken: verifyJWT,
   logger,
-  secretVoteRedis,
+  ...(assessmentRedis === undefined
+    ? {}
+    : {
+        findRecordedSubmission: (key: string, field: string) =>
+          assessmentRedis.hget(key, field),
+        secretVoteRedis: assessmentRedis,
+      }),
 }
 
 validateResponseServerConfig(serverDependencies)

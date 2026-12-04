@@ -6,16 +6,24 @@ const { fetchImageRevision } = require('./stg-release-promoter.js')
 const SHA_PATTERN = /^[0-9a-f]{40}$/
 
 function compareCommits({ repository, sourceSha, candidateSha }) {
-  return execFileSync(
-    'gh',
-    [
-      'api',
-      `repos/${repository}/compare/${sourceSha}...${candidateSha}`,
-      '--jq',
-      '.status',
-    ],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-  ).trim()
+  try {
+    return execFileSync(
+      'gh',
+      [
+        'api',
+        `repos/${repository}/compare/${sourceSha}...${candidateSha}`,
+        '--jq',
+        '.status',
+      ],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    ).trim()
+  } catch (error) {
+    // A source commit that is gone or unreachable cannot be an ancestor.
+    if (/HTTP 404|Not Found/i.test(String(error.stderr ?? ''))) {
+      return 'not-found'
+    }
+    throw error
+  }
 }
 
 // Use the same immutable OCI revision and ancestry rule as the promoter.
@@ -41,7 +49,9 @@ async function canReuseImage({
   if (sourceSha === candidateSha) return true
   const status = await compare({ repository, sourceSha, candidateSha })
   if (status === 'ahead' || status === 'identical') return true
-  if (status === 'behind' || status === 'diverged') return false
+  if (status === 'behind' || status === 'diverged' || status === 'not-found') {
+    return false
+  }
   throw new Error('image reuse received an unknown commit comparison status')
 }
 
