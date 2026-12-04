@@ -102,10 +102,12 @@ describe('concept mentions in answer text', () => {
       nodes,
       'The Net Present Value sums each present value at the discount rate. Present value again.'
     )
-    expect(mentions.map(({ node, text }) => [node.id, text])).toEqual([
-      ['1', 'Net Present Value'],
-      ['0', 'present value'],
-      ['5', 'discount rate'],
+    expect(
+      mentions.map(({ node, text, match }) => [node.id, text, match])
+    ).toEqual([
+      ['1', 'Net Present Value', 'alias'],
+      ['0', 'present value', 'label'],
+      ['5', 'discount rate', 'label'],
     ])
   })
 
@@ -114,9 +116,11 @@ describe('concept mentions in answer text', () => {
       nodes,
       'Present values use discount rates, while risks stay unlinked.'
     )
-    expect(mentions.map(({ node, text }) => [node.id, text])).toEqual([
-      ['0', 'Present values'],
-      ['5', 'discount rates'],
+    expect(
+      mentions.map(({ node, text, match }) => [node.id, text, match])
+    ).toEqual([
+      ['0', 'Present values', 'form'],
+      ['5', 'discount rates', 'form'],
     ])
     const german = [
       'Zahlungsstrom',

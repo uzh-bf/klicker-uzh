@@ -40,6 +40,11 @@ export default {
       shrink: 'Graph wieder schmal anzeigen',
       ask: 'Dazu eine Frage stellen',
       showConcept: 'Begriff im Wissensgraph anzeigen',
+      answerConceptsLabel: 'Begriffe in dieser Antwort',
+      answerConceptFocus: '«{topic}» im Wissensgraph anzeigen',
+      answerConceptQuiz: 'Teste mich zu «{topic}»',
+      answerConceptExplain: '«{topic}» erklären lassen',
+      workspaceAriaLabel: 'Arbeitsbereich Wissensgraph',
       nodePrompt: 'Hilf mir, den Begriff «{topic}» zu verstehen.',
       nodePromptTutor:
         'Hilf mir mit Leitfragen, den Begriff «{topic}» selbst zu erarbeiten.',
@@ -95,6 +100,10 @@ export default {
         suggestionsUnavailable:
           'Vorschläge sind vorübergehend nicht verfügbar.',
         backToOverview: 'Zurück zur Übersicht',
+        guidedStartLabel: 'Einstieg:',
+        showFullMap: 'Ganze Karte anzeigen',
+        showGuidedStart: 'Einstiegsbegriffe anzeigen',
+        fullMapAnnouncement: 'Die ganze Karte wird angezeigt.',
         retry: 'Erneut versuchen',
         canvasAriaLabel:
           'Interaktiver Wissensgraph. Nutzen Sie die Begriffs- und Beziehungslisten unten für die Navigation mit der Tastatur.',

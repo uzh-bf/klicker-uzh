@@ -57,6 +57,7 @@ import {
   nodeAskSelection,
   relationshipDisplayLabel,
   relationshipLabels,
+  selectGuidedStart,
 } from './knowledgeGraphView'
 
 type KnowledgeGraphViewerProps = {
@@ -81,6 +82,11 @@ type KnowledgeGraphViewerProps = {
   focusRequest?: KnowledgeGraphFocusRequest
   /** Lists raw relationship properties; learner hosts show only the description. */
   showEdgeProperties?: boolean
+  /**
+   * Opens the overview on a few core concepts and their neighbours instead of
+   * the whole overview; the full map stays one click away.
+   */
+  guidedStart?: boolean
 }
 
 export type KnowledgeGraphFocusRequest = {
@@ -140,13 +146,22 @@ const READABLE_ZOOM = 0.7
  * then opens on its best-connected concept and the rest is reached by panning
  * or the fit control.
  */
-function fitGraphReadably(cy: cytoscape.Core) {
+function fitGraphReadably(cy: cytoscape.Core, coreNodeIds: string[] | null) {
   fitGraphElements(cy)
   if (cy.elements().empty() || cy.zoom() >= READABLE_ZOOM) return
+  cy.zoom(READABLE_ZOOM)
+  // A guided start centres its core concepts as a group.
+  const coreIds = new Set(coreNodeIds)
+  const cores = cy
+    .nodes()
+    .filter((node) => coreIds.has(String(node.data('graphId'))))
+  if (cores.nonempty()) {
+    cy.center(cores)
+    return
+  }
   const hub = cy
     .nodes()
     .max((node) => Number(node.data('degree') ?? node.degree(false))).ele
-  cy.zoom(READABLE_ZOOM)
   cy.center(hub)
 }
 
@@ -273,6 +288,7 @@ export function KnowledgeGraphViewer({
   preserveViewportOnResize = false,
   focusRequest,
   showEdgeProperties = true,
+  guidedStart = false,
 }: KnowledgeGraphViewerProps) {
   const searchFirst = initialView === 'search'
   const initialViewRef = useRef(initialView)
@@ -280,6 +296,29 @@ export function KnowledgeGraphViewer({
   // Cleared whenever the source resets the view, so a requested focus is
   // applied again on top of the fresh overview instead of being lost.
   const handledFocusNonceRef = useRef<number | null>(null)
+  const focusRequestRef = useRef(focusRequest)
+  focusRequestRef.current = focusRequest
+  // The element the viewer last centred for the learner. A canvas or details
+  // sheet that changes size afterwards re-centres it, until the learner moves
+  // the view themselves.
+  const keepCenteredIdRef = useRef<string | null>(null)
+  const guidedStartRef = useRef(guidedStart)
+  guidedStartRef.current = guidedStart
+  // The guided start of the current overview, with the full overview behind
+  // it, and whether the learner switched to the full map.
+  const [guided, setGuided] = useState<{
+    buildId: string
+    coreNodeIds: string[]
+    full: KnowledgeGraphResponse
+    start: KnowledgeGraphResponse
+    showingFull: boolean
+  } | null>(null)
+  const guidedCoreIds =
+    guided !== null && !guided.showingFull ? guided.coreNodeIds : null
+  // Read when a layout finishes, so a guided start opens on its cores.
+  const guidedCoreIdsRef = useRef(guidedCoreIds)
+  guidedCoreIdsRef.current = guidedCoreIds
+  const resizeObserverRef = useRef<ResizeObserver | null>(null)
   const labels = useMemo(
     () => resolveKnowledgeGraphLabels(labelOverrides),
     [labelOverrides]
@@ -333,6 +372,17 @@ export function KnowledgeGraphViewer({
   stateRef.current = state
   labelsRef.current = labels
   preserveViewportOnResizeRef.current = preserveViewportOnResize
+
+  // Centres an element for the learner and remembers it, so a later resize of
+  // the canvas or the details sheet keeps it in the visible area.
+  const centerForLearner = useCallback(
+    (cy: cytoscape.Core, element: cytoscape.CollectionReturnValue) => {
+      if (element.empty()) return
+      keepCenteredIdRef.current = element.id()
+      centerInVisibleArea(cy, element, containerRef.current)
+    },
+    []
+  )
 
   const cancelSuggestions = useCallback(() => {
     if (suggestionTimerRef.current !== null) {
@@ -525,9 +575,26 @@ export function KnowledgeGraphViewer({
   )
 
   const loadOverview = useCallback(async () => {
-    const outcome = await runRequest('overview', null, () =>
-      dataSourceRef.current.overview()
-    )
+    let start: ReturnType<typeof selectGuidedStart>
+    let full: KnowledgeGraphResponse | undefined
+    const outcome = await runRequest('overview', null, async () => {
+      full = await dataSourceRef.current.overview()
+      start = guidedStartRef.current ? selectGuidedStart(full) : undefined
+      return start?.response ?? full
+    })
+    if (outcome.status === 'succeeded') {
+      setGuided(
+        start === undefined || full === undefined
+          ? null
+          : {
+              buildId: full.buildId,
+              coreNodeIds: start.coreNodeIds,
+              full,
+              start: start.response,
+              showingFull: false,
+            }
+      )
+    }
     return outcome
   }, [runRequest])
 
@@ -596,7 +663,15 @@ export function KnowledgeGraphViewer({
     setSearchQuery('')
     setActiveSuggestionIndex(-1)
     dispatch({ type: 'reset' })
-    if (initialViewRef.current !== 'search') {
+    // A host that opens the viewer to show one concept replaces the overview
+    // right away; loading it anyway would compete with the concept's own
+    // read, which a host may admit only one at a time.
+    const pendingFocus = focusRequestRef.current
+    const focusesConcept =
+      pendingFocus?.response.nodes.some(
+        (node) => node.id === pendingFocus.nodeId
+      ) ?? false
+    if (initialViewRef.current !== 'search' && !focusesConcept) {
       void loadOverview()
     }
   }, [dataSource, loadOverview, cancelSuggestions])
@@ -703,12 +778,29 @@ export function KnowledgeGraphViewer({
             // still refits the graph on every resize.
             if (!preserveViewportOnResizeRef.current) {
               fitGraphElements(cy)
+              return
+            }
+            // A notice above the canvas or a details sheet that grows after
+            // centring would otherwise push the centred concept out of view.
+            const keptId = keepCenteredIdRef.current
+            if (keptId !== null) {
+              centerInVisibleArea(cy, cy.getElementById(keptId), container)
             }
           })
     resizeObserver?.observe(container)
+    resizeObserverRef.current = resizeObserver
+    // Moving the view by hand ends the automatic re-centring.
+    const releaseCentering = () => {
+      keepCenteredIdRef.current = null
+    }
+    container.addEventListener('pointerdown', releaseCentering)
+    container.addEventListener('wheel', releaseCentering, { passive: true })
 
     return () => {
       resizeObserver?.disconnect()
+      resizeObserverRef.current = null
+      container.removeEventListener('pointerdown', releaseCentering)
+      container.removeEventListener('wheel', releaseCentering)
       cy.off('onetap', 'node', onNodeTap)
       cy.off('dbltap', 'node', onNodeDoubleTap)
       cy.off('onetap', 'edge', onEdgeTap)
@@ -771,11 +863,7 @@ export function KnowledgeGraphViewer({
     const centerSelectedNode = (core: cytoscape.Core) => {
       const selectedId = stateRef.current.selectedNodeId
       if (selectedId === null) return
-      centerInVisibleArea(
-        core,
-        core.getElementById(cytoscapeNodeId(selectedId)),
-        containerRef.current
-      )
+      centerForLearner(core, core.getElementById(cytoscapeNodeId(selectedId)))
     }
     const edgeLabel = (edge: (typeof state.edges)[number]) =>
       relationshipDisplayLabel(edge, relationTypeLabelsRef.current)
@@ -847,7 +935,7 @@ export function KnowledgeGraphViewer({
         positionsRef.current.set(String(node.data('graphId')), node.position())
       })
       if (isInitialLayout) {
-        fitGraphReadably(cy)
+        fitGraphReadably(cy, guidedCoreIdsRef.current)
       } else {
         fitGraphElements(cy)
       }
@@ -857,7 +945,17 @@ export function KnowledgeGraphViewer({
     if (expansionOriginWasLoaded || !isInitialLayout) {
       expansionOriginRef.current = null
     }
-  }, [state.buildId, state.edges, state.nodes])
+  }, [centerForLearner, state.buildId, state.edges, state.nodes])
+
+  useEffect(() => {
+    const cy = cyRef.current
+    if (cy === null) return
+    cy.nodes().removeClass('guided-core')
+    if (guidedCoreIds === null || state.view !== 'overview') return
+    for (const id of guidedCoreIds) {
+      cy.getElementById(cytoscapeNodeId(id)).addClass('guided-core')
+    }
+  }, [guidedCoreIds, state.nodes, state.view])
 
   useEffect(() => {
     const cy = cyRef.current
@@ -883,7 +981,7 @@ export function KnowledgeGraphViewer({
         cytoscapeNodeId(state.focusedNodeId)
       )
       if (!focusedNode.empty()) {
-        centerInVisibleArea(cy, focusedNode, containerRef.current)
+        centerForLearner(cy, focusedNode)
         pendingFocusRef.current = null
       }
     } else if (state.selectedNodeId !== null) {
@@ -893,7 +991,7 @@ export function KnowledgeGraphViewer({
         cytoscapeNodeId(state.selectedNodeId)
       )
       if (isBehindDetailsSheet(cy, selectedNode, containerRef.current)) {
-        centerInVisibleArea(cy, selectedNode, containerRef.current)
+        centerForLearner(cy, selectedNode)
       }
     } else if (state.selectedEdgeId !== null) {
       // The same applies to a tapped relationship and its label.
@@ -901,10 +999,33 @@ export function KnowledgeGraphViewer({
         cytoscapeEdgeId(state.selectedEdgeId)
       )
       if (isBehindDetailsSheet(cy, selectedEdge, containerRef.current)) {
-        centerInVisibleArea(cy, selectedEdge, containerRef.current)
+        centerForLearner(cy, selectedEdge)
       }
     }
-  }, [state.focusedNodeId, state.selectedEdgeId, state.selectedNodeId])
+  }, [
+    centerForLearner,
+    state.focusedNodeId,
+    state.selectedEdgeId,
+    state.selectedNodeId,
+  ])
+
+  // The details sheet grows as its connections load; re-centre with it. Once
+  // nothing is selected, nothing is kept centred.
+  const hasSelection =
+    state.selectedNodeId !== null || state.selectedEdgeId !== null
+  useEffect(() => {
+    if (!hasSelection) {
+      keepCenteredIdRef.current = null
+      return
+    }
+    const details = containerRef.current
+      ?.closest('[data-cy="knowledge-graph-viewer"]')
+      ?.querySelector('[data-cy="knowledge-graph-details"]')
+    const observer = resizeObserverRef.current
+    if (details == null || observer === null) return
+    observer.observe(details)
+    return () => observer.unobserve(details)
+  }, [hasSelection])
 
   const indexes = useMemo(() => {
     return {
@@ -1204,6 +1325,31 @@ export function KnowledgeGraphViewer({
       ? suggestionOptionId(activeSuggestionIndex)
       : undefined
   const showOverviewControl = overviewNavigation && state.view === 'focused'
+  const guidedActive =
+    guided !== null &&
+    state.view === 'overview' &&
+    state.buildId === guided.buildId
+  const showingGuidedStart = guidedActive && !guided.showingFull
+  const coreNodes = showingGuidedStart
+    ? guided.coreNodeIds.flatMap((id) => indexes.nodes.get(id) ?? [])
+    : []
+
+  function switchGuidedView(showingFull: boolean) {
+    if (guided === null) return
+    beginViewRequest()
+    // Either view replaces the canvas, so it gets a fresh layout.
+    positionsRef.current.clear()
+    renderedBuildIdRef.current = null
+    setGuided({ ...guided, showingFull })
+    const response = showingFull ? guided.full : guided.start
+    dispatch({
+      type: 'show-overview',
+      response,
+      announcement: showingFull
+        ? labels.fullMapAnnouncement
+        : labels.conceptsLoadedAnnouncement(response.nodes.length),
+    })
+  }
 
   const graphControlClassName = `rounded-full border border-[#E9E9E9] bg-white text-sm font-semibold text-[#121212] shadow-sm hover:bg-[#F5F5FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0028A5] ${detailsLayout === 'contained' ? 'size-10' : 'min-h-11 px-4'}`
 
@@ -1356,6 +1502,53 @@ export function KnowledgeGraphViewer({
               {isSearching ? labels.searching : labels.search}
             </button>
           </form>
+
+          {showingGuidedStart && coreNodes.length > 0 ? (
+            <div
+              className="mt-2 flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label={labels.guidedStartLabel}
+              data-cy="knowledge-graph-guided-start"
+            >
+              <span
+                className="text-xs font-medium text-[#4C4C4C]"
+                aria-hidden="true"
+              >
+                {labels.guidedStartLabel}
+              </span>
+              {coreNodes.map((node) => (
+                <button
+                  key={node.id}
+                  type="button"
+                  aria-pressed={state.selectedNodeId === node.id}
+                  onClick={() => focusNode(node.id)}
+                  className="min-h-9 rounded-full border border-[#BDC9E8] bg-[#F5F5FB] px-3 text-xs font-semibold text-[#0028A5] hover:bg-[#E9EDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0028A5] aria-pressed:bg-[#0028A5] aria-pressed:text-white"
+                  data-cy="knowledge-graph-core-concept"
+                >
+                  {node.displayLabel}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => switchGuidedView(true)}
+                className="min-h-9 rounded-full px-2 text-xs font-semibold text-[#0028A5] underline underline-offset-2 hover:text-[#001452] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0028A5]"
+                data-cy="knowledge-graph-show-full-map"
+              >
+                {labels.showFullMap}
+              </button>
+            </div>
+          ) : guidedActive ? (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={() => switchGuidedView(false)}
+                className="min-h-9 rounded-full px-2 text-xs font-semibold text-[#0028A5] underline underline-offset-2 hover:text-[#001452] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0028A5]"
+                data-cy="knowledge-graph-show-guided-start"
+              >
+                {labels.showGuidedStart}
+              </button>
+            </div>
+          ) : null}
 
           {state.truncated ? (
             <p

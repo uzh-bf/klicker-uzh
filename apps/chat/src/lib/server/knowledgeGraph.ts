@@ -7,6 +7,7 @@ import type {
 } from '@klicker-uzh/types'
 import {
   getPublishedKnowledgeGraphForChatbot,
+  type KnowledgeGraphMentionMatch,
   readKnowledgeGraphMentions,
   readKnowledgeGraphNeighbors,
   readKnowledgeGraphOverview,
@@ -26,7 +27,11 @@ export type ChatbotKnowledgeGraphReadRequest = { kbId?: string } & (
 )
 
 /** A concept named in an answer, located by its text there. */
-export type ChatbotKnowledgeGraphMention = { nodeId: string; text: string }
+export type ChatbotKnowledgeGraphMention = {
+  nodeId: string
+  text: string
+  match: KnowledgeGraphMentionMatch
+}
 
 export type ChatbotKnowledgeGraphReadResponse = KnowledgeGraphResponse & {
   mentions?: ChatbotKnowledgeGraphMention[]
@@ -114,7 +119,11 @@ export async function readPublishedChatbotKnowledgeGraph(
   let response: KnowledgeGraphResponse
   if (request.operation === 'mentions') {
     const found = await readKnowledgeGraphMentions(publication, request.text)
-    mentions = found.map(({ node, text }) => ({ nodeId: node.id, text }))
+    mentions = found.map(({ node, text, match }) => ({
+      nodeId: node.id,
+      text,
+      match,
+    }))
     response = {
       kbId: publication.kbId,
       buildId: publication.buildId,

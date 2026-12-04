@@ -578,7 +578,7 @@ describe('answer concept mentions', () => {
 
   it('returns the matched concepts with their answer text', async () => {
     boundaries.readKnowledgeGraphMentions.mockResolvedValue([
-      { node: response.nodes[0], text: 'access control' },
+      { node: response.nodes[0], text: 'access control', match: 'label' },
     ])
 
     const result = await mentionsRequest({
@@ -587,7 +587,9 @@ describe('answer concept mentions', () => {
 
     expect(result.status).toBe(200)
     const body = await result.json()
-    expect(body.mentions).toEqual([{ nodeId: '12', text: 'access control' }])
+    expect(body.mentions).toEqual([
+      { nodeId: '12', text: 'access control', match: 'label' },
+    ])
     expect(body.nodes.map((node: { id: string }) => node.id)).toEqual(['12'])
     expect(boundaries.readKnowledgeGraphMentions).toHaveBeenCalledWith(
       publication,

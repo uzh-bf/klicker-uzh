@@ -26,12 +26,21 @@ const chatbotId =
   process.env.GRAPH_CHATBOT_ID ?? '8f9c2e1d-4b7a-4c3e-9f5d-1a2b3c4d5e6f'
 // GRAPH_FIXTURE=kg-relations-v1 publishes the synthetic typed-relation rows
 // from the generator contract fixture instead of the three-concept graph.
+// GRAPH_FIXTURE=guided-start publishes a synthetic course map large enough for
+// the map's guided start (more than eight concepts, with cited pages).
 const relationFixture = process.env.GRAPH_FIXTURE === 'kg-relations-v1'
-if (process.env.GRAPH_FIXTURE !== undefined && !relationFixture)
+const guidedFixture = process.env.GRAPH_FIXTURE === 'guided-start'
+if (
+  process.env.GRAPH_FIXTURE !== undefined &&
+  !relationFixture &&
+  !guidedFixture
+)
   throw new Error('Unknown GRAPH_FIXTURE')
 const buildId = relationFixture
   ? 'ce800000-0000-4000-8000-000000000002'
-  : 'ce800000-0000-4000-8000-000000000001'
+  : guidedFixture
+    ? 'ce800000-0000-4000-8000-000000000003'
+    : 'ce800000-0000-4000-8000-000000000001'
 
 // The fixture cites placeholder resources res-1 and res-2. Evidence resolves
 // only to sources recorded on the published build, so both are recorded as
@@ -96,6 +105,121 @@ async function publishRelationFixture(graph) {
     )
   }
 }
+// Synthetic concepts only. Each row: key, label, type, cited pages in the
+// synthetic slides (res-1) and notes (res-2).
+const guidedSources = [
+  {
+    placeholder: 'res-1',
+    resourceId: 'ce800000-0000-4000-8000-0000000000b1',
+    title: 'Synthetische Folien Finanzmärkte',
+  },
+  {
+    placeholder: 'res-2',
+    resourceId: 'ce800000-0000-4000-8000-0000000000b2',
+    title: 'Synthetisches Skript Finanzmärkte',
+  },
+]
+const guidedNodes = [
+  ['rendite', 'Rendite', 'Concept', 'res-1|2,3,4,9;res-2|1,2,5'],
+  ['risiko', 'Risiko', 'Concept', 'res-1|5,6,10;res-2|3,4'],
+  ['diversifikation', 'Diversifikation', 'Method', 'res-1|11,12;res-2|8,9'],
+  ['portfolio', 'Portfolio', 'Concept', 'res-1|7,8,13;res-2|6'],
+  ['kapitalmarkt', 'Kapitalmarkt', 'Concept', 'res-1|1;res-2|1'],
+  ['zins', 'Zins', 'Concept', 'res-1|3;res-2|2'],
+  ['volatilitaet', 'Volatilität', 'Metric', 'res-1|6;res-2|4'],
+  ['varianz', 'Varianz', 'Metric', 'res-1|14'],
+  ['kovarianz', 'Kovarianz', 'Metric', 'res-1|15'],
+  ['korrelation', 'Korrelation', 'Metric', 'res-1|16;res-2|10'],
+  ['klumpenrisiko', 'Klumpenrisiko', 'Concept', 'res-2|9'],
+  ['effizienzlinie', 'Effizienzlinie', 'Model', 'res-1|18'],
+  ['capm', 'CAPM', 'Model', 'res-1|40,41,42,43;res-2|30,31'],
+  ['beta', 'Beta-Faktor', 'Metric', 'res-1|42'],
+  ['marktportfolio', 'Marktportfolio', 'Concept', 'res-1|39'],
+  ['risikopraemie', 'Risikoprämie', 'Concept', 'res-1|44'],
+  ['anleihe', 'Anleihe', 'Instrument', 'res-1|20;res-2|12'],
+  ['aktie', 'Aktie', 'Instrument', 'res-1|21;res-2|13'],
+  ['dividende', 'Dividende', 'Concept', 'res-2|14'],
+  ['barwert', 'Barwert', 'Method', 'res-1|24'],
+  ['diskontierung', 'Diskontierung', 'Method', 'res-1|25'],
+  ['inflation', 'Inflation', 'Concept', 'res-2|16'],
+]
+const guidedEdges = [
+  ['rendite', 'risiko', 'contrasts_with'],
+  ['rendite', 'zins', 'related'],
+  ['rendite', 'portfolio', 'part_of'],
+  ['rendite', 'aktie', 'applies_to'],
+  ['rendite', 'anleihe', 'applies_to'],
+  ['rendite', 'dividende', 'related'],
+  ['risiko', 'volatilitaet', 'has_variable'],
+  ['risiko', 'diversifikation', 'related'],
+  ['risiko', 'klumpenrisiko', 'is_a'],
+  ['risiko', 'varianz', 'has_variable'],
+  ['risiko', 'risikopraemie', 'related'],
+  ['diversifikation', 'portfolio', 'applies_to'],
+  ['diversifikation', 'korrelation', 'related'],
+  ['diversifikation', 'klumpenrisiko', 'related'],
+  ['portfolio', 'effizienzlinie', 'related'],
+  ['portfolio', 'kovarianz', 'has_variable'],
+  ['portfolio', 'varianz', 'has_variable'],
+  ['kapitalmarkt', 'aktie', 'part_of'],
+  ['kapitalmarkt', 'anleihe', 'part_of'],
+  ['kapitalmarkt', 'zins', 'related'],
+  ['zins', 'barwert', 'applies_to'],
+  ['zins', 'inflation', 'related'],
+  ['barwert', 'diskontierung', 'related'],
+  ['varianz', 'kovarianz', 'related'],
+  ['kovarianz', 'korrelation', 'related'],
+  ['capm', 'beta', 'has_variable'],
+  ['capm', 'marktportfolio', 'related'],
+  ['capm', 'risikopraemie', 'has_formula'],
+  ['capm', 'rendite', 'applies_to'],
+  ['capm', 'risiko', 'applies_to'],
+  ['capm', 'effizienzlinie', 'related'],
+  ['capm', 'portfolio', 'applies_to'],
+  ['marktportfolio', 'beta', 'related'],
+]
+
+async function publishGuidedFixture(graph) {
+  const refs = (value) =>
+    value.replace(
+      /res-[12]/g,
+      (placeholder) =>
+        guidedSources.find((source) => source.placeholder === placeholder)
+          .resourceId
+    )
+  for (const [key, name, type, evidence] of guidedNodes) {
+    await graph.query(`CREATE (n:${type}) SET n = $properties`, {
+      params: {
+        properties: {
+          kg_node_id: `node_${key}`,
+          name,
+          entity_type: type,
+          description: `Synthetische Definition von ${name}.`,
+          internal_evidence_refs: refs(evidence),
+        },
+      },
+    })
+  }
+  for (const [source, target, relationType] of guidedEdges) {
+    await graph.query(
+      `MATCH (source {kg_node_id: $source}), (target {kg_node_id: $target})
+       CREATE (source)-[r:RELATED]->(target) SET r = $properties`,
+      {
+        params: {
+          source: `node_${source}`,
+          target: `node_${target}`,
+          properties: {
+            relation_type: relationType,
+            relation_status: 'source',
+            kg_direction: 'source_to_target',
+            internal_evidence_refs: refs('res-1|1'),
+          },
+        },
+      }
+    )
+  }
+}
+
 let client
 try {
   await requireDisposableDatabase(prisma)
@@ -126,7 +250,9 @@ try {
     console.log(
       relationFixture
         ? 'Dry run: publish synthetic typed-relation graph to seeded chatbot KB'
-        : 'Dry run: publish synthetic three-concept graph to seeded chatbot KB'
+        : guidedFixture
+          ? 'Dry run: publish synthetic guided-start graph to seeded chatbot KB'
+          : 'Dry run: publish synthetic three-concept graph to seeded chatbot KB'
     )
   } else {
     client = await FalkorDB.connect({
@@ -136,6 +262,9 @@ try {
     if (relationFixture) {
       await graph.delete().catch(() => undefined)
       await publishRelationFixture(graph)
+    } else if (guidedFixture) {
+      await graph.delete().catch(() => undefined)
+      await publishGuidedFixture(graph)
     } else {
       await graph.query(`
       MERGE (a:Concept {name: 'Diversification'})
@@ -158,7 +287,11 @@ try {
       create: { id: buildId, ...data },
       update: data,
     })
-    for (const source of relationFixture ? relationFixtureSources : []) {
+    for (const source of relationFixture
+      ? relationFixtureSources
+      : guidedFixture
+        ? guidedSources
+        : []) {
       await prisma.kBGraphBuildSource.upsert({
         where: {
           buildId_resourceId: { buildId, resourceId: source.resourceId },
