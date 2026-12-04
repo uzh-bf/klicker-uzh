@@ -5,10 +5,17 @@ import type {
   AssessmentResponseCommand,
   AssessmentResponseReceipt,
   HatchetLoggingContext,
+  SecretBallotCommand,
 } from '@klicker-uzh/types'
-import type { JWTPayload } from '@klicker-uzh/util'
+import { type JWTPayload, SECRET_BALLOT_RECEIPT } from '@klicker-uzh/util'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import { beginNodeRequest, type NodeRequestLog } from './requestLogging.js'
+import {
+  parseSecretChoice,
+  type SecretBallotOutcome,
+  type SecretVoteRedis,
+  submitSecretBallot,
+} from './secretVote.js'
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -39,6 +46,9 @@ export interface ResponseServerDependencies {
   verifyToken: VerifyToken
   logger: NodeRequestLog['log']
   now?: () => Date
+  // assessment Redis, assessment deployment only (ADR 0058); without it every
+  // secret-vote ballot is rejected
+  secretVoteRedis?: SecretVoteRedis
 }
 
 export function validateResponseServerConfig(
@@ -417,12 +427,20 @@ async function handleAddAssessmentResponse(
   // A secret-vote submission must never enter the identity-bound assessment
   // path (ADR 0058). Routing follows the signed claim, never cached state.
   if (correlationData.secret === true) {
-    requestLog.log.info(
-      { event: 'response.rejected', reason: 'secret_vote_unavailable' },
-      'Assessment response rejected'
-    )
-    return sendJson(req, res, dependencies.allowedOrigins, 503, {
-      error: 'secret_vote_unavailable',
+    return handleSecretBallot({
+      req,
+      res,
+      dependencies,
+      requestLog,
+      participantId: participant.sub,
+      ballot: {
+        liveQuizId,
+        instanceId,
+        blockExecution: correlationData.execution,
+        choice: parseSecretChoice(response),
+        submissionId,
+      },
+      responseTimestamp: receivedAt.getTime(),
     })
   }
 
@@ -479,6 +497,105 @@ async function handleAddAssessmentResponse(
       error: 'submission_transport_unavailable',
       submissionId,
     })
+  }
+}
+
+// Secret-vote branch of the assessment endpoint (ADR 0058). Logs and the
+// browser response carry neither the participant nor a Hatchet event ID, and
+// logs never carry the submissionId.
+async function handleSecretBallot({
+  req,
+  res,
+  dependencies,
+  requestLog,
+  participantId,
+  ballot,
+  responseTimestamp,
+}: {
+  req: IncomingMessage
+  res: ServerResponse
+  dependencies: ResponseServerDependencies
+  requestLog: NodeRequestLog
+  participantId: string
+  ballot: Omit<SecretBallotCommand, 'choice'> & { choice: number | null }
+  responseTimestamp: number
+}) {
+  const { allowedOrigins } = dependencies
+  const scope = {
+    liveQuizId: ballot.liveQuizId,
+    instanceId: String(ballot.instanceId),
+  }
+  const reject = (status: number, reason: string, body: unknown) => {
+    const level = status >= 500 ? 'error' : 'info'
+    requestLog.log[level](
+      { event: 'secret_vote.rejected', reason, ...scope },
+      'Secret-vote ballot rejected'
+    )
+    return sendJson(req, res, allowedOrigins, status, body)
+  }
+  const receipt = {
+    submissionId: ballot.submissionId,
+    responseTimestamp,
+    hatchetEventId: SECRET_BALLOT_RECEIPT,
+  }
+
+  if (!dependencies.secretVoteRedis) {
+    return reject(503, 'secret_vote_unavailable', {
+      error: 'submission_transport_unavailable',
+      submissionId: ballot.submissionId,
+    })
+  }
+  if (ballot.choice === null) {
+    return reject(400, 'invalid_choice', { error: 'invalid_submission' })
+  }
+
+  let outcome: SecretBallotOutcome
+  try {
+    outcome = await submitSecretBallot({
+      redis: dependencies.secretVoteRedis,
+      pushEvent: (name, payload) => dependencies.pushEvent(name, payload),
+      participantId,
+      ballot: { ...ballot, choice: ballot.choice },
+    })
+  } catch {
+    return reject(503, 'secret_vote_unavailable', {
+      error: 'submission_transport_unavailable',
+      submissionId: ballot.submissionId,
+    })
+  }
+
+  switch (outcome) {
+    case 'accepted':
+    case 'accepted_unmarked':
+      requestLog.log[outcome === 'accepted' ? 'info' : 'error'](
+        {
+          event:
+            outcome === 'accepted'
+              ? 'secret_vote.accepted'
+              : 'secret_vote.mark_failed',
+          ...scope,
+        },
+        'Secret-vote ballot accepted'
+      )
+      return sendJson(req, res, allowedOrigins, 200, {
+        status: 'response_submitted',
+        ...receipt,
+      })
+    case 'already_voted':
+      return reject(208, 'already_voted', {
+        status: 'response_already_submitted',
+        ...receipt,
+      })
+    case 'invalid_choice':
+      return reject(400, 'invalid_choice', { error: 'invalid_submission' })
+    case 'not_allowed':
+      return reject(401, 'not_allowed', { error: 'secret_vote_not_allowed' })
+    case 'busy':
+    case 'transport_failed':
+      return reject(503, outcome, {
+        error: 'submission_transport_unavailable',
+        submissionId: ballot.submissionId,
+      })
   }
 }
 

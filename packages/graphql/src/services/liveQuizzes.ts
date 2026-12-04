@@ -25,6 +25,7 @@ import {
   type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
+  SECRET_VOTE_FINALISATION_DELAY_SECONDS,
   signJWT,
   updateLiveQuizBlockResultsFromCache,
 } from '@klicker-uzh/util'
@@ -1893,6 +1894,7 @@ export async function deactivateLiveQuizBlock(
 ) {
   let isAssessmentEnabled = false
   let isSecretVote = false
+  let secretVoteExecution: number | undefined
   try {
     const auditMode = await ctx.prisma.liveQuiz.findUnique({
       where: { id: quizId },
@@ -1911,6 +1913,7 @@ export async function deactivateLiveQuizBlock(
     // stop accepting secret-vote ballots before the block is closed, so the
     // finalisation sees a complete round (ADR 0058)
     if (isSecretVote && auditMode?.activeBlockId === blockId) {
+      secretVoteExecution = auditMode.activeBlock!.execution
       await markSecretVoteBlockClosed({
         liveQuizId: quizId,
         block: auditMode.activeBlock!,
@@ -2076,6 +2079,16 @@ export async function deactivateLiveQuizBlock(
         {
           liveQuizId: quizId,
           blockId,
+          loggingContext: ctx.requestContext,
+        }
+      )
+    } else if (isSecretVote && secretVoteExecution !== undefined) {
+      await ctx.tasks.finaliseSecretVoteBlock.schedule(
+        dayjs().add(SECRET_VOTE_FINALISATION_DELAY_SECONDS, 'second').toDate(),
+        {
+          liveQuizId: quizId,
+          blockId,
+          execution: secretVoteExecution,
           loggingContext: ctx.requestContext,
         }
       )

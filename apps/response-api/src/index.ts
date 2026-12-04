@@ -25,6 +25,30 @@ const redis = new Redis({
   lazyConnect: assessmentMode,
 })
 
+// Secret-vote voter marks live in the assessment Redis (ADR 0058). Only the
+// assessment deployment connects to it. Commands fail at once while it is
+// unreachable, so a ballot is rejected instead of waiting in a queue.
+const secretVoteRedis = assessmentMode
+  ? new Redis({
+      family: 4,
+      host: process.env.REDIS_ASSESSMENT_HOST,
+      password: process.env.REDIS_ASSESSMENT_PASS ?? '',
+      port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6381),
+      tls: process.env.REDIS_ASSESSMENT_TLS ? {} : undefined,
+      enableOfflineQueue: false,
+    })
+  : undefined
+secretVoteRedis?.on('error', () => {
+  logger.error(
+    {
+      event: 'dependency.unavailable',
+      dependency: 'redis-assessment',
+      err: toSafeError('Assessment Redis connection failed'),
+    },
+    'Assessment Redis connection failed'
+  )
+})
+
 const serverDependencies: ResponseServerDependencies = {
   assessmentMode,
   allowedOrigins,
@@ -35,6 +59,7 @@ const serverDependencies: ResponseServerDependencies = {
     hatchetClient.events.push(name, payload, options),
   verifyToken: verifyJWT,
   logger,
+  secretVoteRedis,
 }
 
 validateResponseServerConfig(serverDependencies)

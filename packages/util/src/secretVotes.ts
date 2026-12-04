@@ -8,6 +8,25 @@
 
 export const SECRET_VOTE_LOCK_SECONDS = 30
 
+// Hatchet event that carries an identity-free ballot to the response worker
+export const SECRET_BALLOT_EVENT = 'response-received:secret-ballot'
+
+// Constant stand-in for the Hatchet event ID in browser responses: the PWA
+// requires a string, and the real ID would let a voter's receipt be matched
+// to the stored event
+export const SECRET_BALLOT_RECEIPT = 'secret-ballot'
+
+// First key of the PostgreSQL advisory lock that serialises ballot inserts
+// (shared) with the finalisation (exclusive); the second key is the instance
+export const SECRET_VOTE_ADVISORY_LOCK = 58
+
+// The finalisation starts once every in-flight submission has either marked
+// its voter or lost its lock, and waits for outstanding ballots at most this
+// long after the close
+export const SECRET_VOTE_FINALISATION_DELAY_SECONDS =
+  SECRET_VOTE_LOCK_SECONDS + 5
+export const SECRET_VOTE_DRAIN_SECONDS = 5 * 60
+
 export function secretVoteKeys({
   liveQuizId,
   instanceId,

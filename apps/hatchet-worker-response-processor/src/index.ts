@@ -13,7 +13,9 @@ import {
 import type {
   AssessmentResponseCommand,
   LiveQuizResponseInput,
+  SecretBallotCommand,
 } from '@klicker-uzh/types'
+import { SECRET_BALLOT_EVENT } from '@klicker-uzh/util'
 import { logger } from './logger.js'
 import {
   resolveResponseProcessorMode,
@@ -23,6 +25,7 @@ import {
 import { aggregateAssessmentResponses } from './processors/assessmentAggregation.js'
 import { processAssessmentResponse } from './processors/assessmentProcessor.js'
 import { processResponseMessage } from './processors/processor.js'
+import { processSecretBallot } from './processors/secretBallotProcessor.js'
 
 const hatchetClient = createHatchetClient({ logger })
 
@@ -70,6 +73,18 @@ processAssessmentResponseWorkflow.durableTask({
     handler: processAssessmentResponse,
   }),
 })
+// Identity-free ballots of secret-vote live quizzes (ADR 0058)
+export const processSecretBallotTask = hatchetClient.task({
+  name: 'process-secret-ballot',
+  retries: 3,
+  defaultPriority: Priority.HIGH,
+  onEvents: [SECRET_BALLOT_EVENT],
+  fn: withHatchetTaskLogging({
+    taskName: 'process-secret-ballot',
+    handler: (ballot: SecretBallotCommand & JsonObject) =>
+      processSecretBallot(ballot),
+  }),
+})
 export const aggregateAssessmentResponsesTask = hatchetClient.durableTask({
   name: 'aggregate-assessment-responses',
   retries: 1,
@@ -97,6 +112,7 @@ async function main() {
   ]
   const assessmentWorkflows = [
     processAssessmentResponseWorkflow,
+    processSecretBallotTask,
     aggregateAssessmentResponsesTask,
   ]
   const workflows = selectResponseProcessorWorkflows({

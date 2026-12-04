@@ -1,11 +1,18 @@
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient, secretVoteKeys } from '@klicker-uzh/util'
+import type { HatchetHandlers } from '@klicker-uzh/types'
+import {
+  type PrismaTransactionClient,
+  SECRET_VOTE_ADVISORY_LOCK,
+  SECRET_VOTE_DRAIN_SECONDS,
+  SECRET_VOTE_FINALISATION_DELAY_SECONDS,
+  secretVoteKeys,
+} from '@klicker-uzh/util'
 import type { Redis } from 'ioredis'
 
 // Secret-vote live quizzes (ADR 0058) record who voted and what was voted in
 // two unrelated places. This module owns their block lifecycle on the
-// backend: validating a round, freezing its electorate, closing it, and
-// discarding its data with the quiz.
+// backend: validating a round, freezing its electorate, closing it,
+// finalising its result, and discarding its data with the quiz.
 
 type SecretVoteQuiz = Pick<
   DB.LiveQuiz,
@@ -178,3 +185,163 @@ export async function filterFinalisedSecretVoteBlocks<
       )
   )
 }
+
+export type SecretVoteFinalisationOutcome = 'finalised' | 'stale' | 'not_closed'
+
+// Finalises every instance of a closed secret-vote block: waits until the
+// counted ballots reach the accepted count (at most until the drain deadline),
+// then, under the lock that ballot inserts share, records who voted, writes
+// the tally into the instance results, stores the counts, and deletes the
+// ballots. Idempotent: a finalised instance is skipped. A ballot arriving
+// later is rejected by the response worker and shows as accepted > counted.
+export async function finaliseSecretVoteBlock(
+  {
+    liveQuizId,
+    blockId,
+    execution,
+  }: { liveQuizId: string; blockId: number; execution: number },
+  {
+    prisma,
+    redis,
+    now = () => new Date(),
+    sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+    pollMs = 2_000,
+  }: {
+    prisma: DB.PrismaClient
+    redis: Pick<Redis, 'get' | 'zrange' | 'unlink'>
+    now?: () => Date
+    sleep?: (ms: number) => Promise<unknown>
+    pollMs?: number
+  }
+): Promise<SecretVoteFinalisationOutcome> {
+  const block = await prisma.elementBlock.findUnique({
+    where: { id: blockId },
+    select: {
+      liveQuizId: true,
+      status: true,
+      execution: true,
+      closedAt: true,
+      liveQuiz: { select: { isSecretVote: true } },
+      elements: { select: { id: true, elementData: true } },
+    },
+  })
+  // a reset (new execution) or a foreign block makes the request obsolete
+  if (
+    !block ||
+    block.liveQuizId !== liveQuizId ||
+    !block.liveQuiz.isSecretVote ||
+    block.execution !== execution
+  ) {
+    return 'stale'
+  }
+  if (block.status !== DB.ElementBlockStatus.EXECUTED || !block.closedAt) {
+    return 'not_closed'
+  }
+
+  const closedAt = block.closedAt.getTime()
+  const earliest = closedAt + SECRET_VOTE_FINALISATION_DELAY_SECONDS * 1000
+  const deadline = closedAt + SECRET_VOTE_DRAIN_SECONDS * 1000
+
+  for (const instance of block.elements) {
+    const round = { instanceId: instance.id, elementBlockExecution: execution }
+    const keys = secretVoteKeys({
+      liveQuizId,
+      instanceId: instance.id,
+      execution,
+    })
+    const isFinalised = async () =>
+      (await prisma.secretVoteRound.findUnique({
+        where: { instanceId_elementBlockExecution: round },
+        select: { instanceId: true },
+      })) !== null
+    if (await isFinalised()) continue
+
+    // wait for in-flight submissions and outstanding ballots
+    for (;;) {
+      const current = now().getTime()
+      if (current >= earliest) {
+        const accepted = Number((await redis.get(keys.accepted)) ?? 0)
+        const counted = await prisma.secretBallot.count({ where: round })
+        if (counted >= accepted) break
+      }
+      if (current >= deadline) break
+      await sleep(Math.min(pollMs, deadline - current))
+    }
+
+    // lexical order, as stored; never arrival order
+    const voters = await redis.zrange(keys.voted, 0, -1)
+    const accepted = Number((await redis.get(keys.accepted)) ?? 0)
+    const choiceIndices = (
+      instance.elementData as { options: { choices: { ix: number }[] } }
+    ).options.choices.map((choice) => choice.ix)
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SECRET_VOTE_ADVISORY_LOCK}::int, ${instance.id}::int)`
+      const existing = await tx.secretVoteRound.findUnique({
+        where: { instanceId_elementBlockExecution: round },
+        select: { instanceId: true },
+      })
+      if (existing) return
+
+      const tallies = await tx.secretBallot.groupBy({
+        by: ['choice'],
+        where: round,
+        _count: { _all: true },
+      })
+      const choices: Record<string, number> = Object.fromEntries(
+        choiceIndices.map((ix) => [ix, 0])
+      )
+      let counted = 0
+      for (const tally of tallies) {
+        choices[tally.choice] = (choices[tally.choice] ?? 0) + tally._count._all
+        counted += tally._count._all
+      }
+
+      // a participant deleted since voting keeps counting as a voter
+      const existingVoters = new Set(
+        (
+          await tx.participant.findMany({
+            where: { id: { in: voters } },
+            select: { id: true },
+          })
+        ).map((participant) => participant.id)
+      )
+      await tx.secretVoteParticipation.createMany({
+        data: voters
+          .filter((participantId) => existingVoters.has(participantId))
+          .map((participantId) => ({ ...round, participantId })),
+        skipDuplicates: true,
+      })
+      await tx.elementInstance.update({
+        where: { id: instance.id },
+        data: { results: { choices, total: counted } },
+      })
+      await tx.secretVoteRound.create({
+        data: { ...round, voters: voters.length, accepted, counted },
+      })
+      await tx.secretBallot.deleteMany({ where: round })
+    })
+
+    await redis.unlink(
+      keys.meta,
+      keys.eligible,
+      keys.voted,
+      keys.accepted,
+      keys.closed
+    )
+  }
+
+  return 'finalised'
+}
+
+export const handleSecretVoteFinalisation: HatchetHandlers['handleSecretVoteFinalisation'] =
+  async (input, globalCtx, executionCtx) => {
+    const outcome = await finaliseSecretVoteBlock(input, {
+      prisma: globalCtx.prisma,
+      redis: globalCtx.redisAssessmentExec,
+    })
+    executionCtx.logger.info(
+      `Secret-vote finalisation of block ${input.blockId} in live quiz ${input.liveQuizId}: ${outcome}`
+    )
+    return outcome !== 'not_closed'
+  }
