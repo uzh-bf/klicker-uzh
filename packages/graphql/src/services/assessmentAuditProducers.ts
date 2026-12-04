@@ -10,6 +10,7 @@ import {
   emitAuditEvents,
   hashCanonicalValue,
   type NormalizedAnswer,
+  normalizedAnswerSchema,
   recordStandaloneAuditEvents,
 } from '@klicker-uzh/audit'
 import type { Prisma } from '@klicker-uzh/prisma/client'
@@ -570,10 +571,12 @@ export function assessmentResponseSnapshot(input: {
   response: DB.LiveQuizResponse
   elementType: DB.ElementType
 }) {
-  const answer = normalizedLiveQuizAnswer(
+  const rawAnswer = normalizedLiveQuizAnswer(
     input.response.response,
     input.elementType
   )
+  const answer =
+    rawAnswer === null ? null : normalizedAnswerSchema.parse(rawAnswer)
   return {
     responseId: input.response.id,
     elementInstanceId: input.response.instanceId,

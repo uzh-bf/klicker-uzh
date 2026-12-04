@@ -534,6 +534,9 @@ export async function acceptParticipantInvitation(
         courseId: string
         participantId: string
         acceptedAt: Date | null
+        // Re-checked inside the transaction so a repair never links an
+        // invitation whose eligible participant changed in the meantime.
+        isStillEligible: (tx: Prisma.TransactionClient) => Promise<boolean>
         email?: never
         matriculationNumber?: never
       }
@@ -560,26 +563,39 @@ export async function acceptParticipantInvitation(
           select: { id: true },
         })
 
-        const invitation =
-          input.invitationId === undefined
-            ? await tx.participantInvitation.create({
-                data: {
-                  email: input.email,
-                  courseId: input.courseId,
-                  status: InvitationStatus.ACCEPTED,
-                  participantId: input.participantId,
-                  acceptedAt: occurredAt,
-                  matriculationNumber: input.matriculationNumber,
-                },
-              })
-            : await tx.participantInvitation.update({
-                where: { id: input.invitationId },
-                data: {
-                  participantId: input.participantId,
-                  status: InvitationStatus.ACCEPTED,
-                  acceptedAt: occurredAt,
-                },
-              })
+        let invitationId: number
+        if (input.invitationId === undefined) {
+          const invitation = await tx.participantInvitation.create({
+            data: {
+              email: input.email,
+              courseId: input.courseId,
+              status: InvitationStatus.ACCEPTED,
+              participantId: input.participantId,
+              acceptedAt: occurredAt,
+              matriculationNumber: input.matriculationNumber,
+            },
+          })
+          invitationId = invitation.id
+        } else {
+          if (!(await input.isStillEligible(tx))) {
+            throw new Error('The eligible participant changed')
+          }
+          const updateResult = await tx.participantInvitation.updateMany({
+            where: {
+              id: input.invitationId,
+              status: InvitationStatus.ACCEPTED,
+              participantId: null,
+            },
+            data: {
+              participantId: input.participantId,
+              acceptedAt: occurredAt,
+            },
+          })
+          if (updateResult.count !== 1) {
+            throw new Error('The invitation changed')
+          }
+          invitationId = input.invitationId
+        }
 
         const participation = await tx.participation.upsert({
           where: {
@@ -612,7 +628,7 @@ export async function acceptParticipantInvitation(
         }
 
         return {
-          invitationId: invitation.id,
+          invitationId,
           participationId: participation.id,
         }
       },

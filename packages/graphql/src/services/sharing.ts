@@ -1,4 +1,7 @@
-import { runInAuditTransaction } from '@klicker-uzh/audit'
+import {
+  deriveAuditCorrelationId,
+  runInAuditTransaction,
+} from '@klicker-uzh/audit'
 import * as DB from '@klicker-uzh/prisma/client'
 import {
   type ActivityLogModificationFieldType,
@@ -6674,6 +6677,8 @@ export type ObjectSelectorFunction<TArgs = unknown> = (
   | { microLearningId: string }
   | { groupActivityId: string }
 
+const REJECTED_ACTION_DEDUPE_WINDOW_MS = 10 * 60 * 1000
+
 export type AssessmentAuditPermissionFailure<TArgs = unknown> = Readonly<{
   actionType: string
   targetType?: string
@@ -6705,54 +6710,73 @@ export function withPermission<TSource, TArgs, TReturn>(
 
     if (!access) {
       // Permission checks are intentionally fail-closed. Recording a denied
-      // assessment action is best-effort and must never change that behavior
-      // or make the protected mutation available when the audit store is down.
+      // assessment action is best-effort and must never change that behavior,
+      // delay the response or make the protected mutation available when the
+      // audit store is down. Repeated denials of the same actor, quiz and
+      // action within one time window share a deterministic correlation id
+      // and timestamp, so the idempotent outbox insert collapses them.
       if (
         assessmentAudit !== undefined &&
         ('liveQuizId' in selectedObject || 'courseId' in selectedObject)
       ) {
-        try {
-          const liveQuizIds =
-            'liveQuizId' in selectedObject
-              ? [selectedObject.liveQuizId]
-              : (
-                  await ctx.prisma.liveQuiz.findMany({
-                    where: {
-                      courseId: selectedObject.courseId,
-                      isAssessmentEnabled: true,
-                    },
-                    select: { id: true },
-                  })
-                ).map((liveQuiz) => liveQuiz.id)
-          await Promise.all(
-            liveQuizIds.map((liveQuizId) =>
-              recordCoveredAssessmentActionRejected({
-                client: ctx.prisma,
-                liveQuizId,
-                operation: assessmentAuditUserOperation({
-                  userId: ctx.user.sub,
-                  requiredPermission: level,
-                }),
-                actionType: assessmentAudit.actionType,
-                reasonCode: 'INSUFFICIENT_PERMISSION',
-                ...(assessmentAudit.targetType === undefined
-                  ? {}
-                  : { targetType: assessmentAudit.targetType }),
-                ...(assessmentAudit.targetId === undefined
-                  ? {}
-                  : { targetId: assessmentAudit.targetId(args) }),
-              })
+        const windowStart = new Date(
+          Math.floor(Date.now() / REJECTED_ACTION_DEDUPE_WINDOW_MS) *
+            REJECTED_ACTION_DEDUPE_WINDOW_MS
+        )
+        void (async () => {
+          try {
+            const liveQuizIds =
+              'liveQuizId' in selectedObject
+                ? [selectedObject.liveQuizId]
+                : (
+                    await ctx.prisma.liveQuiz.findMany({
+                      where: {
+                        courseId: selectedObject.courseId,
+                        isAssessmentEnabled: true,
+                      },
+                      select: { id: true },
+                    })
+                  ).map((liveQuiz) => liveQuiz.id)
+            await Promise.all(
+              liveQuizIds.map((liveQuizId) =>
+                recordCoveredAssessmentActionRejected({
+                  client: ctx.prisma,
+                  liveQuizId,
+                  operation: assessmentAuditUserOperation({
+                    userId: ctx.user.sub,
+                    requiredPermission: level,
+                    correlationId: deriveAuditCorrelationId(
+                      [
+                        'rejected-action',
+                        ctx.user.sub,
+                        liveQuizId,
+                        assessmentAudit.actionType,
+                        windowStart.toISOString(),
+                      ].join(':')
+                    ),
+                    occurredAt: windowStart,
+                  }),
+                  actionType: assessmentAudit.actionType,
+                  reasonCode: 'INSUFFICIENT_PERMISSION',
+                  ...(assessmentAudit.targetType === undefined
+                    ? {}
+                    : { targetType: assessmentAudit.targetType }),
+                  ...(assessmentAudit.targetId === undefined
+                    ? {}
+                    : { targetId: assessmentAudit.targetId(args) }),
+                })
+              )
             )
-          )
-        } catch (error) {
-          ctx.log.error(
-            {
-              actionType: assessmentAudit.actionType,
-              errorType: error instanceof Error ? error.name : 'unknown',
-            },
-            'Failed to record rejected assessment action'
-          )
-        }
+          } catch (error) {
+            ctx.log.error(
+              {
+                actionType: assessmentAudit.actionType,
+                errorType: error instanceof Error ? error.name : 'unknown',
+              },
+              'Failed to record rejected assessment action'
+            )
+          }
+        })()
       }
       return null
     }

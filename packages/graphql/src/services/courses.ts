@@ -1,6 +1,7 @@
 import {
   type AuditEventDraft,
   emitCoveredParticipantEligibilityChange,
+  hashCanonicalValue,
   lockParticipationEligibility,
   runInAuditTransaction,
 } from '@klicker-uzh/audit'
@@ -1181,6 +1182,12 @@ function pointCorrectionAuditDraft(input: {
     response: input.after,
     elementType: input.instance.elementType,
   })
+  if (
+    before !== null &&
+    hashCanonicalValue(before) === hashCanonicalValue(after)
+  ) {
+    return null
+  }
   return {
     eventType: 'ASSESSMENT_POINTS_CORRECTED',
     producerOperationId: input.producerOperationId,
@@ -3237,10 +3244,17 @@ export async function updateCourseSettings(
   if (newAssessmentSetting === true) {
     for (const liveQuiz of auditLiveQuizzes) {
       if (!liveQuiz.isAssessmentEnabled) {
-        await activateNewAssessmentAuditIfSelected({
-          client: ctx.prisma,
-          liveQuizId: liveQuiz.id,
-        })
+        try {
+          await activateNewAssessmentAuditIfSelected({
+            client: ctx.prisma,
+            liveQuizId: liveQuiz.id,
+          })
+        } catch {
+          ctx.log.warn({
+            event: 'live_quiz.audit.activation.pending',
+            liveQuizId: liveQuiz.id,
+          })
+        }
       }
     }
   }
