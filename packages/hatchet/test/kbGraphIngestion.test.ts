@@ -295,6 +295,25 @@ describe('KB graph external dispatch', () => {
     ).resolves.toEqual(result)
   })
 
+  it('reports a missing result when a failed run never ran its failure handler', async () => {
+    const client = createClient()
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: { artifacts: [] } },
+      tasks: [
+        { displayName: 'persist-graph-artifacts', output: { artifacts: [] } },
+        {
+          displayName: 'summarize-kg-run-1',
+          actionId: 'course-kg-ingestion:summarize-kg-run',
+          output: [],
+        },
+      ],
+    })
+
+    await expect(
+      getKBGraphTerminalResult('external-run-id', client)
+    ).resolves.toBeNull()
+  })
+
   it('allows an unconfigured worker but rejects a partial graph integration', () => {
     expect(() => validateKBGraphWorkerConfig({})).not.toThrow()
     // The out-of-repo worker secret alone must not arm the gate: doing so would

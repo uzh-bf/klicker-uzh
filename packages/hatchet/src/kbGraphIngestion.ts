@@ -63,10 +63,12 @@ const KB_GRAPH_DISPATCH_CLAIM_GRACE_MS = 15 * 60 * 1000
 // build keeps its failure code as the record of why nothing was charged.
 const KB_GRAPH_COST_HOLD_RELEASE_MS = 24 * 60 * 60 * 1000
 
-// Terminal results that arrived but could not become metered spend. The dispatch
-// sweep owns the ambiguous-dispatch hold, and a result parked after cleanup
-// belongs to the build that already replaced it, so neither code is listed here.
+// Terminal results that arrived but could not become metered spend, and runs
+// that ended without one. The dispatch sweep owns the ambiguous-dispatch hold,
+// and a result parked after cleanup belongs to the build that already replaced
+// it, so neither code is listed here.
 export const KB_GRAPH_UNMETERED_RESULT_CODES = [
+  'KB_GRAPH_RESULT_MISSING',
   'KB_GRAPH_RESULT_CONTRACT_INVALID',
   'KB_GRAPH_RESULT_IDENTITY_INVALID',
   'KB_GRAPH_RESULT_METERING_MISSING',

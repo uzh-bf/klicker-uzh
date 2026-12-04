@@ -494,7 +494,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: uzh-bf/klicker-uzh/.github/workflows/test-graphql-execution.yml@9db16d12100ee45985c88ca27996ba576260d3de
+    uses: uzh-bf/klicker-uzh/.github/workflows/test-graphql-execution.yml@v3
     secrets: inherit
 
   priority-status:
