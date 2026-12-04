@@ -58,7 +58,7 @@ The setup page organizes the entire chatbot configuration into sections on one p
 - **Unsaved changes:** You have edited the section but not yet saved it. Save each section with its **Save** button or use **Discard changes**. KlickerUZH warns you if you try to leave the page with unsaved changes.
 - **Incomplete** or **Needs attention:** Required information is missing, or something needs your attention before you can request publication.
 
-Every chatbot requires the first two sections, **Materials** and **Student information**. All other sections are optional, and their defaults work for most courses. Use **Edit details** next to the chatbot name to change its name and description.
+Every chatbot requires the **Student information** section. **Materials** is recommended: a chatbot without materials shows a warning but can still be published. All other sections are optional, and their defaults work for most courses. Use **Edit details** next to the chatbot name to change its name and description.
 
 **Simple and advanced settings:** With the switch in the upper right corner, you can choose between **Simple settings** and **Advanced settings**. The simple view shows only the sections most lecturers need. The advanced view adds the **Model** and **Knowledge graph** sections, extra details on knowledge base pages, and technical details such as the chatbot ID. KlickerUZH remembers your choice in your browser.
 
@@ -66,9 +66,10 @@ Every chatbot requires the first two sections, **Materials** and **Student infor
 
 ![Materials section with a connected knowledge base and the processing status of its resources](/img/chatbot/chatbot_materials.png)
 
-In the **Materials** section, choose the [knowledge base](/tutorials/knowledge_bases/) the chatbot answers from. The knowledge base is connected as soon as you select it. The section then shows how many of its resources are ready or still processing, which files were added recently, and when the materials were last changed.
+In the **Materials** section, choose the [knowledge base](/tutorials/knowledge_bases/) the chatbot answers from. For a chatbot that is not yet published, the knowledge base is connected as soon as you select it. For a published chatbot, select the knowledge base and then confirm with **Connect** or **Replace**. The section then shows how many of its resources are ready or still processing, which files were added recently, and when the materials were last changed.
 
-- **Add files:** Opens the knowledge base so you can add more materials. A banner reminds you which chatbot you are preparing materials for, and **Back to chatbot setup** returns you to the setup page.
+- **Add files:** Opens a dialog on the setup page where you add more materials to the connected knowledge base.
+- **Open knowledge base:** Opens the knowledge base page. There, a banner reminds you which chatbot you are preparing materials for, and **Back to chatbot setup** returns you to the setup page.
 - **Replace or disconnect:** A chatbot uses one knowledge base at a time. Connecting another knowledge base replaces the current one, and **Disconnect** removes the connection.
 - **No knowledge base:** A chatbot can also run without materials. It then answers from the general knowledge of the AI model and cannot cite sources.
 
@@ -110,7 +111,7 @@ You can turn off all standard modes and offer only [custom modes](#how-do-i-add-
 Custom modes cover scenarios the standard modes do not, such as a role-play where students interview a client or a mode focused on a specific case study. You can add up to five custom modes in **Learning modes and framing**, each with these settings:
 
 1. **Mode name and short description:** Shown to students in the mode switcher. Each custom mode needs a unique name.
-2. **Persona and instructions:** Describes how the mode should respond to students, for example the role it plays, the facts it knows and the rules it follows (up to 10,000 characters).
+2. **Persona and instructions:** Describes how the mode should respond to students, for example the role it plays, the facts it knows and the rules it follows (up to 10,000 characters by default; contact the KlickerUZH team if you need a higher limit).
 3. **Welcome message (optional):** Shown in an empty chat in this mode. Leave it empty to use the standard greeting.
 4. **Starter prompts (optional):** Up to four suggested prompts shown in an empty chat. Students choose whether to send them.
 5. **Reply language:** By default, replies follow the language the student writes in. For role-plays that must stay in one language, you can fix the reply language to English or German.
@@ -225,7 +226,7 @@ The student view is described in detail in the [student documentation on the cou
 - **Work through interactive explanations** next to the chat, if you enable them in the **Model** section.
 - **Rate answers** as helpful or not helpful, and change or retract that rating later.
 
-The concept map and interactive explanations open in a panel beside the conversation, which students can widen, switch to fullscreen, or close. On small screens, the panel replaces the conversation until it is closed.
+The concept map opens in a panel beside the conversation, which students can widen, switch to fullscreen, or close. An interactive explanation first appears inside the answer; students move it into the panel with **Open beside the chat**. On small screens, the panel replaces the conversation until it is closed.
 
 Only the current rating of an answer is stored, without free text. There is currently no rating dashboard or export for lecturers; the stored ratings allow the KlickerUZH team to review answer quality over time.
 
