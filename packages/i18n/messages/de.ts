@@ -40,6 +40,10 @@ export default {
       shrink: 'Graph wieder schmal anzeigen',
       ask: 'Dazu eine Frage stellen',
       showConcept: 'Begriff im Wissensgraph anzeigen',
+      answerConceptsLabel: 'Begriffe in dieser Antwort',
+      answerConceptFocus: '«{topic}» im Wissensgraph anzeigen',
+      answerConceptQuiz: 'Teste mich zu «{topic}»',
+      answerConceptExplain: '«{topic}» erklären lassen',
       workspaceAriaLabel: 'Arbeitsbereich Wissensgraph',
       nodePrompt: 'Hilf mir, den Begriff «{topic}» zu verstehen.',
       nodePromptTutor:

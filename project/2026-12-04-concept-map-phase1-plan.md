@@ -104,3 +104,8 @@ gitignored roadmap updated, to-dos 104 and 531 ticked.
   three neighbours each (four showed nearly every concept of a 22-concept
   graph), centred on the cores. Verified in German on the local stack with the
   synthetic `guided-start` fixture.
+- 2026-12-04: slice 3 built. The matcher reports `label`, `alias` or `form`;
+  the strip keeps sourced verbatim matches and multi-word forms (at most five)
+  and reads the per-part lookups the answer links already made. Each chip has
+  focus, quiz (Quizzer only) and explain (Explainer when offered) actions that
+  draft into the thread composer. Verified in German on the local stack.

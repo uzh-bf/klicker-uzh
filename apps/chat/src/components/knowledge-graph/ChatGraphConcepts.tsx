@@ -1,14 +1,30 @@
 'use client'
 
 import type { KnowledgeGraphResponse } from '@klicker-uzh/types'
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { Lightbulb, ListChecks } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import { authedFetch } from '@/src/lib/client/authedFetch'
-import type { ConceptLinkTerm } from '@/src/lib/markdown/remarkConceptLinks'
+import {
+  type ConceptLinkTerm,
+  selectAnswerConcepts,
+} from '@/src/lib/markdown/remarkConceptLinks'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { isKnowledgeGraphResponse } from './ChatKnowledgeGraphWorkspace'
 
 export type ChatGraphConceptContextValue = {
   chatbotId: string
   focusConcept: (response: KnowledgeGraphResponse, nodeId: string) => void
+  /** Absent when the chatbot has no Quizzer mode. */
+  quizConcept?: (label: string) => void
+  explainConcept: (label: string) => void
 }
 
 /** Present only while the chatbot's participant concept map is enabled. */
@@ -26,6 +42,7 @@ type Fetcher = (
 ) => Promise<Response>
 
 const MENTION_TEXT_LIMIT = 8000
+const PART_SEPARATOR = '\u0000'
 const MENTION_CACHE_LIMIT = 50
 const MENTION_BUSY_RETRIES = 2
 const MENTION_BUSY_MAX_WAIT_MS = 5000
@@ -43,12 +60,16 @@ const mentionCache = new Map<string, Promise<ConceptMentions | null>>()
 // thread looks up its answers one after another instead of all at once.
 let mentionQueue: Promise<unknown> = Promise.resolve()
 
+const MATCH_KINDS = new Set(['label', 'alias', 'form'])
+
 function isConceptTerm(value: unknown): value is ConceptLinkTerm {
+  const match = (value as ConceptLinkTerm | null)?.match
   return (
     typeof value === 'object' &&
     value !== null &&
     typeof (value as ConceptLinkTerm).nodeId === 'string' &&
-    typeof (value as ConceptLinkTerm).text === 'string'
+    typeof (value as ConceptLinkTerm).text === 'string' &&
+    (match === undefined || MATCH_KINDS.has(match))
   )
 }
 
@@ -158,5 +179,158 @@ export function useConceptMentions(
         ? null
         : { ...value, ...context },
     [context, value]
+  )
+}
+
+/**
+ * The confident concepts of a finished answer, from the lookups its text parts
+ * already made for their links, so the strip adds no request.
+ */
+function useAnswerConcepts(texts: string[], complete: boolean) {
+  const context = useContext(ChatGraphConceptContext)
+  const chatbotId = context?.chatbotId
+  const joined = texts.filter((text) => text.trim()).join(PART_SEPARATOR)
+  const parts = useMemo(
+    () => (joined ? joined.split(PART_SEPARATOR) : []),
+    [joined]
+  )
+  const key =
+    chatbotId && complete && joined
+      ? `${chatbotId}${PART_SEPARATOR}${joined}`
+      : null
+  const [state, setState] = useState<{
+    key: string
+    value: (ConceptMentions | null)[]
+  } | null>(null)
+
+  useEffect(() => {
+    if (key === null || chatbotId === undefined) return
+    let active = true
+    void Promise.all(
+      parts.map((text) => cachedConceptMentions(chatbotId, text))
+    ).then((value) => {
+      if (active) setState({ key, value })
+    })
+    return () => {
+      active = false
+    }
+  }, [chatbotId, key, parts])
+
+  const lookups = state?.key === key ? state.value : null
+  return useMemo(() => {
+    if (context === null || lookups === null) return null
+    const found = lookups.filter((lookup) => lookup !== null)
+    const nodes = selectAnswerConcepts(
+      found.map((lookup) => ({
+        nodes: lookup.response.nodes,
+        terms: lookup.terms,
+      }))
+    )
+    if (nodes.length === 0) return null
+    // Focus needs a response that holds the concept with its details.
+    const responseOf = (nodeId: string) =>
+      found.find((lookup) =>
+        lookup.response.nodes.some((node) => node.id === nodeId)
+      )?.response
+    return { nodes, responseOf, ...context }
+  }, [context, lookups])
+}
+
+const chipButton =
+  'focus-visible:ring-ring inline-flex items-center focus-visible:outline-none focus-visible:ring-2 hover:bg-accent'
+
+/**
+ * "Concepts in this answer": up to five confident concept matches under a
+ * finished answer. Each offers its place on the map, a quiz and an
+ * explanation. Renders nothing without a confident match or a concept map.
+ */
+export function AnswerConcepts({
+  texts,
+  complete,
+}: {
+  texts: string[]
+  complete: boolean
+}) {
+  const t = useTranslations('chat.graphPanel')
+  const concepts = useAnswerConcepts(texts, complete)
+  if (concepts === null) return null
+  return (
+    <section
+      aria-label={t('answerConceptsLabel')}
+      className="mt-3 flex flex-wrap items-center gap-2"
+      data-cy="chat-answer-concepts"
+    >
+      <h3 className="text-muted-foreground text-xs font-medium">
+        {t('answerConceptsLabel')}
+      </h3>
+      {concepts.nodes.map((node) => {
+        const label = node.displayLabel
+        const response = concepts.responseOf(node.id)
+        return (
+          <div
+            key={node.id}
+            className="divide-border inline-flex items-stretch divide-x overflow-hidden rounded-full border text-xs"
+            data-cy="chat-answer-concept"
+          >
+            <button
+              type="button"
+              className={`${chipButton} px-3 py-1 font-medium`}
+              aria-label={t('answerConceptFocus', { topic: label })}
+              onClick={() =>
+                response && concepts.focusConcept(response, node.id)
+              }
+              data-cy="chat-answer-concept-focus"
+            >
+              {label}
+            </button>
+            {concepts.quizConcept ? (
+              <ChipAction
+                label={t('answerConceptQuiz', { topic: label })}
+                onClick={() => concepts.quizConcept?.(label)}
+                dataCy="chat-answer-concept-quiz"
+              >
+                <ListChecks className="size-3.5" aria-hidden="true" />
+              </ChipAction>
+            ) : null}
+            <ChipAction
+              label={t('answerConceptExplain', { topic: label })}
+              onClick={() => concepts.explainConcept(label)}
+              dataCy="chat-answer-concept-explain"
+            >
+              <Lightbulb className="size-3.5" aria-hidden="true" />
+            </ChipAction>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+function ChipAction({
+  label,
+  onClick,
+  dataCy,
+  children,
+}: {
+  label: string
+  onClick: () => void
+  dataCy: string
+  children: ReactNode
+}) {
+  return (
+    <Tooltip delayDuration={200}>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className={`${chipButton} px-2`}
+          aria-label={label}
+          onClick={onClick}
+          data-cy={dataCy}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }

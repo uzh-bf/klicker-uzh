@@ -2,11 +2,13 @@ import {
   conceptDefinition,
   readableDescription,
 } from '@klicker-uzh/shared-components/src/knowledgeGraph/knowledgeGraphView'
+import type { KnowledgeGraphNode } from '@klicker-uzh/types'
 import { describe, expect, test } from 'vitest'
 import type { MarkdownAstNode } from '../src/lib/markdown/remarkCitationMarkers'
 import {
   conceptHrefFor,
   parseConceptHref,
+  selectAnswerConcepts,
   transformConceptLinks,
 } from '../src/lib/markdown/remarkConceptLinks'
 
@@ -117,5 +119,53 @@ describe('concept definitions', () => {
 
   test('shows merged descriptions as paragraphs', () => {
     expect(readableDescription('One.<SEP> Two.<SEP>')).toBe('One.\n\nTwo.')
+  })
+})
+
+describe('concepts offered under an answer', () => {
+  const concept = (id: string, displayLabel: string, sourced = true) =>
+    ({
+      id,
+      displayLabel,
+      sourceReferences: sourced ? [{ resourceId: 'r1', title: 'Script' }] : [],
+    }) as unknown as KnowledgeGraphNode
+  const nodes = [
+    concept('1', 'Risk'),
+    concept('2', 'Present value'),
+    concept('3', 'Portfolio'),
+    concept('4', 'Beta', false),
+    concept('5', 'Discount rate'),
+    ...['6', '7', '8', '9'].map((id) => concept(id, `Topic ${id}`)),
+  ]
+
+  test('keeps sourced verbatim matches and multi-word forms, verbatim first', () => {
+    expect(
+      selectAnswerConcepts([
+        {
+          nodes,
+          terms: [
+            { nodeId: '1', text: 'risks', match: 'form' },
+            { nodeId: '2', text: 'present values', match: 'form' },
+            { nodeId: '4', text: 'Beta', match: 'label' },
+            { nodeId: '3', text: 'portfolio', match: 'label' },
+          ],
+        },
+        { nodes, terms: [{ nodeId: '1', text: 'risk', match: 'label' }] },
+      ]).map((node) => node.id)
+    ).toEqual(['3', '1', '2'])
+  })
+
+  test('shows at most five concepts and none without a confident match', () => {
+    const terms = ['5', '6', '7', '8', '9', '3'].map((nodeId) => ({
+      nodeId,
+      text: nodeId,
+      match: 'label' as const,
+    }))
+    expect(selectAnswerConcepts([{ nodes, terms }])).toHaveLength(5)
+    expect(
+      selectAnswerConcepts([
+        { nodes, terms: [{ nodeId: '1', text: 'risks', match: 'form' }] },
+      ])
+    ).toEqual([])
   })
 })
