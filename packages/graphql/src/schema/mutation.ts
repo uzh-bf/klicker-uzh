@@ -14,6 +14,7 @@ import * as ElementService from '../services/elements.js'
 import * as FeedbackService from '../services/feedbacks.js'
 import * as GroupService from '../services/groups.js'
 import * as LiveQuizService from '../services/liveQuizzes.js'
+import * as LtiContextService from '../services/ltiContexts.js'
 import * as MicroLearningService from '../services/microLearning.js'
 import * as NotificationService from '../services/notifications.js'
 import {
@@ -36,6 +37,8 @@ import {
   Course,
   CourseDeletionRequestPayload,
   CourseDuplicationStatus,
+  CourseLtiContext,
+  CourseLtiContextStatus,
 } from './course.js'
 import {
   Element,
@@ -1484,6 +1487,56 @@ export const Mutation = builder.mutationType({
               args,
               ctx
             )
+          }
+        ),
+      }),
+
+      setCourseLtiContextsStatus: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: [CourseLtiContext],
+        args: {
+          courseId: t.arg.string({ required: true }),
+          ids: t.arg.stringList({ required: true }),
+          status: t.arg({ type: CourseLtiContextStatus, required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await LtiContextService.setCourseLtiContextsStatus(args, ctx)
+          }
+        ),
+      }),
+
+      addCourseLtiContext: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: [CourseLtiContext],
+        args: {
+          courseId: t.arg.string({ required: true }),
+          contextId: t.arg.string({ required: true }),
+          title: t.arg.string({ required: false }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await LtiContextService.addCourseLtiContext(args, ctx)
+          }
+        ),
+      }),
+
+      removeCourseLtiContexts: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: [CourseLtiContext],
+        args: {
+          courseId: t.arg.string({ required: true }),
+          ids: t.arg.stringList({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await LtiContextService.removeCourseLtiContexts(args, ctx)
           }
         ),
       }),

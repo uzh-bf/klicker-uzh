@@ -1508,6 +1508,15 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       loggedInAs: 'Angemeldet als',
       temporaryPseudonym: 'temporäres Pseudonym',
     },
+    ltiNotConnected: {
+      title: 'Dieser OLAT-Kurs ist nicht verbunden',
+      description:
+        'Dieser KlickerUZH-Kurs kann nur aus den OLAT-Kursen geöffnet werden, die seine Dozierenden verbunden haben. Sie wurden weder angemeldet noch in den Kurs aufgenommen.',
+      descriptionWithTitle:
+        'Dieser KlickerUZH-Kurs kann nur aus den OLAT-Kursen geöffnet werden, die seine Dozierenden verbunden haben. Der OLAT-Kurs «{title}» gehört nicht dazu, deshalb wurden Sie weder angemeldet noch in den Kurs aufgenommen.',
+      lecturerHint:
+        'Dozierende: Öffnen Sie den Kurs in KlickerUZH, wählen Sie «In OLAT einbetten» und erlauben Sie diesen OLAT-Kurs in Schritt 3 «OLAT-Kurs verbinden».',
+    },
     serverError: {
       warning: 'Ein unerwarteter Fehler ist aufgetreten',
       serverSideError:
@@ -1758,6 +1767,64 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     },
   },
   manage: {
+    olatEmbed: {
+      button: 'In OLAT einbetten',
+      title: 'Diesen Kurs in OLAT einbetten',
+      step: {
+        link: 'Link kopieren',
+        olat: 'In OLAT einfügen',
+        connect: 'OLAT-Kurs verbinden',
+      },
+      linkIntro:
+        'Jede KlickerUZH-Seite, die Sie in OLAT anbieten möchten, wird ein eigener Kursbaustein «LTI-Seite» in Ihrem OLAT-Kurs. Wählen Sie die Seite und kopieren Sie ihren Link.',
+      targetLabel: 'KlickerUZH-Seite',
+      linkLabel: 'LTI-Link für den OLAT-Kursbaustein',
+      copyLink: 'Link kopieren',
+      linkCourseBound:
+        'Diese Seite meldet Studierende in diesem Kurs an. Sobald Sie Ihren OLAT-Kurs in Schritt 3 verbunden haben, funktioniert sie nur noch aus verbundenen OLAT-Kursen.',
+      linkNotCourseBound:
+        'Die Dokumentation ist öffentlich und nicht an Studierende gebunden. Sie ist daher nicht auf verbundene OLAT-Kurse beschränkt.',
+      linkAccount:
+        'Hier erstellen oder verknüpfen Studierende ihr KlickerUZH-Konto. Fügen Sie die Seite einmal pro OLAT-Kurs ein. Sie ist für alle Kurse gleich und nicht auf verbundene OLAT-Kurse beschränkt.',
+      olatIntro: 'In Ihrem OLAT-Kurs:',
+      olatStep1:
+        'Öffnen Sie den Kurseditor und fügen Sie einen Kursbaustein vom Typ «LTI-Seite» ein.',
+      olatStep2:
+        'Wählen Sie im Tab «Seiteninhalt» als LTI Version «KlickerUZH».',
+      olatStep3: 'Fügen Sie den Link aus Schritt 1 als URL ein.',
+      olatStep4:
+        'Aktivieren Sie «Inhalt automatisch starten» und «E-Mail-Adresse übertragen». KlickerUZH braucht die E-Mail-Adresse, um Studierende mit ihrem Konto zu verknüpfen.',
+      olatStep5:
+        'Publizieren Sie den Kurs und öffnen Sie den neuen Kursbaustein einmal selbst, damit KlickerUZH ihn kennt (Schritt 3).',
+      olatNewWindow:
+        'Falls Studierende in der eingebetteten Ansicht nicht angemeldet werden (manche Browser blockieren Cookies in eingebetteten Seiten), wählen Sie unter «Anzeige» die Option «Neues Fenster öffnen».',
+      docsLink: 'Ausführliche Anleitung mit Screenshots',
+      connectIntro:
+        'OLAT vergibt jedem LTI-Kursbaustein eine eigene Kontext-ID und zeigt sie nirgends an. KlickerUZH erfasst deshalb jeden OLAT-Kurs, aus dem dieser Kurs geöffnet wird. Erlauben Sie die OLAT-Kurse, die zu diesem Kurs gehören.',
+      notRestricted:
+        'Noch nicht eingeschränkt: Jeder OLAT-Kurs mit einem KlickerUZH-Link auf diesen Kurs kann Studierende anmelden und aufnehmen. Sobald Sie unten einen OLAT-Kurs erlauben, ist dieser Kurs auf die erlaubten beschränkt.',
+      restricted:
+        'Eingeschränkt: Nur erlaubte OLAT-Kurse können Studierende in diesem Kurs anmelden. Ein neuer Kursbaustein in einem OLAT-Kurs wird automatisch verbunden, wenn Sie ihn einmal selbst als OLAT-Kursbesitzer:in öffnen und OLAT dieselbe E-Mail-Adresse wie Ihr KlickerUZH-Konto übermittelt. Sonst erscheint er unten zur Freigabe.',
+      seenTitle: 'OLAT-Kurse, die diesen Kurs geöffnet haben',
+      refresh: 'Aktualisieren',
+      loadError: 'Die OLAT-Kurse konnten nicht geladen werden.',
+      updateError:
+        'Die Änderung konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      empty:
+        'Noch kein OLAT-Kurs hat diesen Kurs geöffnet. Fügen Sie den Kursbaustein in OLAT ein, öffnen Sie ihn einmal und aktualisieren Sie dann.',
+      untitled: 'OLAT-Kurs ohne Titel',
+      groupMeta:
+        '{status} · {count, plural, =1 {1 Kursbaustein} other {# Kursbausteine}} · zuletzt geöffnet {lastSeen}',
+      statusAllowed: 'Erlaubt',
+      statusPending: 'Wartet auf Freigabe',
+      allow: 'Erlauben',
+      revoke: 'Widerrufen',
+      remove: 'Entfernen',
+      titleHint:
+        'Der Titel ist der OLAT-Kurstitel beim letzten Aufruf. Jede:r kann einen OLAT-Kurs gleich benennen. Erlauben Sie daher nur Kurse, die Sie erwarten, am besten direkt nachdem Sie deren Kursbausteine selbst geöffnet haben.',
+      manualToggle: 'LTI-Kontext-ID manuell hinzufügen',
+      manualLabel: 'LTI-Kontext-ID (context_id)',
+    },
     general: {
       qrCode: 'QR Code',
       presentQrCode: 'QR-Code präsentieren',

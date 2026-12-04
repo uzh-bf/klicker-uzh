@@ -36,6 +36,17 @@ KlickerUZH allows you to set a course language during creation or in the course 
 
 While this means that all activities integrated into OLAT using the provided LTI access links will be displayed in the course language, students may still change the language to their preferred language using the corresponding functionality in the avatar dropdown. Students accessing your course activities directly through the KlickerUZH app will see the activities in their preferred language, which they can set in the app settings.
 
+## How can I restrict my course to my own OLAT course?
+
+By default, any OLAT course that contains a KlickerUZH link to your course can sign students in and enrol them. To restrict this, open your course in KlickerUZH and click **Embed in OLAT**. The wizard gives you the LTI link for each page, lists the OLAT settings, and shows every OLAT course whose elements have opened your KlickerUZH course.
+
+1. Add your KlickerUZH elements in OLAT as described below and open each of them once yourself.
+2. In the wizard's step **Connect the OLAT course**, click **Refresh** and **Allow** your OLAT course.
+
+From then on, only allowed OLAT courses can sign students in to the course overview, activity lists, individual activities and chatbots. Students opening the course from another OLAT course see a page explaining that the OLAT course is not connected. The documentation and account management pages are not tied to a course and stay unrestricted.
+
+OLAT gives every LTI element its own context ID and does not show it, which is why KlickerUZH learns it from the first launch. If you add another element to an allowed OLAT course later, open it once yourself as OLAT course owner: it is connected automatically when OLAT transmits the same e-mail address as your KlickerUZH account. Otherwise it appears in the wizard for approval. A copied OLAT course (for example for the next semester) has new context IDs and must be allowed again.
+
 ## How can I configure Moodle with a system-wide LTI tool?
 
 You can configure Moodle with one fixed KlickerUZH LTI tool URL and route each activity launch through a custom LTI parameter.

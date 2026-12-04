@@ -1501,6 +1501,15 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       loggedInAs: 'Logged in as',
       temporaryPseudonym: 'temporary pseudonym',
     },
+    ltiNotConnected: {
+      title: 'This OLAT course is not connected',
+      description:
+        'This KlickerUZH course can only be opened from the OLAT courses its lecturers have connected. You have not been signed in or enrolled.',
+      descriptionWithTitle:
+        'This KlickerUZH course can only be opened from the OLAT courses its lecturers have connected. The OLAT course "{title}" is not one of them, so you have not been signed in or enrolled.',
+      lecturerHint:
+        'Lecturers: open the course in KlickerUZH, choose "Embed in OLAT" and allow this OLAT course in step 3 "Connect the OLAT course".',
+    },
     serverError: {
       warning: 'An unexpected error has occurred',
       serverSideError:
@@ -1748,6 +1757,63 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     },
   },
   manage: {
+    olatEmbed: {
+      button: 'Embed in OLAT',
+      title: 'Embed this course in OLAT',
+      step: {
+        link: 'Copy the link',
+        olat: 'Add it in OLAT',
+        connect: 'Connect the OLAT course',
+      },
+      linkIntro:
+        'Each KlickerUZH page you want in OLAT becomes its own "LTI page" element in your OLAT course. Choose the page and copy its link.',
+      targetLabel: 'KlickerUZH page',
+      linkLabel: 'LTI link for the OLAT element',
+      copyLink: 'Copy link',
+      linkCourseBound:
+        'This page signs students in to this course. Once you have connected your OLAT course in step 3, it only works from connected OLAT courses.',
+      linkNotCourseBound:
+        'The documentation is public and not tied to students, so it is not restricted to connected OLAT courses.',
+      linkAccount:
+        'Students create or link their KlickerUZH account here. Add it once per OLAT course. It is the same for all courses and not restricted to connected OLAT courses.',
+      olatIntro: 'In your OLAT course:',
+      olatStep1:
+        'Open the course editor and insert a course element of the type "LTI page".',
+      olatStep2:
+        'In the "Page content" tab, choose "KlickerUZH" as the LTI Version.',
+      olatStep3: 'Paste the link from step 1 as the URL.',
+      olatStep4:
+        'Activate "Skip launch page" and "Transmit e-mail address". KlickerUZH needs the e-mail address to link students to their account.',
+      olatStep5:
+        'Publish the course, then open the new element once yourself so KlickerUZH sees it (step 3).',
+      olatNewWindow:
+        'If students are not signed in within the embedded view (some browsers block cookies in embedded pages), choose "Open in new window" under "Display".',
+      docsLink: 'Detailed guide with screenshots',
+      connectIntro:
+        'OLAT gives every LTI element its own context ID and does not show it anywhere. KlickerUZH therefore records each OLAT course whose elements open this course. Allow the OLAT courses that belong to this course.',
+      notRestricted:
+        'Not restricted yet: any OLAT course with a KlickerUZH link to this course can sign students in and enrol them. Allowing an OLAT course below restricts this course to the allowed ones.',
+      restricted:
+        'Restricted: only allowed OLAT courses can sign students in to this course. A new element in an OLAT course connects automatically when you open it once yourself as OLAT course owner, as long as OLAT sends the same e-mail address as your KlickerUZH account. Otherwise it appears below for approval.',
+      seenTitle: 'OLAT courses that opened this course',
+      refresh: 'Refresh',
+      loadError: 'The OLAT courses could not be loaded.',
+      updateError: 'The change could not be saved. Please try again.',
+      empty:
+        'No OLAT course has opened this course yet. Add the element in OLAT, open it once, then refresh.',
+      untitled: 'OLAT course without title',
+      groupMeta:
+        '{status} · {count, plural, =1 {1 element} other {# elements}} · last opened {lastSeen}',
+      statusAllowed: 'Allowed',
+      statusPending: 'Waiting for approval',
+      allow: 'Allow',
+      revoke: 'Revoke',
+      remove: 'Remove',
+      titleHint:
+        'The title is the OLAT course title at the last launch. Anyone can name an OLAT course the same way, so only allow courses you expect, ideally right after opening their elements yourself.',
+      manualToggle: 'Add an LTI context ID manually',
+      manualLabel: 'LTI context ID (context_id)',
+    },
     general: {
       qrCode: 'QR Code',
       presentQrCode: 'Present QR code',
