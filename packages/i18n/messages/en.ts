@@ -39,6 +39,7 @@ export default {
       shrink: 'Return graph to its narrow width',
       ask: 'Ask about this',
       showConcept: 'Show this concept in the knowledge graph',
+      workspaceAriaLabel: 'Knowledge graph workspace',
       nodePrompt: 'Help me understand the concept “{topic}”.',
       nodePromptTutor:
         'Help me work out the concept “{topic}” myself with guiding questions.',

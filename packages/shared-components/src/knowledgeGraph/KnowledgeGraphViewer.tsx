@@ -280,6 +280,13 @@ export function KnowledgeGraphViewer({
   // Cleared whenever the source resets the view, so a requested focus is
   // applied again on top of the fresh overview instead of being lost.
   const handledFocusNonceRef = useRef<number | null>(null)
+  const focusRequestRef = useRef(focusRequest)
+  focusRequestRef.current = focusRequest
+  // The element the viewer last centred for the learner. A canvas or details
+  // sheet that changes size afterwards re-centres it, until the learner moves
+  // the view themselves.
+  const keepCenteredIdRef = useRef<string | null>(null)
+  const resizeObserverRef = useRef<ResizeObserver | null>(null)
   const labels = useMemo(
     () => resolveKnowledgeGraphLabels(labelOverrides),
     [labelOverrides]
@@ -333,6 +340,17 @@ export function KnowledgeGraphViewer({
   stateRef.current = state
   labelsRef.current = labels
   preserveViewportOnResizeRef.current = preserveViewportOnResize
+
+  // Centres an element for the learner and remembers it, so a later resize of
+  // the canvas or the details sheet keeps it in the visible area.
+  const centerForLearner = useCallback(
+    (cy: cytoscape.Core, element: cytoscape.CollectionReturnValue) => {
+      if (element.empty()) return
+      keepCenteredIdRef.current = element.id()
+      centerInVisibleArea(cy, element, containerRef.current)
+    },
+    []
+  )
 
   const cancelSuggestions = useCallback(() => {
     if (suggestionTimerRef.current !== null) {
@@ -596,7 +614,15 @@ export function KnowledgeGraphViewer({
     setSearchQuery('')
     setActiveSuggestionIndex(-1)
     dispatch({ type: 'reset' })
-    if (initialViewRef.current !== 'search') {
+    // A host that opens the viewer to show one concept replaces the overview
+    // right away; loading it anyway would compete with the concept's own
+    // read, which a host may admit only one at a time.
+    const pendingFocus = focusRequestRef.current
+    const focusesConcept =
+      pendingFocus?.response.nodes.some(
+        (node) => node.id === pendingFocus.nodeId
+      ) ?? false
+    if (initialViewRef.current !== 'search' && !focusesConcept) {
       void loadOverview()
     }
   }, [dataSource, loadOverview, cancelSuggestions])
@@ -703,12 +729,29 @@ export function KnowledgeGraphViewer({
             // still refits the graph on every resize.
             if (!preserveViewportOnResizeRef.current) {
               fitGraphElements(cy)
+              return
+            }
+            // A notice above the canvas or a details sheet that grows after
+            // centring would otherwise push the centred concept out of view.
+            const keptId = keepCenteredIdRef.current
+            if (keptId !== null) {
+              centerInVisibleArea(cy, cy.getElementById(keptId), container)
             }
           })
     resizeObserver?.observe(container)
+    resizeObserverRef.current = resizeObserver
+    // Moving the view by hand ends the automatic re-centring.
+    const releaseCentering = () => {
+      keepCenteredIdRef.current = null
+    }
+    container.addEventListener('pointerdown', releaseCentering)
+    container.addEventListener('wheel', releaseCentering, { passive: true })
 
     return () => {
       resizeObserver?.disconnect()
+      resizeObserverRef.current = null
+      container.removeEventListener('pointerdown', releaseCentering)
+      container.removeEventListener('wheel', releaseCentering)
       cy.off('onetap', 'node', onNodeTap)
       cy.off('dbltap', 'node', onNodeDoubleTap)
       cy.off('onetap', 'edge', onEdgeTap)
@@ -771,11 +814,7 @@ export function KnowledgeGraphViewer({
     const centerSelectedNode = (core: cytoscape.Core) => {
       const selectedId = stateRef.current.selectedNodeId
       if (selectedId === null) return
-      centerInVisibleArea(
-        core,
-        core.getElementById(cytoscapeNodeId(selectedId)),
-        containerRef.current
-      )
+      centerForLearner(core, core.getElementById(cytoscapeNodeId(selectedId)))
     }
     const edgeLabel = (edge: (typeof state.edges)[number]) =>
       relationshipDisplayLabel(edge, relationTypeLabelsRef.current)
@@ -857,7 +896,7 @@ export function KnowledgeGraphViewer({
     if (expansionOriginWasLoaded || !isInitialLayout) {
       expansionOriginRef.current = null
     }
-  }, [state.buildId, state.edges, state.nodes])
+  }, [centerForLearner, state.buildId, state.edges, state.nodes])
 
   useEffect(() => {
     const cy = cyRef.current
@@ -883,7 +922,7 @@ export function KnowledgeGraphViewer({
         cytoscapeNodeId(state.focusedNodeId)
       )
       if (!focusedNode.empty()) {
-        centerInVisibleArea(cy, focusedNode, containerRef.current)
+        centerForLearner(cy, focusedNode)
         pendingFocusRef.current = null
       }
     } else if (state.selectedNodeId !== null) {
@@ -893,7 +932,7 @@ export function KnowledgeGraphViewer({
         cytoscapeNodeId(state.selectedNodeId)
       )
       if (isBehindDetailsSheet(cy, selectedNode, containerRef.current)) {
-        centerInVisibleArea(cy, selectedNode, containerRef.current)
+        centerForLearner(cy, selectedNode)
       }
     } else if (state.selectedEdgeId !== null) {
       // The same applies to a tapped relationship and its label.
@@ -901,10 +940,33 @@ export function KnowledgeGraphViewer({
         cytoscapeEdgeId(state.selectedEdgeId)
       )
       if (isBehindDetailsSheet(cy, selectedEdge, containerRef.current)) {
-        centerInVisibleArea(cy, selectedEdge, containerRef.current)
+        centerForLearner(cy, selectedEdge)
       }
     }
-  }, [state.focusedNodeId, state.selectedEdgeId, state.selectedNodeId])
+  }, [
+    centerForLearner,
+    state.focusedNodeId,
+    state.selectedEdgeId,
+    state.selectedNodeId,
+  ])
+
+  // The details sheet grows as its connections load; re-centre with it. Once
+  // nothing is selected, nothing is kept centred.
+  const hasSelection =
+    state.selectedNodeId !== null || state.selectedEdgeId !== null
+  useEffect(() => {
+    if (!hasSelection) {
+      keepCenteredIdRef.current = null
+      return
+    }
+    const details = containerRef.current
+      ?.closest('[data-cy="knowledge-graph-viewer"]')
+      ?.querySelector('[data-cy="knowledge-graph-details"]')
+    const observer = resizeObserverRef.current
+    if (details == null || observer === null) return
+    observer.observe(details)
+    return () => observer.unobserve(details)
+  }, [hasSelection])
 
   const indexes = useMemo(() => {
     return {
