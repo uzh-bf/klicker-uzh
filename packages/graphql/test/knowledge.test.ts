@@ -17,6 +17,7 @@ import {
   MAX_KB_SOURCE_SIZE_BYTES,
   MAX_KB_TOTAL_SIZE_BYTES,
 } from '@klicker-uzh/types'
+import { KB_TRANSFER_ATTESTATION_VERSION } from '@klicker-uzh/util'
 import { randomUUID } from 'crypto'
 import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
@@ -199,6 +200,12 @@ function withKbBindingSnapshotPause(
   return { ...ctx, prisma: prisma as unknown as PrismaClient }
 }
 
+const currentTransferConfirmation = {
+  rightsConfirmed: true,
+  personalDataConfirmed: true,
+  transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+}
+
 describe('Knowledge base GraphQL contract', () => {
   it('serializes aggregate byte metrics above the signed 32-bit range', () => {
     const schema = buildSchema(
@@ -291,6 +298,34 @@ describe('Knowledge base GraphQL contract', () => {
         .find(({ name }) => name === 'materialType')
         ?.type.toString()
     ).toBe('KBResourceMaterialType!')
+  })
+
+  it('keeps confirmation arguments optional in the schema for existing clients', () => {
+    const schema = buildSchema(
+      readFileSync(
+        new URL('../src/public/schema.graphql', import.meta.url),
+        'utf8'
+      )
+    )
+    const mutations = schema.getMutationType()?.getFields()
+
+    for (const name of [
+      'requestKbFileUpload',
+      'requestKbFileReplacement',
+      'createKbUrlResource',
+    ]) {
+      const args = mutations?.[name]?.args ?? []
+      expect(
+        args
+          .find((argument) => argument.name === 'rightsConfirmed')
+          ?.type.toString()
+      ).toBe('Boolean')
+      expect(
+        args
+          .find((argument) => argument.name === 'personalDataConfirmed')
+          ?.type.toString()
+      ).toBe('Boolean')
+    }
   })
 })
 
@@ -1638,6 +1673,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'malware.exe',
           contentType: 'application/octet-stream',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1650,6 +1686,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           contentType:
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           sizeBytes: 25 * 1024 * 1024 + 1,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1662,6 +1699,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           contentType:
             'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1673,6 +1711,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.md',
           contentType: 'text/plain',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1684,6 +1723,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userTwoCtx
       )
@@ -1703,6 +1743,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -1762,6 +1803,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -1794,6 +1836,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'first.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1803,6 +1846,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'second.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1835,6 +1879,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'First',
           url: 'https://example.com/concurrent-first',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1843,6 +1888,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Second',
           url: 'https://example.com/concurrent-second',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -1889,6 +1935,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1024,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1917,6 +1964,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'notes.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1937,6 +1985,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: atCap.id,
           title: 'One too many',
           url: 'https://example.com/one-too-many',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1958,6 +2007,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: underCap.id,
           title: 'Fits under cap',
           url: 'https://example.com/fits-under-cap',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -1984,6 +2034,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -1995,6 +2046,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'extra.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2033,6 +2085,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2075,6 +2128,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2150,6 +2204,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2205,6 +2260,9 @@ describe('Integration tests for knowledge base CRUD', () => {
         blobName,
         sizeBytes: 0,
         expiresAt: new Date(Date.now() + 60_000),
+        transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+        rightsConfirmedAt: new Date(),
+        personalDataConfirmedAt: new Date(),
       },
     })
 
@@ -2237,6 +2295,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2316,6 +2375,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2358,6 +2418,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2401,6 +2462,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2438,6 +2500,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2468,6 +2531,256 @@ describe('Integration tests for knowledge base CRUD', () => {
     ).resolves.toBe(0)
   })
 
+  it('refuses a material transfer without both confirmations', async () => {
+    const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const existing = await createKbUrlResource(
+      {
+        kbId: created.id,
+        title: 'Existing source',
+        url: 'https://example.com/existing',
+        ...currentTransferConfirmation,
+      },
+      userOneCtx
+    )
+
+    const denial = {
+      extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+    }
+    await expect(
+      requestKbFileUpload(
+        {
+          kbId: created.id,
+          fileName: 'notes.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1024,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+          rightsConfirmed: false,
+          personalDataConfirmed: true,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject(denial)
+    await expect(
+      requestKbFileUpload(
+        {
+          kbId: created.id,
+          fileName: 'notes.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1024,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+          rightsConfirmed: true,
+          personalDataConfirmed: false,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject(denial)
+    await expect(
+      requestKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: existing.id,
+          fileName: 'updated.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 2048,
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+          rightsConfirmed: false,
+          personalDataConfirmed: false,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject(denial)
+    await expect(
+      createKbUrlResource(
+        {
+          kbId: created.id,
+          title: 'Denied source',
+          url: 'https://example.com/denied',
+          transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+          rightsConfirmed: true,
+          personalDataConfirmed: false,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject(denial)
+
+    for (const confirmations of [
+      {},
+      { ...currentTransferConfirmation, rightsConfirmed: null },
+      { ...currentTransferConfirmation, personalDataConfirmed: null },
+      { ...currentTransferConfirmation, transferAttestationVersion: null },
+      {
+        ...currentTransferConfirmation,
+        transferAttestationVersion: '2026-09-09',
+      },
+    ]) {
+      await expect(
+        requestKbFileUpload(
+          {
+            kbId: created.id,
+            fileName: 'notes.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 1024,
+            ...confirmations,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(denial)
+      await expect(
+        requestKbFileReplacement(
+          {
+            kbId: created.id,
+            resourceId: existing.id,
+            fileName: 'updated.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 2048,
+            ...confirmations,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(denial)
+      await expect(
+        createKbUrlResource(
+          {
+            kbId: created.id,
+            title: 'Denied source',
+            url: 'https://example.com/denied',
+            ...confirmations,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(denial)
+    }
+
+    // A denied transfer must not leave a reservation or a resource behind.
+    await expect(
+      prisma.kBUploadTicket.count({ where: { kbId: created.id } })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.kBResource.count({ where: { kbId: created.id } })
+    ).resolves.toBe(1)
+    await expect(
+      prisma.kBResource.count({
+        where: { kbId: created.id, title: 'Denied source' },
+      })
+    ).resolves.toBe(0)
+  })
+
+  it('refuses to confirm a reservation whose confirmations are missing or outdated', async () => {
+    const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const ticket = await requestKbFileUpload(
+      {
+        kbId: created.id,
+        fileName: 'notes.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1024,
+        ...currentTransferConfirmation,
+      },
+      userOneCtx
+    )
+    const args = {
+      kbId: created.id,
+      blobName: ticket.blobName,
+      title: 'Finance notes',
+      originalFilename: 'notes.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1024,
+    }
+
+    // A reservation from before the notice carried no confirmations at all.
+    await prisma.kBUploadTicket.update({
+      where: { kbId_blobName: { kbId: created.id, blobName: ticket.blobName } },
+      data: {
+        transferAttestationVersion: null,
+        rightsConfirmedAt: null,
+        personalDataConfirmedAt: null,
+      },
+    })
+    await expect(confirmKbFileUpload(args, userOneCtx)).rejects.toMatchObject({
+      extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+    })
+
+    // Confirmations given under earlier wording cannot be reused either.
+    await prisma.kBUploadTicket.update({
+      where: { kbId_blobName: { kbId: created.id, blobName: ticket.blobName } },
+      data: {
+        transferAttestationVersion: '2020-01-01',
+        rightsConfirmedAt: new Date(),
+        personalDataConfirmedAt: new Date(),
+      },
+    })
+    await expect(confirmKbFileUpload(args, userOneCtx)).rejects.toMatchObject({
+      extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+    })
+
+    await expect(
+      prisma.kBResource.count({ where: { kbId: created.id } })
+    ).resolves.toBe(0)
+    await expect(
+      prisma.kBUploadTicket.findUnique({
+        where: {
+          kbId_blobName: { kbId: created.id, blobName: ticket.blobName },
+        },
+      })
+    ).resolves.not.toBeNull()
+  })
+
+  it('records the confirmed transfer notice on the created resource', async () => {
+    const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const ticket = await requestKbFileUpload(
+      {
+        kbId: created.id,
+        fileName: 'notes.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1024,
+        ...currentTransferConfirmation,
+      },
+      userOneCtx
+    )
+    const resource = await confirmKbFileUpload(
+      {
+        kbId: created.id,
+        blobName: ticket.blobName,
+        title: 'Finance notes',
+        originalFilename: 'notes.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+      },
+      userOneCtx
+    )
+
+    expect(resource.transferAttestationVersion).toBe(
+      KB_TRANSFER_ATTESTATION_VERSION
+    )
+    expect(resource.rightsConfirmedAt).toBeInstanceOf(Date)
+    expect(resource.personalDataConfirmedAt).toBeInstanceOf(Date)
+    expect(resource).toMatchObject({
+      status: KBResourceStatus.QUEUED,
+      resourceVersion: 1,
+      ingestionAttemptId: expect.any(String),
+    })
+    await expect(
+      prisma.kBIngestionRun.findUnique({
+        where: { id: resource.ingestionAttemptId! },
+        select: { resourceId: true, resourceVersion: true },
+      })
+    ).resolves.toEqual({ resourceId: resource.id, resourceVersion: 1 })
+    expect(userOneCtx.tasks.ingestKBResource.runNoWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceId: resource.id,
+        ingestionAttemptId: resource.ingestionAttemptId,
+        resourceVersion: 1,
+      })
+    )
+    // The ticket is consumed, so the resource is the durable record.
+    await expect(
+      prisma.kBUploadTicket.findUnique({
+        where: {
+          kbId_blobName: { kbId: created.id, blobName: ticket.blobName },
+        },
+      })
+    ).resolves.toBeNull()
+  })
+
   async function createReadyFileResource(kbId: string) {
     process.env.BLOB_STORAGE_ACCOUNT_URL =
       'https://blob.klicker.localhost/kbtestaccount'
@@ -2479,6 +2792,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'notes.pdf',
         contentType: 'application/pdf',
         sizeBytes: 1024,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2535,6 +2849,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2545,6 +2860,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'extra.pdf',
           contentType: 'application/pdf',
           sizeBytes: 1,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2585,6 +2901,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2594,19 +2911,51 @@ describe('Integration tests for knowledge base CRUD', () => {
     })
     const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
 
-    const replaced = await confirmKbFileReplacement(
-      {
-        kbId: created.id,
-        resourceId: resource.id,
-        blobName: replacementTicket.blobName,
-        originalFilename: 'updated.pdf',
-        mimeType: 'application/pdf',
-        sizeBytes: 2048,
-      },
-      userOneCtx
-    )
+    const args = {
+      kbId: created.id,
+      resourceId: resource.id,
+      blobName: replacementTicket.blobName,
+      originalFilename: 'updated.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 2048,
+    }
+    const where = {
+      kbId_blobName: { kbId: created.id, blobName: replacementTicket.blobName },
+    }
+    const evidence = {
+      transferAttestationVersion: KB_TRANSFER_ATTESTATION_VERSION,
+      rightsConfirmedAt: new Date('2026-01-10T10:00:00Z'),
+      personalDataConfirmedAt: new Date('2026-01-10T10:00:01Z'),
+    }
+    const original = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: resource.id },
+    })
+    for (const invalid of [
+      { ...evidence, rightsConfirmedAt: null },
+      { ...evidence, personalDataConfirmedAt: null },
+      { ...evidence, transferAttestationVersion: '2026-09-09' },
+    ]) {
+      const retained = await prisma.kBUploadTicket.update({
+        where,
+        data: invalid,
+      })
+      await expect(
+        confirmKbFileReplacement(args, userOneCtx)
+      ).rejects.toMatchObject({
+        extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+      })
+      await expect(
+        prisma.kBResource.findUnique({ where: { id: resource.id } })
+      ).resolves.toEqual(original)
+      await expect(
+        prisma.kBUploadTicket.findUnique({ where })
+      ).resolves.toEqual(retained)
+    }
+    await prisma.kBUploadTicket.update({ where, data: evidence })
+    const replaced = await confirmKbFileReplacement(args, userOneCtx)
 
     expect(replaced).toMatchObject({
+      ...evidence,
       id: resource.id,
       blobName: replacementTicket.blobName,
       originalFilename: 'updated.pdf',
@@ -2682,6 +3031,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'first.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -2692,6 +3042,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'second.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       ),
@@ -2752,6 +3103,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2813,7 +3165,12 @@ describe('Integration tests for knowledge base CRUD', () => {
       created.id
     )
     const urlResource = await createKbUrlResource(
-      { kbId: created.id, title: 'Website', url: 'https://example.com' },
+      {
+        kbId: created.id,
+        title: 'Website',
+        url: 'https://example.com',
+        ...currentTransferConfirmation,
+      },
       userOneCtx
     )
     await expect(
@@ -2824,6 +3181,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'updated.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2837,6 +3195,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           fileName: 'updated.pdf',
           contentType: 'application/pdf',
           sizeBytes: 2048,
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2849,6 +3208,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         fileName: 'updated.pdf',
         contentType: 'application/pdf',
         sizeBytes: 2048,
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -2881,13 +3241,23 @@ describe('Integration tests for knowledge base CRUD', () => {
 
     await expect(
       createKbUrlResource(
-        { kbId: created.id, title: 'Invalid', url: 'not-a-url' },
+        {
+          kbId: created.id,
+          title: 'Invalid',
+          url: 'not-a-url',
+          ...currentTransferConfirmation,
+        },
         userOneCtx
       )
     ).rejects.toThrow('KB resource URL is invalid')
     await expect(
       createKbUrlResource(
-        { kbId: created.id, title: 'FTP', url: 'ftp://example.com/file' },
+        {
+          kbId: created.id,
+          title: 'FTP',
+          url: 'ftp://example.com/file',
+          ...currentTransferConfirmation,
+        },
         userOneCtx
       )
     ).rejects.toThrow('KB resource URL is invalid')
@@ -2897,6 +3267,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Private',
           url: 'http://169.254.169.254/latest/meta-data',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2907,6 +3278,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Credentials',
           url: 'https://user:password@example.com/file',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -2917,6 +3289,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Foreign',
           url: 'https://example.com',
+          ...currentTransferConfirmation,
         },
         userTwoCtx
       )
@@ -2926,15 +3299,28 @@ describe('Integration tests for knowledge base CRUD', () => {
   it('creates and deletes an owned URL resource', async () => {
     const created = await createKb({ name: 'Finance notes' }, userOneCtx)
     const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+    const beforeTransfer = Date.now()
     const resource = await createKbUrlResource(
       {
         kbId: created.id,
         title: 'Lecture recording',
         url: 'https://video.example.com/watch?id=123',
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
 
+    const stored = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: resource.id },
+    })
+    expect(stored.transferAttestationVersion).toBe(
+      KB_TRANSFER_ATTESTATION_VERSION
+    )
+    expect(stored.rightsConfirmedAt?.getTime()).toBeGreaterThanOrEqual(
+      beforeTransfer
+    )
+    expect(stored.rightsConfirmedAt?.getTime()).toBeLessThanOrEqual(Date.now())
+    expect(stored.personalDataConfirmedAt).toEqual(stored.rightsConfirmedAt)
     expect(resource).toMatchObject({
       kbId: created.id,
       title: 'Lecture recording',
@@ -2996,6 +3382,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: created.id,
           title: 'Lecture recording',
           url: 'https://video.example.com/watch?id=123',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3030,6 +3417,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: created.id,
         title: 'Lecture recording',
         url: 'https://video.example.com/watch?id=123',
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3540,6 +3928,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic URL',
           url: 'https://example.com/capacity',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3557,6 +3946,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic measured-capacity URL',
           url: 'https://example.com/measured-capacity',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3571,6 +3961,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           kbId: enlarged.id,
           title: 'Synthetic URL',
           url: 'https://example.com/over-capacity',
+          ...currentTransferConfirmation,
         },
         userOneCtx
       )
@@ -3810,6 +4201,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             kbId: kb.id,
             title,
             url: `https://example.com/${title.toLowerCase()}`,
+            ...currentTransferConfirmation,
           },
           userOneCtx
         )
@@ -3860,6 +4252,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: kb.id,
         title: 'Safe',
         url: 'https://example.com/safe',
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3868,6 +4261,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: kb.id,
         title: 'Active',
         url: 'https://example.com/active',
+        ...currentTransferConfirmation,
       },
       userOneCtx
     )
@@ -3880,6 +4274,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         kbId: foreignKb.id,
         title: 'Foreign',
         url: 'https://example.com/foreign',
+        ...currentTransferConfirmation,
       },
       userTwoCtx
     )
@@ -3922,7 +4317,12 @@ describe('Integration tests for knowledge base CRUD', () => {
       () => deleteKb({ id: kbId }, nonAiCtx),
       () =>
         createKbUrlResource(
-          { kbId, url: 'https://example.com/blocked', title: 'Blocked' },
+          {
+            kbId,
+            url: 'https://example.com/blocked',
+            title: 'Blocked',
+            ...currentTransferConfirmation,
+          },
           nonAiCtx
         ),
       () => deleteKbResource({ id: resourceId }, nonAiCtx),
@@ -3944,6 +4344,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
+            ...currentTransferConfirmation,
           },
           nonAiCtx
         ),
@@ -3985,7 +4386,12 @@ describe('Integration tests for knowledge base CRUD', () => {
   it('refuses new KB content dispatch for an actor the ingestion rollout does not admit', async () => {
     const kb = await createKb({ name: 'Denied ingestion KB' }, userOneCtx)
     const existingResource = await createKbUrlResource(
-      { kbId: kb.id, title: 'Existing', url: 'https://example.com/existing' },
+      {
+        kbId: kb.id,
+        title: 'Existing',
+        url: 'https://example.com/existing',
+        ...currentTransferConfirmation,
+      },
       userOneCtx
     )
     const deniedCtx = withDeniedFeatureFlag(userOneCtx, 'ai-beta')
@@ -3998,6 +4404,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             kbId: kb.id,
             title: 'Blocked',
             url: 'https://example.com/blocked',
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),
@@ -4020,6 +4427,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),
@@ -4031,6 +4439,7 @@ describe('Integration tests for knowledge base CRUD', () => {
             fileName: 'blocked.pdf',
             contentType: 'application/pdf',
             sizeBytes: 1024,
+            ...currentTransferConfirmation,
           },
           deniedCtx
         ),

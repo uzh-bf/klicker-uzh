@@ -2274,6 +2274,17 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     fileRejected: 'Choose a supported file of no more than 25 MB.',
     filesRejected:
       'These files were skipped: {files}. Use PDF, TXT or MD files of no more than 25 MB.',
+    materialConfirmationTitle: 'Review rights and personal data',
+    materialConfirmationDescription:
+      'Permission to store material in an LMS does not automatically cover its use in an AI knowledge base or in answers. Check license terms, source requirements, and restrictions on audience and duration. The material must contain no personal data.',
+    rightsConfirmation:
+      'I am authorized to use this material in the AI knowledge base and in answers, and I will comply with the applicable usage terms and restrictions.',
+    personalDataConfirmation:
+      'I checked the selected material. It contains no personal data.',
+    transferNoticeExpired:
+      'The material transfer notice has changed. Reload this page and confirm the updated notice before submitting your material.',
+    materialConfirmationRequired:
+      'Confirm both statements to start the transfer.',
     replaceFile: 'Replace file',
     replaceFileTitle: 'Replace file',
     replaceAndIngest: 'Replace and ingest',
