@@ -68,6 +68,8 @@ async function main() {
       coverageStatus: document.verification.coverageStatus,
       participantStatus: document.verification.participantStatus,
       sealStatus: document.verification.sealStatus,
+      pendingDeliveryCount:
+        document.verification.pendingDeliveryEventIds?.length ?? 0,
     })}\n`
   )
 }

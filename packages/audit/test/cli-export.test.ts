@@ -343,6 +343,41 @@ describe('owner audit export', () => {
     })
     expect(document.verification.verificationFailures).toHaveLength(1)
   })
+
+  it('reports events without a locator as pending delivery, not as failures', async () => {
+    const evidence = baselineEvidence()
+    const pendingId = randomUUID()
+    const document = await buildAuditExport({
+      reader: exportReader(evidence, [
+        {
+          eventId: pendingId,
+          reason: 'LOCATOR_MISSING',
+          detail: 'Audit locator is missing',
+        },
+      ]),
+      liveQuizId: LIVE_QUIZ_ID,
+    })
+
+    expect(document.verification.pendingDeliveryEventIds).toEqual([pendingId])
+    expect(document.verification.verificationFailures).toEqual([])
+    expect(document.verification.evidenceStatus).toBe('PENDING_DELIVERY')
+    expect(document.verification.coverageStatus).toBe('EVIDENCE_INCOMPLETE')
+    expect(document.verification.sealStatus).not.toBe('INVALID')
+  })
+
+  it('withholds lecturer baseline parts from participant exports without breaking the baseline', async () => {
+    const evidence = baselineEvidence()
+    const document = await buildAuditExport({
+      reader: exportReader(evidence),
+      liveQuizId: LIVE_QUIZ_ID,
+      participantId: PARTICIPANT_ID,
+    })
+
+    expect(document.verification.baselineStatus).toBe('PRESENT')
+    expect(document.verification.withheldEventCount).toBe(1)
+    expect(JSON.stringify(document)).not.toContain(USER_ID)
+    expect(document.events).toHaveLength(evidence.length - 1)
+  })
 })
 
 // Reads content and permission bits through one handle, so both describe the

@@ -18,6 +18,10 @@ function usage(): string {
     'Usage:',
     '  klicker-audit verify --event-id <uuid>',
     '  klicker-audit export --live-quiz-id <uuid> [--lifecycle-epoch <n>] [--participant-id <uuid>] --output <path> [--force]',
+    '',
+    'Exit code 1 signals a verification failure or an invalid seal. Events whose',
+    'evidence is still being delivered are reported as pendingDeliveryCount and',
+    'do not change the exit code.',
   ].join('\n')
 }
 

@@ -3,6 +3,7 @@ import {
   type AppendOnlyAuditSink,
   AuditAppendConflictError,
   type AuditOutboxRepository,
+  AuditOutboxLeaseLostError,
   auditRetryDelayMilliseconds,
   createCanonicalAuditEvent,
   createTrustedAuditContext,
@@ -173,5 +174,37 @@ describe('assessment audit dispatcher', () => {
       '2026-08-11T08:00:14.000Z'
     )
     expect(auditRetryDelayMilliseconds(40, () => 0.5)).toBe(150_000)
+  })
+
+  it('skips a row whose lease was lost and continues the run', async () => {
+    const row = outboxRow()
+    const repository = new MemoryRepository([row, row])
+    let calls = 0
+    repository.markDelivered = async (eventId: string) => {
+      calls += 1
+      if (calls === 1) {
+        throw new AuditOutboxLeaseLostError(eventId)
+      }
+      repository.delivered.push(eventId)
+    }
+    repository.releaseForRetry = async (eventId: string) => {
+      throw new AuditOutboxLeaseLostError(eventId)
+    }
+
+    await expect(
+      dispatchAssessmentAuditOutbox({
+        repository,
+        sink: {
+          append: async () => ({
+            outcome: 'CREATED',
+            durableReceiptId: 'receipt',
+          }),
+        },
+        workerId: 'worker-1',
+        concurrency: 1,
+      })
+    ).resolves.toMatchObject({ claimed: 2 })
+    expect(repository.delivered).toEqual([row.eventId])
+    expect(repository.retries).toEqual([])
   })
 })
