@@ -1315,6 +1315,33 @@ requests up to 20 suggestions after 300ms; selecting a suggestion opens a focuse
 view. Explicit search also supports one character. Return to overview clears the
 exploration. The lecturer viewer retains its existing overview and explicit-search controls.
 
+The student viewer opens the overview on a guided start (`guidedStart` prop,
+`selectGuidedStart` in `knowledgeGraphView.ts`). It re-ranks the overview's
+best-connected concepts by the mean percentile rank of three signals: degree, cited source
+pages, and the earliest relative page at which the concept is cited within each
+of its documents. Documents are never ordered against each other, because no
+field records the course's teaching order; without page evidence the order
+signal is neutral. Overviews of up to eight concepts show whole; otherwise three
+to five cores each bring up to three best-connected neighbours, only edges that
+touch a core are drawn, and the view centres on the cores. The full overview
+stays one click away. No AI-inferred prerequisite or learner data is used.
+
+A concept link in an answer opens the docked map if it is closed and shows that
+concept with its own connections. While a focus request is pending the viewer
+skips its overview read, because the route admits few concurrent reads per
+participant and a rejected neighbour read would shrink the canvas with an error
+banner. The focused element stays centred in the area the details sheet leaves
+free until the learner pans or zooms.
+
+Below a finished answer, `AnswerConcepts` (`ChatGraphConcepts.tsx`) lists up to
+five concepts the answer names with confidence. The mention matcher reports
+each match as `label`, `alias` or `form`; a chip needs a concept with a cited
+source, and a singular or plural form of a one-word label is left out
+(`selectAnswerConcepts`). The strip reuses the per-part lookups the answer's
+concept links already made. Its focus, quiz (Quizzer only) and explain
+(Explainer when offered) actions draft into the thread composer through
+`useGraphPrompts`, the same hook as the map panel's details.
+
 Overview reads return at most 250 concepts and 500 relationships. They sample
 candidates before projecting degree, rather than ranking the entire graph.
 The viewer retains at most 500 concepts and 1,000 relationships across expansions;

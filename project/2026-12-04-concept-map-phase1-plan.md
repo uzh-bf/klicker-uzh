@@ -109,3 +109,7 @@ gitignored roadmap updated, to-dos 104 and 531 ticked.
   and reads the per-part lookups the answer links already made. Each chip has
   focus, quiz (Quizzer only) and explain (Explainer when offered) actions that
   draft into the thread composer. Verified in German on the local stack.
+- 2026-12-04: slice 4. Packaging: about 1,100 substantive lines (including the
+  synthetic fixture and tests) in three separable commits, one PR into
+  `v3-ai`. Not stacked: a native stack rooted on `v3-ai` cannot use the stack
+  final review, and the slices share one reviewer audience and runtime.
