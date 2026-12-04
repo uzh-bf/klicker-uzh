@@ -16,6 +16,7 @@
 // MAX_VUS, RESPONSE_API_URL. Production requires KLICKER_ALLOW_PRODUCTION=true.
 
 import { check } from 'k6'
+import exec from 'k6/execution'
 import http from 'k6/http'
 import { Counter, Trend } from 'k6/metrics'
 
@@ -93,7 +94,8 @@ const statusCount = new Counter('response_api_status')
 
 export default function () {
   const choices = [0, 1, 2, 3].map((ix) => ({ ix, selected: false }))
-  choices[Math.floor(Math.random() * choices.length)].selected = true
+  // rotate the selected option deterministically; no randomness needed
+  choices[exec.scenario.iterationInTest % choices.length].selected = true
 
   const params = {
     headers: { 'Content-Type': 'application/json' },
