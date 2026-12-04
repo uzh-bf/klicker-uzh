@@ -512,8 +512,11 @@ internal funding or provider details.
 On staging and production, the deployed Klicker Auto option is the LiteLLM
 `auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
 and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
-separate `auto-v5` id into it. The tier map described below is the earlier
-v2 record; confirm v5's map against the external LiteLLM config.
+separate `auto-v5` id into it. The registry no longer lists `auto-v5`, and
+`20261201220000_chat_reapply_auto_v5_into_auto` repeats that fold for policies
+saved before the entry was removed. The v5 tier map is recorded in the
+comment above `modelRegistry` in both values files. The tier map described
+below is the earlier v2 record.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -700,7 +703,7 @@ selection shows up. A rerun with the same output resumes.
    node apps/chat/scripts/run-model-matrix.mjs \
      --corpus apps/chat/evaluation/tutor-task-support/corpus.json \
      --output project/_local/matrix.jsonl --repeats 3 \
-     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto-v5
+     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto
    ```
 
 3. Score the capture with `evaluation/scripts/model-matrix-report.mjs` in
@@ -1353,15 +1356,19 @@ gets an equal share of the character headroom, so one document cannot take it
 all. Added passages from one provider source form a single trailing group, so
 the citation UI shows one card per added document.
 
-Retrieval seeds require complete normalized display-label phrases in the query;
+Retrieval seeds require complete normalized display-label phrases in the query,
+as written or in a singular or plural form that identifies exactly one concept;
 substring matches and inferred aliases are excluded. Up to four longest matching
 concepts are selected from at most 10,000 nodes. An overflow probe declines graph
 hints instead of searching a partial graph. The one-hop query similarly declines
 when more than 1,000 incident rows occur across the selected seeds. Both native
 queries retain 500ms execution budgets. These limits bound graph work but do not
 make this an indexed search. Queries over 100 tokens decline expansion; six-token
-phrases include internal stop words and late-query acronyms. Exact matching can
-miss inflections, aliases and translations, so these cases use ordinary RAG.
+phrases include internal stop words and late-query acronyms. Label matching
+also accepts a label with one regular German or English noun ending added or
+removed, including a plural umlaut. It can still miss irregular plurals, plurals
+of words with four or fewer letters, other inflections, aliases and
+translations, so these cases use ordinary RAG.
 Graph descriptions and LightRAG extraction references never become citations.
 Stale graphs and optional graph/expansion failures retain document-only results.
 Changed course access or KB bindings suppress both results because the original

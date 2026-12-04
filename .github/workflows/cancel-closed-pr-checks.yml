@@ -10,8 +10,6 @@
 #   "<workflow>-playwright-<pr>" group.
 # - check-ocr-final-review.yml triggers on closed itself and owns its
 #   final-review supersession lifecycle.
-# - claude.yml runs comment-triggered interactive sessions, not queued
-#   pull-request validation.
 # - Push-only (v3_*-prd, release), workflow_run/workflow_dispatch-keyed
 #   (deploy-stg-promote, update-playwright-timings, claude-dispatch,
 #   playwright-cache-seed) and reusable-only (public-pr-playwright-shards)
