@@ -14,9 +14,11 @@ import { verifyJWT } from '@klicker-uzh/util'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
-import { createYoga } from 'graphql-yoga'
+import { GraphQLError } from 'graphql'
+import { createYoga, type Plugin as YogaPlugin } from 'graphql-yoga'
 import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
+import { toSafeError } from '@klicker-uzh/logging/node'
 import { logger } from './logger.js'
 import {
   requestLoggingMiddleware,
@@ -203,6 +205,28 @@ function prepareApp({
       //   // },
       // }),
       // useGraphQlJit(),
+      // Yoga's own logger is disabled below. Resolver errors answer with
+      // HTTP 200, so the request log cannot see them; log unexpected ones here.
+      {
+        onExecute: ({ args }) => ({
+          onExecuteDone: ({ result }) => {
+            if (!('errors' in result) || !result.errors) return
+            const log = (args.contextValue as any)?.req?.locals?.log ?? logger
+            for (const error of result.errors) {
+              const cause = error.originalError
+              if (!cause || cause instanceof GraphQLError) continue
+              log.error(
+                {
+                  event: 'graphql.execution.failed',
+                  outcome: 'failure',
+                  err: toSafeError('GraphQL execution error', cause),
+                },
+                'GraphQL execution error'
+              )
+            }
+          },
+        }),
+      } satisfies YogaPlugin,
       ...enhancements.plugins,
     ].filter(Boolean) as Plugin[],
     context: enhanceContext({

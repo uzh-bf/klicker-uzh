@@ -59,7 +59,11 @@ export type AuditExportDocument = {
     participantId?: string
   }
   verification: {
-    evidenceStatus: 'VERIFIED' | 'PARTIAL' | 'NO_ROLLOUT_RECORD'
+    evidenceStatus:
+      | 'VERIFIED'
+      | 'PARTIAL'
+      | 'PENDING_DELIVERY'
+      | 'NO_ROLLOUT_RECORD'
     baselineStatus:
       | 'PRESENT'
       | 'MISSING'
@@ -80,6 +84,10 @@ export type AuditExportDocument = {
     sealFailures?: string[]
     eventCount: number
     participantEventCount: number
+    /** Events whose evidence is still being delivered; not a failure. */
+    pendingDeliveryEventIds?: string[]
+    /** Baseline parts about other people, omitted from participant exports. */
+    withheldEventCount?: number
     lifecycleEpochs: number[]
     baselineReconstructions: BaselineReconstruction[]
     verificationFailures: ExportVerificationFailure[]
@@ -109,6 +117,38 @@ export function deriveSealStatus(input: {
   }
   if (input.sealedCount > 0) return 'PARTIALLY_SEALED'
   return 'UNSEALED'
+}
+
+/**
+ * Baseline parts about lecturers or other participants cannot be redacted
+ * without breaking their content hash and the baseline aggregate hash, so a
+ * participant-scoped export withholds them whole. Baseline reconstruction
+ * still runs over them before they are dropped.
+ */
+function isWithheldFromParticipantExport(
+  envelope: VerifiedAuditEvidence['envelope'],
+  participantId: string | undefined
+): boolean {
+  if (
+    participantId === undefined ||
+    envelope.eventType !== 'ASSESSMENT_BASELINE_PART_RECORDED'
+  ) {
+    return false
+  }
+  const { content } = envelope.payload as unknown as BaselinePartPayload
+  return (
+    content.kind === 'LECTURER_PERMISSION' ||
+    (content.kind === 'PARTICIPANT_ELIGIBILITY' &&
+      content.participantId !== participantId)
+  )
+}
+
+function withholdSubjectKeys(issue: string, participantId: string): string {
+  return issue.replaceAll(
+    /(PARTICIPANT_ELIGIBILITY|LECTURER_PERMISSION)\|[0-9a-f-]{36}/g,
+    (match, kind: string) =>
+      match.endsWith('|' + participantId) ? match : kind + '|[withheld]'
+  )
 }
 
 function manifestsForExport(
@@ -524,15 +564,53 @@ export async function buildAuditExport(input: {
   }
   // With manifests, the whole scope is read so every manifest member is checked;
   // participant filtering happens afterwards.
-  const { verified, failures } = await input.reader.exportQuizWithFailures({
-    liveQuizId: input.liveQuizId,
-    lifecycleEpoch: input.lifecycleEpoch,
-    participantId: input.manifests ? undefined : input.participantId,
-  })
+  const { verified, failures: readFailures } =
+    await input.reader.exportQuizWithFailures({
+      liveQuizId: input.liveQuizId,
+      lifecycleEpoch: input.lifecycleEpoch,
+      participantId: input.manifests ? undefined : input.participantId,
+    })
+  // An event without a locator is still being delivered: its evidence root is
+  // written before the locator. It is reported as pending, not as a failure.
+  const pendingDelivery = readFailures.filter(
+    ({ reason }) => reason === 'LOCATOR_MISSING'
+  )
+  const failures = readFailures.filter(
+    ({ reason }) => reason !== 'LOCATOR_MISSING'
+  )
   const selected = verified.filter(({ envelope }) =>
     matchesExportParticipantScope(envelope, input.participantId)
   )
+  const exported = selected.filter(
+    ({ envelope }) =>
+      !isWithheldFromParticipantExport(envelope, input.participantId)
+  )
   const verification = exportStatuses(selected, input.participantId, failures)
+  verification.eventCount = exported.length
+  if (input.participantId !== undefined && exported.length < selected.length) {
+    verification.withheldEventCount = selected.length - exported.length
+    verification.limitations.push('PARTICIPANT_SCOPE_PARTS_WITHHELD')
+    for (const reconstruction of verification.baselineReconstructions) {
+      reconstruction.issues = reconstruction.issues.map((issue) =>
+        withholdSubjectKeys(issue, input.participantId!)
+      )
+    }
+  }
+  if (pendingDelivery.length > 0) {
+    verification.pendingDeliveryEventIds = pendingDelivery
+      .map(({ eventId }) => eventId)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    verification.limitations.push('EVENTS_PENDING_DELIVERY')
+    if (verification.coverageStatus === 'COVERED') {
+      verification.coverageStatus = 'EVIDENCE_INCOMPLETE'
+    }
+    if (
+      verification.evidenceStatus === 'VERIFIED' ||
+      verification.evidenceStatus === 'NO_ROLLOUT_RECORD'
+    ) {
+      verification.evidenceStatus = 'PENDING_DELIVERY'
+    }
+  }
   if (manifestListFailure !== undefined) {
     // The blob inventory could not be verified; the Table evidence statuses
     // above remain accurate, but no seal can be claimed.
@@ -576,14 +654,14 @@ export async function buildAuditExport(input: {
         : { participantId: input.participantId }),
     },
     verification,
-    events: selected.map(({ envelope }) => envelope),
+    events: exported.map(({ envelope }) => envelope),
     ...(manifests === undefined
       ? {}
       : {
           manifests: manifestsForExport(
             manifests,
             input.participantId,
-            new Set(selected.map(({ envelope }) => envelope.eventId))
+            new Set(exported.map(({ envelope }) => envelope.eventId))
           ),
         }),
   }

@@ -9,6 +9,7 @@ import {
 } from '../contract/envelope.js'
 import { getEventRegistration } from '../contract/event-registry.js'
 import {
+  AuditOutboxLeaseLostError,
   claimAuditOutboxEvents,
   markAuditOutboxDelivered,
   quarantineAuditOutboxEvent,
@@ -150,6 +151,25 @@ export function auditRetryDelayMilliseconds(
   return Math.floor(Math.max(0, Math.min(random(), 0.999_999_999)) * ceiling)
 }
 
+function logAuditDispatchFailure(message: string, error: unknown): void {
+  console.error(
+    message,
+    JSON.stringify({
+      errorName: error instanceof Error ? error.name : typeof error,
+      errorCode: readErrorCode(error),
+    })
+  )
+}
+
+function readErrorCode(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return typeof error.code === 'string' || typeof error.code === 'number'
+      ? String(error.code)
+      : undefined
+  }
+  return undefined
+}
+
 async function inParallel<T>(
   values: readonly T[],
   concurrency: number,
@@ -198,6 +218,54 @@ export async function dispatchAssessmentAuditOutbox(input: {
     batches: 0,
   }
 
+  const dispatchRow = async (row: AssessmentAuditOutboxEvent) => {
+    try {
+      const envelope = assertOutboxMatchesCanonical(row)
+      const result = await input.sink.append({
+        envelope,
+        canonicalEnvelope: row.canonicalEnvelope,
+      })
+      await input.repository.markDelivered(row.eventId, input.workerId, now())
+      summary.delivered += 1
+      if (result.outcome === 'IDENTICAL_REPLAY') {
+        summary.identicalReplays += 1
+      }
+    } catch (error) {
+      if (error instanceof AuditOutboxLeaseLostError) {
+        return
+      }
+      const reasonCode =
+        error instanceof AuditAppendConflictError
+          ? 'DIFFERENT_HASH_CONFLICT'
+          : error instanceof AuditOutboxValidationError
+            ? error.reasonCode
+            : undefined
+      if (reasonCode !== undefined) {
+        await input.repository.quarantine(
+          row.eventId,
+          input.workerId,
+          reasonCode,
+          now()
+        )
+        summary.quarantined += 1
+        return
+      }
+
+      logAuditDispatchFailure('Audit outbox delivery failed', error)
+      const retryAt = now()
+      retryAt.setTime(
+        retryAt.getTime() +
+          auditRetryDelayMilliseconds(row.attemptCount, random)
+      )
+      await input.repository.releaseForRetry(
+        row.eventId,
+        input.workerId,
+        retryAt
+      )
+      summary.retried += 1
+    }
+  }
+
   for (let batchNumber = 0; batchNumber < maxBatches; batchNumber += 1) {
     const claimedAt = now()
     const rows = await input.repository.claim(input.workerId, claimedAt)
@@ -209,45 +277,13 @@ export async function dispatchAssessmentAuditOutbox(input: {
 
     await inParallel(rows, concurrency, async (row) => {
       try {
-        const envelope = assertOutboxMatchesCanonical(row)
-        const result = await input.sink.append({
-          envelope,
-          canonicalEnvelope: row.canonicalEnvelope,
-        })
-        await input.repository.markDelivered(row.eventId, input.workerId, now())
-        summary.delivered += 1
-        if (result.outcome === 'IDENTICAL_REPLAY') {
-          summary.identicalReplays += 1
-        }
+        await dispatchRow(row)
       } catch (error) {
-        const reasonCode =
-          error instanceof AuditAppendConflictError
-            ? 'DIFFERENT_HASH_CONFLICT'
-            : error instanceof AuditOutboxValidationError
-              ? error.reasonCode
-              : undefined
-        if (reasonCode !== undefined) {
-          await input.repository.quarantine(
-            row.eventId,
-            input.workerId,
-            reasonCode,
-            now()
-          )
-          summary.quarantined += 1
-          return
+        // A lost lease means another worker owns the row now. Any other
+        // failure leaves the row leased until expiry, which re-claims it.
+        if (!(error instanceof AuditOutboxLeaseLostError)) {
+          logAuditDispatchFailure('Audit outbox row recovery failed', error)
         }
-
-        const retryAt = now()
-        retryAt.setTime(
-          retryAt.getTime() +
-            auditRetryDelayMilliseconds(row.attemptCount, random)
-        )
-        await input.repository.releaseForRetry(
-          row.eventId,
-          input.workerId,
-          retryAt
-        )
-        summary.retried += 1
       }
     })
   }

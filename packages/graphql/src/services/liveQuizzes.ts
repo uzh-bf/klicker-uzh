@@ -1850,7 +1850,7 @@ export async function activateLiveQuizBlock(
     }
   })
 
-  redisMulti.exec()
+  await redisMulti.exec()
   return updatedQuiz
 }
 

@@ -437,7 +437,8 @@ export async function createMCPClient(
       {
         event: 'chat.mcp.connection.failed',
         outcome: 'client_initialization_failed',
-        err: toSafeError('Failed to create MCP client'),
+        server: server.name,
+        err: toSafeError('Failed to create MCP client', error),
       },
       'Failed to create MCP client'
     )
@@ -470,7 +471,7 @@ async function loadServerTools(
       log.warn(
         {
           event: 'chat.mcp.close.failed',
-          err: toSafeError('MCP client close failed'),
+          err: toSafeError('MCP client close failed', error),
         },
         'Failed to close MCP client'
       )
@@ -747,7 +748,7 @@ export async function getAggregatedMCPTools(
         {
           event: 'chat.mcp.tools.load_failed',
           outcome: 'continuing',
-          err: toSafeError('Failed to load MCP tools'),
+          err: toSafeError('Failed to load MCP tools', error),
         },
         'Failed to load MCP tools; continuing with other servers'
       )

@@ -47,6 +47,54 @@ export type AssessmentAuditRolloutFailureReason =
   | 'ASSESSMENT_BASELINE_ACTIVATION_FAILED'
   | 'ASSESSMENT_CHANGED_DURING_ROLLOUT'
 
+const TRANSIENT_DATABASE_CODES = new Set(['P2034', '40001', '40P01'])
+const TRANSIENT_RETRY_ATTEMPTS = 3
+const TRANSIENT_RETRY_BASE_DELAY_MS = 100
+
+// Prisma reports write conflicts as P2034; raw and driver-adapter errors carry
+// the Postgres serialization (40001) or deadlock (40P01) SQLSTATE instead.
+function isTransientDatabaseError(error: unknown, depth = 0): boolean {
+  if (typeof error !== 'object' || error === null || depth > 3) return false
+  const candidate = error as {
+    code?: unknown
+    meta?: {
+      code?: unknown
+      driverAdapterError?: { cause?: { originalCode?: unknown } }
+    }
+    cause?: unknown
+  }
+  const codes = [
+    candidate.code,
+    candidate.meta?.code,
+    candidate.meta?.driverAdapterError?.cause?.originalCode,
+  ]
+  return (
+    codes.some(
+      (code) => typeof code === 'string' && TRANSIENT_DATABASE_CODES.has(code)
+    ) || isTransientDatabaseError(candidate.cause, depth + 1)
+  )
+}
+
+async function retryTransientDatabaseErrors<T>(
+  operation: () => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (
+        attempt >= TRANSIENT_RETRY_ATTEMPTS ||
+        !isTransientDatabaseError(error)
+      ) {
+        throw error
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, TRANSIENT_RETRY_BASE_DELAY_MS * attempt)
+      )
+    }
+  }
+}
+
 const TERMINAL_STATES = new Set<
   RolloutBaselinePayload['observedLifecycleState']
 >(['COMPLETED', 'CANCELLED', 'DELETED'])
@@ -429,15 +477,19 @@ export async function processAssessmentAuditRolloutItem(input: {
   }
 
   try {
-    await activateAssessmentAudit({
-      client: input.client,
-      liveQuizId: input.inventory.liveQuizId,
-      baselineKind: input.baselineKind ?? 'ROLLOUT_CONFIGURATION_CURRENT_STATE',
-      actor: { kind: 'SYSTEM' },
-      correlationId: randomUUID(),
-      rollout: input.inventory,
-      supersedeCoveredEpoch: input.supersedeCoveredEpoch,
-    })
+    const correlationId = randomUUID()
+    await retryTransientDatabaseErrors(() =>
+      activateAssessmentAudit({
+        client: input.client,
+        liveQuizId: input.inventory.liveQuizId,
+        baselineKind:
+          input.baselineKind ?? 'ROLLOUT_CONFIGURATION_CURRENT_STATE',
+        actor: { kind: 'SYSTEM' },
+        correlationId,
+        rollout: input.inventory,
+        supersedeCoveredEpoch: input.supersedeCoveredEpoch,
+      })
+    )
     return input.baselineKind === 'CREATION'
       ? DB.AssessmentAuditRolloutOutcome.ACTIVATED
       : DB.AssessmentAuditRolloutOutcome.ROLLOUT_BASELINED

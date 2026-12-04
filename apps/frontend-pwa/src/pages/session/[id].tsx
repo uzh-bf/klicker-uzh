@@ -145,9 +145,11 @@ Promise<{
         // Not every response is required to carry JSON.
       }
       if (response.status === 503 && attempt === 0) continue
+      // An accepted assessment submission must echo its receipt; a 208
+      // "already recorded" reply carries no Hatchet event.
       if (
         correlationKey &&
-        response.ok &&
+        response.status === 200 &&
         (body.submissionId !== submissionId ||
           typeof body.hatchetEventId !== 'string')
       ) {

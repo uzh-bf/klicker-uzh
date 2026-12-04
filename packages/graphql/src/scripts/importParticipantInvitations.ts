@@ -20,6 +20,7 @@ import {
   createParticipantInvitations,
   deduplicateParticipantInvitationInputs,
   findEligibleParticipantIds,
+  isSoleEligibleParticipant,
 } from '../services/participantInvitations.js'
 
 // Configuration - adjust these values as needed
@@ -580,6 +581,11 @@ async function resolveBrokenAcceptedInvitation(
       courseId: invitation.courseId,
       participantId,
       acceptedAt: invitation.acceptedAt,
+      isStillEligible: async (tx) =>
+        isSoleEligibleParticipant(
+          await findEligibleParticipantIds(normalizedEmail, emailMode, tx),
+          participantId
+        ),
     })
     repaired = result.invitationId === invitation.id
   } catch (error) {

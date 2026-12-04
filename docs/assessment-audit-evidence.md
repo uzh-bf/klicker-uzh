@@ -120,8 +120,14 @@ validates that ID together with the existing correlation JWT and Participant
 session, records `receivedAt`, stamps `transportAttemptedAt` immediately before
 the existing `response-received:assessment` push, and acknowledges only after
 Hatchet returns an event ID. A failed push returns `503`; it never reports a
-successful submission. No raw answer, correlation token, cookie, or transport
-error is written to application logs.
+successful submission. Before the push it reads one assessment-Redis marker,
+`lq:<quiz>:i:<instance>:participants` keyed by `<execution>:<participantId>`,
+which the response processor writes once it persists or classifies a
+participant's answer. A different `submissionId` there gets an immediate `208`
+`response_recorded_before`, while a resend of the same submission continues.
+The lookup is advisory and fails open; the processor's unique response key
+remains the durable duplicate guard. No raw answer, correlation token, cookie,
+or transport error is written to application logs.
 
 The response processor keys all submission evidence on `submissionId` alone.
 Operation IDs, terminal-stage, duplicate, and failure lookups, and recovery use

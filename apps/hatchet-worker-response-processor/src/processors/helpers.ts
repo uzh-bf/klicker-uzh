@@ -23,6 +23,13 @@ import {
   TIME_TO_ZERO_BONUS,
 } from '../constants.js'
 
+const MAX_SELECTION_ENTRIES = 100
+const MAX_CASE_STUDY_CASES = 50
+const MAX_CASE_STUDY_ITEMS = 100
+const MAX_CASE_STUDY_CRITERIA = 50
+const MAX_CASE_STUDY_TOTAL_CRITERIA = 500
+const MAX_CASE_STUDY_KEY_LENGTH = 100
+
 type LeaderboardUpdate = {
   key: string
   field: string
@@ -133,10 +140,14 @@ export function validateStudentResponse({
   response,
   restrictions,
   choiceCount,
+  numberOfInputs,
 }: {
   // Number of answer options of a choices question; when known, every
   // submitted index must address one of them.
   choiceCount?: number
+  // Number of blanks of a selection question; when known, a response cannot
+  // contain more entries.
+  numberOfInputs?: number
   type:
     | 'SC'
     | 'MC'
@@ -158,6 +169,8 @@ export function validateStudentResponse({
       response.choices.length === 0 ||
       !response.choices.every(
         (r) =>
+          typeof r === 'object' &&
+          r !== null &&
           typeof r.ix === 'number' &&
           (typeof r.selected === 'boolean' || typeof r.selected === 'undefined')
       )
@@ -288,15 +301,27 @@ export function validateStudentResponse({
 
     return { valid: true }
   } else if (type === 'SELECTION') {
-    // response should be an array of numbers
+    // response should be an array of integers; skipped fields are -1 / null /
+    // undefined and at least one selection must be made
+    const maxEntries =
+      typeof numberOfInputs === 'number' &&
+      Number.isSafeInteger(numberOfInputs) &&
+      numberOfInputs > 0
+        ? numberOfInputs
+        : MAX_SELECTION_ENTRIES
     if (
       !Array.isArray(response.selection) ||
       response.selection.length === 0 ||
-      // TODO: re-introduce the following check once the incoming responses are guaranteed to be correct through response-api validation
-      // !response.selection.every((r) => typeof r === 'number') ||
+      response.selection.length > maxEntries ||
+      !response.selection.every(
+        (r) =>
+          r === null ||
+          typeof r === 'undefined' ||
+          (typeof r === 'number' && Number.isSafeInteger(r) && r >= -1)
+      ) ||
       response.selection.filter(
         (r) => r !== -1 && typeof r !== 'undefined' && r !== null
-      ).length === 0 // at least one selection must be made (excluding skipped fields with value -1 / undefined / null)
+      ).length === 0
     ) {
       return {
         valid: false,
@@ -308,24 +333,35 @@ export function validateStudentResponse({
     return { valid: true }
   } else if (type === 'CASE_STUDY') {
     // response should be of the format { [caseId: string]: { [itemId: number]: { [criterionId: string]: number } } }
+    // with bounded entry counts and key lengths
+    const isBoundedObject = (value: unknown, maxKeys: number) =>
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      Object.keys(value).length > 0 &&
+      Object.keys(value).length <= maxKeys &&
+      Object.keys(value).every((key) => key.length <= MAX_CASE_STUDY_KEY_LENGTH)
+    let criterionCount = 0
     if (
-      !response.assessment ||
-      Object.keys(response.assessment).length === 0 ||
-      !Object.values(response.assessment).every(
+      !isBoundedObject(response.assessment, MAX_CASE_STUDY_CASES) ||
+      !Object.values(response.assessment!).every(
         (caseObj) =>
-          typeof caseObj === 'object' &&
-          caseObj !== null &&
-          Object.keys(caseObj).length > 0 &&
+          isBoundedObject(caseObj, MAX_CASE_STUDY_ITEMS) &&
           Object.values(caseObj).every(
             (itemObj) =>
-              typeof itemObj === 'object' &&
-              itemObj !== null &&
-              Object.keys(itemObj).length > 0 &&
-              Object.values(itemObj).every(
-                (criterionResponse) => typeof criterionResponse === 'number'
+              isBoundedObject(itemObj, MAX_CASE_STUDY_CRITERIA) &&
+              Object.values(itemObj as Record<string, unknown>).every(
+                (criterionResponse) => {
+                  criterionCount += 1
+                  return (
+                    typeof criterionResponse === 'number' &&
+                    Number.isFinite(criterionResponse)
+                  )
+                }
               )
           )
-      )
+      ) ||
+      criterionCount > MAX_CASE_STUDY_TOTAL_CRITERIA
     ) {
       return {
         valid: false,

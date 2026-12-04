@@ -39,6 +39,12 @@ export interface ResponseServerDependencies {
   verifyToken: VerifyToken
   logger: NodeRequestLog['log']
   now?: () => Date
+  // Reads the submission id the response processor recorded for a
+  // participant's answer to an instance (Redis HGET on the assessment cache).
+  findRecordedSubmission?: (
+    key: string,
+    field: string
+  ) => Promise<string | null>
 }
 
 export function validateResponseServerConfig(
@@ -271,7 +277,6 @@ async function handleAddAssessmentResponse(
   dependencies: ResponseServerDependencies,
   requestLog: NodeRequestLog
 ) {
-  const receivedAt = dependencies.now?.() ?? new Date()
   let payload: unknown
   try {
     payload = await readBody(req)
@@ -414,6 +419,50 @@ async function handleAddAssessmentResponse(
     })
   }
 
+  // Taken after the body and token checks so a slow upload cannot count as
+  // submitted before the block closed, and before the advisory lookup so its
+  // latency cannot push the timestamp past close.
+  const receivedAt = dependencies.now?.() ?? new Date()
+
+  // A participant's first recorded answer counts. A later answer from another
+  // device or after cleared storage gets an immediate "already recorded"
+  // reply; a retry of the same submission continues so it stays idempotent.
+  // The lookup fails open, because the worker rejects duplicates durably.
+  if (dependencies.findRecordedSubmission !== undefined) {
+    let recordedSubmissionId: string | null = null
+    try {
+      recordedSubmissionId = await dependencies.findRecordedSubmission(
+        `lq:${liveQuizId}:i:${instanceId}:participants`,
+        `${correlationData.execution}:${participant.sub}`
+      )
+    } catch {
+      requestLog.log.warn(
+        {
+          event: 'response.duplicate_check.unavailable',
+          err: toSafeError('Recorded submission lookup failed'),
+        },
+        'Recorded submission lookup failed'
+      )
+    }
+    if (
+      recordedSubmissionId !== null &&
+      recordedSubmissionId !== submissionId
+    ) {
+      requestLog.log.info(
+        {
+          event: 'response.recorded_before',
+          liveQuizId,
+          instanceId: String(instanceId),
+        },
+        'Assessment response already recorded'
+      )
+      return sendJson(req, res, dependencies.allowedOrigins, 208, {
+        status: 'response_recorded_before',
+        submissionId,
+      })
+    }
+  }
+
   const transportAttemptedAt = dependencies.now?.() ?? new Date()
   const message: AssessmentResponseCommand = {
     submissionId,
@@ -486,7 +535,7 @@ function resolveRequestLogRoute(
 }
 
 export function createResponseServer(dependencies: ResponseServerDependencies) {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     let requestLog: NodeRequestLog | undefined
     try {
       if (req.method === 'OPTIONS') {
@@ -535,4 +584,8 @@ export function createResponseServer(dependencies: ResponseServerDependencies) {
       })
     }
   })
+  // Bound slow uploads so a submission cannot stay open past block close.
+  server.headersTimeout = 10_000
+  server.requestTimeout = 15_000
+  return server
 }
