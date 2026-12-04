@@ -22,6 +22,7 @@ import {
   type ReactNode,
   useState,
 } from 'react'
+import { twMerge } from 'tailwind-merge'
 
 import {
   MarkdownText,
@@ -212,27 +213,64 @@ const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
   )
 }
 
+type ChatStoppedPartData = {
+  by?: string
+}
+
 /**
- * Neutral callout for a turn the participant stopped mid-stream (persisted
- * as a `data`/`chat-stopped` marker part). Deliberately not the destructive
- * error treatment: stopping is a normal action, not a failure — but like an
- * error the turn may be incomplete, so it keeps the same retry affordance.
- * All strings come from the client's translations; the marker carries none.
+ * Callout for a turn that ended before the answer finished (persisted as a
+ * `data`/`chat-stopped` marker part). The server stores the same marker for
+ * a deliberate stop and for a dropped connection, because both reach it as
+ * an aborted request. Only the client that pressed stop knows it was
+ * deliberate and says so with `by: 'participant'` on its local marker; that
+ * case keeps the neutral treatment, since stopping is a normal action. A
+ * marker without it (any reloaded turn) has an unknown cause and is shown as
+ * an interruption, which in the exam chat is a failure the student has to
+ * see: there the turn cannot be regenerated, so the notice says to send the
+ * message again. All strings come from the client's translations.
  */
-const ChatStoppedPart: FC = () => {
+const ChatStoppedPart: FC<{ data?: ChatStoppedPartData }> = ({ data }) => {
   const t = useTranslations()
   const hasAvailableMode = useHasAvailableChatMode()
   // The exam conversation has no regeneration; the student retypes instead.
   const { assessment } = useChatUi()
+  const stoppedByParticipant = data?.by === 'participant'
+  const shownAsFailure = assessment && !stoppedByParticipant
 
   return (
     <div
-      data-cy="chat-message-stopped"
-      className="bg-muted text-muted-foreground mt-2 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm"
+      data-cy={
+        stoppedByParticipant
+          ? 'chat-message-stopped'
+          : 'chat-message-interrupted'
+      }
+      role={shownAsFailure ? 'alert' : undefined}
+      className={twMerge(
+        'mt-2 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm',
+        shownAsFailure
+          ? 'bg-destructive/10 text-foreground'
+          : 'bg-muted text-muted-foreground'
+      )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2">
-        <CircleStopIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <p>{t('chat.message.stoppedNotice')}</p>
+        {stoppedByParticipant ? (
+          <CircleStopIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        ) : (
+          <AlertCircleIcon
+            className={twMerge(
+              'mt-0.5 size-4 shrink-0',
+              shownAsFailure && 'text-destructive'
+            )}
+            aria-hidden
+          />
+        )}
+        <p>
+          {stoppedByParticipant
+            ? t('chat.message.stoppedNotice')
+            : assessment
+              ? t('chat.message.interruptedNoticeAssessment')
+              : t('chat.message.interruptedNotice')}
+        </p>
       </div>
       {hasAvailableMode && !assessment && (
         <ActionBarPrimitive.Reload asChild>
@@ -316,7 +354,7 @@ export const AssistantMessageParts: FC = () => {
               </div>
             ) : part.name === 'chat-stopped' ? (
               <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">
-                <ChatStoppedPart />
+                <ChatStoppedPart data={part.data as ChatStoppedPartData} />
               </div>
             ) : null
           default:

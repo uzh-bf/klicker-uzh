@@ -677,6 +677,9 @@ export default {
       rateDown: 'Not a helpful answer',
       ratingError: 'Rating could not be saved.',
       stoppedNotice: 'You stopped this answer.',
+      interruptedNotice: 'This answer was interrupted before it finished.',
+      interruptedNoticeAssessment:
+        'This answer was interrupted before it finished. Send your message again to get a complete answer.',
       toolCallsGroupLabel:
         '{count, plural, one {1 tool call} other {{count} tool calls}}',
     },
