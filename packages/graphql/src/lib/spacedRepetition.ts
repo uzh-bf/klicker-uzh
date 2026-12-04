@@ -7,7 +7,6 @@ import * as DB from '@klicker-uzh/prisma/client'
 import type { ElementData, ElementOptionsSelection } from '@klicker-uzh/types'
 import { sort } from 'remeda'
 import {
-  elapsedDays,
   FsrsRating,
   type FsrsState,
   fsrsRetrievability,
@@ -16,8 +15,6 @@ import {
 
 // a guess-corrected correctness below this counts as forgotten
 export const RECALL_THRESHOLD = 0.5
-// recall probability SM-2 is assumed to target at its due date
-const SM2_ASSUMED_RETENTION = 0.9
 
 type FsrsFields = Pick<
   QuestionResponse,
@@ -117,28 +114,38 @@ type StackWithResponses = ElementStack & {
   elements: (ElementInstance & { responses?: QuestionResponse[] })[]
 }
 
-// compute the predicted recall probability of an element at a given time
+// a graded element counts as answered once it has an FSRS state; content and
+// questions without a sample solution count as answered with any response
+function isAnswered(
+  element: ElementInstance,
+  response: QuestionResponse
+): boolean {
+  if (!hasRecallInformation(element.elementData)) return true
+  return (
+    fsrsStateFromResponse(response) !== null && response.lastAnsweredAt !== null
+  )
+}
+
+// compute the predicted recall probability of an answered element at a given
+// time or null for elements without recall information
 function recallNow(
   element: ElementInstance,
   response: QuestionResponse,
   now: Date
 ): number | null {
-  if (!hasRecallInformation(element.elementData) || !response.lastAnsweredAt) {
+  const state = fsrsStateFromResponse(response)
+  if (
+    !hasRecallInformation(element.elementData) ||
+    !state ||
+    !response.lastAnsweredAt
+  ) {
     return null
   }
-
-  const state = fsrsStateFromResponse(response)
-  if (state) {
-    return fsrsRetrievability({
-      state,
-      lastAnsweredAt: response.lastAnsweredAt,
-      now,
-    })
-  }
-
-  // fall back to SM-2 assumption if FSRS state not available
-  const days = elapsedDays(response.lastAnsweredAt, now)
-  return SM2_ASSUMED_RETENTION ** (days / Math.max(response.interval, 1))
+  return fsrsRetrievability({
+    state,
+    lastAnsweredAt: response.lastAnsweredAt,
+    now,
+  })
 }
 
 type StackPriority =
@@ -149,13 +156,15 @@ type StackPriority =
 // map a stack to its spaced-repetition priority
 function stackPriority(stack: StackWithResponses, now: Date): StackPriority {
   const answered = stack.elements.flatMap((element) =>
-    (element.responses ?? []).map((response) => ({ element, response }))
+    (element.responses ?? [])
+      .filter((response) => isAnswered(element, response))
+      .map((response) => ({ element, response }))
   )
   if (answered.length === 0) return { tier: 'unanswered' }
 
   const recalls = answered
     .map(({ element, response }) => recallNow(element, response, now))
-    .filter((recall) => recall !== null)
+    .filter((recall): recall is number => recall !== null)
   if (recalls.length > 0) {
     return { tier: 'scheduled', recall: Math.min(...recalls) }
   }

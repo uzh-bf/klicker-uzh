@@ -23,17 +23,15 @@ function fsrsResponse(lastAnsweredAt: Date) {
   })
   return {
     lastAnsweredAt,
-    interval: 1,
     fsrsStability: state.stability,
     fsrsStabilityFast: state.stabilityFast,
     fsrsDifficulty: state.difficulty,
   }
 }
 
-function sm2Response(lastAnsweredAt: Date, interval: number) {
+function responseWithoutFsrs(lastAnsweredAt: Date) {
   return {
     lastAnsweredAt,
-    interval,
     fsrsStability: null,
     fsrsStabilityFast: null,
     fsrsDifficulty: null,
@@ -107,19 +105,23 @@ describe('orderStacks', () => {
     ).toEqual(['graded', 'unsolved-only'])
   })
 
-  it('estimates recall from the SM-2 interval for answers without FSRS state', () => {
+  it('treats graded elements without FSRS state as unanswered', () => {
     expect(
       order([
         {
-          id: 'fsrs-recent',
-          elements: [element('SC', [fsrsResponse(daysAgo(1))])],
+          id: 'content-viewed',
+          elements: [element('CONTENT', [responseWithoutFsrs(daysAgo(30))])],
         },
         {
-          id: 'sm2-overdue',
-          elements: [element('SC', [sm2Response(daysAgo(30), 2)])],
+          id: 'answered',
+          elements: [element('SC', [fsrsResponse(daysAgo(30))])],
+        },
+        {
+          id: 'without-state',
+          elements: [element('SC', [responseWithoutFsrs(daysAgo(1))])],
         },
       ])
-    ).toEqual(['sm2-overdue', 'fsrs-recent'])
+    ).toEqual(['without-state', 'answered', 'content-viewed'])
   })
 
   it('shows the least recently viewed content first', () => {
@@ -127,11 +129,11 @@ describe('orderStacks', () => {
       order([
         {
           id: 'viewed-today',
-          elements: [element('CONTENT', [sm2Response(daysAgo(0), 1)])],
+          elements: [element('CONTENT', [responseWithoutFsrs(daysAgo(0))])],
         },
         {
           id: 'viewed-long-ago',
-          elements: [element('CONTENT', [sm2Response(daysAgo(9), 1)])],
+          elements: [element('CONTENT', [responseWithoutFsrs(daysAgo(9))])],
         },
       ])
     ).toEqual(['viewed-long-ago', 'viewed-today'])
