@@ -102,9 +102,9 @@ export function useGraphPrompts() {
   function draft(prompt: string) {
     const text = aui.composer.getState().text
     aui.composer.setText(text.trim() ? `${text}\n\n${prompt}` : prompt)
-    // Below the split breakpoint the graph covers the conversation, so the
-    // composer only becomes reachable once the panel closes.
-    if (!window.matchMedia(WORKSPACE_SPLIT_QUERY).matches) {
+    // Below the split breakpoint an open panel covers the conversation, so
+    // the composer only becomes reachable once the panel closes.
+    if (workspace.item && !window.matchMedia(WORKSPACE_SPLIT_QUERY).matches) {
       workspace.close({ focusComposer: true })
       return
     }
