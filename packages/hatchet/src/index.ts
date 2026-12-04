@@ -588,8 +588,12 @@ export function prepareHatchetTasks({
     name: 'run-response-example-baseline',
     retries: 0,
     executionTimeout: '8h',
+    onCrons: ['* * * * *'],
     fn: (input: { runId: string }) =>
-      handlers.handleRunResponseExampleBaseline(input, globalContext),
+      handlers.handleRunResponseExampleBaseline(
+        { runId: input?.runId },
+        globalContext
+      ),
   })
 
   const tasks = {

@@ -300,7 +300,7 @@ test.describe('Chatbot response-example review', () => {
     await expect(candidate).not.toBeFocused()
   })
 
-  test('runs and replaces a baseline, then reloads its incomplete stale results', async ({
+  test('tests one example and preserves its answer across assessment failures', async ({
     loginLecturer,
     page,
   }, testInfo) => {
@@ -320,87 +320,53 @@ test.describe('Chatbot response-example review', () => {
         sourceId: '55555555-5555-4555-8555-555555555555',
         chunkId: 'synthetic-chunk',
         contentHash: 'a'.repeat(64),
-        citationAnchor: 'Synthetic source section',
+        citationAnchor: 'Synthetic section',
       },
     ]
-    type BaselineFixtureCase = {
+    type TestResult = {
+      __typename: 'ResponseExampleBaseline'
       id: string
       exampleId: string
       chatMode: string
       question: string
       idealAnswer: string
       expectedEvidence: typeof evidence
-      status: string
+      status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
       actualAnswer: string | null
       actualEvidence: typeof evidence | null
+      assessmentStatus:
+        | 'PENDING'
+        | 'SENDING'
+        | 'SUBMITTED'
+        | 'UNAVAILABLE'
+        | 'COMPLETE'
       assessment: {
-        status: string
+        status: 'PASS' | 'NEEDS_ATTENTION'
         explanation: string
-        sourceSupport: string
       } | null
-    }
-    type BaselineFixtureReport = {
-      id: string
-      status: string
+      errorCode: string | null
       stale: boolean
-      excludedCount: number
       createdAt: string
       updatedAt: string
-      cases: BaselineFixtureCase[]
     }
-    const completedReport = {
-      __typename: 'ResponseExampleBaselineReport',
-      modelId: 'gpt-6-luna',
-      errorCode: null,
-      id: 'synthetic-completed-report',
-      status: 'COMPLETED',
-      stale: false,
-      excludedCount: 0,
-      createdAt: now,
-      updatedAt: now,
-      cases: [
-        {
-          __typename: 'ResponseExampleBaselineCase',
-          errorCode: null,
-          id: 'synthetic-completed-case',
-          exampleId: 'synthetic-example',
-          chatMode: 'tutor',
-          question: 'Synthetic completed case question',
-          idealAnswer:
-            '**Synthetic principle**\n\nThe expected answer connects the main idea to the course material and explains why the steps belong together. This fixture illustrates the amount of detail a lecturer can review. [1]\n\n1. Introduce the relevant concept.\n2. Explain its application to the question.\n3. Point out the limitation of the example.',
-          expectedEvidence: evidence,
-          status: 'COMPLETED',
-          actualAnswer:
-            '**Synthetic principle**\n\nThe chatbot explains the main idea in a few connected paragraphs. This test-owned example exercises the report layout with a longer response and a source marker. [1]\n\n1. Start from the concept in the course.\n2. Apply it to the question.\n3. Check the conclusion against the cited section.',
-          actualEvidence: evidence,
-          assessment: {
-            status: 'PASS',
-            explanation: 'Synthetic advisory assessment',
-            sourceSupport: 'UNASSESSED',
-          },
-        },
-      ],
+    type StartVariables = {
+      chatbotId: string
+      exampleId: string
+      requestId: string
+      previousTestId: string | null
     }
-    const incompleteReport = {
-      ...completedReport,
-      id: 'synthetic-incomplete-report',
-      status: 'INCOMPLETE',
-      stale: true,
-      cases: [
-        {
-          ...completedReport.cases[0],
-          id: 'synthetic-unassessed-case',
-          status: 'UNASSESSED',
-          actualAnswer: null,
-          actualEvidence: null,
-          assessment: null,
-        },
-      ],
-    }
-    let report: BaselineFixtureReport | null = null
-    let startCount = 0
-    const replacementRequests: boolean[] = []
-    let activeQueryCount = 0
+    const accepted = new Map<string, TestResult>()
+    const starts: StartVariables[] = []
+    let saved: TestResult | null = null
+    let reads = 0
+    let loseFirstResponse = true
+    let rejectNextStart = false
+    const langfuseRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().toLowerCase().includes('langfuse')) {
+        langfuseRequests.push(request.url())
+      }
+    })
 
     await page.route('**/graphql*', async (route) => {
       const request = route.request()
@@ -408,75 +374,68 @@ test.describe('Chatbot response-example review', () => {
         request.method() === 'POST'
           ? (request.postDataJSON() as {
               operationName?: string
-              variables?: { replaceActive?: boolean }
+              variables?: StartVariables
             })
           : null
       const operationName =
         body?.operationName ??
         new URL(request.url()).searchParams.get('operationName')
+
       if (operationName === 'GetResponseExampleBaseline') {
-        if (report?.status === 'QUEUED') {
-          activeQueryCount += 1
-          if (activeQueryCount > 1) report = { ...report, status: 'RUNNING' }
-        }
+        reads += 1
         await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              getResponseExampleBaseline: {
-                __typename: 'ResponseExampleBaselineOverview',
-                eligibleCount: 1,
-                excludedCount: 0,
-                available: true,
-                report,
-              },
-            },
-          }),
+          json: { data: { getResponseExampleBaseline: saved } },
         })
         return
       }
       if (operationName === 'StartResponseExampleBaseline') {
-        startCount += 1
-        replacementRequests.push(body?.variables?.replaceActive === true)
-        if (startCount === 1) {
-          report = {
-            ...completedReport,
-            id: 'synthetic-running-report',
-            status: 'QUEUED',
-            cases: [
-              {
-                ...completedReport.cases[0],
-                id: 'synthetic-running-case',
-                status: 'PENDING',
-                actualAnswer: null,
-                actualEvidence: null,
-                assessment: null,
-              },
-            ],
-          }
-        } else if (startCount === 2) {
+        const variables = body?.variables
+        if (!variables) throw new Error('Expected start variables')
+        starts.push(variables)
+        if (rejectNextStart) {
+          rejectNextStart = false
           await route.fulfill({
-            json: { data: { startResponseExampleBaseline: null } },
+            json: {
+              errors: [
+                {
+                  message: 'Synthetic eligibility rejection',
+                  extensions: { code: 'BASELINE_NO_ELIGIBLE_EXAMPLE' },
+                },
+              ],
+            },
           })
           return
-        } else {
-          report = completedReport
         }
+        let result = accepted.get(variables.requestId)
+        if (!result) {
+          result = {
+            __typename: 'ResponseExampleBaseline',
+            id: variables.requestId,
+            exampleId: APPROVED_ID,
+            chatMode: 'tutor',
+            question: 'Synthetic question?',
+            idealAnswer: '**Reference**\n\nSynthetic reference. [1]',
+            expectedEvidence: evidence,
+            status: 'QUEUED',
+            actualAnswer: null,
+            actualEvidence: null,
+            assessmentStatus: 'PENDING',
+            assessment: null,
+            errorCode: null,
+            stale: false,
+            createdAt: now,
+            updatedAt: now,
+          }
+          accepted.set(variables.requestId, result)
+        }
+        if (loseFirstResponse) {
+          loseFirstResponse = false
+          await route.abort('failed')
+          return
+        }
+        saved = result
         await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              startResponseExampleBaseline: {
-                __typename: 'ResponseExampleBaselineOverview',
-                eligibleCount: 1,
-                excludedCount: 0,
-                available: true,
-                report,
-              },
-            },
-          }),
+          json: { data: { startResponseExampleBaseline: result } },
         })
         return
       }
@@ -485,129 +444,172 @@ test.describe('Chatbot response-example review', () => {
 
     await gotoCommit(
       page,
-      `${manageUrl}/resources/chatbots?chatbotId=${CHATBOT_ID_TEST}&view=knowledge`
+      `${manageUrl}/resources/chatbots?chatbotId=${CHATBOT_ID_TEST}&view=knowledge&responseExampleId=${APPROVED_ID}`
     )
-    await page.getByTestId('chatbot-section-graph-toggle').click()
-    await page.getByTestId('chatbot-response-examples-trigger').click()
-    const baseline = page.getByTestId('response-example-baseline')
-    await expect(baseline).toBeVisible()
+    const approved = page.getByTestId(`response-example-${APPROVED_ID}`)
+    const candidate = page.getByTestId(`response-example-${CANDIDATE_ID}`)
     await expect(
-      baseline.getByTestId('response-example-baseline-start')
-    ).toBeEnabled()
-    await baseline.getByTestId('response-example-baseline-start').click()
-    await expect(baseline).toHaveAttribute('data-report-status', 'QUEUED')
-    await expect(baseline).toHaveAttribute('data-report-status', 'RUNNING')
-
-    await baseline.getByTestId('response-example-baseline-start').click()
-    const replacementModal = page.getByTestId(
-      'response-example-baseline-replace-modal'
-    )
-    await expect(replacementModal).toBeVisible()
-    await replacementModal
-      .getByTestId('response-example-baseline-replace-cancel')
-      .click()
-    await expect(replacementModal).toBeHidden()
-    expect(startCount).toBe(1)
-
-    await baseline.getByTestId('response-example-baseline-start').click()
-    await page
-      .getByTestId('response-example-baseline-replace-modal')
-      .getByTestId('response-example-baseline-replace-confirm')
-      .click()
-    await expect(replacementModal).toBeHidden()
+      candidate.getByTestId('response-example-baseline-open')
+    ).toHaveCount(0)
     await expect(
-      baseline.getByTestId('response-example-baseline-action-error')
+      approved.getByTestId('response-example-baseline-open')
     ).toBeVisible()
-    await expect(baseline).toHaveAttribute('data-report-status', 'RUNNING')
-    await baseline.getByTestId('response-example-baseline-start').click()
-    await replacementModal
-      .getByTestId('response-example-baseline-replace-confirm')
-      .click()
-    await expect(baseline).toHaveAttribute('data-report-status', 'COMPLETED')
-    expect(startCount).toBe(3)
-    expect(replacementRequests).toEqual([false, true, true])
+    expect(reads).toBe(0)
+    await approved.getByTestId('response-example-baseline-open').click()
+    const panel = approved.getByTestId('response-example-baseline')
+    const start = panel.getByTestId('response-example-baseline-start')
+    const refresh = panel.getByTestId('response-example-baseline-refresh')
+    await expect(start).toBeEnabled()
+    await start.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-uncertain')
+    ).toBeVisible()
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toEqual({
+      chatbotId: CHATBOT_ID_TEST,
+      exampleId: APPROVED_ID,
+      requestId: expect.any(String),
+      previousTestId: null,
+    })
+    expect(starts[0].requestId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    )
+    const stored = await page.evaluate(
+      (key) => window.sessionStorage.getItem(key),
+      `response-example-test:${CHATBOT_ID_TEST}:${APPROVED_ID}`
+    )
+    expect(JSON.parse(stored ?? 'null')).toEqual({
+      requestId: starts[0].requestId,
+      previousTestId: null,
+    })
+    await refresh.click()
+    expect(starts).toHaveLength(1)
+    await start.click()
+    await expect(panel).toHaveAttribute('data-test-status', 'QUEUED')
+    expect(starts).toHaveLength(2)
+    expect(starts[1]).toEqual(starts[0])
+    expect(accepted.size).toBe(1)
+    await expect(start).toBeDisabled()
 
-    const completedCase = baseline.getByTestId('response-example-baseline-case')
-    await expect(completedCase).toHaveAttribute('data-case-status', 'COMPLETED')
-    await expect(completedCase).toHaveAttribute(
-      'data-assessment-status',
-      'PASS'
-    )
-    await completedCase.locator('summary').click()
-    const actual = completedCase.getByTestId(
-      'response-example-baseline-answer-actual'
-    )
-    const ideal = completedCase.getByTestId(
-      'response-example-baseline-answer-ideal'
-    )
+    saved = {
+      ...accepted.get(starts[0].requestId)!,
+      status: 'COMPLETED',
+      actualAnswer: '**Chatbot**\n\nSynthetic answer. [1]',
+      actualEvidence: evidence,
+      assessmentStatus: 'UNAVAILABLE',
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'UNAVAILABLE')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    const actual = panel.getByTestId('response-example-baseline-answer-actual')
+    const ideal = panel.getByTestId('response-example-baseline-answer-ideal')
+    await expect(actual).toBeVisible()
+    await expect(ideal).toBeVisible()
     await expect(actual.locator('strong')).toHaveCount(1)
     await expect(ideal.locator('strong')).toHaveCount(1)
-    const actualCitationTarget = actual
+    const actualTarget = actual
       .locator('li[id^="response-example-citation-"]')
       .first()
-    const idealCitationTarget = ideal
+    const idealTarget = ideal
       .locator('li[id^="response-example-citation-"]')
       .first()
-    const actualCitationLink = actual.locator(
-      'a[href^="#response-example-citation-"]'
-    )
-    const idealCitationLink = ideal.locator(
-      'a[href^="#response-example-citation-"]'
-    )
-    await expect(actualCitationLink).toHaveAttribute(
+    const actualLink = actual.locator('a[href^="#response-example-citation-"]')
+    const idealLink = ideal.locator('a[href^="#response-example-citation-"]')
+    await expect(actualLink).toHaveAttribute(
       'href',
-      `#${await actualCitationTarget.getAttribute('id')}`
+      `#${await actualTarget.getAttribute('id')}`
     )
-    await expect(idealCitationLink).toHaveAttribute(
+    await expect(idealLink).toHaveAttribute(
       'href',
-      `#${await idealCitationTarget.getAttribute('id')}`
+      `#${await idealTarget.getAttribute('id')}`
     )
-    expect(await actualCitationLink.getAttribute('href')).not.toBe(
-      await idealCitationLink.getAttribute('href')
+    expect(await actualLink.getAttribute('href')).not.toBe(
+      await idealLink.getAttribute('href')
     )
+    await panel.screenshot({
+      path: testInfo.outputPath('baseline-unavailable.png'),
+    })
 
-    await baseline.screenshot({
-      path: testInfo.outputPath('baseline-completed-desktop.png'),
+    await expect(
+      panel.getByTestId('response-example-baseline-missing-citations')
+    ).toHaveCount(0)
+    saved = { ...saved, errorCode: 'BASELINE_TARGET_UNASSESSED' }
+    await refresh.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-missing-citations')
+    ).toBeVisible()
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = { ...saved, assessmentStatus: 'PENDING', errorCode: null }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'PENDING')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = {
+      ...saved,
+      assessmentStatus: 'COMPLETE',
+      assessment: { status: 'PASS', explanation: '' },
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'COMPLETE')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = {
+      ...saved,
+      assessment: {
+        status: 'NEEDS_ATTENTION',
+        explanation: 'Synthetic rationale',
+      },
+      stale: true,
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-verdict', 'NEEDS_ATTENTION')
+    await expect(panel).toHaveAttribute('data-test-stale', 'true')
+    await panel.screenshot({
+      path: testInfo.outputPath('baseline-complete-stale.png'),
     })
-    await page.setViewportSize({ width: 720, height: 1000 })
-    await baseline.screenshot({
-      path: testInfo.outputPath('baseline-completed-compact.png'),
-    })
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.goto(
-      `${manageUrl}/de/resources/chatbots?chatbotId=${CHATBOT_ID_TEST}&view=knowledge&responseExampleId=${APPROVED_ID}`,
-      { waitUntil: 'domcontentloaded' }
-    )
-    await expect(baseline).toHaveAttribute('data-report-status', 'COMPLETED')
-    await baseline
-      .getByTestId('response-example-baseline-case')
-      .locator('summary')
-      .click()
-    await baseline.screenshot({
-      path: testInfo.outputPath('baseline-completed-de.png'),
-    })
-    report = incompleteReport
+
+    saved = {
+      ...saved,
+      actualAnswer: '',
+      assessment: { status: 'PASS', explanation: 'Synthetic rationale' },
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    saved = { ...saved, actualAnswer: '**Chatbot**\n\nSynthetic answer. [1]' }
     await page.reload({ waitUntil: 'domcontentloaded' })
-    const reloadedBaseline = page.getByTestId('response-example-baseline')
-    await expect(reloadedBaseline).toHaveAttribute(
-      'data-report-status',
-      'INCOMPLETE'
-    )
-    await expect(reloadedBaseline).toHaveAttribute('data-report-stale', 'true')
-    const unassessedCase = reloadedBaseline.getByTestId(
-      'response-example-baseline-case'
-    )
-    await expect(unassessedCase).toHaveAttribute(
-      'data-case-status',
-      'UNASSESSED'
-    )
-    await expect(unassessedCase).toHaveAttribute(
-      'data-assessment-status',
-      'UNASSESSED'
-    )
-    await unassessedCase.locator('summary').click()
-    await reloadedBaseline.screenshot({
-      path: testInfo.outputPath('baseline-incomplete-stale.png'),
-    })
+    await approved.getByTestId('response-example-baseline-open').click()
+    await expect(panel).toHaveAttribute('data-test-stale', 'true')
+    await expect(panel).toHaveAttribute('data-verdict', 'PASS')
+    await expect(actual).toBeVisible()
+    expect(starts).toHaveLength(2)
+
+    rejectNextStart = true
+    await start.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-action-error')
+    ).toBeVisible()
+    await expect(
+      panel.getByTestId('response-example-baseline-uncertain')
+    ).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        (key) => window.sessionStorage.getItem(key),
+        `response-example-test:${CHATBOT_ID_TEST}:${APPROVED_ID}`
+      )
+    ).toBeNull()
+    expect(starts).toHaveLength(3)
+    expect(accepted.size).toBe(1)
+
+    await start.click()
+    await expect(panel).toHaveAttribute('data-test-status', 'QUEUED')
+    expect(starts).toHaveLength(4)
+    expect(starts[3].previousTestId).toBe(starts[0].requestId)
+    expect(starts[3].requestId).not.toBe(starts[2].requestId)
+    expect(accepted.size).toBe(2)
+    expect(langfuseRequests).toEqual([])
   })
 })

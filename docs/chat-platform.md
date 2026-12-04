@@ -113,47 +113,39 @@ document-query binding. A disabled exact Quizzer binding blocks inheritance on t
 Existing examples remain visible for inspection and rejection when their mode
 becomes unavailable; availability does not erase the lecturer's review record.
 
-### Lecturer baseline report
+### Testing one response example
 
-When response examples are enabled, owners can open **Advanced settings →
-Knowledge graph → Response examples** in the chatbot setup and start a baseline.
-It snapshots current approved, source-eligible examples and runs
-a fresh first exchange for each question. The target receives ordinary prompt,
-mode and retrieval configuration with the example skill excluded; the unchanged
-example-search tool returns no content. Only after target completion and usage
-settlement does the advisory judge receive the ideal answer. Both stages use the
-fixed platform BASE model. Normal chat and owner preview retain their included
-example skill and existing model choices.
+An owner can test an approved, source-eligible example from its review screen.
+Klicker runs a fresh turn with the saved mode, authorized document retrieval and
+fixed platform BASE model. The target receives the question and an empty
+response-example skill. The answer, actual citations, pinned reference and
+test state are saved locally. When the answer lacks valid, current citations, the
+lecturer can still read it and see why it was left unassessed. Reopening the
+example reads that local result.
+Chat and the example editor remain available during an evaluation outage.
 
-The baseline compares Markdown answers over at most five target steps. Owner
-preview can also show interactive feedback cards. The baseline omits that
-tool, so it cannot assess feedback-card behavior. The stored model ID identifies
-the requested BASE route. The report does not identify which model actually
-served either stage when the gateway chose a fallback.
+The signed internal target uses `CHAT_BASELINE_INTERNAL_URL` and
+`RESPONSE_EXAMPLE_BASELINE_JOB_SECRET`. Only the target consumes the owner's
+BASE allowance. A dispatched target with uncertain usage holds the baseline slot;
+refreshing its result never replays the call. The Markdown comparison does not
+exercise preview's interactive feedback cards.
 
-One current report per set shows progress, actual and ideal Markdown, source
-anchors and advisory answer comparison. Source identity and current content hashes
-are validated, while semantic support remains unassessed without authorized
-source passages. Missing evidence, failure, truncation or invalid judge output
-produces an unassessed case. Example or effective execution changes mark the
-report stale; replacing an active report invalidates its remaining work.
+The general worker optionally sends a dedicated root observation named
+`klicker.single-example` to a separate evaluation project. Set
+`RESPONSE_EXAMPLE_EVAL_BASE_URL`, `RESPONSE_EXAMPLE_EVAL_PUBLIC_KEY`,
+`RESPONSE_EXAMPLE_EVAL_SECRET_KEY`, `RESPONSE_EXAMPLE_EVAL_EVALUATOR_ID` and
+`RESPONSE_EXAMPLE_EVAL_RULE_ID` on the server. Configure one native base-model
+evaluator with full sampling for this observation name. Map the question from
+input, the actual answer from output and the reference from metadata
+(`$.reference`). Its categorical verdict is `PASS` or `NEEDS_ATTENTION`, with
+an explanation. Judging is a platform evaluation cost. The score reader verifies
+the observation, trace, evaluator and rule. It makes no claim about semantic
+source support without the passages. Participant trace export stays metadata-only.
 
-Each target/judge stage checks the owner's configured BASE balance and records
-actual reported usage once without participant persistence. Admission serializes
-baseline stages per owner, including across replaced reports. A stage admitted
-with positive balance can exceed the remaining allowance, and participant chat
-may consume the same allowance concurrently. An uncertain dispatched operation
-retains the owner slot; missing usage is never treated as zero and no paid retry
-runs automatically. Accounting operations survive report replacement.
-
-The general Hatchet worker executes `runResponseExampleBaseline` with no retries.
-Its request to Chat carries only signed owner/chatbot/run/case identifiers. The
-fixed endpoint comes from `CHAT_BASELINE_INTERNAL_URL`; backend and general
-worker need that value and `RESPONSE_EXAMPLE_BASELINE_JOB_SECRET` (at least 32
-characters), and Chat needs the same secret. The route validates a 90-second
-HS256 issuer/audience scope and rechecks current ownership, AI access, run state,
-configuration and sources before dispatch. Missing configuration closes the
-baseline action. Source delivery does not provision secrets or enable real calls.
+A failed preflight can be retried before submission. Once a submission may have
+reached Langfuse, reconciliation only reads scores. The same observation can
+trigger a second judge invocation if sent again. No lecturer needs Langfuse
+credentials or direct access.
 
 The chat route returns an AI SDK UI message stream and passes
 `consumeSseStream: consumeStream` to `toUIMessageStreamResponse`. Keep this

@@ -29,7 +29,7 @@ import * as PracticeQuizService from '../services/practiceQuizzes.js'
 import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
 import * as ResourcesService from '../services/resources.js'
 import * as ResponseExampleBaselineService from '../services/responseExampleBaseline.js'
-import { ResponseExampleBaselineOverview } from './responseExample.js'
+import { ResponseExampleBaseline } from './responseExample.js'
 import * as ResponseExamplesService from '../services/responseExamples.js'
 import * as SharingService from '../services/sharing.js'
 import * as StacksService from '../services/stacks.js'
@@ -1743,10 +1743,12 @@ export const Mutation = builder.mutationType({
 
       startResponseExampleBaseline: t.withAuth(asUserFullAccess).field({
         nullable: true,
-        type: ResponseExampleBaselineOverview,
+        type: ResponseExampleBaseline,
         args: {
           chatbotId: t.arg.string({ required: true }),
-          replaceActive: t.arg.boolean(),
+          exampleId: t.arg.string({ required: true }),
+          requestId: t.arg.string({ required: true }),
+          previousTestId: t.arg.string(),
         },
         resolve: (_, args, ctx) =>
           ResponseExampleBaselineService.startResponseExampleBaseline(

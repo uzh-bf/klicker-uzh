@@ -265,16 +265,15 @@ requester lost ADMIN/OWNER permission in the meantime.
 - `Achievement` (`gamification.prisma`) has `type` PARTICIPANT/GROUP/CLASS and `scope` GLOBAL/COURSE, with per-subject instance models; `Level` defines XP thresholds as a linked list; `Title` and `AwardEntry` complete the set.
 - **Unmapped (verify in code before relying on it):** the exact trigger points for achievement awards, and the LiveQuiz bonus-point formula (time-decay multipliers).
 
-### Current response-example baseline
+### Current response-example test
 
-`ResponseExampleBaselineReport` is the latest owner-only comparison for a
-response-example set. Its cases snapshot questions, ideal answers and canonical
-source references; changing live examples or execution configuration makes it
-stale. Replacing the report removes old case results and prevents old workers
-from publishing into the replacement.
+`ResponseExampleTest` stores the latest owner-only test for one approved example,
+including its pinned question and ideal answer, actual answer and citations.
+The local answer survives a judge outage. The worker stores a matched native
+Langfuse verdict and explanation when available. Replacing a test fences old
+worker results; editing an example can make its last comparison stale.
 
-`ResponseExampleBaselineOperation` records a stable target/judge accounting
-operation independently of the replaceable report. It owns one unresolved
-baseline stage per owner and settles actual BASE usage exactly once without
-participant rows. Uncertain dispatched operations remain unresolved until an
-authoritative outcome exists.
+`ResponseExampleBaselineOperation` accounts for the Klicker BASE target even
+after test replacement. One unsettled operation can hold the owner slot until
+authoritative usage becomes available. The native judge is paid for by the
+evaluation platform and does not create a participant or target usage row.

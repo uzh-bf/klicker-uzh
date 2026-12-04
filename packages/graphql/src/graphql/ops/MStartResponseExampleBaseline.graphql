@@ -1,10 +1,14 @@
 mutation StartResponseExampleBaseline(
   $chatbotId: String!
-  $replaceActive: Boolean
+  $exampleId: String!
+  $requestId: String!
+  $previousTestId: String
 ) {
   startResponseExampleBaseline(
     chatbotId: $chatbotId
-    replaceActive: $replaceActive
+    exampleId: $exampleId
+    requestId: $requestId
+    previousTestId: $previousTestId
   ) {
     ...ResponseExampleBaselineData
   }

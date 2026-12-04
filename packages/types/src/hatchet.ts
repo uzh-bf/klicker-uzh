@@ -93,7 +93,7 @@ export type CourseDeletionEvent = {
 
 export interface HatchetHandlers {
   handleRunResponseExampleBaseline: (
-    args: { runId: string },
+    args: { runId?: string },
     globalCtx: HatchetHandlerGlobalContext
   ) => Promise<{ success: boolean }>
   handleSendTeamsNotification: (

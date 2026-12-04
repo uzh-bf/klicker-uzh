@@ -1,5 +1,5 @@
-query GetResponseExampleBaseline($chatbotId: String!) {
-  getResponseExampleBaseline(chatbotId: $chatbotId) {
+query GetResponseExampleBaseline($chatbotId: String!, $exampleId: String!) {
+  getResponseExampleBaseline(chatbotId: $chatbotId, exampleId: $exampleId) {
     ...ResponseExampleBaselineData
   }
 }

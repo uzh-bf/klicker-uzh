@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { prisma, requireDisposableDatabase } from '@klicker-uzh/prisma'
+import { getZurichMonthStart } from '@klicker-uzh/util'
 import { verifyResponseExampleBaselineJob } from '@klicker-uzh/util/auth'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ContextWithUser } from '../src/lib/context.js'
@@ -9,6 +10,7 @@ import {
   startResponseExampleBaseline,
 } from '../src/services/responseExampleBaseline.js'
 import { refreshResponseExampleSetDigest } from '../src/services/responseExamples.js'
+import { deliverResponseExampleTest } from '../src/services/responseExampleTestEvaluation.js'
 
 const ownerId = randomUUID()
 const enqueue = vi.fn(async () => undefined)
@@ -20,6 +22,8 @@ const ctx = {
 let chatbotId: string
 let resourceId: string
 let exampleId: string
+let candidateId: string
+let setId: string
 beforeAll(async () => {
   await requireDisposableDatabase(prisma)
   vi.stubEnv(
@@ -117,146 +121,641 @@ beforeAll(async () => {
     include: { examples: true },
   })
   exampleId = set.examples.find((example) => example.status === 'APPROVED')!.id
+  candidateId = set.examples.find(
+    (example) => example.status === 'CANDIDATE'
+  )!.id
+  setId = set.id
   await refreshResponseExampleSetDigest(prisma, set.id)
+  await prisma.chatAccountUsage.create({
+    data: {
+      ownerId,
+      usageClass: 'BASE',
+      monthStart: getZurichMonthStart(new Date()),
+      budgetCredits: 1,
+      usedCredits: 0,
+    },
+  })
 })
 afterAll(async () => {
   await prisma.user.deleteMany({ where: { id: ownerId } })
   vi.unstubAllEnvs()
 })
 
-describe('current lecturer baseline report', () => {
-  it('snapshots only current approved cases, rejects unconfirmed replacement and retains one latest report', async () => {
-    const started = await startResponseExampleBaseline({ chatbotId }, ctx)
-    expect(started?.report?.cases.map((entry) => entry.exampleId)).toEqual([
-      exampleId,
-    ])
-    expect(started?.eligibleCount).toBe(1)
-    expect(started?.excludedCount).toBe(1)
-    expect(started?.report?.stale).toBe(false)
-    await expect(
-      startResponseExampleBaseline({ chatbotId }, ctx)
-    ).rejects.toMatchObject({
-      extensions: { code: 'BASELINE_REPLACE_CONFIRMATION_REQUIRED' },
-    })
-    const replaced = await startResponseExampleBaseline(
-      { chatbotId, replaceActive: true },
+describe('single response example baseline', () => {
+  it('snapshots one approved example and fences replay and replacement', async () => {
+    const requestId = randomUUID()
+    const started = await startResponseExampleBaseline(
+      { chatbotId, exampleId, requestId, previousTestId: null },
       ctx
     )
-    expect(replaced?.report?.id).not.toBe(started?.report?.id)
+    expect(started).toMatchObject({
+      id: requestId,
+      exampleId,
+      question: 'Synthetic question',
+      idealAnswer: 'Synthetic ideal [1]',
+      status: 'QUEUED',
+      stale: false,
+    })
+    expect(started?.expectedEvidence).toEqual([
+      expect.objectContaining({ sourceId: resourceId, citationIndex: 1 }),
+    ])
     expect(
-      await prisma.responseExampleBaselineReport.count({ where: { ownerId } })
+      await getResponseExampleBaseline(
+        { chatbotId, exampleId: candidateId },
+        ctx
+      )
+    ).toBeNull()
+    const calls = enqueue.mock.calls.length
+    expect(
+      (
+        await startResponseExampleBaseline(
+          { chatbotId, exampleId, requestId, previousTestId: null },
+          ctx
+        )
+      )?.id
+    ).toBe(requestId)
+    expect(enqueue).toHaveBeenCalledTimes(calls)
+    await expect(
+      startResponseExampleBaseline(
+        { chatbotId, exampleId, requestId: randomUUID(), previousTestId: null },
+        ctx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'BASELINE_REQUEST_REPLACED' },
+    })
+    await expect(
+      startResponseExampleBaseline(
+        { chatbotId, exampleId: candidateId, requestId: randomUUID() },
+        ctx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'BASELINE_NO_ELIGIBLE_EXAMPLE' },
+    })
+
+    const replacementId = randomUUID()
+    const replaced = await startResponseExampleBaseline(
+      {
+        chatbotId,
+        exampleId,
+        requestId: replacementId,
+        previousTestId: requestId,
+      },
+      ctx
+    )
+    expect(replaced?.id).toBe(replacementId)
+    await expect(
+      startResponseExampleBaseline(
+        { chatbotId, exampleId, requestId, previousTestId: null },
+        ctx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'BASELINE_REQUEST_REPLACED' },
+    })
+    expect(
+      await prisma.responseExampleTest.count({ where: { exampleId } })
     ).toBe(1)
     expect(
-      await prisma.responseExampleBaselineCase.count({
-        where: { reportId: started!.report!.id },
-      })
-    ).toBe(0)
-    expect(enqueue).toHaveBeenCalled()
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.id
+    ).toBe(replacementId)
+
+    const requests = [randomUUID(), randomUUID()]
+    const concurrent = await Promise.allSettled(
+      requests.map((nextId) =>
+        startResponseExampleBaseline(
+          {
+            chatbotId,
+            exampleId,
+            requestId: nextId,
+            previousTestId: replacementId,
+          },
+          ctx
+        )
+      )
+    )
+    const winners = concurrent.filter((result) => result.status === 'fulfilled')
+    const losers = concurrent.filter((result) => result.status === 'rejected')
+    expect(winners).toHaveLength(1)
+    expect(losers).toHaveLength(1)
+    expect(losers[0]).toMatchObject({
+      reason: { extensions: { code: 'BASELINE_REQUEST_REPLACED' } },
+    })
+    expect(requests).toContain(
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.id
+    )
   })
-  it('denies another owner and marks changed examples and execution configuration stale', async () => {
+
+  it('allows an administrator to test only their own chatbot with an owner scope', async () => {
+    const admin = {
+      ...ctx,
+      user: { ...ctx.user, role: 'ADMIN' },
+    } as ContextWithUser
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
+      admin
+    )
+    expect(current).not.toBeNull()
+    const requestId = randomUUID()
+    expect(
+      await startResponseExampleBaseline(
+        { chatbotId, exampleId, requestId, previousTestId: current!.id },
+        admin
+      )
+    ).toMatchObject({ id: requestId })
+    const otherAdmin = {
+      ...admin,
+      user: { ...admin.user, sub: randomUUID() },
+    } as ContextWithUser
+    expect(
+      await getResponseExampleBaseline({ chatbotId, exampleId }, otherAdmin)
+    ).toBeNull()
+    await expect(
+      startResponseExampleBaseline(
+        { chatbotId, exampleId, requestId: randomUUID() },
+        otherAdmin
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
+    const restrictedAdmin = {
+      ...admin,
+      user: { ...admin.user, scope: 'READ_ONLY' },
+    } as ContextWithUser
+    await expect(
+      getResponseExampleBaseline({ chatbotId, exampleId }, restrictedAdmin)
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
+  })
+
+  it('isolates owners and marks configuration and reference changes stale', async () => {
     const other = {
       ...ctx,
       user: { ...ctx.user, sub: randomUUID() },
     } as ContextWithUser
-    expect(await getResponseExampleBaseline({ chatbotId }, other)).toBeNull()
+    expect(
+      await getResponseExampleBaseline({ chatbotId, exampleId }, other)
+    ).toBeNull()
     await expect(
-      startResponseExampleBaseline({ chatbotId }, other)
-    ).rejects.toThrow()
+      startResponseExampleBaseline(
+        { chatbotId, exampleId, requestId: randomUUID() },
+        other
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
+    await prisma.responseExample.update({
+      where: { id: candidateId },
+      data: { referenceAnswer: 'Another example was edited' },
+    })
+    await refreshResponseExampleSetDigest(prisma, setId)
+    expect(
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.stale
+    ).toBe(false)
     await prisma.chatbot.update({
       where: { id: chatbotId },
       data: { knowledgeGraphRetrievalEnabled: true },
     })
     expect(
-      (await getResponseExampleBaseline({ chatbotId }, ctx))?.report?.stale
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.stale
     ).toBe(true)
     await prisma.chatbot.update({
       where: { id: chatbotId },
       data: { knowledgeGraphRetrievalEnabled: false },
     })
-    const current = await getResponseExampleBaseline({ chatbotId }, ctx)
     await prisma.responseExample.update({
       where: { id: exampleId },
       data: { referenceAnswer: 'Changed ideal [1]' },
     })
-    await refreshResponseExampleSetDigest(prisma, current!.report!.setId)
+    await refreshResponseExampleSetDigest(prisma, setId)
     expect(
-      (await getResponseExampleBaseline({ chatbotId }, ctx))?.report?.stale
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.stale
     ).toBe(true)
   })
-  it('dispatches only signed identifiers once and cannot overwrite a replacement report', async () => {
-    const started = await startResponseExampleBaseline(
-      { chatbotId, replaceActive: true },
+
+  it('rejects a request identity already in use by another owner', async () => {
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
       ctx
     )
-    const oldRunId = started!.report!.id
-    let replacementId: string | undefined
-    const transport = vi.fn(async (_url, options) => {
-      const scope = JSON.parse(options.body)
-      expect(Object.keys(scope).sort()).toEqual([
-        'caseId',
-        'chatbotId',
-        'ownerId',
-        'runId',
-      ])
-      expect(scope).toMatchObject({ ownerId, chatbotId, runId: oldRunId })
-      await verifyResponseExampleBaselineJob(
-        options.headers.authorization.slice('Bearer '.length),
-        scope,
-        process.env.RESPONSE_EXAMPLE_BASELINE_JOB_SECRET
-      )
-      const replaced = await startResponseExampleBaseline(
-        { chatbotId, replaceActive: true },
-        ctx
-      )
-      replacementId = replaced!.report!.id
-      return new Response(JSON.stringify({ continueRun: true }), {
-        status: 200,
-      })
+    const otherId = randomUUID()
+    await prisma.user.create({
+      data: {
+        id: otherId,
+        email: `${otherId}@example.invalid`,
+        shortname: 'other-synthetic-baseline',
+        aiFeaturesEnabled: true,
+      },
     })
+    try {
+      const course = await prisma.course.create({
+        data: {
+          name: 'Synthetic',
+          displayName: 'Synthetic',
+          ownerId: otherId,
+          authType: 'SSO',
+          startDate: new Date(),
+          endDate: new Date(),
+          groupDeadlineDate: new Date(),
+        },
+      })
+      const otherBot = await prisma.chatbot.create({
+        data: { name: 'Synthetic', courseId: course.id, ownerId: otherId },
+      })
+      const otherSet = await prisma.responseExampleSet.create({
+        data: { chatbotId: otherBot.id },
+      })
+      const otherExample = await prisma.responseExample.create({
+        data: {
+          setId: otherSet.id,
+          chatMode: 'tutor',
+          studentMessage: 'Synthetic question',
+          referenceAnswer: 'Synthetic answer',
+          responseStyle: 'CONCISE_ANSWER',
+          status: 'CANDIDATE',
+        },
+      })
+      const other = {
+        ...ctx,
+        user: { ...ctx.user, sub: otherId },
+      } as ContextWithUser
+      await expect(
+        startResponseExampleBaseline(
+          {
+            chatbotId: otherBot.id,
+            exampleId: otherExample.id,
+            requestId: current!.id,
+          },
+          other
+        )
+      ).rejects.toMatchObject({
+        extensions: { code: 'BASELINE_REQUEST_REPLACED' },
+      })
+      expect(
+        await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+      ).toMatchObject({ id: current!.id })
+    } finally {
+      await prisma.user.deleteMany({ where: { id: otherId } })
+    }
+  })
+
+  it('dispatches signed identifiers once and cannot overwrite a replacement', async () => {
+    const previous = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
+      ctx
+    )
+    const oldRunId = randomUUID()
+    await startResponseExampleBaseline(
+      {
+        chatbotId,
+        exampleId,
+        requestId: oldRunId,
+        previousTestId: previous!.id,
+      },
+      ctx
+    )
+    let replacementId: string | undefined
+    const transport = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        const scope = JSON.parse(String(options?.body))
+        expect(Object.keys(scope).sort()).toEqual([
+          'caseId',
+          'chatbotId',
+          'ownerId',
+          'runId',
+        ])
+        expect(scope).toEqual({
+          ownerId,
+          chatbotId,
+          runId: oldRunId,
+          caseId: exampleId,
+        })
+        const authorization = new Headers(options?.headers).get('authorization')
+        expect(authorization).not.toBeNull()
+        await verifyResponseExampleBaselineJob(
+          authorization!.slice('Bearer '.length),
+          scope,
+          process.env.RESPONSE_EXAMPLE_BASELINE_JOB_SECRET
+        )
+        replacementId = randomUUID()
+        await startResponseExampleBaseline(
+          {
+            chatbotId,
+            exampleId,
+            requestId: replacementId,
+            previousTestId: oldRunId,
+          },
+          ctx
+        )
+        return Response.json({ continueRun: true })
+      }
+    )
     vi.stubGlobal('fetch', transport)
     try {
       await handleRunResponseExampleBaseline({ runId: oldRunId }, { prisma })
       await handleRunResponseExampleBaseline({ runId: oldRunId }, { prisma })
       expect(transport).toHaveBeenCalledTimes(1)
-      const current = await getResponseExampleBaseline({ chatbotId }, ctx)
-      expect(current!.report!.id).toBe(replacementId)
-      expect(current!.report!.status).toBe('QUEUED')
-      expect(current!.report!.cases[0]!.actualAnswer).toBeNull()
+      expect(
+        await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+      ).toMatchObject({
+        id: replacementId,
+        status: 'QUEUED',
+        actualAnswer: null,
+      })
     } finally {
       vi.unstubAllGlobals()
     }
   })
-  it('invalidates source changes, surfaces enqueue failure and expired/lost work without redispatch', async () => {
-    enqueue.mockRejectedValueOnce(new Error('synthetic enqueue failure'))
-    const failed = await startResponseExampleBaseline(
-      { chatbotId, replaceActive: true },
+
+  it('returns a locally saved target even when assessment delivery is unavailable', async () => {
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
       ctx
     )
-    expect(failed?.report?.status).toBe('FAILED')
-    expect(failed?.report?.errorCode).toBe('BASELINE_ENQUEUE_FAILED')
-    enqueue.mockResolvedValue(undefined)
-    const queued = await startResponseExampleBaseline({ chatbotId }, ctx)
-    await prisma.responseExampleBaselineReport.update({
-      where: { id: queued!.report!.id },
+    vi.stubEnv('RESPONSE_EXAMPLE_EVAL_BASE_URL', '')
+    const transport = vi.fn(async () => {
+      await prisma.responseExampleTest.updateMany({
+        where: { id: current!.id, status: 'RUNNING' },
+        data: {
+          status: 'COMPLETED',
+          actualAnswer: 'Synthetic observed answer',
+          actualEvidence: [],
+        },
+      })
+      return Response.json({ continueRun: true })
+    })
+    vi.stubGlobal('fetch', transport)
+    try {
+      expect(
+        await handleRunResponseExampleBaseline(
+          { runId: current!.id },
+          { prisma }
+        )
+      ).toEqual({ success: true })
+      expect(
+        await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+      ).toMatchObject({
+        status: 'COMPLETED',
+        actualAnswer: 'Synthetic observed answer',
+        assessmentStatus: 'UNAVAILABLE',
+      })
+      await handleRunResponseExampleBaseline({ runId: current!.id }, { prisma })
+      expect(transport).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([
+    'paused',
+    'revoked',
+  ] as const)('does not export a saved answer when access is %s during preflight', async (condition) => {
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
+      ctx
+    )
+    const testId = randomUUID()
+    const started = await startResponseExampleBaseline(
+      { chatbotId, exampleId, requestId: testId, previousTestId: current!.id },
+      ctx
+    )
+    expect(started?.stale).toBe(false)
+    await prisma.responseExampleTest.update({
+      where: { id: testId },
+      data: {
+        status: 'COMPLETED',
+        actualAnswer: 'Synthetic observed answer [1]',
+        assessmentStatus: 'PENDING',
+        errorCode: null,
+      },
+    })
+    for (const [key, value] of Object.entries({
+      BASE_URL: 'https://example.invalid',
+      PUBLIC_KEY: 'pk-example',
+      SECRET_KEY: 'test-only',
+      EVALUATOR_ID: 'evaluator',
+      RULE_ID: 'rule',
+    }))
+      vi.stubEnv('RESPONSE_EXAMPLE_EVAL_' + key, value)
+    const transport = vi.fn(
+      async (_url: string | URL | Request, options?: RequestInit) => {
+        expect(options?.method).toBe('GET')
+        if (condition === 'paused') {
+          await prisma.chatbot.update({
+            where: { id: chatbotId },
+            data: { status: 'PAUSED' },
+          })
+        } else {
+          await prisma.user.update({
+            where: { id: ownerId },
+            data: { aiFeaturesEnabled: false },
+          })
+        }
+        return Response.json({
+          id: 'rule',
+          enabled: true,
+          sampling: 1,
+          evaluatorAssignments: [{ evaluatorId: 'evaluator' }],
+          filter: [
+            {
+              type: 'stringOptions',
+              column: 'name',
+              operator: 'any of',
+              value: ['klicker.single-example'],
+            },
+          ],
+        })
+      }
+    )
+    vi.stubGlobal('fetch', transport)
+    try {
+      await deliverResponseExampleTest(prisma, testId)
+      expect(transport).toHaveBeenCalledTimes(1)
+      expect(transport.mock.calls[0]?.[1]?.method).toBe('GET')
+      expect(
+        (
+          await prisma.responseExampleTest.findUniqueOrThrow({
+            where: { id: testId },
+          })
+        ).assessmentStatus
+      ).toBe('PENDING')
+    } finally {
+      await prisma.chatbot.update({
+        where: { id: chatbotId },
+        data: { status: 'DRAFT' },
+      })
+      await prisma.user.update({
+        where: { id: ownerId },
+        data: { aiFeaturesEnabled: true },
+      })
+      vi.unstubAllGlobals()
+      vi.stubEnv('RESPONSE_EXAMPLE_EVAL_BASE_URL', '')
+    }
+  })
+
+  it('exports the pinned reference after a later approved example edit', async () => {
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
+      ctx
+    )
+    const testId = randomUUID()
+    const started = await startResponseExampleBaseline(
+      { chatbotId, exampleId, requestId: testId, previousTestId: current!.id },
+      ctx
+    )
+    expect(started?.stale).toBe(false)
+    await prisma.responseExampleTest.update({
+      where: { id: testId },
+      data: {
+        status: 'COMPLETED',
+        actualAnswer: 'Synthetic observed answer [1]',
+        assessmentStatus: 'PENDING',
+        errorCode: null,
+      },
+    })
+    for (const [key, value] of Object.entries({
+      BASE_URL: 'https://example.invalid',
+      PUBLIC_KEY: 'pk-example',
+      SECRET_KEY: 'test-only',
+      EVALUATOR_ID: 'evaluator',
+      RULE_ID: 'rule',
+    }))
+      vi.stubEnv('RESPONSE_EXAMPLE_EVAL_' + key, value)
+    const posted: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL | Request, options?: RequestInit) => {
+        if (options?.method === 'POST') {
+          posted.push(JSON.parse(String(options.body)))
+          return new Response(null, { status: 200 })
+        }
+        await prisma.responseExample.update({
+          where: { id: exampleId },
+          data: { referenceAnswer: 'Updated synthetic ideal [1]' },
+        })
+        return Response.json({
+          id: 'rule',
+          enabled: true,
+          sampling: 1,
+          evaluatorAssignments: [{ evaluatorId: 'evaluator' }],
+          filter: [
+            {
+              type: 'stringOptions',
+              column: 'name',
+              operator: 'any of',
+              value: ['klicker.single-example'],
+            },
+          ],
+        })
+      })
+    )
+    try {
+      await deliverResponseExampleTest(prisma, testId)
+      expect(posted).toHaveLength(1)
+      expect(posted[0]).toMatchObject({
+        resourceSpans: [
+          {
+            scopeSpans: [
+              {
+                spans: [
+                  {
+                    attributes: expect.arrayContaining([
+                      {
+                        key: 'langfuse.observation.metadata.reference',
+                        value: { stringValue: started!.idealAnswer },
+                      },
+                    ]),
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+      expect(
+        await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+      ).toMatchObject({ stale: true, assessmentStatus: 'SUBMITTED' })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.stubEnv('RESPONSE_EXAMPLE_EVAL_BASE_URL', '')
+    }
+  })
+
+  it('keeps enqueue failure and deadline expiration idempotent without losing local answers', async () => {
+    const current = await getResponseExampleBaseline(
+      { chatbotId, exampleId },
+      ctx
+    )
+    const failedId = randomUUID()
+    enqueue.mockRejectedValueOnce(new Error('synthetic enqueue failure'))
+    const failed = await startResponseExampleBaseline(
+      {
+        chatbotId,
+        exampleId,
+        requestId: failedId,
+        previousTestId: current!.id,
+      },
+      ctx
+    )
+    expect(failed).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'BASELINE_ENQUEUE_FAILED',
+    })
+    const calls = enqueue.mock.calls.length
+    expect(
+      (
+        await startResponseExampleBaseline(
+          {
+            chatbotId,
+            exampleId,
+            requestId: failedId,
+            previousTestId: current!.id,
+          },
+          ctx
+        )
+      )?.status
+    ).toBe('FAILED')
+    expect(enqueue).toHaveBeenCalledTimes(calls)
+    const nextId = randomUUID()
+    await startResponseExampleBaseline(
+      { chatbotId, exampleId, requestId: nextId, previousTestId: failedId },
+      ctx
+    )
+    await prisma.responseExampleTest.update({
+      where: { id: nextId },
       data: { deadline: new Date(Date.now() - 1000) },
     })
     expect(
-      (await getResponseExampleBaseline({ chatbotId }, ctx))?.report?.status
-    ).toBe('INCOMPLETE')
-    const before = enqueue.mock.calls.length
+      await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+    ).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'BASELINE_DEADLINE_EXCEEDED',
+    })
     expect(
-      await handleRunResponseExampleBaseline(
-        { runId: queued!.report!.id },
-        { prisma }
-      )
+      await handleRunResponseExampleBaseline({ runId: nextId }, { prisma })
     ).toEqual({ success: false })
-    expect(enqueue.mock.calls.length).toBe(before)
+    await prisma.responseExampleTest.update({
+      where: { id: nextId },
+      data: {
+        status: 'COMPLETED',
+        errorCode: null,
+        actualAnswer: 'Late saved answer',
+        assessmentStatus: 'SUBMITTED',
+      },
+    })
+    expect(
+      await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
+    ).toMatchObject({
+      status: 'COMPLETED',
+      actualAnswer: 'Late saved answer',
+      assessmentStatus: 'UNAVAILABLE',
+    })
+    expect(
+      (
+        await prisma.responseExampleTest.findUniqueOrThrow({
+          where: { id: nextId },
+        })
+      ).assessmentStatus
+    ).toBe('SUBMITTED')
     await prisma.kBResource.update({
       where: { id: resourceId },
       data: { activeContentSha256: 'b'.repeat(64) },
     })
-    const stale = await getResponseExampleBaseline({ chatbotId }, ctx)
-    expect(stale?.eligibleCount).toBe(0)
-    expect(stale?.report?.stale).toBe(true)
+    expect(
+      (await getResponseExampleBaseline({ chatbotId, exampleId }, ctx))?.stale
+    ).toBe(true)
   })
 })

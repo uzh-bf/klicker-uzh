@@ -1,301 +1,214 @@
-# Lecturer baseline report from response examples
+# Test one lecturer example in Klicker with a native Langfuse judge
 
-## Approval summary
+## Decision — 4 December 2026
 
-A lecturer should test the chatbot against the same examples they have reviewed.
-They open Response examples under Knowledge graph in advanced chatbot settings,
-start a baseline test, and compare each
-actual answer with their ideal answer and its sources. The test withholds all
-response-example content from the chatbot. Normal chat continues to use approved
-examples as a skill. Both target answers and advisory assessment use the existing
-platform base model; assessment is a comparison aid for the lecturer.
+A lecturer opens an approved, sourced response example and clicks **Test this
+example**. Klicker runs one fresh chatbot turn and displays the answer and
+source links beside the lecturer’s reference. Langfuse assesses that answer
+asynchronously. The lecturer can read the answer immediately, reload it during
+an outage, and later see an advisory verdict and explanation on the same Klicker
+screen. Only a new explicit test can start another chatbot turn.
 
-Keep one current report per chatbot's example set. Show progress, actual and ideal
-answers, sources, a short advisory result, and clear incomplete or stale states.
-Reuse the current source eligibility, Markdown rendering, owner authorization,
-Hatchet worker, and account BASE usage. There is no second GT dataset, report
-history, locale field, new evaluation framework, or automatic candidate generation.
+This replaces the draft’s full-report design and the proposed Langfuse dataset
+experiment. One example, one turn and one native observation evaluator are
+sufficient for this pilot. Dataset publication, batch runs, comparisons across
+runs, automated example generation and a Klicker judge are outside this change.
+Normal chat still uses the current approved examples as skills. The test
+withholds all example content from its target.
+[Run-scoped example roles](../docs/adr/0028-one-response-example-set-has-run-scoped-roles.md)
 
-The user approved implementation on 28 October 2026 after
-[capture PR #5764](https://github.com/uzh-bf/klicker-uzh/pull/5764) merged.
-**Approval mode: executable batch.** Source, synthetic tests, configured reviews,
-ordinary pushes and a draft report PR into `v3-ai` are authorized. The batch stops
-at source readiness; merge, deployment, secret provisioning, paid model calls
-and live proof remain separate. Costs and timing for a real run are not yet measured. The initial
-implementation proves a single synthetic case before building the complete report.
+## What to keep and cut in draft PR #6765
 
-## Execution details
+- **Klicker owns the test and the answer.** Reuse the existing response-example
+  review screen, owner authorization, scoped target execution, BASE ledger,
+  retrieval limits and citation checks. Replace the set-wide start/report and
+  per-case iteration with one owner-scoped start/read for a selected example.
+  Reuse the current worker if needed for asynchronous delivery. Remove its judge
+  dispatch, judge-stage charging and batch scheduling.
+- **Keep one latest test per example locally.** Record an opaque test ID, owning
+  example/chatbot, pinned question, mode, reference and safe citation
+  identities, configuration identity, actual Markdown answer and citations, and
+  delivery and assessment state. Cache a verified verdict and rationale when
+  available. The answer and reference must survive reload without Langfuse.
+  Reuse this record for delivery and correlation; avoid a second results store
+  or a generic outbox. Replacing a test fences old writes and preserves
+  accounting. Example edits take effect in normal chat immediately and identify
+  an older result as stale.
+- **Langfuse owns judging.** Use a dedicated evaluation observation and a native
+  LLM-as-a-Judge rule scoped to its project and observation name. The judge uses
+  the configured base model. For this pilot, the target uses the lecturer’s BASE
+  allowance and native judging is a platform evaluation cost. The local proof
+  uses deterministic model transports and incurs no paid calls.
 
-### Current evidence and primitive impact
+## One request from click to verdict
 
-Execution baseline: `v3-ai@d786ffbe2b2e5750bdd5c5de7c9da871cbe80580`,
-including merged [capture PR #5764](https://github.com/uzh-bf/klicker-uzh/pull/5764).
-Foundation, lecturer review, runtime skill and preview capture are merged.
-Browser capture tests use mocked transport; they do not establish live lineage.
+1. **Start and admit.** Resolve current ownership and eligibility from Klicker
+   on the server. Deny revoked access, stale source/KB scope or unavailable BASE
+   allowance before dispatch. Repeated clicks with the same request identity
+   return the same test. Pin the selected reference for judging. The signed
+   target loads only the question, saved mode and authorized chatbot
+   configuration. Keep the empty example-skill projection, normal tool schema,
+   retrieval and citation behavior. Neither expected answer nor expected source
+   hints enter the target prompt, tool results, cache or model metadata.
+2. **Save before export.** Persist the completed target answer, its actual
+   source references and the pending assessment locally before any Langfuse
+   call. Settle authoritative target usage once using the existing operation
+   identity. Preserve the existing hold on uncertain dispatched usage. A worker
+   crash or duplicate request must not reissue a target of unknown outcome.
+   Return the saved answer to Manage independently of delivery. A target failure
+   is shown as a target failure, separate from an unavailable assessment.
+3. **Deliver and judge.** Server-side, send one dedicated root observation keyed
+   by the test ID, with the question as input, actual answer as output and
+   pinned reference in an explicit evaluator metadata field. Map those fields in
+   one native rule with full sampling for these tests only. Send only
+   allowlisted evaluation content. Exclude student conversations, raw tool
+   output, credentials and source documents. Keep existing participant telemetry
+   metadata-only. The rule produces a categorical verdict and short rationale.
+   Without passages, the judge assesses the answer against the reference;
+   citation checks establish structural validity only.
+4. **Read in Klicker.** The browser requests only the Klicker test resource.
+   Each read verifies current ownership. Only the server resolves Langfuse IDs;
+   it accepts a score matching the test observation and designated evaluator,
+   valid verdict and rationale. A late result for an older test cannot overwrite
+   a newer one. Pending, unavailable and unassessed never appear as a pass.
+   Neither Langfuse accounts, links nor keys are part of the lecturer journey.
 
-| Product primitive | Disposition | Contract |
-| --- | --- | --- |
-| Response-example set and example | Reuse | One canonical mutable set; only currently approved, source-eligible examples become cases. |
-| Runtime example skill | Compose | Included for ordinary chat; excluded for the target test without a set-content read. |
-| Current baseline report | Create | Owner-only snapshot and latest results; replacement invalidates older workers, with no report history. |
-| Account BASE usage | Extend | Add the missing participant-free admission and idempotent settlement operation; both target and judge consume the owner's allowance. |
+## When Langfuse is down
 
-The application already has an `excluded` projection in
-`apps/chat/src/lib/server/responseExampleRuntime.ts`, but no production caller
-uses it. Target request assembly remains inside the owner-preview route. There
-is no shared execution kernel to call as the old umbrella plan assumed.
+| Failure                                                                                        | Lecturer experience and recovery                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Disabled, unreachable or rejecting credentials before the click                                | Klicker still runs the eligible turn once and shows its locally saved answer and sources. The assessment is unavailable or pending. Optional evaluation configuration cannot prevent application startup, readiness, chat, preview, editing or approval.                                                        |
+| Timeout or lost acknowledgement during export                                                  | Keep the answer. Reconcile by the same observation and test identity with bounded reads/backoff. Retry delivery only after the disposable integration proves it cannot invoke the judge twice, or after a proven pre-send failure. If acceptance is ambiguous, leave the test unassessed rather than replay it. |
+| Langfuse accepted the observation but the judge is delayed, fails, or score readback times out | Show the saved answer immediately, retain any previously verified assessment, and distinguish waiting from unavailable. Refresh only reads status. A bounded worker reconciliation may retrieve the original score after recovery. Never call either model to repair a missing score.                           |
 
-`apps/chat/src/services/accountUsage.ts` reads account availability, but its
-claim/finalize functions require participant threads and messages. Preview checks
-entitlement and deliberately writes no usage row. Neither is a reusable owner-only
-reservation API. The report must add that operation rather than charge a synthetic
-participant or treat a read-only budget check as a reservation.
+Use short, bounded remote attempts outside the lecturer request path. Give a
+status refresh a three-second ceiling, with the local result available
+independently. A missing score after the test deadline is unassessed and remains
+identifiable for late readback. Keep export/read failures isolated to
+evaluation, with content-free diagnostics keyed by an opaque test identity.
 
-At the October planning checkpoint, the local `evaluation/` tooling owned capture
-adapters, private artifact handoff, provider-spend guards and optional DeepEval
-assessment. The framework tooling has since moved to Catalyst. Klicker keeps
-its chat execution tools in `apps/chat/`. Reuse its
-structured contracts where applicable; do not invoke its CLI or private framework
-from lecturer requests. It provides no current application report service.
-The local dollar ledger is distinct from the application's BASE allowance.
-Optional export and framework assessment stay outside this first report.
+## Delivery and acceptance
 
-### Lecturer journey and report scope
+**Slice A, native judge capability.** Step 1 is the integration owner's stop
+gate. Proceed to Slice B only when the actual evaluator runs in disposable
+Langfuse and its verdict and rationale can be attributed to the correct
+observation. If safe redelivery is unproved, select the documented read-only
+reconciliation policy. If execution or attribution is unproved, keep the draft
+intact and report the gap.
 
-1. Under the current chatbot's response examples, show eligible case count and a
-   notice that the test uses the account's base-model allowance.
-2. Starting snapshots approved eligible examples across supported saved modes.
-   A case is one question and one ideal Markdown response with canonical evidence.
-   Empty or unavailable mode/source configurations cannot dispatch a model call.
-3. Run cases sequentially, using a fresh first exchange for each. The page can
-   show progress while the existing Hatchet worker continues the bounded run.
-4. Show actual answer beside the ideal answer, their source links, and advisory
-   Pass / Needs attention plus one short explanation. Missing evidence or a
-   target/judge failure produces an explicit unassessed case, never a pass.
-5. Keep only the latest report. Confirm replacement of an active run, invalidate
-   its remaining work, and show completed results and incomplete cases accurately.
-   Changing examples or execution configuration marks the report stale.
+**Slice B, single example in Klicker.** The PR owner delivers steps 2–5 as one
+vertical change. Finish only after both browser journeys and the double-spend
+checks pass. A blocked browser or unavailable real evaluator leaves the proof
+open.
 
-Do not add multi-turn authoring, example revisions, custom scoring rubrics,
-comparison dashboards, model selectors or automatic re-runs. Use the current
-review-supported modes, with a visible count/reason for excluded cases. Authored
-custom modes outside that contract remain previewable but do not enter this run.
+1. **Prove the native contract before removing the draft report path.** Run a
+   disposable Langfuse server and worker matching the intended deployment,
+   backed by a synthetic project, one native evaluation rule and a
+   deterministic, OpenAI-compatible base-model transport. Send a single
+   synthetic observation. Verify its field mapping, actual judge invocation,
+   rubric verdict and rationale via authenticated score readback by observation
+   ID. Submit the same delivery identity through a lost-acknowledgement scenario
+   and count actual judge calls. If rule execution, score attribution or safe
+   repeat delivery differs on that version, record what is supported. Ambiguous
+   delivery can stay unassessed; inability to run or read the native judge
+   blocks this integration.
+   [Native evaluator rules](https://langfuse.com/docs/evaluation/evaluation-methods/llm-as-a-judge)
+   ·
+   [Scores API](https://langfuse.com/docs/api-and-data-platform/features/public-api)
+2. **Narrow the draft in place.** Adapt the existing
+   [baseline service](../packages/graphql/src/services/responseExampleBaseline.ts),
+   [Chat target](../apps/chat/src/lib/server/responseExampleBaseline.ts),
+   [accounting](../packages/graphql/src/services/responseExampleBaselineAccounting.ts)
+   and
+   [Manage component](../apps/frontend-manage/src/components/resources/chatbots/ChatbotResponseExampleBaseline.tsx).
+   Reduce the unmerged schema, migration and analytics mirror to the latest
+   single-example test and necessary accounting state. Check migration
+   provenance and shared deployment state before replacing migration history.
+   Keep the normal preview, capture and skill paths independent of evaluation
+   availability.
+3. **Run a real browser journey with one example.** Use real Manage, GraphQL,
+   disposable PostgreSQL, signed Chat execution and the real Langfuse
+   rule/worker and score API. Stub only model and retrieval transports. A
+   lecturer approves one sourced example and tests it in Klicker. Make the
+   target return a deliberately incorrect, cited answer. Assert the target never
+   saw a reference marker, the native judge received both answers, Klicker
+   showed the saved answer followed by “Needs attention” and the rationale, and
+   reload reproduced the same result. Count one target dispatch, one target
+   settlement, one native judge call and zero Klicker judge calls. Owner B
+   cannot start or read A’s test. Network capture must show no browser calls to
+   Langfuse. Extend the existing
+   [native Chromium journey](../playwright/native-evaluation/response-example.spec.ts).
+4. **Repeat the journey with the dependency unavailable.** Start Langfuse
+   offline and run the same synthetic example as a new explicit test. Confirm
+   the answer renders and survives reload and a Klicker worker restart. While
+   disconnected, exercise participant chat, owner preview/capture and
+   editing/approval; verify normal skill search sees the edit. Restore Langfuse
+   and reconcile the saved answer against the pinned reference. Count zero
+   additional target calls or charges. Exercise accepted-write/lost-ack and
+   score-read failure at the service boundary. Assert no duplicate judge
+   execution, false pass or stale overwrite.
+5. **Finish the source proof.** Record exact versions, redacted identifiers and
+   invocation counts, browser success/outage screenshots and applicable
+   migration, type, build and CI checks. Independently review authorization,
+   reference isolation, native rule scoping and retry/accounting behavior. Stop
+   the disposable runtime. Paid model quality, real lecturer content,
+   provisioning, deployment, activation and merge require separate authority.
 
-### Target isolation and shared execution
+### Files and test coverage
 
-Extract the smallest server-only execution seam from owner preview. Both target
-and judge select the fixed platform BASE route server-side, independently of the
-lecturer or participant model selection; unavailable BASE routing denies dispatch.
-Preserve prompt compilation, mode configuration, MCP scope, canonical citations,
-refusal handling, language behavior, timeouts and tool-step limits equivalent.
-Preserve the normal preview request and its capture receipt behavior.
+Change the existing
+[chat schema](../packages/prisma/src/prisma/schema/chat.prisma) and
+[user relations](../packages/prisma/src/prisma/schema/user.prisma), their
+[chat](../apps/analytics/prisma/schema/chat.prisma) and
+[user](../apps/analytics/prisma/schema/user.prisma) analytics mirrors, and the
+[draft migration](../packages/prisma/src/prisma/schema/migrations/20261028210000_response_example_baseline/migration.sql).
+Extend the existing worker and GraphQL read/start operations. The only new
+boundary needed is a server-only observation writer/score reader and its
+disposable contract test. Use the existing baseline service module unless
+sharing the adapter between worker and API warrants a separate file.
 
-The baseline target receives the question and ordinary chatbot configuration.
-Omit response-example summary, ideal answer, response approach, evidence refs,
-set digest and any example-derived cache content. Keep the same example-search
-tool schema bound to the existing empty `excluded` projection; it reads no examples.
-A browser parameter must never disable examples in participant chat.
-
-Only after the target answer and sources are complete may the judge access the
-ideal answer. Give the judge bounded typed inputs and require validated structured
-output using the existing AI SDK conventions. Invalid, truncated or timed-out
-assessment remains unassessed. Do not substitute another model tier or provider.
-Source markers and hash parity alone cannot prove that a claim is supported;
-without authorized passage evidence, semantic source support stays unassessed.
-Persist references and output Markdown, not source bodies, reasoning or tokens.
-
-Hatchet's general worker imports GraphQL handlers and cannot directly import a
-Next.js route as an execution kernel. Prefer retaining model execution in Chat:
-a narrowly scoped internal job request identifies the current run/case, and Chat
-loads the server-owned configuration. Bind worker authority to that run/case,
-owner and expiry; validate current ownership, AI entitlement and run state again.
-Never forward the lecturer's session to a background worker. Use the repository's
-existing server-token patterns and fixed internal destination; no caller-supplied
-URL, prompts, model or credentials. Any required signing configuration is source
-contract only in this package; secret creation and live wiring require separate
-approval. A worker request carries identifiers, not ideal answers or source bodies.
-The first prototype must prove this seam before the schema and UI are expanded.
-
-### Accounting, persistence and failure behavior
-
-Use the normal-chat accounting policy explicitly approved by the human on
-28 October 2026 through the answer "Use normal chat accounting (Recommended)".
-Before every target or judge stage, atomically validate current owner entitlement
-and positive configured BASE balance and claim the stable operation identity.
-Admit at most one unsettled baseline stage per owner across all reports. Charge
-aggregate provider-reported input/output usage from every model step once using
-existing credit factors. Recheck before the next stage and stop when exhausted.
-An admitted stage may exceed remaining allowance; no numeric overshoot maximum or
-provider-dollar cap is promised. Participant chat may concurrently consume the
-same allowance. Keep fixed BASE routing, sequential stages, five target steps,
-finite output limits and deadlines and no automatic paid retries.
-
-Distinguish proven pre-dispatch failure from possible provider execution. Missing
-usage is unknown, never zero. Retain uncertain operations and the owner admission
-slot; replacement cannot free it. A late authoritative completion may settle once
-without updating a replacement report. This supersedes the earlier guaranteed
-maximum-reservation requirement; no tokenizer or byte-to-token estimate is added.
-
-Use stable run/case/stage operation identity. Settlement is idempotent and remains
-accountable after report replacement; do not delete billing operations with the
-replaceable report. No ChatThread, ChatMessage, participant-credit or rating row
-is created or mutated. Reuse existing account usage storage and factors; add only
-the operation state necessary to enforce this new owner-only path. If that cannot
-be done proportionately, return the exact design decision before expanding it.
-
-Generate one schema-aware migration for the report and necessary accounting state.
-Keep one report per set and bounded case snapshots keyed by example ID. Snapshot
-question, ideal answer, mode, evidence and set digest. Capture effective execution
-configuration and available serving identities; missing identities stay unknown.
-Compare run identity on every task claim and result write. Replacement denies
-new dispatch by older tasks; an already dispatched paid call may finish and settle
-usage, but cannot overwrite the newer report. No report or example history.
-
-Use the existing 200-example set ceiling, concurrency one, finite per-stage
-request deadlines and no automatic paid retries. Stop remaining work on budget
-exhaustion, revoked access, unavailable required retrieval or uncertain dispatch.
-A failed enqueue marks the run failed rather than leaving permanent queued state.
-A replaced/expired job exits cleanly; a lost terminal worker is surfaced as
-incomplete on read using its deadline, without redispatching paid calls.
-
-### Delivery sequence, owners and acceptance
-
-Main owns isolation, accounting, cross-process authority,
-integration and final proof. A bounded implementation worker may own the Manage
-report after the API is fixed; a second owner may implement the settled persistence
-subset. One writer per path set. No other KB/ingestion work is assigned here.
-
-| Slice | Work and intended existing seams | First useful acceptance |
-| --- | --- | --- |
-| One-case transport/isolation prototype | Chat's preview request assembly, excluded projection and one scoped internal job endpoint/client, named explicitly before implementation | Test-double transport proves no expected/example content in target input, ordinary preview parity, worker-to-Chat authentication and failure cleanup. This establishes no durable accounting claim. |
-| One-case durable report and worker | Prisma chat/account schema, GraphQL responseExamples service/schema/ops, accountUsage, existing Hatchet prepared-task map and general-worker selection | One generated migration includes minimal durable operation state before the one-case settlement proof. One owner-funded target/judge pair settles once without participant writes; current-run CAS, replacement, concurrent owner admission, replay, uncertain dispatch, enqueue failure and partial results pass database/transport tests. |
-| Lecturer report | Existing ChatbotResponseExampleReview / ChatbotDetails, existing rich-text/Markdown/source components and EN/DE i18n | Start, progress, actual/ideal sources, incomplete, stale and replacement journeys pass browser checks; desktop/mobile synthetic screenshots reviewed. |
-| Source finish | Applicable domain/ADR guidance and report package plan | Simplification, risk review, integrated final review and exact-head CI; draft PR into `v3-ai`; exact task runtime stopped. |
-
-Extend this plan in place. The first coherent component uses these new paths:
-`apps/chat/src/lib/server/ownerPreviewExecution.ts` for shared request assembly,
-`apps/chat/src/lib/server/responseExampleBaseline.ts` for target-before-judge
-execution, `packages/util/src/auth.ts` for scoped worker-token signing and verification, and
-`apps/chat/src/app/api/internal/response-example-baseline/route.ts` for the internal
-job boundary. Shared configuration identity extends the existing
-`packages/util/src/responseExampleRuntime.ts` entry. Name exact report,
-accounting and UI paths after the one-case proof settles those contracts and before
-editing them. The independent source-mapping owner investigates only accounting
-bounds and reuse; main retains decisions, writes and verification.
-
-The synthetic prototype lives under ignored `project/_local/prototypes/` and
-observes the existing excluded skill and signed worker claims with fake model
-transport. It creates no schema or durable service and makes no provider calls.
-It must prove no example content is read, request/claim ownership and expiry are
-checked, target completes before judge input is opened, and failure closes tools.
-Promote only the evidence after this question is settled. Extend existing services and tests by default.
-If proving the seam requires a new service, framework, participant persistence,
-broad provider routing or a different accounting policy, stop at that decision.
-
-### Durable and report implementation paths
-
-The approved durable slice extends `packages/prisma/src/prisma/schema/chat.prisma`
-and the owner relation in `user.prisma`. One generated migration adds the current
-report, bounded case snapshots and independent operation accounting. The accounting
-writer owns `packages/graphql/src/services/responseExampleBaselineAccounting.ts`
-and its database tests. Main owns
-`packages/graphql/src/services/responseExampleBaseline.ts`, extending existing
-response-example schema/query/mutation/GraphQL operations and exports, and the
-Chat execution/job boundary named above. Report UI uses
-`apps/frontend-manage/src/components/resources/chatbots/ChatbotResponseExampleBaseline.tsx`
-inside existing response-example review, plus existing EN/DE message files and
-`playwright/tests/Y-response-examples.spec.ts`. Existing Hatchet task definitions,
-types and worker-selection tests gain the bounded baseline task. `turbo.json`
-passes only the named internal endpoint and job-signing configuration through
-the existing strict environment contract. The existing GraphQL Rollup build
-exposes the accounting service as an isolated entry so Chat does not bundle
-worker-only Hatchet dependencies. New paths are
-limited to these named coherent consumers; extend current auth/token utilities.
-
-The focused contracts extend `packages/graphql/test/responseExampleBaseline.test.ts`,
-`packages/graphql/test/responseExampleBaselineAccounting.test.ts`,
-`apps/chat/test/response-example-baseline.test.ts`, and
-`packages/util/test/responseExampleBaseline.test.ts` for owner snapshots, accounting,
-actual target/judge transport and signed scope. Existing preview/citation tests
-remain the regression suite for the shared execution extraction.
-
-### Verification and release boundaries
-
-Primary tests cover actual target request capture and temporal target-before-judge
-ordering; cross-owner and worker-token rejection; current-source snapshotting;
-concurrent owner admission and idempotent settlement; old-run denial; and persisted
-report/browser states. Use minimal test-owned synthetic fixtures. Assert behavior
-and structured contracts, never sample prose, translation strings or seed counts.
-
-Run focused suites through the pinned container; host Git and forge actions remain
-on the host. Reuse the current receipt/preview/review regressions when extracting
-execution. Paid models are replaced by observing local transports for source
-verification. Real-provider lineage, quality, latency/cost and activation need
-separate authorized acceptance. Automatic candidate generation also requires
-current synthetic active-serving evidence from the upstream KB owner; no graph
-or provider activation work is included here.
-
-Recover source with an ordinary revert; preserve recorded usage and uncertain
-operations. No live data migration, account-budget change, new allowance, reset,
-merge or deployment is authorized by this source batch.
+| Risk                                         | Test obligation     | Observable proof                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native judge execution and attribution       | add new             | Disposable Langfuse contract test counts native judge calls, checks mapped inputs and reads the linked verdict and rationale.                                                                                                                                                                         |
+| Ownership, replacement and delivery loss     | replace/consolidate | Adapt the set-wide cases in the [service suite](../packages/graphql/test/responseExampleBaseline.test.ts) to a single example, lost acknowledgements, access revocation and stale result writes. Recheck entitlement to export if ownership or example availability changes before deferred delivery. |
+| Reference exposure or duplicate target spend | extend existing     | The [Chat](../apps/chat/test/response-example-baseline.test.ts) and [accounting](../packages/graphql/test/responseExampleBaselineAccounting.test.ts) tests inspect the target request and count operations on restart, refresh and redelivery.                                                        |
+| Lecturer workflow and outage isolation       | extend existing     | The Chromium journey above verifies a wrong answer and native score, then the locally saved answer during a real disconnect.                                                                                                                                                                          |
 
 ## Progress
 
-- Root outcome: lecturers compare base-model answers with their current approved
-  examples while target execution cannot read those examples.
-- Authorized terminal: tested and independently reviewed source in a draft PR
-  into `v3-ai`, with the exact task runtime stopped. Real calls and activation are
-  separate.
-- Approval reference: the human's "approved" immediately after the proposal to
-  implement the baseline report, tests, reviews and draft PR on 28 October 2026.
-- Existing independent critique: native Sol approved the direction plan after
-  clarifying fixed BASE routing, enforced input/output credit bounds and
-  migration-before-durable-settlement proof. That unchanged design critique is
-  reused. This planning approval is separate from the human execution approval.
-- Task branch: `feat/chatbot-baseline-report`; worktree
-  `/Users/rschlae/Git/klicker/klicker-uzh/trees/chatbot-baseline-report`.
-  Baseline `d786ffbe2b`; published branch tracks
-  `origin/feat/chatbot-baseline-report`. Draft [PR #6765](https://github.com/uzh-bf/klicker-uzh/pull/6765) targets `v3-ai`.
-- First useful acceptance: one synthetic target/judge execution observes isolation,
-  signed worker authority, ordering and cleanup before schema/UI expansion.
-- Current work: shared preview context extraction and its excluded-target
-  regression are implemented locally. Existing preview/citation/runtime suites
-  pass 57 tests; the actual AI SDK/JWT synthetic prototype passes 3 tests. Chat
-  type checking and the three-file Biome check pass. The prototype proves
-  reference withholding, target-before-judge ordering, scoped signed identity,
-  expiry/tamper rejection and failure cleanup. It is not a deployed job endpoint,
-  durable accounting proof or live-model acceptance.
-- Accounting decision resolved: the human selected normal-chat accounting.
-  The same independent plan reviewer recommended this smaller policy with explicit
-  allowance overshoot, one unsettled baseline stage per owner and uncertain-call
-  blocking. The approved policy above replaces maximum reservation. Continue
-  durable accounting/report execution and UI under the existing batch approval.
-- Runtime: source verification completed and the exact workspace was verified
-  stopped with zero routes. Resume only for required CI-correction hooks, then
-  stop and verify it again before source finish.
-- Package topology: one ordinary PR into `v3-ai` delivers the complete current
-  report. The migration, signed worker execution, accounting and UI form one
-  usable outcome; no split layer is independently useful. Do not stack with
-  the separate consolidation promotion to `v3`.
-- Current evidence: full Chat regression1765 passed/33 skipped; utility176 passed;
-  new durable report/accounting10 passed. The single SQL migration exactly matches
-  a repeat Prisma schema-to-schema generation from the recorded old schema, and
-  the applied disposable database diff is empty. Chat/GraphQL/worker types pass.
-  Lecturer UI type check and browser lifecycle pass, with inspected EN/DE and
-  compact screenshots from synthetic transport. Independent backend simplifier
-  accepted removal of duplicate deadline/lock and unused protocol state; all10
-  durable tests pass after correction. Full production build27/27 passes;
-  combined capture/review/baseline browser3/3 passes. Four synthetic screenshots
-  are attached and rendered in the draft. Hosted CI found three unformatted
-  GraphQL operations; format-only correction preserves their parsed AST.
-  Full independent review remains pending after unavailable review routes.
-  No readiness, merge, deployment or live-model acceptance is claimed.
+On 4 December the owner approved execution through a verified draft. Slice A
+passed on a disposable Langfuse 4.70.1 web and worker pair, matching the chart's
+application version. The native rule called a deterministic OpenAI-compatible
+transport with the synthetic question, actual answer and pinned reference. An
+authenticated v3 score read returned the categorical verdict and rationale bound
+to the expected evaluator, rule, trace and observation. Re-exporting the same
+identity invoked the judge again while the reader still saw one score. After
+an ambiguous submission only score reads are safe. This qualifies protocol and
+outage behavior, without a paid model quality claim.
 
-- On 2 December the owner approved updating the existing draft against
-  `v3-ai@f18494e66d`, resolving preview and retrieval differences, running
-  end-to-end tests and requesting final review. Preview uses the saved standard
-  and custom modes. Both paths apply the configured document-tool allow-list.
-  Baseline requires the retrieval scope to match the single attached knowledge
-  base before charging. The October implementation review and tests cover
-  the earlier candidate. Integration verification and review apply to the new
-  candidate on [the draft PR](https://github.com/uzh-bf/klicker-uzh/pull/6765).
+The [draft PR](https://github.com/uzh-bf/klicker-uzh/pull/6765) targets
+`v3-ai`. The implementation now stores the latest test for one selected
+example. The signed turn checks current authorization and charges target usage.
+The worker sends the saved pair to the native rule. Manage reads the answer and
+assessment from Klicker.
+
+Chromium ran the complete lecturer journey against production builds and the
+disposable evaluator. Each of two explicit tests produced one target turn,
+one target settlement and one native judge invocation. The target received the
+question and scoped retrieval results. Only the judge received the pinned
+reference. A second owner could neither read nor start the test.
+
+During the disconnect, the lecturer could reload the saved answer and sources,
+capture a new preview answer, edit and approve the example, and find the edit
+through the ordinary example skill. The participant chat also answered a
+question. After recovery the original test received its verdict without a new
+target turn or charge. A separate stop/start of the isolated Klicker workspace
+preserved the same test identity and answer checksum with Langfuse offline.
+The [reproduction instructions](../playwright/native-evaluation/README.md)
+describe the deterministic transports and rule configuration.
+
+The production Playwright profile built all 20 tasks. All 42 workspace checks
+and seven lint tasks passed. The 225 migrations applied to a separate empty
+PostgreSQL instance. The 20 service, accounting and delivery regressions passed
+there with the repository's normal disposable-database guard. The focused Chat
+target suite passed all 14 cases.

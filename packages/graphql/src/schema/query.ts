@@ -25,7 +25,7 @@ import * as PracticeQuizService from '../services/practiceQuizzes.js'
 import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
 import * as ResourcesService from '../services/resources.js'
 import * as ResponseExampleBaselineService from '../services/responseExampleBaseline.js'
-import { ResponseExampleBaselineOverview } from './responseExample.js'
+import { ResponseExampleBaseline } from './responseExample.js'
 import * as ResponseExamplesService from '../services/responseExamples.js'
 import * as SharingService from '../services/sharing.js'
 import * as StacksService from '../services/stacks.js'
@@ -1806,8 +1806,11 @@ export const Query = builder.queryType({
 
       getResponseExampleBaseline: t.withAuth(asUser).field({
         nullable: true,
-        type: ResponseExampleBaselineOverview,
-        args: { chatbotId: t.arg.string({ required: true }) },
+        type: ResponseExampleBaseline,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          exampleId: t.arg.string({ required: true }),
+        },
         resolve: (_, args, ctx) =>
           ResponseExampleBaselineService.getResponseExampleBaseline(args, ctx),
       }),

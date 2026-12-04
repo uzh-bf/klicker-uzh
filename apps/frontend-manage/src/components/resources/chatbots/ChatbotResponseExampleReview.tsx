@@ -158,15 +158,6 @@ function ChatbotResponseExampleReview({
     data?.getChatbotResponseExamples?.examples ?? EMPTY_RESPONSE_EXAMPLES
   const chatModes = data?.getChatbotResponseExamples?.chatModes ?? []
   const isMutating = approving || editing || rejecting
-  const baselineExampleSetDigest = JSON.stringify({
-    chatModes,
-    examples: examples.map(({ id, updatedAt, status }) => ({
-      id,
-      updatedAt,
-      status,
-    })),
-  })
-
   useEffect(() => {
     if (
       loading ||
@@ -325,11 +316,6 @@ function ChatbotResponseExampleReview({
           {t('manage.resources.responseExamplesDescription')}
         </span>
       </div>
-
-      <ChatbotResponseExampleBaseline
-        chatbotId={chatbotId}
-        exampleSetDigest={baselineExampleSetDigest}
-      />
 
       {loading && (
         <div
@@ -625,6 +611,14 @@ function ChatbotResponseExampleReview({
                       </Button>
                     )}
                   </div>
+                )}
+                {example.status === ResponseExampleStatus.Approved && (
+                  <ChatbotResponseExampleBaseline
+                    chatbotId={chatbotId}
+                    exampleId={example.id}
+                    exampleUpdatedAt={example.updatedAt}
+                    canStart={chatModeAvailable && citationParityComplete}
+                  />
                 )}
               </article>
             )

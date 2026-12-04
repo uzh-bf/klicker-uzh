@@ -87,53 +87,83 @@ describe('response example baseline accounting', () => {
       data: { name: `Synthetic ${label}`, ownerId, courseId },
     })
     const set = await db.responseExampleSet.create({
-      data: { chatbotId: chatbot.id },
+      data: { chatbotId: chatbot.id, digest: 'synthetic-set-digest' },
     })
-    const exampleId = randomUUID()
-    const report = await db.responseExampleBaselineReport.create({
+    const example = await db.responseExample.create({
       data: {
         id: randomUUID(),
         setId: set.id,
-        ownerId,
-        setDigest: 'synthetic-set-digest',
-        configurationDigest: 'synthetic-config-digest',
-        deadline: DEADLINE,
-        cases: {
-          create: {
-            id: randomUUID(),
-            exampleId,
-            ordinal: 0,
-            chatMode: 'tutor',
-            question: 'Synthetic question',
-            idealAnswer: 'Synthetic answer',
-            expectedEvidence: [],
-          },
-        },
+        chatMode: 'tutor',
+        studentMessage: 'Synthetic question',
+        referenceAnswer: 'Synthetic answer',
+        responseStyle: 'CONCISE_ANSWER',
+        status: 'APPROVED',
       },
-      include: { cases: true },
+    })
+    const test = await db.responseExampleTest.create({
+      data: {
+        id: randomUUID(),
+        exampleId: example.id,
+        ownerId,
+        chatMode: 'tutor',
+        question: 'Synthetic question',
+        idealAnswer: 'Synthetic answer',
+        expectedEvidence: [],
+        status: 'RUNNING',
+        exampleUpdatedAt: example.updatedAt,
+        configurationDigest: 'synthetic-config-digest',
+        modelId: 'synthetic-model',
+        modelConfigurationDigest: 'synthetic-model-digest',
+        deadline: DEADLINE,
+      },
     })
     return {
       chatbotId: chatbot.id,
       setId: set.id,
-      reportId: report.id,
-      caseId: report.cases[0]!.id,
+      reportId: test.id,
+      caseId: example.id,
     }
   }
 
-  async function claim(target = run, stage: 'TARGET' | 'JUDGE' = 'TARGET') {
+  async function replaceRun(target: Run): Promise<Run> {
+    await db.responseExampleTest.delete({ where: { id: target.reportId } })
+    const example = await db.responseExample.findUniqueOrThrow({
+      where: { id: target.caseId },
+      select: { updatedAt: true },
+    })
+    const replacement = await db.responseExampleTest.create({
+      data: {
+        id: randomUUID(),
+        exampleId: target.caseId,
+        ownerId,
+        chatMode: 'tutor',
+        question: 'Synthetic replacement question',
+        idealAnswer: 'Synthetic replacement answer',
+        expectedEvidence: [],
+        status: 'RUNNING',
+        exampleUpdatedAt: example.updatedAt,
+        configurationDigest: 'replacement-config-digest',
+        modelId: 'synthetic-model',
+        modelConfigurationDigest: 'synthetic-model-digest',
+        deadline: DEADLINE,
+      },
+    })
+    return { ...target, reportId: replacement.id }
+  }
+
+  async function claim(target = run) {
     return claimBaselineOperation(db, {
       ownerId,
       chatbotId: target.chatbotId,
       runId: target.reportId,
       caseId: target.caseId,
-      stage,
       inputRate: 10,
       outputRate: 20,
       now: NOW,
     })
   }
 
-  it('serializes admission across reports and never redispatches an existing identity', async () => {
+  it('serializes admission across tests and never redispatches an existing identity', async () => {
     const second = await createRun('second')
     const results = await Promise.allSettled([claim(run), claim(second)])
     expect(
@@ -157,6 +187,75 @@ describe('response example baseline accounting', () => {
     expect(await markBaselineOperationDispatched(db, admitted.id, NOW)).toBe(
       false
     )
+  })
+
+  it('admits and dispatches after an unrelated example changes', async () => {
+    const unrelated = await db.responseExample.create({
+      data: {
+        setId: run.setId,
+        chatMode: 'tutor',
+        studentMessage: 'Another question',
+        referenceAnswer: 'Another answer',
+        responseStyle: 'CONCISE_ANSWER',
+        status: 'APPROVED',
+      },
+    })
+    await db.responseExampleSet.update({
+      where: { id: run.setId },
+      data: { digest: 'unrelated-addition' },
+    })
+    const operation = await claim()
+    expect(operation).not.toBeNull()
+    await db.responseExample.update({
+      where: { id: unrelated.id },
+      data: { referenceAnswer: 'Edited unrelated answer' },
+    })
+    await db.responseExampleSet.update({
+      where: { id: run.setId },
+      data: { digest: 'unrelated-edit' },
+    })
+    expect(await markBaselineOperationDispatched(db, operation!.id, NOW)).toBe(
+      true
+    )
+  })
+
+  it('rejects a selected-example edit before admission or dispatch', async () => {
+    const firstExample = await db.responseExample.findUniqueOrThrow({
+      where: { id: run.caseId },
+      select: { updatedAt: true },
+    })
+    await db.responseExample.update({
+      where: { id: run.caseId },
+      data: {
+        studentMessage: 'Edited selected question',
+        updatedAt: new Date(firstExample.updatedAt.getTime() + 1_000),
+      },
+    })
+    await expect(claim()).rejects.toMatchObject({
+      code: 'BASELINE_OPERATION_NOT_CURRENT',
+    })
+
+    const second = await createRun('second')
+    const operation = await claim(second)
+    const secondExample = await db.responseExample.findUniqueOrThrow({
+      where: { id: second.caseId },
+      select: { updatedAt: true },
+    })
+    await db.responseExample.update({
+      where: { id: second.caseId },
+      data: {
+        referenceAnswer: 'Edited selected answer',
+        updatedAt: new Date(secondExample.updatedAt.getTime() + 1_000),
+      },
+    })
+    expect(await markBaselineOperationDispatched(db, operation!.id, NOW)).toBe(
+      false
+    )
+    expect(
+      await db.responseExampleBaselineOperation.findUniqueOrThrow({
+        where: { id: operation!.id },
+      })
+    ).toMatchObject({ status: 'RELEASED', ownerSlotId: null })
   })
 
   it('charges actual usage once and permits an admitted call to overshoot the remaining budget', async () => {
@@ -204,7 +303,7 @@ describe('response example baseline accounting', () => {
     expect(usage.usedCredits.toNumber()).toBe(2.999999)
   })
 
-  it('blocks new work on unknown usage, then settles late after report replacement', async () => {
+  it('blocks new work on unknown usage, then settles late after test replacement', async () => {
     const operation = await claim()
     expect(operation).not.toBeNull()
     expect(await markBaselineOperationDispatched(db, operation!.id, NOW)).toBe(
@@ -219,36 +318,7 @@ describe('response example baseline accounting', () => {
       })
     ).toBe('UNCERTAIN')
 
-    await db.responseExampleBaselineReport.delete({
-      where: { id: run.reportId },
-    })
-    const replacement = await db.responseExampleBaselineReport.create({
-      data: {
-        id: randomUUID(),
-        setId: run.setId,
-        ownerId,
-        setDigest: 'replacement-set-digest',
-        configurationDigest: 'replacement-config-digest',
-        deadline: DEADLINE,
-        cases: {
-          create: {
-            id: randomUUID(),
-            exampleId: randomUUID(),
-            ordinal: 0,
-            chatMode: 'tutor',
-            question: 'Synthetic replacement question',
-            idealAnswer: 'Synthetic replacement answer',
-            expectedEvidence: [],
-          },
-        },
-      },
-      include: { cases: true },
-    })
-    const replacementRun = {
-      ...run,
-      reportId: replacement.id,
-      caseId: replacement.cases[0]!.id,
-    }
+    const replacementRun = await replaceRun(run)
     await expect(claim(replacementRun)).rejects.toMatchObject({
       code: 'BASELINE_OPERATION_IN_FLIGHT',
     })
@@ -281,36 +351,7 @@ describe('response example baseline accounting', () => {
     ).toBe('UNCERTAIN')
     expect(await claim()).toBeNull()
 
-    await db.responseExampleBaselineReport.delete({
-      where: { id: run.reportId },
-    })
-    const replacement = await db.responseExampleBaselineReport.create({
-      data: {
-        id: randomUUID(),
-        setId: run.setId,
-        ownerId,
-        setDigest: 'replacement-set-digest',
-        configurationDigest: 'replacement-config-digest',
-        deadline: DEADLINE,
-        cases: {
-          create: {
-            id: randomUUID(),
-            exampleId: randomUUID(),
-            ordinal: 0,
-            chatMode: 'tutor',
-            question: 'Synthetic replacement question',
-            idealAnswer: 'Synthetic replacement answer',
-            expectedEvidence: [],
-          },
-        },
-      },
-      include: { cases: true },
-    })
-    const replacementRun = {
-      ...run,
-      reportId: replacement.id,
-      caseId: replacement.cases[0]!.id,
-    }
+    const replacementRun = await replaceRun(run)
     const usageWhere = {
       ownerId_usageClass_monthStart: {
         ownerId,
@@ -402,6 +443,36 @@ describe('response example baseline accounting', () => {
     expect(await markBaselineOperationDispatched(db, operation!.id, NOW)).toBe(
       false
     )
+  })
+
+  it('rechecks owner entitlement and example approval before dispatch', async () => {
+    const operation = await claim()
+    await db.user.update({
+      where: { id: ownerId },
+      data: { aiFeaturesEnabled: false },
+    })
+    expect(await markBaselineOperationDispatched(db, operation!.id, NOW)).toBe(
+      false
+    )
+    expect(
+      await db.responseExampleBaselineOperation.findUniqueOrThrow({
+        where: { id: operation!.id },
+      })
+    ).toMatchObject({ status: 'RELEASED', ownerSlotId: null })
+
+    await db.user.update({
+      where: { id: ownerId },
+      data: { aiFeaturesEnabled: true },
+    })
+    const second = await createRun('second')
+    const secondOperation = await claim(second)
+    await db.responseExample.update({
+      where: { id: second.caseId },
+      data: { status: 'NEEDS_REVIEW' },
+    })
+    expect(
+      await markBaselineOperationDispatched(db, secondOperation!.id, NOW)
+    ).toBe(false)
   })
 
   it('does not create or modify participant chat records', async () => {

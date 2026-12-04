@@ -7,7 +7,6 @@ import {
 } from '@klicker-uzh/util'
 
 type Transaction = Prisma.TransactionClient
-type BaselineStage = 'TARGET' | 'JUDGE'
 
 export class BaselineAccountingError extends Error {
   readonly code: string
@@ -50,7 +49,6 @@ async function operationIsCurrent(
     chatbotId: string
     runId: string
     caseId: string
-    stage: BaselineStage
   },
   owner: {
     aiFeaturesEnabled: boolean
@@ -72,24 +70,6 @@ async function operationIsCurrent(
   await tx.$queryRaw(
     Prisma.sql`SELECT "id" FROM "Chatbot" WHERE "id"=${operation.chatbotId}::uuid FOR UPDATE`
   )
-  const report = await tx.responseExampleBaselineReport.findUnique({
-    where: { id: operation.runId },
-    include: {
-      set: {
-        select: { chatbotId: true, baselineReport: { select: { id: true } } },
-      },
-    },
-  })
-  if (
-    !report ||
-    report.ownerId !== operation.ownerId ||
-    !['QUEUED', 'RUNNING'].includes(report.status) ||
-    report.deadline <= now ||
-    report.set.chatbotId !== operation.chatbotId ||
-    report.set.baselineReport?.id !== operation.runId
-  )
-    return false
-
   const chatbot = await tx.chatbot.findFirst({
     where: {
       id: operation.chatbotId,
@@ -101,15 +81,26 @@ async function operationIsCurrent(
   })
   if (!chatbot) return false
 
-  const responseCase = await tx.responseExampleBaselineCase.findFirst({
+  const test = await tx.responseExampleTest.findFirst({
     where: {
-      id: operation.caseId,
-      reportId: operation.runId,
-      status: operation.stage === 'TARGET' ? 'PENDING' : 'TARGET_COMPLETE',
+      id: operation.runId,
+      exampleId: operation.caseId,
+      ownerId: operation.ownerId,
+      status: 'RUNNING',
+      deadline: { gt: now },
+      example: {
+        status: 'APPROVED',
+        set: { chatbotId: operation.chatbotId },
+      },
     },
-    select: { id: true },
+    select: {
+      exampleUpdatedAt: true,
+      example: { select: { updatedAt: true } },
+    },
   })
-  return Boolean(responseCase)
+  return Boolean(
+    test && test.exampleUpdatedAt.getTime() === test.example.updatedAt.getTime()
+  )
 }
 
 async function releaseInvalidClaims(
@@ -139,7 +130,6 @@ export async function claimBaselineOperation(
     chatbotId: string
     runId: string
     caseId: string
-    stage: BaselineStage
     inputRate: number
     outputRate: number
     now?: Date
@@ -152,10 +142,9 @@ export async function claimBaselineOperation(
   return prisma.$transaction(async (tx) => {
     const owner = await lockOwner(tx, args.ownerId)
     const uniqueWhere = {
-      runId_caseId_stage: {
+      runId_caseId: {
         runId: args.runId,
         caseId: args.caseId,
-        stage: args.stage,
       },
     } as const
     if (
@@ -210,7 +199,6 @@ export async function claimBaselineOperation(
         chatbotId: args.chatbotId,
         runId: args.runId,
         caseId: args.caseId,
-        stage: args.stage,
         monthStart,
         inputRate: new Prisma.Decimal(args.inputRate),
         outputRate: new Prisma.Decimal(args.outputRate),

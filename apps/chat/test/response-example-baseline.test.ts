@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@klicker-uzh/prisma', () => ({
   prisma: {
-    responseExampleBaselineCase: {
+    responseExampleTest: {
       findFirst: mocks.findCase,
       updateMany: mocks.updateCase,
     },
@@ -109,20 +109,35 @@ const evidence = {
   contentHash: 'a'.repeat(64),
   citationAnchor: 'page 1',
 }
+const expectedEvidence = {
+  ...evidence,
+  sourceId: '77777777-7777-4777-8777-777777777777',
+  chunkId: 'reference-only-chunk',
+  contentHash: 'b'.repeat(64),
+  citationAnchor: 'reference-only-anchor',
+}
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
   outputTokens: { total: 5, text: 5, reasoning: 0 },
 }
 const ideal = 'synthetic-reference-must-not-enter-target'
+const exampleUpdatedAt = new Date('2026-10-28T10:00:00.000Z')
 beforeEach(() => {
   vi.clearAllMocks()
-  const report = {
+  const entry = {
+    id: scope.runId,
+    question: 'synthetic question',
+    chatMode: 'tutor',
+    idealAnswer: ideal,
+    expectedEvidence: [expectedEvidence],
     ownerId: scope.ownerId,
     status: 'RUNNING',
     deadline: new Date(Date.now() + 60_000),
     setDigest: 'digest',
+    exampleUpdatedAt,
     configurationDigest:
       computeResponseExampleBaselineConfigurationDigest(chatbot),
+    modelId: modelConfig.id,
     modelConfigurationDigest: computeResponseExampleBaselineValueDigest({
       id: modelConfig.id,
       deploymentId: modelConfig.deploymentId,
@@ -132,26 +147,24 @@ beforeEach(() => {
       cost: modelConfig.cost,
       supportedReasoningEfforts: [],
     }),
-    set: { chatbotId: scope.chatbotId, digest: 'digest' },
+    example: {
+      status: 'APPROVED',
+      updatedAt: exampleUpdatedAt,
+      set: { chatbotId: scope.chatbotId, digest: 'unrelated-example-change' },
+    },
   }
-  mocks.findCase.mockImplementation(async (args) =>
-    args.select?.idealAnswer
-      ? { idealAnswer: ideal, actualAnswer: 'synthetic' }
-      : {
-          id: scope.caseId,
-          question: 'synthetic question',
-          chatMode: 'tutor',
-          expectedEvidence: [evidence],
-          status: 'PENDING',
-          report,
-        }
-  )
+  mocks.findCase.mockResolvedValue(entry)
   mocks.findBot.mockResolvedValue(chatbot)
   mocks.resources.mockResolvedValue([
     {
       id: evidence.sourceId,
       deletedAt: null,
       activeContentSha256: evidence.contentHash,
+    },
+    {
+      id: expectedEvidence.sourceId,
+      deletedAt: null,
+      activeContentSha256: expectedEvidence.contentHash,
     },
   ])
   mocks.updateCase.mockResolvedValue({ count: 1 })
@@ -168,7 +181,11 @@ beforeEach(() => {
 })
 
 describe('baseline execution boundary', () => {
-  it('sends only the question and excluded skill to the actual SDK transport, settles usage and marks missing sources unassessed', async () => {
+  it.each([
+    'SETTLED',
+    'UNCERTAIN',
+  ] as const)('saves an uncited answer when accounting is %s and never redispatches it', async (settlement) => {
+    mocks.settle.mockResolvedValue(settlement)
     const model = new MockLanguageModelV4({
       doStream: async () => ({
         stream: new ReadableStream({
@@ -203,8 +220,16 @@ describe('baseline execution boundary', () => {
     ])
     expect(model.doStreamCalls).toHaveLength(1)
     expect(JSON.stringify(model.doStreamCalls)).not.toContain(ideal)
+    expect(JSON.stringify(model.doStreamCalls)).not.toContain(
+      expectedEvidence.sourceId
+    )
     expect(
       mocks.findCase.mock.calls.every(([args]) => !args.select?.idealAnswer)
+    ).toBe(true)
+    expect(
+      mocks.findCase.mock.calls.every(
+        ([args]) => !args.select?.example?.select?.referenceAnswer
+      )
     ).toBe(true)
     expect(mocks.settle).toHaveBeenCalledWith(expect.anything(), {
       operationId: 'operation-id',
@@ -214,45 +239,49 @@ describe('baseline execution boundary', () => {
     })
     expect(mocks.updateCase).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: 'UNASSESSED' }),
+        data: expect.objectContaining({
+          actualAnswer: 'synthetic output',
+          actualEvidence: [],
+          status: 'COMPLETED',
+          assessmentStatus: 'UNAVAILABLE',
+          errorCode: 'BASELINE_TARGET_UNASSESSED',
+        }),
       })
     )
     expect(mocks.close).toHaveBeenCalledOnce()
+    const savedEntry = await mocks.findCase.mock.results[0]!.value
+    mocks.findCase.mockResolvedValue({ ...savedEntry, status: 'COMPLETED' })
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({ continueRun: false })
+    expect(model.doStreamCalls).toHaveLength(1)
+    expect(mocks.claim).toHaveBeenCalledTimes(1)
+    expect(mocks.settle).toHaveBeenCalledTimes(1)
   })
-  it('completes grounded target generation before opening the reference and charges both stages', async () => {
-    let targetFinished = false
-    mocks.findCase.mockImplementation(async (args) => {
-      if (args.select?.idealAnswer) {
-        expect(targetFinished).toBe(true)
-        expect(mocks.settle).toHaveBeenCalledTimes(1)
-        return { idealAnswer: ideal, actualAnswer: 'synthetic output [1]' }
-      }
-      return {
-        id: scope.caseId,
-        question: 'synthetic question',
-        chatMode: 'tutor',
-        expectedEvidence: [evidence],
-        status: 'PENDING',
-        report: {
-          ownerId: scope.ownerId,
-          status: 'RUNNING',
-          deadline: new Date(Date.now() + 60_000),
-          setDigest: 'digest',
-          configurationDigest:
-            computeResponseExampleBaselineConfigurationDigest(chatbot),
-          modelConfigurationDigest: computeResponseExampleBaselineValueDigest({
-            id: modelConfig.id,
-            deploymentId: modelConfig.deploymentId,
-            maxOutputTokens: 4096,
-            usesResponsesApi: true,
-            supportsReasoning: false,
-            cost: modelConfig.cost,
-            supportedReasoningEfforts: [],
-          }),
-          set: { chatbotId: scope.chatbotId, digest: 'digest' },
-        },
-      }
-    })
+  it.each([
+    true,
+    false,
+  ])('saves a target without reference leakage when the actual source is eligible: %s', async (eligible) => {
+    if (!eligible)
+      mocks.resources
+        .mockResolvedValueOnce([
+          {
+            id: expectedEvidence.sourceId,
+            deletedAt: null,
+            activeContentSha256: expectedEvidence.contentHash,
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: expectedEvidence.sourceId,
+            deletedAt: null,
+            activeContentSha256: expectedEvidence.contentHash,
+          },
+        ])
+        .mockResolvedValueOnce([])
     mocks.tools.mockReturnValue({
       KB_doc_query: tool({
         inputSchema: z.object({}),
@@ -291,7 +320,6 @@ describe('baseline execution boundary', () => {
                 delta: 'synthetic output [1]',
               })
               controller.enqueue({ type: 'text-end', id: 'text' })
-              targetFinished = true
             }
             controller.enqueue({
               type: 'finish',
@@ -305,24 +333,6 @@ describe('baseline execution boundary', () => {
           },
         }),
       }),
-      doGenerate: async (request) => {
-        expect(targetFinished).toBe(true)
-        expect(JSON.stringify(request.prompt)).toContain(ideal)
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                status: 'PASS',
-                explanation: 'Synthetic assessment',
-              }),
-            },
-          ],
-          finishReason: { unified: 'stop', raw: 'stop' },
-          usage,
-          warnings: [],
-        }
-      },
     })
     mocks.model.mockReturnValue(model)
     const result = await executeResponseExampleBaselineCase(
@@ -331,27 +341,37 @@ describe('baseline execution boundary', () => {
     )
     expect(result).toEqual({ continueRun: true })
     expect(model.doStreamCalls).toHaveLength(2)
-    expect(model.doGenerateCalls).toHaveLength(1)
+    expect(model.doGenerateCalls).toHaveLength(0)
     expect(JSON.stringify(model.doStreamCalls)).not.toContain(ideal)
+    expect(JSON.stringify(model.doStreamCalls)).not.toContain(
+      expectedEvidence.sourceId
+    )
+    expect(JSON.stringify(model.doStreamCalls)).not.toContain(
+      expectedEvidence.chunkId
+    )
+    expect(JSON.stringify(model.doStreamCalls)).not.toContain(
+      expectedEvidence.citationAnchor
+    )
+    expect(mocks.claim).toHaveBeenCalledTimes(1)
     expect(
       mocks.settle.mock.calls.map(([, value]) => [
         value.inputTokens,
         value.outputTokens,
       ])
-    ).toEqual([
-      [20, 10],
-      [10, 5],
-    ])
+    ).toEqual([[20, 10]])
     expect(mocks.updateCase).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'COMPLETED',
-          assessment: expect.objectContaining({
-            status: 'PASS',
-            sourceSupport: 'UNASSESSED',
-          }),
+          actualAnswer: 'synthetic output [1]',
+          actualEvidence: eligible ? [evidence] : [],
+          assessmentStatus: eligible ? 'PENDING' : 'UNAVAILABLE',
+          errorCode: eligible ? null : 'BASELINE_TARGET_UNASSESSED',
         }),
       })
+    )
+    expect(mocks.updateCase.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.settle.mock.invocationCallOrder[0]!
     )
     expect(mocks.close).toHaveBeenCalledOnce()
   })
@@ -405,6 +425,14 @@ describe('baseline execution boundary', () => {
       usageComplete: false,
     })
     expect(model.doGenerateCalls).toHaveLength(0)
+    expect(mocks.updateCase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'FAILED',
+          errorCode: 'BASELINE_TARGET_FAILED',
+        }),
+      })
+    )
     expect(mocks.close).toHaveBeenCalledOnce()
   })
 
@@ -430,11 +458,8 @@ describe('baseline execution boundary', () => {
       const entry = await findCase(...args)
       return {
         ...entry,
-        report: {
-          ...entry.report,
-          configurationDigest:
-            computeResponseExampleBaselineConfigurationDigest(restricted),
-        },
+        configurationDigest:
+          computeResponseExampleBaselineConfigurationDigest(restricted),
       }
     })
     expect(
@@ -463,6 +488,87 @@ describe('baseline execution boundary', () => {
       'operation-id'
     )
     expect(mocks.dispatch).not.toHaveBeenCalled()
+  })
+
+  it('rechecks configuration and source eligibility after tool discovery', async () => {
+    mocks.findBot
+      .mockResolvedValueOnce(chatbot)
+      .mockResolvedValueOnce({ ...chatbot, answerPreferencesEnabled: false })
+
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({ continueRun: false })
+    expect(mocks.release).toHaveBeenCalledWith(
+      expect.anything(),
+      'operation-id'
+    )
+    expect(mocks.dispatch).not.toHaveBeenCalled()
+    expect(mocks.updateCase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ errorCode: 'BASELINE_STALE' }),
+      })
+    )
+  })
+
+  it('releases the claim if the selected example changes before dispatch', async () => {
+    const entry = await mocks.findCase()
+    mocks.findCase.mockResolvedValueOnce(entry).mockResolvedValueOnce({
+      ...entry,
+      example: {
+        ...entry.example,
+        updatedAt: new Date(exampleUpdatedAt.getTime() + 1_000),
+      },
+    })
+
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({ continueRun: false })
+    expect(mocks.release).toHaveBeenCalledWith(
+      expect.anything(),
+      'operation-id'
+    )
+    expect(mocks.dispatch).not.toHaveBeenCalled()
+    expect(mocks.updateCase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ errorCode: 'BASELINE_STALE' }),
+      })
+    )
+  })
+
+  it('releases the claim if a reference source becomes ineligible before dispatch', async () => {
+    mocks.resources.mockResolvedValueOnce([
+      {
+        id: expectedEvidence.sourceId,
+        deletedAt: null,
+        activeContentSha256: expectedEvidence.contentHash,
+      },
+    ])
+    mocks.resources.mockResolvedValueOnce([])
+
+    expect(
+      await executeResponseExampleBaselineCase(
+        scope,
+        new AbortController().signal
+      )
+    ).toEqual({ continueRun: false })
+    expect(mocks.release).toHaveBeenCalledWith(
+      expect.anything(),
+      'operation-id'
+    )
+    expect(mocks.dispatch).not.toHaveBeenCalled()
+    expect(mocks.updateCase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          errorCode: 'BASELINE_SOURCES_UNAVAILABLE',
+        }),
+      })
+    )
   })
 
   it('denies dispatch before accounting when source retrieval is unavailable', async () => {

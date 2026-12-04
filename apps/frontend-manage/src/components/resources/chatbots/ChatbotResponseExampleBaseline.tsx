@@ -1,15 +1,15 @@
-import { useMutation, useQuery } from '@apollo/client'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client'
 import {
   GetResponseExampleBaselineDocument,
+  type ResponseExampleDataFragment,
   StartResponseExampleBaselineDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { citationTargetIdFor } from '@klicker-uzh/util/citations'
-import { Badge, Button, Modal, UserNotification } from '@uzh-bf/design-system'
+import { Badge, Button, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
-import { twMerge } from 'tailwind-merge'
 
 type EvidenceReference = {
   citationIndex: number
@@ -20,6 +20,7 @@ type EvidenceReference = {
 }
 
 type Assessment = { status: 'PASS' | 'NEEDS_ATTENTION'; explanation: string }
+type PendingStart = { requestId: string; previousTestId: string | null }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -51,71 +52,11 @@ function parseAssessment(value: unknown): Assessment | null {
     !isRecord(value) ||
     (value.status !== 'PASS' && value.status !== 'NEEDS_ATTENTION') ||
     typeof value.explanation !== 'string' ||
-    value.sourceSupport !== 'UNASSESSED'
+    value.explanation.trim().length === 0
   ) {
     return null
   }
   return { status: value.status, explanation: value.explanation }
-}
-
-function modeLabel(
-  mode: string,
-  t: ReturnType<typeof useTranslations<'chat.modes'>>,
-  otherMode: string
-) {
-  switch (mode) {
-    case 'tutor':
-      return t('tutor')
-    case 'explainer':
-      return t('explainer')
-    case 'writing-coach':
-      return t('writing-coach')
-    case 'quizzer':
-      return t('quizzer')
-    case 'custom':
-      return t('custom')
-    default:
-      return otherMode
-  }
-}
-
-function EvidenceList({
-  references,
-  scope,
-}: Readonly<{ references: EvidenceReference[]; scope: string }>) {
-  const t = useTranslations()
-  return (
-    <div className="mt-3 border-t pt-3">
-      <h5 className="text-xs font-medium text-gray-700">
-        {t('manage.resources.responseExampleBaselineSources')}
-      </h5>
-      {references.length === 0 ? (
-        <p className="mt-1 text-xs text-gray-500">
-          {t('manage.resources.responseExampleBaselineNoSources')}
-        </p>
-      ) : (
-        <ul className="mt-2 space-y-2 text-sm text-gray-700">
-          {references.map((reference) => (
-            <li
-              key={reference.citationIndex}
-              id={citationTargetIdFor(reference.citationIndex, scope)}
-              className="flex min-w-0 items-start gap-2 rounded bg-gray-50 p-2"
-            >
-              <span
-                aria-hidden="true"
-                className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-blue-50 font-mono text-xs font-semibold text-blue-700"
-              >
-                {reference.citationIndex}
-              </span>
-              <span className="min-w-0 break-words">
-                {reference.citationAnchor}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
 }
 
 function AnswerPanel({
@@ -126,20 +67,21 @@ function AnswerPanel({
   testId,
 }: Readonly<{
   title: string
-  answer: string | null | undefined
+  answer: string | null
   evidence: unknown
   scope: string
   testId: string
 }>) {
   const t = useTranslations()
   const references = parseEvidence(evidence)
+
   return (
     <section
-      className="min-w-0 rounded-md border border-gray-200 p-3"
+      className="min-w-0 rounded-md border border-gray-200 bg-white p-3"
       data-cy={testId}
     >
-      <h4 className="font-medium text-gray-800">{title}</h4>
-      {typeof answer === 'string' && answer.length > 0 ? (
+      <h5 className="text-sm font-medium text-gray-800">{title}</h5>
+      {answer ? (
         <div className="prose prose-sm mt-2 max-w-none break-words text-gray-700">
           <Markdown
             className={{ root: 'leading-6' }}
@@ -153,37 +95,72 @@ function AnswerPanel({
           {t('manage.resources.responseExampleBaselineAnswerUnavailable')}
         </p>
       )}
-      <EvidenceList references={references} scope={scope} />
+      <div className="mt-3 border-t pt-3">
+        <h6 className="text-xs font-medium text-gray-700">
+          {t('manage.resources.responseExampleBaselineSources')}
+        </h6>
+        {references.length === 0 ? (
+          <p className="mt-1 text-xs text-gray-500">
+            {t('manage.resources.responseExampleBaselineNoSources')}
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-2 text-sm text-gray-700">
+            {references.map((reference) => (
+              <li
+                key={reference.citationIndex}
+                id={citationTargetIdFor(reference.citationIndex, scope)}
+                className="flex min-w-0 items-start gap-2 rounded bg-gray-50 p-2"
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded bg-blue-50 font-mono text-xs font-semibold text-blue-700"
+                >
+                  {reference.citationIndex}
+                </span>
+                <span className="min-w-0 break-words">
+                  {reference.citationAnchor}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }
 
-function caseStatusKey(status: string) {
-  switch (status) {
-    case 'TARGET_COMPLETE':
-      return 'manage.resources.responseExampleBaselineCaseAnswerReady' as const
-    case 'COMPLETED':
-      return 'manage.resources.responseExampleBaselineCaseCompleted' as const
-    case 'UNASSESSED':
-      return 'manage.resources.responseExampleBaselineCaseUnassessed' as const
-    default:
-      return 'manage.resources.responseExampleBaselineCasePending' as const
-  }
+function startErrorCode(error: unknown) {
+  return (
+    error as {
+      graphQLErrors?: Array<{ extensions?: { code?: string } }>
+    }
+  ).graphQLErrors?.[0]?.extensions?.code
 }
 
-function ChatbotResponseExampleBaseline({
+function BaselinePanel({
   chatbotId,
-  exampleSetDigest,
-}: Readonly<{ chatbotId: string; exampleSetDigest: string }>) {
+  exampleId,
+  exampleUpdatedAt,
+  canStart,
+}: Readonly<{
+  chatbotId: string
+  exampleId: string
+  exampleUpdatedAt: ResponseExampleDataFragment['updatedAt']
+  canStart: boolean
+}>) {
   const t = useTranslations()
-  const modeTranslations = useTranslations('chat.modes')
-  const [confirmReplacement, setConfirmReplacement] = useState(false)
-  const [actionError, setActionError] = useState(false)
-  const previousDigest = useRef(exampleSetDigest)
-  const { data, loading, error, refetch } = useQuery(
+  const client = useApolloClient()
+  const variables = { chatbotId, exampleId }
+  const storageKey = `response-example-test:${chatbotId}:${exampleId}`
+  const [pendingStart, setPendingStart] = useState<PendingStart | null>()
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [autoRefresh, setAutoRefresh] = useState(true)
+  const startingRef = useRef(false)
+  const previousUpdatedAt = useRef(exampleUpdatedAt)
+  const { data, previousData, loading, error, refetch } = useQuery(
     GetResponseExampleBaselineDocument,
     {
-      variables: { chatbotId },
+      variables,
       fetchPolicy: 'network-only',
       notifyOnNetworkStatusChange: true,
     }
@@ -191,348 +168,373 @@ function ChatbotResponseExampleBaseline({
   const [startBaseline, { loading: starting }] = useMutation(
     StartResponseExampleBaselineDocument
   )
-  const baseline = data?.getResponseExampleBaseline ?? null
-  const report = baseline?.report ?? null
-  const active = report?.status === 'QUEUED' || report?.status === 'RUNNING'
+  const test = data
+    ? data.getResponseExampleBaseline
+    : (previousData?.getResponseExampleBaseline ?? null)
+  const active = test?.status === 'QUEUED' || test?.status === 'RUNNING'
+  const awaitingAssessment =
+    test?.status === 'COMPLETED' &&
+    ['PENDING', 'SENDING', 'SUBMITTED'].includes(test.assessmentStatus)
+
+  // Keep an uncertain start tied to the same request after a panel close or
+  // reload. Checking its status never dispatches another chatbot turn.
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem(storageKey)
+      const value: unknown = stored ? JSON.parse(stored) : null
+      setPendingStart(
+        isRecord(value) &&
+          typeof value.requestId === 'string' &&
+          (typeof value.previousTestId === 'string' ||
+            value.previousTestId === null)
+          ? {
+              requestId: value.requestId,
+              previousTestId: value.previousTestId,
+            }
+          : null
+      )
+    } catch {
+      setPendingStart(null)
+    }
+  }, [storageKey])
 
   useEffect(() => {
-    if (previousDigest.current === exampleSetDigest) return
-    previousDigest.current = exampleSetDigest
+    if (!pendingStart || test?.id !== pendingStart.requestId) return
+    try {
+      sessionStorage.removeItem(storageKey)
+    } catch {
+      // The in-memory state still prevents a second start in this panel.
+    }
+    setPendingStart(null)
+    setActionError(null)
+  }, [pendingStart, storageKey, test?.id])
+
+  useEffect(() => {
+    if (previousUpdatedAt.current === exampleUpdatedAt) return
+    previousUpdatedAt.current = exampleUpdatedAt
     void refetch().catch(() => undefined)
-  }, [exampleSetDigest, refetch])
+  }, [exampleUpdatedAt, refetch])
 
   useEffect(() => {
-    const refreshOnReturn = () => {
-      if (document.visibilityState === 'visible') {
-        void refetch().catch(() => undefined)
-      }
-    }
-    window.addEventListener('focus', refreshOnReturn)
-    document.addEventListener('visibilitychange', refreshOnReturn)
-    return () => {
-      window.removeEventListener('focus', refreshOnReturn)
-      document.removeEventListener('visibilitychange', refreshOnReturn)
-    }
-  }, [refetch])
-
-  useEffect(() => {
-    if (!active) return
+    if (!autoRefresh || (!active && !awaitingAssessment && !pendingStart))
+      return
     const interval = window.setInterval(() => {
       void refetch().catch(() => undefined)
-    }, 2_500)
-    return () => window.clearInterval(interval)
-  }, [active, refetch])
+    }, 5_000)
+    const timeout = window.setTimeout(() => setAutoRefresh(false), 120_000)
+    return () => {
+      window.clearInterval(interval)
+      window.clearTimeout(timeout)
+    }
+  }, [active, autoRefresh, awaitingAssessment, pendingStart, refetch])
 
-  const runBaseline = async (replaceActive: boolean) => {
-    setActionError(false)
+  const clearPending = () => {
+    try {
+      sessionStorage.removeItem(storageKey)
+    } catch {
+      // A storage failure does not change the result held in memory.
+    }
+    setPendingStart(null)
+  }
+
+  const runTest = async () => {
+    if (startingRef.current || loading) return
+    // Retrying an unresolved start keeps its identity, because neither a failed
+    // read nor a changed example tells us whether the first request arrived. A
+    // new start still requires a healthy panel and an eligible example.
+    if (!pendingStart && (error || active || !canStart)) return
+    const request = pendingStart ?? {
+      requestId: crypto.randomUUID(),
+      previousTestId: test?.id ?? null,
+    }
+    startingRef.current = true
+    setActionError(null)
+    setAutoRefresh(true)
+    if (!pendingStart) {
+      setPendingStart(request)
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify(request))
+      } catch {
+        // Keep the identity in memory when session storage is unavailable.
+      }
+    }
+
     try {
       const result = await startBaseline({
-        variables: {
-          chatbotId,
-          ...(replaceActive ? { replaceActive: true } : {}),
-        },
+        variables: { ...variables, ...request },
       })
-      if (!result.data?.startResponseExampleBaseline) {
-        setActionError(true)
+      const started = result.data?.startResponseExampleBaseline
+      if (!started || started.id !== request.requestId) {
+        setActionError('uncertain')
         return
       }
-      await refetch()
-    } catch {
-      setActionError(true)
+      client.writeQuery({
+        query: GetResponseExampleBaselineDocument,
+        variables,
+        data: { getResponseExampleBaseline: started },
+      })
+      clearPending()
+    } catch (error) {
+      const code = startErrorCode(error)
+      if (
+        code &&
+        [
+          'BASELINE_INVALID_REQUEST',
+          'BASELINE_UNAVAILABLE',
+          'BASELINE_MODEL_UNAVAILABLE',
+          'BASELINE_NO_ELIGIBLE_EXAMPLE',
+          'BASELINE_BUDGET_EXHAUSTED',
+          'BASELINE_REQUEST_REPLACED',
+          'FORBIDDEN',
+        ].includes(code)
+      ) {
+        clearPending()
+        setActionError(code)
+        if (code === 'BASELINE_REQUEST_REPLACED')
+          void refetch().catch(() => undefined)
+      } else {
+        setActionError('uncertain')
+      }
     } finally {
-      setConfirmReplacement(false)
+      startingRef.current = false
     }
   }
 
-  const completedCount =
-    report?.cases.filter(
-      (item) => item.status === 'COMPLETED' || item.status === 'UNASSESSED'
-    ).length ?? 0
-  const unassessedCount =
-    report?.cases.filter(
-      (item) =>
-        item.status === 'UNASSESSED' ||
-        (item.status === 'COMPLETED' && !parseAssessment(item.assessment))
-    ).length ?? 0
-  const statusKey = report
-    ? report.status === 'QUEUED'
-      ? 'manage.resources.responseExampleBaselineQueued'
-      : report.status === 'RUNNING'
-        ? 'manage.resources.responseExampleBaselineRunning'
-        : report.status === 'COMPLETED'
-          ? 'manage.resources.responseExampleBaselineCompleted'
-          : report.status === 'FAILED'
-            ? 'manage.resources.responseExampleBaselineFailed'
-            : 'manage.resources.responseExampleBaselineIncomplete'
-    : null
-  const statusClass = active
-    ? 'bg-blue-100 text-blue-800'
-    : report?.status === 'COMPLETED'
-      ? 'bg-green-100 text-green-800'
-      : report
-        ? 'bg-yellow-100 text-yellow-800'
-        : 'bg-gray-100 text-gray-800'
+  const missingCitations = test?.errorCode === 'BASELINE_TARGET_UNASSESSED'
+  const assessment =
+    test?.status === 'COMPLETED' &&
+    test.assessmentStatus === 'COMPLETE' &&
+    !missingCitations &&
+    test.actualAnswer?.trim()
+      ? parseAssessment(test.assessment)
+      : null
+  const assessmentKey = missingCitations
+    ? 'manage.resources.responseExampleBaselineMissingCitations'
+    : assessment
+      ? assessment.status === 'PASS'
+        ? 'manage.resources.responseExampleBaselinePass'
+        : 'manage.resources.responseExampleBaselineNeedsAttention'
+      : awaitingAssessment
+        ? 'manage.resources.responseExampleBaselineAssessmentPending'
+        : test?.assessmentStatus === 'UNAVAILABLE'
+          ? 'manage.resources.responseExampleBaselineAssessmentUnavailable'
+          : 'manage.resources.responseExampleBaselineNotAssessed'
 
   return (
     <section
-      className="my-4 rounded-lg border border-gray-200 bg-gray-50 p-4"
+      className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-4"
       data-cy="response-example-baseline"
-      data-report-status={report?.status ?? 'NONE'}
-      data-report-stale={report?.stale ? 'true' : 'false'}
+      data-test-status={test?.status ?? 'NONE'}
+      data-assessment-status={test?.assessmentStatus ?? 'NONE'}
+      data-verdict={assessment?.status ?? 'NONE'}
+      data-test-stale={test?.stale ? 'true' : 'false'}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-gray-800">
-            {t('manage.resources.responseExampleBaselineTitle')}
-          </h3>
-          <p className="mt-1 text-sm text-gray-600">
+          <p className="text-sm text-gray-700">
             {t('manage.resources.responseExampleBaselineDescription')}
           </p>
+          <p className="mt-1 text-xs text-gray-600">
+            {t('manage.resources.responseExampleBaselineAllowance')}
+          </p>
         </div>
-        <Button
-          primary
-          disabled={
-            loading ||
-            starting ||
-            (!active && !baseline?.available) ||
-            baseline?.eligibleCount === 0
-          }
-          onClick={() => {
-            if (active) setConfirmReplacement(true)
-            else void runBaseline(false)
-          }}
-          data={{ cy: 'response-example-baseline-start' }}
-        >
-          <Button.Label>
-            {active
-              ? t('manage.resources.responseExampleBaselineReplace')
-              : report
-                ? t('manage.resources.responseExampleBaselineRunAgain')
-                : t('manage.resources.responseExampleBaselineRun')}
-          </Button.Label>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={loading || starting}
+            onClick={() => void refetch().catch(() => undefined)}
+            data={{ cy: 'response-example-baseline-refresh' }}
+          >
+            <Button.Label>
+              {t('manage.resources.responseExampleBaselineRefresh')}
+            </Button.Label>
+          </Button>
+          <Button
+            primary
+            disabled={
+              loading ||
+              starting ||
+              (!pendingStart &&
+                (!canStart || Boolean(error) || Boolean(active)))
+            }
+            loading={starting}
+            onClick={() => void runTest()}
+            data={{ cy: 'response-example-baseline-start' }}
+          >
+            <Button.Label>
+              {pendingStart
+                ? t('manage.resources.responseExampleBaselineRetry')
+                : test
+                  ? t('manage.resources.responseExampleBaselineRunAgain')
+                  : t('manage.resources.responseExampleBaselineRun')}
+            </Button.Label>
+          </Button>
+        </div>
       </div>
-      <p className="mt-3 text-xs text-gray-600">
-        {t('manage.resources.responseExampleBaselineAllowance')}
-      </p>
 
-      {loading && !baseline && (
-        <div className="mt-3" role="status" aria-live="polite">
+      {!canStart && (
+        <p className="mt-3 text-sm text-yellow-800">
+          {t('manage.resources.responseExampleBaselineIneligible')}
+        </p>
+      )}
+      {loading && !test && (
+        <div className="mt-3" role="status">
           <Loader />
           <span className="sr-only">
             {t('manage.resources.responseExampleBaselineLoading')}
           </span>
         </div>
       )}
-      {error && !report && !loading && (
+      {error && (
         <UserNotification
           className={{ root: 'mt-3' }}
           type="error"
-          message={t('manage.resources.responseExampleBaselineLoadError')}
-        />
-      )}
-      {baseline && (
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
-          <span>
-            {t('manage.resources.responseExampleBaselineEligible', {
-              count: baseline.eligibleCount,
-            })}
-          </span>
-          <span>
-            {t('manage.resources.responseExampleBaselineExcluded', {
-              count: baseline.excludedCount,
-            })}
-          </span>
-          {baseline.excludedCount > 0 && (
-            <p className="basis-full text-xs text-gray-500">
-              {t('manage.resources.responseExampleBaselineExcludedReason')}
-            </p>
+          message={t(
+            test
+              ? 'manage.resources.responseExampleBaselineRefreshError'
+              : 'manage.resources.responseExampleBaselineLoadError'
           )}
-        </div>
-      )}
-      {baseline && !baseline.available && (
-        <UserNotification
-          className={{ root: 'mt-3' }}
-          type="info"
-          message={t('manage.resources.responseExampleBaselineUnavailable')}
         />
       )}
-      {actionError && (
+      {actionError && actionError !== 'uncertain' && (
         <div role="alert" data-cy="response-example-baseline-action-error">
           <UserNotification
             className={{ root: 'mt-3' }}
             type="error"
-            message={t('manage.resources.responseExampleBaselineActionError')}
+            message={t(
+              actionError === 'BASELINE_BUDGET_EXHAUSTED'
+                ? 'manage.resources.responseExampleBaselineBudgetError'
+                : 'manage.resources.responseExampleBaselineActionError'
+            )}
           />
         </div>
       )}
-      {error && report && (
-        <UserNotification
-          className={{ root: 'mt-3' }}
-          type="error"
-          message={t('manage.resources.responseExampleBaselineRefreshError')}
-        />
+      {pendingStart && !starting && (
+        <div role="status" data-cy="response-example-baseline-uncertain">
+          <UserNotification
+            className={{ root: 'mt-3' }}
+            type="info"
+            message={t(
+              'manage.resources.responseExampleBaselineStartUncertain'
+            )}
+          />
+        </div>
       )}
 
-      {report && (
+      {test && (
         <div className="mt-4 border-t border-gray-200 pt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge className={twMerge('whitespace-nowrap', statusClass)}>
-              {t(statusKey!)}
-            </Badge>
-            {report.stale && (
+            {(active || test.status === 'FAILED') && (
+              <Badge className="whitespace-nowrap bg-gray-100 text-gray-700">
+                {t(
+                  active
+                    ? 'manage.resources.responseExampleBaselineRunning'
+                    : 'manage.resources.responseExampleBaselineFailed'
+                )}
+              </Badge>
+            )}
+            {test.stale && (
               <Badge className="whitespace-nowrap bg-yellow-100 text-yellow-800">
                 {t('manage.resources.responseExampleBaselineStale')}
               </Badge>
             )}
-            {active && (
-              <span className="text-sm text-gray-600" aria-live="polite">
-                {t('manage.resources.responseExampleBaselineProgress', {
-                  completed: completedCount,
-                  total: report.cases.length,
-                })}
-              </span>
-            )}
           </div>
-          {report.stale && (
-            <p className="mt-2 text-sm text-yellow-800">
-              {t('manage.resources.responseExampleBaselineStaleDescription')}
+          {active && (
+            <p className="mt-2 text-sm text-gray-600" role="status">
+              {t('manage.resources.responseExampleBaselineProgress')}
             </p>
           )}
-          {report.status === 'FAILED' && (
+          {test.status === 'FAILED' && (
             <p className="mt-2 text-sm text-gray-600">
               {t('manage.resources.responseExampleBaselineFailedDescription')}
             </p>
           )}
-          {report.status === 'INCOMPLETE' && (
-            <p className="mt-2 text-sm text-gray-600">
-              {t(
-                'manage.resources.responseExampleBaselineIncompleteDescription'
-              )}
-            </p>
-          )}
-          {!active && unassessedCount > 0 && (
+          {test.stale && (
             <p className="mt-2 text-sm text-yellow-800">
-              {t('manage.resources.responseExampleBaselineUnassessedSummary', {
-                count: unassessedCount,
-              })}
+              {t('manage.resources.responseExampleBaselineStaleDescription')}
             </p>
           )}
-          {report.cases.length === 0 && (
-            <p className="mt-3 text-sm text-gray-600">
-              {t('manage.resources.responseExampleBaselineNoCases')}
-            </p>
-          )}
-          <div className="mt-3 space-y-2">
-            {report.cases.map((item) => {
-              const assessment = parseAssessment(item.assessment)
-              const scope = `baseline-${item.id}`
-              const resultKey =
-                item.status === 'COMPLETED' && assessment
-                  ? assessment.status === 'PASS'
-                    ? 'manage.resources.responseExampleBaselinePass'
-                    : 'manage.resources.responseExampleBaselineNeedsAttention'
-                  : 'manage.resources.responseExampleBaselineNotAssessed'
-              return (
-                <details
-                  key={item.id}
-                  className="rounded-md border border-gray-200 bg-white"
-                  data-cy="response-example-baseline-case"
-                  data-case-status={item.status}
-                  data-assessment-status={assessment?.status ?? 'UNASSESSED'}
+          {test.actualAnswer && (
+            <>
+              <p className="mt-3 text-sm text-gray-700">
+                <span className="font-medium">
+                  {t('manage.resources.responseExampleBaselineQuestion')}:
+                </span>{' '}
+                {test.question}
+              </p>
+              <div className="mt-3" role="status" aria-live="polite">
+                <p
+                  className="text-sm font-medium text-gray-800"
+                  data-cy={
+                    missingCitations
+                      ? 'response-example-baseline-missing-citations'
+                      : undefined
+                  }
                 >
-                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3">
-                    <span className="min-w-0 flex-1 text-sm font-medium text-gray-800">
-                      {item.question}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                      {modeLabel(
-                        item.chatMode,
-                        modeTranslations,
-                        t('manage.resources.responseExampleBaselineOtherMode')
-                      )}
-                    </span>
-                    <Badge className="whitespace-nowrap bg-gray-100 text-gray-700">
-                      {t(caseStatusKey(item.status))}
-                    </Badge>
-                  </summary>
-                  <div className="border-t border-gray-100 p-3">
-                    <p className="text-sm font-medium text-gray-800">
-                      {t(resultKey)}
-                    </p>
-                    {item.status === 'COMPLETED' && assessment ? (
-                      <p className="mt-1 text-sm text-gray-600">
-                        {assessment.explanation}
-                      </p>
-                    ) : item.status === 'TARGET_COMPLETE' ? (
-                      <p className="mt-1 text-sm text-gray-600">
-                        {t(
-                          'manage.resources.responseExampleBaselineAssessmentPending'
-                        )}
-                      </p>
-                    ) : null}
-                    <p className="mt-1 text-xs text-gray-500">
-                      {t(
-                        'manage.resources.responseExampleBaselineSourceSupportUnassessed'
-                      )}
-                    </p>
-                    <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-2">
-                      <AnswerPanel
-                        testId="response-example-baseline-answer-actual"
-                        title={t(
-                          'manage.resources.responseExampleBaselineActualAnswer'
-                        )}
-                        answer={item.actualAnswer}
-                        evidence={item.actualEvidence}
-                        scope={`${scope}-actual`}
-                      />
-                      <AnswerPanel
-                        testId="response-example-baseline-answer-ideal"
-                        title={t(
-                          'manage.resources.responseExampleBaselineIdealAnswer'
-                        )}
-                        answer={item.idealAnswer}
-                        evidence={item.expectedEvidence}
-                        scope={`${scope}-ideal`}
-                      />
-                    </div>
-                  </div>
-                </details>
-              )
-            })}
-          </div>
+                  {t(assessmentKey)}
+                </p>
+                {assessment && (
+                  <p className="mt-1 text-sm text-gray-600">
+                    {assessment.explanation}
+                  </p>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                {t(
+                  'manage.resources.responseExampleBaselineSourceSupportUnassessed'
+                )}
+              </p>
+              <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-2">
+                <AnswerPanel
+                  testId="response-example-baseline-answer-actual"
+                  title={t(
+                    'manage.resources.responseExampleBaselineActualAnswer'
+                  )}
+                  answer={test.actualAnswer}
+                  evidence={test.actualEvidence}
+                  scope={`baseline-${test.id}-actual`}
+                />
+                <AnswerPanel
+                  testId="response-example-baseline-answer-ideal"
+                  title={t(
+                    'manage.resources.responseExampleBaselineIdealAnswer'
+                  )}
+                  answer={test.idealAnswer}
+                  evidence={test.expectedEvidence}
+                  scope={`baseline-${test.id}-ideal`}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
-      {confirmReplacement && (
-        <Modal
-          open
-          onClose={() => setConfirmReplacement(false)}
-          title={t('manage.resources.responseExampleBaselineReplaceTitle')}
-          primaryLabel={t(
-            'manage.resources.responseExampleBaselineReplaceConfirm'
-          )}
-          primaryButtonStyle="primary"
-          primaryDisabled={starting}
-          primaryLoading={starting}
-          onPrimaryAction={() => void runBaseline(true)}
-          secondaryLabel={t('shared.generic.cancel')}
-          onSecondaryAction={() => setConfirmReplacement(false)}
-          escapeDisabled={starting}
-          dataContent={{ cy: 'response-example-baseline-replace-modal' }}
-          dataPrimaryAction={{
-            cy: 'response-example-baseline-replace-confirm',
-          }}
-          dataSecondaryAction={{
-            cy: 'response-example-baseline-replace-cancel',
-          }}
-          className={{ content: 'max-w-lg pb-2' }}
-        >
-          <p className="text-sm text-gray-700">
-            {t('manage.resources.responseExampleBaselineReplaceDescription')}
-          </p>
-        </Modal>
-      )}
     </section>
+  )
+}
+
+function ChatbotResponseExampleBaseline(
+  props: Readonly<{
+    chatbotId: string
+    exampleId: string
+    exampleUpdatedAt: ResponseExampleDataFragment['updatedAt']
+    canStart: boolean
+  }>
+) {
+  const t = useTranslations()
+  const [open, setOpen] = useState(false)
+
+  return (
+    <details
+      className="mt-3 border-t pt-3"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className="cursor-pointer text-sm font-medium text-blue-700 hover:text-blue-900"
+        data-cy="response-example-baseline-open"
+      >
+        {t('manage.resources.responseExampleBaselineTitle')}
+      </summary>
+      {open && <BaselinePanel {...props} />}
+    </details>
   )
 }
 

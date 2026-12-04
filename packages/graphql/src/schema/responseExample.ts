@@ -119,14 +119,18 @@ export const CaptureResponseExampleResult =
     }),
   })
 
-export const BaselineCaseStatus = builder.enumType('BaselineCaseStatus', {
-  values: Object.values(DB.BaselineCaseStatus),
-})
-export const BaselineReportStatus = builder.enumType('BaselineReportStatus', {
-  values: Object.values(DB.BaselineReportStatus),
-})
-export const ResponseExampleBaselineCase = builder
-  .objectRef<DB.ResponseExampleBaselineCase>('ResponseExampleBaselineCase')
+export const ResponseExampleTestStatus = builder.enumType(
+  'ResponseExampleTestStatus',
+  { values: Object.values(DB.ResponseExampleTestStatus) }
+)
+export const ResponseExampleAssessmentStatus = builder.enumType(
+  'ResponseExampleAssessmentStatus',
+  { values: Object.values(DB.ResponseExampleAssessmentStatus) }
+)
+export const ResponseExampleBaseline = builder
+  .objectRef<DB.ResponseExampleTest & { stale: boolean }>(
+    'ResponseExampleBaseline'
+  )
   .implement({
     fields: (t) => ({
       id: t.exposeID('id'),
@@ -135,7 +139,10 @@ export const ResponseExampleBaselineCase = builder
       question: t.exposeString('question'),
       idealAnswer: t.exposeString('idealAnswer'),
       expectedEvidence: t.expose('expectedEvidence', { type: 'Json' }),
-      status: t.expose('status', { type: BaselineCaseStatus }),
+      status: t.expose('status', { type: ResponseExampleTestStatus }),
+      assessmentStatus: t.expose('assessmentStatus', {
+        type: ResponseExampleAssessmentStatus,
+      }),
       actualAnswer: t.exposeString('actualAnswer', { nullable: true }),
       actualEvidence: t.expose('actualEvidence', {
         type: 'Json',
@@ -143,47 +150,8 @@ export const ResponseExampleBaselineCase = builder
       }),
       assessment: t.expose('assessment', { type: 'Json', nullable: true }),
       errorCode: t.exposeString('errorCode', { nullable: true }),
-    }),
-  })
-export type ResponseExampleBaselineReportData =
-  DB.ResponseExampleBaselineReport & {
-    stale: boolean
-    cases: DB.ResponseExampleBaselineCase[]
-  }
-export const ResponseExampleBaselineReport = builder
-  .objectRef<ResponseExampleBaselineReportData>('ResponseExampleBaselineReport')
-  .implement({
-    fields: (t) => ({
-      id: t.exposeID('id'),
-      status: t.expose('status', { type: BaselineReportStatus }),
       stale: t.exposeBoolean('stale'),
-      excludedCount: t.exposeInt('excludedCount'),
-      errorCode: t.exposeString('errorCode', { nullable: true }),
-      modelId: t.exposeString('modelId', { nullable: true }),
       createdAt: t.expose('createdAt', { type: 'Date' }),
       updatedAt: t.expose('updatedAt', { type: 'Date' }),
-      cases: t.field({
-        type: [ResponseExampleBaselineCase],
-        resolve: (report) => report.cases,
-      }),
-    }),
-  })
-export const ResponseExampleBaselineOverview = builder
-  .objectRef<{
-    eligibleCount: number
-    excludedCount: number
-    available: boolean
-    report: ResponseExampleBaselineReportData | null
-  }>('ResponseExampleBaselineOverview')
-  .implement({
-    fields: (t) => ({
-      eligibleCount: t.exposeInt('eligibleCount'),
-      excludedCount: t.exposeInt('excludedCount'),
-      available: t.exposeBoolean('available'),
-      report: t.field({
-        type: ResponseExampleBaselineReport,
-        nullable: true,
-        resolve: (overview) => overview.report,
-      }),
     }),
   })

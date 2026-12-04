@@ -26,14 +26,11 @@ run evaluates the chatbot without response-example context; it does not prove
 the quality or generalization of the normal chatbot configuration that receives
 the examples. The mode, scaffolding, corpus, graph, retrieval settings,
 and registered tools stay unchanged between normal and examples-excluded runs.
-The initial lecturer baseline deliberately fixes both target and judge to the
-platform BASE model to keep the first report simple. Its report identifies that
-BASE, examples-excluded configuration; ordinary chat retains its configured
-model selection. The first report compares Markdown answers with a five-step
-target limit and omits the interactive feedback-card tool. This limits its
-comparability with feedback-enabled chat. The report records the requested
-model ID, leaving the serving identity of each stage unknown. Other controlled
-evaluations retain their selected model and registered tools.
+The single-example lecturer test uses the fixed platform BASE target, the saved
+chat mode and the chatbot's authorized retrieval scope. It records the actual
+Markdown answer locally, independent of the optional assessment. A native
+Langfuse judge compares this output against the pinned reference and supplies
+an advisory verdict. Interactive feedback cards are outside this Markdown test.
 The evaluation projection removes the summary and makes the unchanged example
 search tool return no example content. Each run captures the current
 example-set content and its digest as its immutable input artifact.

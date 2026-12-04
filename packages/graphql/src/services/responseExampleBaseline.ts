@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { getEffectiveChatAccountUsage } from '@klicker-uzh/prisma'
 import { Prisma, type PrismaClient } from '@klicker-uzh/prisma/client'
-import { CHAT_BASE_MODEL_ID } from '@klicker-uzh/util'
+import { CHAT_BASE_MODEL_ID, getZurichMonthStart } from '@klicker-uzh/util'
 import { signResponseExampleBaselineJob } from '@klicker-uzh/util/auth'
 import {
   evaluateResponseExampleCurrentEligibility,
@@ -17,10 +17,12 @@ import type { ContextWithUser } from '../lib/context.js'
 import { extractChatbotModes } from '../lib/responseExampleContract.js'
 import { getChatModelRegistry } from './chatbots.js'
 import { reconcileCurrentResponseExampleEligibility } from './responseExamples.js'
+import {
+  deliverResponseExampleTest,
+  reconcileResponseExampleAssessments,
+} from './responseExampleTestEvaluation.js'
 
-export const BASELINE_REPORT_MAX_CASES = 200
 export const BASELINE_CASE_TIMEOUT_MS = 120_000
-const activeStatuses = ['QUEUED', 'RUNNING'] as const
 export const baselineConfigurationSelect = {
   systemPrompts: true,
   standardModeConfig: true,
@@ -68,7 +70,7 @@ function failure(code: string) {
 }
 function requireOwner(ctx: ContextWithUser) {
   if (
-    ctx.user.role !== 'USER' ||
+    !['USER', 'ADMIN'].includes(ctx.user.role) ||
     !['ACCOUNT_OWNER', 'FULL_ACCESS'].includes(ctx.user.scope ?? '')
   )
     throw failure('FORBIDDEN')
@@ -108,94 +110,108 @@ export function baselineModelDigest(model = currentBaselineModel()) {
   })
 }
 export async function getResponseExampleBaseline(
-  { chatbotId }: { chatbotId: string },
+  { chatbotId, exampleId }: { chatbotId: string; exampleId: string },
   ctx: ContextWithUser
 ) {
   requireOwner(ctx)
-  if (!z.string().guid().safeParse(chatbotId).success) return null
+  if (
+    !z.string().guid().safeParse(chatbotId).success ||
+    !z.string().guid().safeParse(exampleId).success
+  )
+    return null
   const chatbot = await ctx.prisma.chatbot.findFirst({
     where: { id: chatbotId, ownerId: ctx.user.sub },
-    select: {
-      ...baselineConfigurationSelect,
-      id: true,
-      status: true,
-      owner: { select: { aiFeaturesEnabled: true } },
-    },
+    select: baselineConfigurationSelect,
   })
   if (!chatbot) return null
+  const test = await ctx.prisma.responseExampleTest.findFirst({
+    where: {
+      exampleId,
+      ownerId: ctx.user.sub,
+      example: { set: { chatbotId } },
+    },
+  })
+  if (!test) return null
   const set = await reconcileCurrentResponseExampleEligibility(
     ctx.prisma,
     chatbotId
   )
-  const eligible =
-    set?.examples.filter(
-      (example) =>
-        example.status === 'APPROVED' &&
-        set.chatModes.includes(example.chatMode) &&
-        example.evidenceReferences.every((ref) => ref.evidenceEligible) &&
-        hasCompleteResponseExampleCitationParity(example)
-    ) ?? []
-  const report = set
-    ? await ctx.prisma.responseExampleBaselineReport.findUnique({
-        where: { setId: set.id },
-        include: { cases: { orderBy: { ordinal: 'asc' } } },
-      })
-    : null
+  const example = set?.examples.find((entry) => entry.id === exampleId)
   let modelDigest: string | null = null
   try {
     modelDigest = baselineModelDigest()
   } catch {
-    /* Model unavailability is exposed below. */
+    // An unavailable model makes a previous result stale.
   }
-  const stale = Boolean(
-    report &&
-      (report.setDigest !== set?.digest ||
-        report.configurationDigest !==
-          computeResponseExampleBaselineConfigurationDigest(chatbot) ||
-        report.modelConfigurationDigest !== modelDigest)
-  )
-  const expired = Boolean(
-    report &&
-      activeStatuses.includes(
-        report.status as (typeof activeStatuses)[number]
-      ) &&
-      report.deadline <= new Date()
-  )
+  const stale =
+    !set ||
+    !example ||
+    test.exampleUpdatedAt.getTime() !== example.updatedAt.getTime() ||
+    test.configurationDigest !==
+      computeResponseExampleBaselineConfigurationDigest(chatbot) ||
+    test.modelConfigurationDigest !== modelDigest ||
+    example.status !== 'APPROVED' ||
+    !set.chatModes.includes(example.chatMode) ||
+    !example.evidenceReferences.every((ref) => ref.evidenceEligible) ||
+    !hasCompleteResponseExampleCitationParity(example)
+  const expired =
+    (test.status === 'QUEUED' || test.status === 'RUNNING') &&
+    test.deadline <= new Date()
   return {
-    eligibleCount: eligible.length,
-    excludedCount: (set?.examples.length ?? 0) - eligible.length,
-    available:
-      baselineTransportConfigured() &&
-      chatbot.owner.aiFeaturesEnabled &&
-      chatbot.status !== 'PAUSED' &&
-      Boolean(modelDigest) &&
-      eligible.length > 0 &&
-      (set?.examples.length ?? 0) <= BASELINE_REPORT_MAX_CASES,
-    report: report
-      ? {
-          ...report,
-          stale,
-          status: expired ? ('INCOMPLETE' as const) : report.status,
-          errorCode: expired ? 'BASELINE_DEADLINE_EXCEEDED' : report.errorCode,
-        }
-      : null,
+    ...test,
+    stale,
+    status: expired ? ('FAILED' as const) : test.status,
+    errorCode: expired ? 'BASELINE_DEADLINE_EXCEEDED' : test.errorCode,
+    assessmentStatus:
+      test.status === 'COMPLETED' &&
+      test.deadline <= new Date() &&
+      ['PENDING', 'SENDING', 'SUBMITTED'].includes(test.assessmentStatus)
+        ? ('UNAVAILABLE' as const)
+        : test.assessmentStatus,
   }
 }
 
 export async function startResponseExampleBaseline(
   {
     chatbotId,
-    replaceActive = false,
-  }: { chatbotId: string; replaceActive?: boolean | null },
+    exampleId,
+    requestId,
+    previousTestId,
+  }: {
+    chatbotId: string
+    exampleId: string
+    requestId: string
+    previousTestId?: string | null
+  },
   ctx: ContextWithUser
 ) {
   requireOwner(ctx)
+  if (
+    ![chatbotId, exampleId, requestId].every(
+      (id) => z.string().guid().safeParse(id).success
+    )
+  )
+    throw failure('BASELINE_INVALID_REQUEST')
+  const current = await getResponseExampleBaseline(
+    { chatbotId, exampleId },
+    ctx
+  )
+  if (current?.id === requestId) return current
   if (!baselineTransportConfigured()) throw failure('BASELINE_UNAVAILABLE')
-  const overview = await getResponseExampleBaseline({ chatbotId }, ctx)
-  if (!overview?.available) throw failure('BASELINE_UNAVAILABLE')
   const model = currentBaselineModel()
-  const runId = randomUUID()
-  await ctx.prisma.$transaction(async (tx) => {
+  const owned = await ctx.prisma.chatbot.findFirst({
+    where: { id: chatbotId, ownerId: ctx.user.sub },
+    select: { id: true },
+  })
+  if (!owned) throw failure('FORBIDDEN')
+  await reconcileCurrentResponseExampleEligibility(ctx.prisma, chatbotId)
+  const created = await ctx.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw(
+      Prisma.sql`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${requestId}::text, 0))`
+    )
+    await tx.$queryRaw(
+      Prisma.sql`SELECT "id" FROM "User" WHERE "id"=${ctx.user.sub}::uuid FOR UPDATE`
+    )
     await tx.$queryRaw(
       Prisma.sql`SELECT "id" FROM "Chatbot" WHERE "id"=${chatbotId}::uuid FOR UPDATE`
     )
@@ -209,31 +225,27 @@ export async function startResponseExampleBaseline(
       select: baselineConfigurationSelect,
     })
     if (!chatbot) throw failure('FORBIDDEN')
-    const set = await tx.responseExampleSet.findUnique({
-      where: { chatbotId },
-      include: {
-        examples: {
-          take: BASELINE_REPORT_MAX_CASES + 1,
-          orderBy: { id: 'asc' },
-          include: { evidenceReferences: true },
-        },
-        baselineReport: true,
-      },
+    const example = await tx.responseExample.findFirst({
+      where: { id: exampleId, set: { chatbotId } },
+      include: { evidenceReferences: true },
     })
-    if (!set || set.examples.length > BASELINE_REPORT_MAX_CASES)
-      throw failure('BASELINE_UNAVAILABLE')
-    if (
-      set.baselineReport &&
-      activeStatuses.includes(
-        set.baselineReport.status as (typeof activeStatuses)[number]
-      ) &&
-      set.baselineReport.deadline > new Date() &&
-      !replaceActive
-    )
-      throw failure('BASELINE_REPLACE_CONFIRMATION_REQUIRED')
-    const resourceIds = set.examples.flatMap((example) =>
-      example.evidenceReferences.map((ref) => ref.sourceId)
-    )
+    if (!example) throw failure('BASELINE_UNAVAILABLE')
+    const existing = await tx.responseExampleTest.findUnique({
+      where: { exampleId },
+    })
+    if (existing?.id === requestId) return false
+    if ((existing?.id ?? null) !== (previousTestId ?? null))
+      throw failure('BASELINE_REQUEST_REPLACED')
+    const usedId = await tx.responseExampleTest.findUnique({
+      where: { id: requestId },
+      select: { id: true },
+    })
+    const usedOperation = await tx.responseExampleBaselineOperation.findFirst({
+      where: { runId: requestId },
+      select: { id: true },
+    })
+    if (usedId || usedOperation) throw failure('BASELINE_REQUEST_REPLACED')
+    const resourceIds = example.evidenceReferences.map((ref) => ref.sourceId)
     const resources = await loadCurrentResponseExampleResources(
       tx,
       chatbotId,
@@ -244,136 +256,161 @@ export async function startResponseExampleBaseline(
       chatbot.standardModeConfig,
       chatbot.mcpConfigurations
     )
-    const eligible = set.examples.filter(
-      (example) =>
-        example.status === 'APPROVED' &&
-        modes.includes(example.chatMode) &&
-        evaluateResponseExampleCurrentEligibility(example, resources).eligible
+    if (
+      example.status !== 'APPROVED' ||
+      !modes.includes(example.chatMode) ||
+      !evaluateResponseExampleCurrentEligibility(example, resources).eligible
     )
-    if (!eligible.length) throw failure('BASELINE_NO_ELIGIBLE_EXAMPLES')
-    if (set.baselineReport)
-      await tx.responseExampleBaselineReport.delete({
-        where: { id: set.baselineReport.id },
-      })
-    await tx.responseExampleBaselineReport.create({
-      data: {
-        id: runId,
-        setId: set.id,
-        ownerId: ctx.user.sub,
-        setDigest: set.digest,
-        configurationDigest:
-          computeResponseExampleBaselineConfigurationDigest(chatbot),
-        modelId: model.id,
-        modelConfigurationDigest: baselineModelDigest(model),
-        deadline: new Date(
-          Date.now() +
-            Math.min(
-              8 * 60 * 60_000,
-              eligible.length * BASELINE_CASE_TIMEOUT_MS + 10 * 60_000
-            )
-        ),
-        excludedCount: set.examples.length - eligible.length,
-        cases: {
-          create: eligible.map((example, ordinal) => ({
-            exampleId: example.id,
-            ordinal,
-            chatMode: example.chatMode,
-            question: example.studentMessage,
-            idealAnswer: example.referenceAnswer,
-            expectedEvidence: example.evidenceReferences.map(
-              ({
-                citationIndex,
-                sourceId,
-                chunkId,
-                contentHash,
-                citationAnchor,
-              }) => ({
-                citationIndex,
-                sourceId,
-                chunkId,
-                contentHash,
-                citationAnchor,
-              })
-            ),
-          })),
+      throw failure('BASELINE_NO_ELIGIBLE_EXAMPLE')
+    const usage = await getEffectiveChatAccountUsage(tx, {
+      ownerId: ctx.user.sub,
+      usageClass: 'BASE',
+      monthStart: getZurichMonthStart(new Date()),
+    })
+    if (!usage || !usage.budgetCredits.minus(usage.usedCredits).greaterThan(0))
+      throw failure('BASELINE_BUDGET_EXHAUSTED')
+    const data = {
+      id: requestId,
+      ownerId: ctx.user.sub,
+      exampleUpdatedAt: example.updatedAt,
+      configurationDigest:
+        computeResponseExampleBaselineConfigurationDigest(chatbot),
+      modelId: model.id,
+      modelConfigurationDigest: baselineModelDigest(model),
+      deadline: new Date(Date.now() + BASELINE_CASE_TIMEOUT_MS + 10 * 60_000),
+      chatMode: example.chatMode,
+      question: example.studentMessage,
+      idealAnswer: example.referenceAnswer,
+      expectedEvidence: example.evidenceReferences.map(
+        ({
+          citationIndex,
+          sourceId,
+          chunkId,
+          contentHash,
+          citationAnchor,
+        }) => ({
+          citationIndex,
+          sourceId,
+          chunkId,
+          contentHash,
+          citationAnchor,
+        })
+      ),
+    }
+    if (existing) {
+      await tx.responseExampleTest.update({
+        where: { exampleId },
+        data: {
+          ...data,
+          status: 'QUEUED',
+          assessmentStatus: 'PENDING',
+          actualAnswer: null,
+          actualEvidence: Prisma.DbNull,
+          assessment: Prisma.DbNull,
+          errorCode: null,
+          createdAt: new Date(
+            Math.max(Date.now(), existing.createdAt.getTime() + 1)
+          ),
         },
-      },
-    })
+      })
+    } else {
+      await tx.responseExampleTest.create({ data: { ...data, exampleId } })
+    }
+    return true
   })
-  try {
-    await ctx.tasks.runResponseExampleBaseline.runNoWait({ runId })
-  } catch {
-    await ctx.prisma.responseExampleBaselineReport.updateMany({
-      where: { id: runId, status: 'QUEUED' },
-      data: { status: 'FAILED', errorCode: 'BASELINE_ENQUEUE_FAILED' },
-    })
+  if (created) {
+    try {
+      await ctx.tasks.runResponseExampleBaseline.runNoWait({ runId: requestId })
+    } catch {
+      await ctx.prisma.responseExampleTest.updateMany({
+        where: { id: requestId, status: 'QUEUED' },
+        data: { status: 'FAILED', errorCode: 'BASELINE_ENQUEUE_FAILED' },
+      })
+    }
   }
-  return await getResponseExampleBaseline({ chatbotId }, ctx)
+  return await getResponseExampleBaseline({ chatbotId, exampleId }, ctx)
 }
 
 export async function handleRunResponseExampleBaseline(
-  { runId }: { runId: string },
+  { runId }: { runId?: string },
   global: { prisma: PrismaClient }
 ) {
   const prisma = global.prisma
-  const claimed = await prisma.responseExampleBaselineReport.updateMany({
+  if (!runId) {
+    await reconcileResponseExampleAssessments(prisma)
+    return { success: true }
+  }
+  await prisma.responseExampleTest.updateMany({
+    where: { id: runId, status: 'QUEUED', deadline: { lte: new Date() } },
+    data: { status: 'FAILED', errorCode: 'BASELINE_DEADLINE_EXCEEDED' },
+  })
+  const claimed = await prisma.responseExampleTest.updateMany({
     where: { id: runId, status: 'QUEUED', deadline: { gt: new Date() } },
     data: { status: 'RUNNING' },
   })
   if (!claimed.count) return { success: false }
-  const report = await prisma.responseExampleBaselineReport.findUnique({
+  const test = await prisma.responseExampleTest.findUnique({
     where: { id: runId },
     include: {
-      set: { select: { chatbotId: true } },
-      cases: { select: { id: true }, orderBy: { ordinal: 'asc' } },
+      example: { select: { set: { select: { chatbotId: true } } } },
     },
   })
-  if (!report) return { success: false }
+  if (!test) return { success: false }
+  const claimedTest = {
+    id: runId,
+    ownerId: test.ownerId,
+    exampleId: test.exampleId,
+    createdAt: test.createdAt,
+  }
   try {
     if (!baselineTransportConfigured()) throw new Error('BASELINE_UNAVAILABLE')
-    for (const entry of report.cases) {
-      const current = await prisma.responseExampleBaselineReport.findFirst({
-        where: { id: runId, status: 'RUNNING', deadline: { gt: new Date() } },
-        select: { id: true },
-      })
-      if (!current) return { success: false }
-      const scope = {
-        ownerId: report.ownerId,
-        chatbotId: report.set.chatbotId,
-        runId,
-        caseId: entry.id,
-      }
-      const token = await signResponseExampleBaselineJob(
-        scope,
-        process.env.RESPONSE_EXAMPLE_BASELINE_JOB_SECRET
-      )
-      const response = await fetch(process.env.CHAT_BASELINE_INTERNAL_URL!, {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(BASELINE_CASE_TIMEOUT_MS),
-        headers: {
-          authorization: `Bearer ${token}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify(scope),
-      })
-      if (!response.ok) throw new Error('BASELINE_EXECUTION_UNAVAILABLE')
-      const result = z
-        .object({ continueRun: z.boolean() })
-        .safeParse(await response.json())
-      if (!result.success || !result.data.continueRun)
-        throw new Error('BASELINE_INCOMPLETE')
+    const scope = {
+      ownerId: test.ownerId,
+      chatbotId: test.example.set.chatbotId,
+      runId,
+      caseId: test.exampleId,
     }
-    await prisma.responseExampleBaselineReport.updateMany({
-      where: { id: runId, status: 'RUNNING' },
-      data: { status: 'COMPLETED' },
+    const token = await signResponseExampleBaselineJob(
+      scope,
+      process.env.RESPONSE_EXAMPLE_BASELINE_JOB_SECRET
+    )
+    const response = await fetch(process.env.CHAT_BASELINE_INTERNAL_URL!, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(BASELINE_CASE_TIMEOUT_MS),
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(scope),
     })
-    return { success: true }
+    if (!response.ok) throw new Error('BASELINE_EXECUTION_UNAVAILABLE')
+    const result = z
+      .object({ continueRun: z.boolean() })
+      .safeParse(await response.json())
+    if (!result.success || !result.data.continueRun)
+      throw new Error('BASELINE_EXECUTION_FAILED')
   } catch {
-    await prisma.responseExampleBaselineReport.updateMany({
-      where: { id: runId, status: 'RUNNING' },
-      data: { status: 'INCOMPLETE', errorCode: 'BASELINE_INCOMPLETE' },
+    await prisma.responseExampleTest.updateMany({
+      where: { ...claimedTest, status: 'RUNNING' },
+      data: { status: 'FAILED', errorCode: 'BASELINE_EXECUTION_FAILED' },
+    })
+  }
+  const completed = await prisma.responseExampleTest.findFirst({
+    where: { ...claimedTest, status: 'COMPLETED', actualAnswer: { not: null } },
+    select: { id: true },
+  })
+  if (!completed) {
+    await prisma.responseExampleTest.updateMany({
+      where: { ...claimedTest, status: 'RUNNING' },
+      data: { status: 'FAILED', errorCode: 'BASELINE_EXECUTION_FAILED' },
     })
     return { success: false }
   }
+  try {
+    await deliverResponseExampleTest(prisma, runId)
+  } catch {
+    // The saved answer remains available while assessment delivery recovers.
+  }
+  return { success: true }
 }
