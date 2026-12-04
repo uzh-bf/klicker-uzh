@@ -29,6 +29,7 @@ const hatchetClient = createHatchetClient({ logger })
 export const processAnonymousResponseTask = hatchetClient.task({
   name: 'process-anonymous-response',
   retries: 1,
+  backoff: { factor: 2, maxSeconds: 30 },
   defaultPriority: Priority.MEDIUM,
   onEvents: ['response-received:anonymous'],
   fn: withHatchetTaskLogging({
@@ -47,6 +48,7 @@ export const processAnonymousResponseTask = hatchetClient.task({
 export const processAuthenticatedResponseTask = hatchetClient.durableTask({
   name: 'process-authenticated-response',
   retries: 3,
+  backoff: { factor: 2, maxSeconds: 30 },
   defaultPriority: Priority.HIGH,
   onEvents: ['response-received:authenticated'],
   fn: withHatchetTaskLogging({
@@ -65,6 +67,7 @@ export const processAssessmentResponseWorkflow = hatchetClient.workflow<
 processAssessmentResponseWorkflow.durableTask({
   name: 'process-assessment-response',
   retries: 3,
+  backoff: { factor: 2, maxSeconds: 30 },
   fn: withHatchetTaskLogging({
     taskName: 'process-assessment-response',
     handler: processAssessmentResponse,
@@ -73,6 +76,7 @@ processAssessmentResponseWorkflow.durableTask({
 export const aggregateAssessmentResponsesTask = hatchetClient.durableTask({
   name: 'aggregate-assessment-responses',
   retries: 1,
+  backoff: { factor: 2, maxSeconds: 30 },
   defaultPriority: Priority.MEDIUM,
   concurrency: {
     expression: 'input.instanceId', // use the instance id as a concurrency key to ensure only a single aggregation task is running per instance

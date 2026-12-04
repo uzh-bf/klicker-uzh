@@ -349,6 +349,7 @@ export async function processAssessmentResponse(
       sessionBlockId,
       courseId: instanceCourseId,
       choiceCount,
+      numberOfInputs,
       basePoints,
       defaultPoints,
       pointsMultiplier,
@@ -408,6 +409,8 @@ export async function processAssessmentResponse(
       response: message.response,
       restrictions: parsedRestrictions,
       choiceCount: choiceCount === undefined ? undefined : Number(choiceCount),
+      numberOfInputs:
+        numberOfInputs === undefined ? undefined : Number(numberOfInputs),
     })
     if (!validation.valid) {
       await reject(validation.reasonCode)
@@ -541,14 +544,6 @@ export async function processAssessmentResponse(
         break
       default:
         await reject('ELEMENT_TYPE_UNSUPPORTED')
-    }
-
-    if (computedCorrectness === 1 && firstResponseReceivedAt === undefined) {
-      await dependencies.redis.hsetnx(
-        `${instanceKey}:info`,
-        'firstResponseReceivedAt',
-        message.responseTimestamp
-      )
     }
 
     const storedCorrectness = correctnessFromScore(computedCorrectness)
@@ -874,12 +869,23 @@ export async function processAssessmentResponse(
       return { status: 208 }
     }
 
+    // The time-bonus baseline only starts once a response has been accepted.
+    if (computedCorrectness === 1 && firstResponseReceivedAt === undefined) {
+      await dependencies.redis.hsetnx(
+        `${instanceKey}:info`,
+        'firstResponseReceivedAt',
+        message.responseTimestamp
+      )
+    }
     await dependencies.redis.hsetnx(
       `${instanceKey}:votes`,
       message.correlationId,
       'accepted'
     )
     const quizInfo = await dependencies.redis.hgetall(`${instanceKey}:info`)
+    const pointsAwarded = Number.isNaN(awardedBasePoints)
+      ? 0
+      : awardedBasePoints
     await ctx.v1.events.push('response-processed:aggregation', {
       correlationId: message.correlationId,
       participantId: message.participantId,
@@ -890,7 +896,7 @@ export async function processAssessmentResponse(
       receivedAt: message.receivedAt,
       elementType: type,
       isGamificationEnabled: quizInfo.isGamificationEnabled === 'true',
-      pointsAwarded: awardedBasePoints,
+      pointsAwarded,
       xpAwarded: awardedXp,
       response: message.response,
     })
@@ -898,7 +904,7 @@ export async function processAssessmentResponse(
     return {
       status: 200,
       responseId: transactionResult.responseId,
-      pointsAwarded: awardedBasePoints,
+      pointsAwarded,
       correctnessPoints: awardedCorrectnessPoints,
       bonusPoints: awardedBonusPoints,
       xpAwarded: awardedXp,
@@ -911,7 +917,11 @@ export async function processAssessmentResponse(
       error instanceof QuarantineNotRecordedError
     )
       throw error
-    if (coveredScope !== null) {
+    // A concurrent submission already stored this answer: the retry takes the
+    // duplicate path, so no failure evidence is recorded for it.
+    const isUniqueViolation =
+      (error as { code?: unknown } | null)?.code === 'P2002'
+    if (coveredScope !== null && !isUniqueViolation) {
       const reasonCode = 'TRANSIENT_PROCESSING_FAILURE'
       try {
         await emitStandalone([
