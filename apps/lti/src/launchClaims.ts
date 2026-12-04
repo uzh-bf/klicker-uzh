@@ -11,14 +11,7 @@ export interface LaunchContextClaims {
   // LTI 1.3 role URIs of the launching user, e.g.
   // http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor
   roles?: string[]
-  // OpenOLAT course (RepositoryEntry) key; stable for all LTI elements of an
-  // OLAT course, but only sent when the element's "Additional attributes"
-  // contain olat_course_id=$courseinfo_course_id. Custom values are free text,
-  // so unlike context_id this can be set by any OLAT course author.
-  olat_course_id?: string
 }
-
-const OLAT_COURSE_ID_CUSTOM_KEY = 'olat_course_id'
 
 const MAX_CLAIM_LENGTH = 255
 const MAX_ROLES = 20
@@ -49,16 +42,6 @@ export function extractLaunchContextClaims(
       .filter((role): role is string => typeof role === 'string')
       .slice(0, MAX_ROLES)
     if (roles.length > 0) claims.roles = roles
-  }
-
-  const custom = platformContext.custom
-  if (isRecord(custom)) {
-    const rawCourseId = custom[OLAT_COURSE_ID_CUSTOM_KEY]
-    const courseId =
-      typeof rawCourseId === 'number' ? String(rawCourseId) : rawCourseId
-    if (typeof courseId === 'string' && /^\d{1,20}$/.test(courseId.trim())) {
-      claims.olat_course_id = courseId.trim()
-    }
   }
 
   return claims
