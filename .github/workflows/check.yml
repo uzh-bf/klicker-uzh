@@ -608,7 +608,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@08ce94e96f0d82c395c59ace84d9cbc0e62a4cba
+    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@8cd2cf02fa9ebcd0c2aac11d4623202c7f0f8c8f
     secrets: inherit
 
   priority-status:
