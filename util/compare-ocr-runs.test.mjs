@@ -270,3 +270,38 @@ test('a failed stack review gets its frozen identity from the start job even whe
   assert.equal(read(start).coverage, null)
   assert.throws(() => read({ ...start, HEAD_SHA: policy }), /disagree/)
 })
+
+test('failed individual reviews retain observed partial coverage unless validation rejected it', () => {
+  const diagnostic = {
+    schema: 'ocr-result-diagnostic/v1',
+    command: 'diagnose-ocr-failure',
+    status: 'failed',
+    observed_status: 'partial',
+    selected: 3,
+    completed: 1,
+    failed: 2,
+    reused: 0,
+    waived: 0,
+  }
+  const read = (...records) =>
+    summarize(
+      run,
+      { ...job, conclusion: 'failure' },
+      'individual',
+      [
+        env({ HEAD_SHA: head, REVIEW_FROM: from, PR_NUMBER: '3' }),
+        ...records.map((r) => '2026-01-01T00:01:00Z ' + JSON.stringify(r)),
+      ].join('\n'),
+      reader({})
+    ).coverage
+  assert.equal(read(diagnostic).completed, 1)
+  assert.equal(read({ ...diagnostic, selected: null }), null)
+  assert.equal(
+    read(diagnostic, {
+      ...diagnostic,
+      command: 'validate-ocr-result',
+      status: 'rejected',
+    }),
+    null
+  )
+})

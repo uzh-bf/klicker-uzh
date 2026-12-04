@@ -47,22 +47,30 @@ const json = (s) => {
   }
 }
 
+const logFields = new Set([
+  'HEAD_SHA',
+  'REVIEW_FROM',
+  'PR_NUMBER',
+  'REVIEW_RANGES',
+  'REVIEW_MODE',
+  'STACK_IDENTITY_DIGEST',
+  'ADAPTER_RECEIPTS',
+  'PREFLIGHT_RECEIPTS',
+  'TOPOLOGY_RECEIPTS',
+])
+
+function collectField(fields, text) {
+  const entry = /^ {2}([A-Z_]+): (.*)$/.exec(text)
+  if (!entry || !logFields.has(entry[1])) return
+  const [, key, value] = entry
+  fields.set(key, fields.has(key) && fields.get(key) !== value ? null : value)
+}
+
 function parseLog(log) {
   const fields = new Map()
   const progress = []
   const diagnostics = []
   let inEnv = false
-  const keys = new Set([
-    'HEAD_SHA',
-    'REVIEW_FROM',
-    'PR_NUMBER',
-    'REVIEW_RANGES',
-    'REVIEW_MODE',
-    'STACK_IDENTITY_DIGEST',
-    'ADAPTER_RECEIPTS',
-    'PREFLIGHT_RECEIPTS',
-    'TOPOLOGY_RECEIPTS',
-  ])
   for (const line of log.split(/\r?\n/)) {
     const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/.exec(line)
     if (!m) continue
@@ -72,13 +80,7 @@ function parseLog(log) {
       continue
     }
     if (text === '##[endgroup]') inEnv = false
-    if (inEnv) {
-      const entry = /^  ([A-Z_]+): (.*)$/.exec(text)
-      if (entry && keys.has(entry[1])) {
-        const [, k, v] = entry
-        fields.set(k, fields.has(k) && fields.get(k) !== v ? null : v)
-      }
-    }
+    if (inEnv) collectField(fields, text)
     if (text.startsWith('OCR progress event='))
       progress.push({
         time: Date.parse(time),
@@ -266,36 +268,126 @@ function reportedCost(text, expected, provider) {
   )
 }
 
+function frozenFields(field, stackStartLog) {
+  // Publication can be skipped after a failed stack pass. Its start job
+  // already froze the PR and layer identities before review execution.
+  if (stackStartLog === undefined) return field
+  const frozen = parseLog(stackStartLog).field
+  for (const key of ['HEAD_SHA', 'PR_NUMBER', 'STACK_IDENTITY_DIGEST']) {
+    requireEvidence(
+      frozen(key) && (field(key) === undefined || field(key) === frozen(key)),
+      'Stack start and review jobs disagree on frozen identity.'
+    )
+  }
+  requireEvidence(
+    frozen('HEAD_SHA') === field('HEAD_SHA'),
+    'Missing producing stack head.'
+  )
+  return (key) =>
+    ['PR_NUMBER', 'STACK_IDENTITY_DIGEST'].includes(key)
+      ? frozen(key)
+      : field(key)
+}
+
+function reviewCoverage(scope, file, input, identity, diagnostics) {
+  if (scope === 'stack') return stackCoverage(diagnostics, input.ranges.length)
+  if (scope === 'individual') {
+    const validation = diagnostics.findLast(
+      (record) => record.command === 'validate-ocr-result'
+    )
+    const outcome =
+      validation ??
+      diagnostics.findLast(
+        (record) => record.command === 'diagnose-ocr-failure'
+      )
+    return coverage(outcome)
+  }
+  const outcome = json(file('draft-ai-review-outcome.json'))
+  if (
+    outcome?.head_sha !== input.head ||
+    outcome.command !== 'draft' ||
+    outcome.policy_sha !== identity?.policy
+  )
+    return null
+  return coverage(outcome)
+}
+
+function readAdvice(draft, file, advisorPath, lifetimes, expectation) {
+  if (draft) {
+    const broker = json(file('draft-ai-review-tools.json'))
+    return advisorOutcomes([broker], broker?.attempted)
+  }
+  if (!count(lifetimes)) return null
+  const latest = new Map()
+  const lines = (file(advisorPath + '.tools.jsonl') ?? '')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+  for (const line of lines) {
+    const r = json(line)
+    if (
+      r?.schema !== 'ocr-review-tools-receipt/v1' ||
+      !count(r.lifetime_ordinal) ||
+      r.lifetime_ordinal < 1 ||
+      r.lifetime_ordinal > lifetimes
+    ) {
+      return null
+    }
+    latest.set(r.lifetime_ordinal, r.broker)
+  }
+  if (latest.size !== lifetimes) return null
+  return advisorOutcomes(
+    [...latest.values()],
+    expectation.attempted ?? (lifetimes === 0 ? 0 : null)
+  )
+}
+
+function compareCost(scope, prefix, field, file, advisorPath, lifetimes) {
+  const expected =
+    scope === 'draft'
+      ? { adapter: 1 }
+      : {
+          adapter: digits(field('ADAPTER_RECEIPTS')),
+          preflight: digits(field('PREFLIGHT_RECEIPTS')),
+        }
+  if (scope === 'stack') expected.topology = digits(field('TOPOLOGY_RECEIPTS'))
+  const main = reportedCost(
+    file(prefix + '-adapter-diagnostics.jsonl'),
+    expected,
+    'moat-flash'
+  )
+  const advisor = reportedCost(
+    file(advisorPath),
+    { adapter: lifetimes },
+    'moat-advisor'
+  )
+  const subtotal = main && advisor ? money(main.usd + advisor.usd) : null
+  const unpriced =
+    main && advisor ? main.unpriced_attempts + advisor.unpriced_attempts : null
+  return {
+    reviewer_reported_usd: main ? money(main.usd) : null,
+    advisor_reported_usd: advisor ? money(advisor.usd) : null,
+    reported_responses_usd: subtotal,
+    unpriced_attempts: unpriced,
+    estimated_total_usd: unpriced === 0 ? subtotal : null,
+  }
+}
+
 export function summarize(run, job, scope, log, file, stackStartLog) {
   const { field, progress, diagnostics } = parseLog(log)
   const draft = scope === 'draft'
   const identity = draft ? json(file('ocr-runtime-identity.json')) : null
-  // Publication can be skipped after a failed stack pass. Its start job
-  // already froze the PR and layer identities before review execution.
-  let identityField = field
-  if (stackStartLog !== undefined) {
-    const frozen = parseLog(stackStartLog).field
-    for (const key of ['HEAD_SHA', 'PR_NUMBER', 'STACK_IDENTITY_DIGEST']) {
-      requireEvidence(
-        frozen(key) && (field(key) === undefined || field(key) === frozen(key)),
-        'Stack start and review jobs disagree on frozen identity.'
-      )
-    }
-    requireEvidence(
-      frozen('HEAD_SHA') === field('HEAD_SHA'),
-      'Missing producing stack head.'
-    )
-    identityField = (key) =>
-      ['PR_NUMBER', 'STACK_IDENTITY_DIGEST'].includes(key)
-        ? frozen(key)
-        : field(key)
-  }
-  const input = reviewedInput(run, scope, identity, identityField)
-  const prefix = draft
-    ? 'draft-ai-review'
-    : scope === 'stack'
-      ? 'final-ai-stack'
-      : 'final-ai-review'
+  const input = reviewedInput(
+    run,
+    scope,
+    identity,
+    frozenFields(field, stackStartLog)
+  )
+  const prefix = {
+    draft: 'draft-ai-review',
+    stack: 'final-ai-stack',
+    individual: 'final-ai-review',
+  }[scope]
   const advisorPath = prefix + '-advisor-diagnostics.jsonl'
   const expectation = json(
     file(
@@ -311,64 +403,6 @@ export function summarize(run, job, scope, log, file, stackStartLog) {
     expectation?.schema === expectationSchema
       ? expectation.expected_receipts
       : null
-  let advice = null
-  if (draft) {
-    const broker = json(file(prefix + '-tools.json'))
-    advice = advisorOutcomes([broker], broker?.attempted)
-  } else if (count(lifetimes)) {
-    const latest = new Map()
-    let valid = true
-    const lines = (file(advisorPath + '.tools.jsonl') ?? '')
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-    for (const line of lines) {
-      const r = json(line)
-      if (
-        r?.schema !== 'ocr-review-tools-receipt/v1' ||
-        !count(r.lifetime_ordinal) ||
-        r.lifetime_ordinal < 1 ||
-        r.lifetime_ordinal > lifetimes
-      ) {
-        valid = false
-        break
-      }
-      latest.set(r.lifetime_ordinal, r.broker)
-    }
-    if (valid && latest.size === lifetimes)
-      advice = advisorOutcomes(
-        [...latest.values()],
-        expectation.attempted ?? (lifetimes === 0 ? 0 : null)
-      )
-  }
-  const expected = draft
-    ? { adapter: 1 }
-    : {
-        adapter: digits(field('ADAPTER_RECEIPTS')),
-        preflight: digits(field('PREFLIGHT_RECEIPTS')),
-      }
-  if (scope === 'stack') expected.topology = digits(field('TOPOLOGY_RECEIPTS'))
-  const main = reportedCost(
-    file(prefix + '-adapter-diagnostics.jsonl'),
-    expected,
-    'moat-flash'
-  )
-  const advisor = reportedCost(
-    file(advisorPath),
-    { adapter: lifetimes },
-    'moat-advisor'
-  )
-  const subtotal = main && advisor ? money(main.usd + advisor.usd) : null
-  const unpriced =
-    main && advisor ? main.unpriced_attempts + advisor.unpriced_attempts : null
-  const outcome = draft
-    ? json(file(prefix + '-outcome.json'))
-    : diagnostics.findLast((record) => record.command === 'validate-ocr-result')
-  const validOutcome =
-    !draft ||
-    (outcome?.head_sha === input.head &&
-      outcome.command === 'draft' &&
-      outcome.policy_sha === identity?.policy)
   return {
     input,
     run: run.id,
@@ -378,26 +412,15 @@ export function summarize(run, job, scope, log, file, stackStartLog) {
     runtime_revision: isSha(identity?.runtime_revision)
       ? identity.runtime_revision
       : null,
-    coverage:
-      scope === 'stack'
-        ? stackCoverage(diagnostics, input.ranges.length)
-        : validOutcome
-          ? coverage(outcome)
-          : null,
+    coverage: reviewCoverage(scope, file, input, identity, diagnostics),
     timing: timing(progress, job),
-    advisor: advice,
+    advisor: readAdvice(draft, file, advisorPath, lifetimes, expectation),
     observed_advisor_tool_completions: progress.length
       ? progress.filter(
           (p) => p.event === 'tool_completed tool=ask_review_advisor'
         ).length
       : null,
-    cost: {
-      reviewer_reported_usd: main ? money(main.usd) : null,
-      advisor_reported_usd: advisor ? money(advisor.usd) : null,
-      reported_responses_usd: subtotal,
-      unpriced_attempts: unpriced,
-      estimated_total_usd: unpriced === 0 ? subtotal : null,
-    },
+    cost: compareCost(scope, prefix, field, file, advisorPath, lifetimes),
   }
 }
 
@@ -480,7 +503,11 @@ function load(repo, id, dir) {
     'Expected one producing OCR job for this attempt.'
   )
   const [job] = jobs
-  const scope = draft ? 'draft' : job.name === 'review' ? 'individual' : 'stack'
+  const scope = {
+    'ocr-review': 'draft',
+    review: 'individual',
+    review_stack: 'stack',
+  }[job.name]
   const name =
     (draft
       ? 'draft-ai-review-adapter-diagnostics'
