@@ -94,6 +94,10 @@ export default {
         noSuggestions: 'No matching concepts.',
         suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
         backToOverview: 'Back to overview',
+        guidedStartLabel: 'Start with:',
+        showFullMap: 'Show full map',
+        showGuidedStart: 'Show starting concepts',
+        fullMapAnnouncement: 'Showing the full map.',
         retry: 'Retry',
         canvasAriaLabel:
           'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',

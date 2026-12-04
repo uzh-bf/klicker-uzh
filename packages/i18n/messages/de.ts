@@ -96,6 +96,10 @@ export default {
         suggestionsUnavailable:
           'Vorschläge sind vorübergehend nicht verfügbar.',
         backToOverview: 'Zurück zur Übersicht',
+        guidedStartLabel: 'Einstieg:',
+        showFullMap: 'Ganze Karte anzeigen',
+        showGuidedStart: 'Einstiegsbegriffe anzeigen',
+        fullMapAnnouncement: 'Die ganze Karte wird angezeigt.',
         retry: 'Erneut versuchen',
         canvasAriaLabel:
           'Interaktiver Wissensgraph. Nutzen Sie die Begriffs- und Beziehungslisten unten für die Navigation mit der Tastatur.',

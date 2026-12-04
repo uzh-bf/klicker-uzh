@@ -47,7 +47,7 @@ gitignored roadmap updated, to-dos 104 and 531 ticked.
   not used.
 - Core count: 3 below 12 overview concepts, 4 below 20, else 5. Graphs with 8
   or fewer concepts show the whole overview.
-- Each core concept brings up to four of its best-connected direct neighbours;
+- Each core concept brings up to three of its best-connected direct neighbours;
   a neighbour shared by two cores appears once. Only edges that touch a core are
   drawn, so each core forms its own cluster. Core concepts get an emphasised
   outline, and a row above the canvas lists them as buttons.
@@ -95,3 +95,12 @@ gitignored roadmap updated, to-dos 104 and 531 ticked.
 - 2026-12-04: worktree created from `origin/v3-ai` `15cb7f0f12`. Design
   critique from the advisor applied (teaching-order honesty, opt-in prop,
   composer scope, no extra mention requests). Next: reproduce slice 1.
+- 2026-12-04: slice 1 committed. The real cause was a race: a freshly opened
+  panel also loaded the overview, so the concept's neighbour read hit the
+  one-read-per-participant limit (429), and the error banner shrank the canvas
+  after centring. Fix: skip the overview while a focus is pending, retry one
+  short 429, re-centre on resize until the learner pans or zooms.
+- 2026-12-04: slice 2 built. Guided start opens on core concepts with up to
+  three neighbours each (four showed nearly every concept of a 22-concept
+  graph), centred on the cores. Verified in German on the local stack with the
+  synthetic `guided-start` fixture.
