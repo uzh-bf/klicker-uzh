@@ -696,6 +696,10 @@ export default {
       rateDown: 'Keine hilfreiche Antwort',
       ratingError: 'Bewertung konnte nicht gespeichert werden.',
       stoppedNotice: 'Du hast diese Antwort gestoppt.',
+      interruptedNotice:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war.',
+      interruptedNoticeAssessment:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war. Sende Deine Nachricht erneut, um eine vollständige Antwort zu erhalten.',
       toolCallsGroupLabel:
         '{count, plural, one {1 Tool-Aufruf} other {{count} Tool-Aufrufe}}',
     },

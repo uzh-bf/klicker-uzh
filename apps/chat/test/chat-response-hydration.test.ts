@@ -939,9 +939,12 @@ describe('useChatResponse attachment hydration', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0))
 
+    // `by` marks the stop as deliberate; the persisted marker never has it.
     const stoppedTurn = {
       role: 'assistant',
-      content: [{ type: 'data', name: 'chat-stopped', data: {} }],
+      content: [
+        { type: 'data', name: 'chat-stopped', data: { by: 'participant' } },
+      ],
     }
     expect(storeState.threads[0]?.messages).toEqual([
       expect.objectContaining({ id: 'message-1' }),
