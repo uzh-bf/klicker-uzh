@@ -6712,9 +6712,10 @@ export function withPermission<TSource, TArgs, TReturn>(
       // Permission checks are intentionally fail-closed. Recording a denied
       // assessment action is best-effort and must never change that behavior,
       // delay the response or make the protected mutation available when the
-      // audit store is down. Repeated denials of the same actor, quiz and
-      // action within one time window share a deterministic correlation id
-      // and timestamp, so the idempotent outbox insert collapses them.
+      // audit store is down. Repeated denials of the same actor, quiz, action,
+      // permission level and target within one time window share a
+      // deterministic correlation id; the outbox keeps the first and rejects
+      // later ones as idempotency conflicts, which are expected here.
       if (
         assessmentAudit !== undefined &&
         ('liveQuizId' in selectedObject || 'courseId' in selectedObject)
@@ -6737,35 +6738,45 @@ export function withPermission<TSource, TArgs, TReturn>(
                       select: { id: true },
                     })
                   ).map((liveQuiz) => liveQuiz.id)
+            const targetId = assessmentAudit.targetId?.(args)
             await Promise.all(
-              liveQuizIds.map((liveQuizId) =>
-                recordCoveredAssessmentActionRejected({
-                  client: ctx.prisma,
-                  liveQuizId,
-                  operation: assessmentAuditUserOperation({
-                    userId: ctx.user.sub,
-                    requiredPermission: level,
-                    correlationId: deriveAuditCorrelationId(
-                      [
-                        'rejected-action',
-                        ctx.user.sub,
-                        liveQuizId,
-                        assessmentAudit.actionType,
-                        windowStart.toISOString(),
-                      ].join(':')
-                    ),
-                    occurredAt: windowStart,
-                  }),
-                  actionType: assessmentAudit.actionType,
-                  reasonCode: 'INSUFFICIENT_PERMISSION',
-                  ...(assessmentAudit.targetType === undefined
-                    ? {}
-                    : { targetType: assessmentAudit.targetType }),
-                  ...(assessmentAudit.targetId === undefined
-                    ? {}
-                    : { targetId: assessmentAudit.targetId(args) }),
-                })
-              )
+              liveQuizIds.map(async (liveQuizId) => {
+                try {
+                  await recordCoveredAssessmentActionRejected({
+                    client: ctx.prisma,
+                    liveQuizId,
+                    operation: assessmentAuditUserOperation({
+                      userId: ctx.user.sub,
+                      requiredPermission: level,
+                      correlationId: deriveAuditCorrelationId(
+                        [
+                          'rejected-action',
+                          ctx.user.sub,
+                          liveQuizId,
+                          assessmentAudit.actionType,
+                          level,
+                          targetId ?? '',
+                          windowStart.toISOString(),
+                        ].join(':')
+                      ),
+                    }),
+                    actionType: assessmentAudit.actionType,
+                    reasonCode: 'INSUFFICIENT_PERMISSION',
+                    ...(assessmentAudit.targetType === undefined
+                      ? {}
+                      : { targetType: assessmentAudit.targetType }),
+                    ...(targetId === undefined ? {} : { targetId }),
+                  })
+                } catch (error) {
+                  if (
+                    error instanceof Error &&
+                    error.message.startsWith('Audit idempotency conflict')
+                  ) {
+                    return
+                  }
+                  throw error
+                }
+              })
             )
           } catch (error) {
             ctx.log.error(

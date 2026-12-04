@@ -3819,34 +3819,6 @@ export async function resetAssessmentLiveQuiz(
       { timeout: 60000 }
     )
 
-    // Quizzes without a covered audit scope have no new-style reset evidence,
-    // so the reset stays recorded through the legacy audit log entries.
-    if (existingCoveredAuditScope === null) {
-      try {
-        await ctx.hatchet.events.push('create-audit-log-entry', {
-          info: `[INFO] [Reset Assessment Live Quiz] Assessment course admin with ID ${ctx.user.sub} reset live quiz with ID ${id}.`,
-        })
-        for (const block of liveQuiz.blocks) {
-          for (const instance of block.elements) {
-            for (const response of instance.liveQuizResponses) {
-              await ctx.hatchet.events.push('create-audit-log-entry', {
-                info: `[INFO] [Reset Assessment Live Quiz] Deducted ${response.basePoints} base points, ${response.correctnessPoints} correctness points, and ${response.bonusPoints} bonus points from participant with ID ${response.participantId} for element instance with ID ${instance.id} in block with ID ${block.id} in live quiz with ID ${id}.`,
-              })
-            }
-          }
-        }
-      } catch (error) {
-        ctx.log.error(
-          {
-            event: 'live-quiz.reset.legacy-audit-failed',
-            liveQuizId: id,
-            errorType: error instanceof Error ? error.name : 'unknown',
-          },
-          'Legacy assessment reset audit log entry failed'
-        )
-      }
-    }
-
     ctx.emitter.emit('invalidate', { typename: 'LiveQuiz', id })
     const permission = updatedQuiz.permissions[0]!
 
