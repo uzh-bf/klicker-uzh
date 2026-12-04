@@ -203,7 +203,8 @@ service and command tests, including persisted operations and interrupted deleti
 recovery. Hosted CI passed on both revisions. The cumulative review ran, but the
 topology step failed on an upstream request before publishing a final verdict.
 
-Inventory revision `3b5a731ada` addresses the subsequent schema, dependency,
-media and account-identity review comments and passed all 19 service tests,
-repository checks and the full build. Verify the integrated command and hosted
-checks on the updated stack, then run final stack review on the top PR.
+Inventory revision `6ec56c7cc1` checks the schema, referenced keys, private
+grant dependencies, media references and lecturer identity. It enforces the
+delegated-login guard and scan timeout during finalization. All 20 inventory
+tests and all 35 combined tests passed locally. The remaining gates are hosted
+checks and final stack review on the updated heads.

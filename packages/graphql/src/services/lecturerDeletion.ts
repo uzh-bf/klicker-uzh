@@ -1118,6 +1118,15 @@ async function inventory(
     }
 
     const nextFrontier: Node[] = []
+    function enqueue(table: string, row: InventoryRow) {
+      const node = nodeFromRow(catalog, table, row)
+      if (!node) {
+        addIncomplete(blockers, table, 'node-representation')
+      } else if (!visited.has(nodeKey(node))) {
+        visited.add(nodeKey(node))
+        nextFrontier.push(node)
+      }
+    }
     for (const [table, nodes] of byTable) {
       const inboundEdges = catalog.byTarget.get(table) ?? []
       const values = nodes.map((node) => node.value)
@@ -1130,6 +1139,20 @@ async function inventory(
           const id = rowIdentity(edge.table, row)
           const key = rowKey(edge.table, id)
           rowHashes.add(`${edge.table}:${row.hash}`)
+
+          if (
+            table === 'DerivedPermission' ||
+            (table === 'Permission' &&
+              !(
+                edge.table === 'DerivedPermission' &&
+                edge.column === 'directPermissionId'
+              ))
+          ) {
+            blockers.push(
+              blocker(edge.table, id, 'unclassifiedRelation', 'grant-dependent')
+            )
+            continue
+          }
 
           if (TEACHING_JOIN_TABLES.has(edge.table)) {
             parentChecks.push({ table: edge.table, id, refs: row.refs })
@@ -1184,13 +1207,7 @@ async function inventory(
               continue
             }
 
-            const node = nodeFromRow(catalog, edge.table, row)
-            if (!node) {
-              addIncomplete(blockers, edge.table, 'node-representation')
-            } else if (!visited.has(rowKey(edge.table, String(node.value)))) {
-              visited.add(nodeKey(node))
-              nextFrontier.push(node)
-            }
+            enqueue(edge.table, row)
             continue
           }
 
@@ -1218,6 +1235,7 @@ async function inventory(
                 )
               } else {
                 privateRows.add(key)
+                enqueue(edge.table, row)
               }
             }
             continue
@@ -1289,13 +1307,7 @@ async function inventory(
             }
             privateRows.add(key)
             parentChecks.push({ table: edge.table, id, refs: row.refs })
-            const node = nodeFromRow(catalog, edge.table, row)
-            if (!node) {
-              addIncomplete(blockers, edge.table, 'node-representation')
-            } else if (!visited.has(rowKey(edge.table, String(node.value)))) {
-              visited.add(nodeKey(node))
-              nextFrontier.push(node)
-            }
+            enqueue(edge.table, row)
             continue
           }
 
@@ -1645,6 +1657,7 @@ export async function finalizeLecturerDeletion(
   try {
     await prisma.$transaction(
       async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '5000ms'")
         const user = await lockExactUser(tx, target)
         if (user.deletionMarker) fail('FINALIZATION_REFUSED')
         const catalog = await loadCatalog(tx)
