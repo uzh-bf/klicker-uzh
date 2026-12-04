@@ -1010,8 +1010,11 @@ gets its changed envelope in priority runs only after it merges to `v3`;
 validate such a change with an ordinary hosted run. A priority run for an
 integration branch whose envelopes differ from `v3` executes the `v3` suite,
 so settle that difference before admitting priority there. Change the interface
-of an executor in a pull request of its own, before a caller relies on it. A
-runner-group workflow restriction names an executor at `refs/heads/v3`.
+of an executor in a pull request of its own, before a caller relies on it.
+Removing or renaming an executor on `v3`, or adding a required input to it,
+stops its callers on every branch and open pull request from starting until
+they follow. A runner-group workflow restriction names an executor at
+`refs/heads/v3`.
 
 Verify that the next ordinary GitHub run creates jobs after a caller or an
 executor interface changed. Paid runner, artifact, aggregate and billing
