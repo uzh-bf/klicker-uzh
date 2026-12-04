@@ -2056,7 +2056,7 @@ describe('assessment chat route', () => {
       )
 
       const pending = POST(assessmentRequest(), params)
-      await vi.advanceTimersByTimeAsync(61_000)
+      await vi.advanceTimersByTimeAsync(121_000)
       const response = await pending
 
       expect(response.status).toBe(503)
@@ -2090,7 +2090,7 @@ describe('assessment chat route', () => {
       const pending = POST(assessmentRequest(), params)
       await discoveryStarted
       // The clock passes the deadline without the timer having run yet.
-      vi.setSystemTime(Date.now() + 61_000)
+      vi.setSystemTime(Date.now() + 121_000)
       resolveDiscovery({ tools: {}, close: mocks.closeMCPTools })
       const response = await pending
 
