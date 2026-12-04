@@ -68,7 +68,6 @@ class OperatorLeaseLostError extends LecturerDeletionCommandError {}
 
 const MAX_STATE_BYTES = 4 * 1024 * 1024
 const MAX_ACTIONS = 10_000
-const MAX_SCAN_RESULTS = 100_000
 const MAX_SCAN_STEPS = 10_000
 const UUID_RE = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
 const ACTION_KINDS = new Set<DeletionAction['kind']>([
@@ -351,7 +350,11 @@ async function load<T>(
 ): Promise<T | undefined> {
   let file: Awaited<ReturnType<typeof open>>
   try {
-    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+    // O_NONBLOCK keeps a FIFO from blocking the open before the type check.
+    file = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)
+    )
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw new LecturerDeletionCommandError('Cannot read private run state')
@@ -637,13 +640,18 @@ async function observeExactUser(
 
 type RedisScanClient = Pick<RedisClient, 'scan'>
 
-function courseDuplicationPatterns(userId: string, actions: DeletionAction[]) {
-  const patterns = new Set([`course-duplication:source:${userId}:*`])
-  for (const action of actions) {
-    if (action.kind === 'course')
-      patterns.add(`course-duplication:source:*:${action.id}`)
-  }
-  return [...patterns].sort()
+function courseDuplicationBlocks(
+  key: string,
+  userId: string,
+  courseIds: Set<string>
+) {
+  const [prefix, kind, requester, course, ...rest] = key.split(':')
+  if (prefix !== 'course-duplication' || kind !== 'source' || rest.length)
+    return false
+  return (
+    requester?.toLowerCase() === userId.toLowerCase() ||
+    courseIds.has(String(course).toLowerCase())
+  )
 }
 
 async function findCourseDuplicationLocks(
@@ -651,25 +659,28 @@ async function findCourseDuplicationLocks(
   actions: DeletionAction[],
   userId: string
 ) {
+  const courseIds = new Set(
+    actions
+      .filter((action) => action.kind === 'course')
+      .map((action) => String(action.id).toLowerCase())
+  )
+  // One traversal of the lock namespace, filtered here, so the step cost does
+  // not grow with the number of owned courses.
   let steps = 0
-  let results = 0
-  for (const pattern of courseDuplicationPatterns(userId, actions)) {
-    let cursor = '0'
-    do {
-      if (++steps > MAX_SCAN_STEPS) throw new Error('scan step limit')
-      const [next, keys] = await redis.scan(
-        cursor,
-        'MATCH',
-        pattern,
-        'COUNT',
-        '250'
-      )
-      results += keys.length
-      if (results > MAX_SCAN_RESULTS) throw new Error('scan result limit')
-      if (keys.length > 0) return true
-      cursor = next
-    } while (cursor !== '0')
-  }
+  let cursor = '0'
+  do {
+    if (++steps > MAX_SCAN_STEPS) throw new Error('scan step limit')
+    const [next, keys] = await redis.scan(
+      cursor,
+      'MATCH',
+      'course-duplication:source:*',
+      'COUNT',
+      '250'
+    )
+    if (keys.some((key) => courseDuplicationBlocks(key, userId, courseIds)))
+      return true
+    cursor = next
+  } while (cursor !== '0')
   return false
 }
 
@@ -752,6 +763,14 @@ export async function main(args = process.argv.slice(2)) {
       'The API requires HTTPS outside loopback tests'
     )
   const schemas = database.searchParams.getAll('schema')
+  if (
+    ['host', 'hostaddr', 'port', 'dbname', 'database', 'user', 'password'].some(
+      (key) => database.searchParams.has(key)
+    )
+  )
+    throw new LecturerDeletionCommandError(
+      'DATABASE_URL must not override its destination with query parameters'
+    )
   if (
     schemas.length > 1 ||
     database.searchParams.has('options') ||
@@ -910,8 +929,18 @@ export async function main(args = process.argv.slice(2)) {
           receipt.accountIntended === true &&
           receipt.storageComplete === true
         ) {
-          receipt.accountComplete = true
-          await save(receiptPath, receipt)
+          if (values.apply) {
+            if (
+              values['confirm-user'] !== target.id ||
+              values['confirm-email'] !== target.email ||
+              values['confirm-environment'] !== environment
+            )
+              throw new LecturerDeletionCommandError(
+                'Exact user, email and paired environment confirmation is required'
+              )
+            receipt.accountComplete = true
+            await save(receiptPath, receipt)
+          }
           console.log('The recorded deletion is complete.')
           return
         }
@@ -1032,8 +1061,8 @@ export async function main(args = process.argv.slice(2)) {
         throw new LecturerDeletionCommandError(
           `Deletion is blocked. ${BLOCKED_NEXT_STEP}`
         )
-      await assertLease()
       await assertCourseDuplicationClear(run.originalActions)
+      await assertLease()
       const { signJWT } = await import('@klicker-uzh/util')
       const signDeletionToken = () =>
         signJWT(
@@ -1045,7 +1074,7 @@ export async function main(args = process.argv.slice(2)) {
             catalystIndividual: false,
           },
           process.env.APP_SECRET!,
-          { algorithm: 'HS256', expiresIn: '30m', issuer: endpoint.origin }
+          { algorithm: 'HS256', expiresIn: '2m', issuer: endpoint.origin }
         )
       const request: GraphQLRequest = async <T>(
         query: string,
@@ -1251,7 +1280,17 @@ export async function main(args = process.argv.slice(2)) {
         { retryOptions: { maxTries: 1, tryTimeoutInMs: 30_000 } }
       )
       const container = blob.getContainerClient(target.id)
-      if (!run.storageComplete) {
+      if (!run.storageComplete && run.storageIntended) {
+        // An earlier attempt may have been accepted without its response. Never
+        // send another delete: it could remove a container restored since.
+        await assertLease()
+        if (await container.exists())
+          throw new LecturerDeletionCommandError(
+            'Storage deletion was already attempted and the container is present; reconcile it manually before continuing'
+          )
+        run.storageComplete = true
+        await save(receiptPath, run)
+      } else if (!run.storageComplete) {
         await assertLease()
         run.storageIntended = true
         await save(receiptPath, run)
@@ -1281,8 +1320,8 @@ export async function main(args = process.argv.slice(2)) {
       }
       run.accountIntended = true
       await save(receiptPath, run)
-      await assertLease()
       await assertCourseDuplicationClear(run.originalActions)
+      await assertLease()
       // The finalizer checks every remaining relation and only then removes
       // verified unused media metadata and authentication/grantee records.
       await service.finalizeLecturerDeletion(prisma, target, {

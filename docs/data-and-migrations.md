@@ -289,6 +289,11 @@ never disabling the checks.
 Mutations commit separately. A later refusal can leave a partial deletion, and
 storage effects cannot be rolled back by a database transaction. Inspect the
 private receipt and a new preview before adding `--resume` to the apply command.
+With a receipt present, produce that new preview by running the preview command
+with `--resume` and without `--apply` in the same state directory. If a run
+stopped after storage deletion was requested, resume only checks that the
+container is absent and never sends the delete again; a present container needs
+manual reconciliation first.
 A crash leaves `.running`; remove that exact file only after proving the previous
 process ended and reconciling its receipt. Never edit receipt action IDs to make a
 run pass or discard state and restart an uncertain operation.
