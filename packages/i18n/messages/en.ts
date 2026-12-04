@@ -58,6 +58,109 @@ export default {
       unsourcedRelation:
         'No supporting source is recorded for this relationship.',
       inferredRelationLegend: 'Dashed: inferred or without a source',
+      relationTypes: {
+        prerequisite_of: 'Prerequisite of',
+        part_of: 'Part of',
+        example_of: 'Example of',
+        applies_to: 'Applies to',
+        is_a: 'Is a',
+        has_formula: 'Has formula',
+        has_variable: 'Has variable',
+        decision_rule: 'Decision rule for',
+        advantage_of: 'Advantage of',
+        disadvantage_of: 'Disadvantage of',
+        contrasts_with: 'Contrasts with',
+        synonym_of: 'Synonym of',
+        related: 'Related',
+      },
+      relationStatuses: {
+        source: 'Stated in the source',
+        inferred: 'Inferred',
+        extracted: 'Co-occurs in the source',
+      },
+      viewer: {
+        explorerAriaLabel: 'Knowledge graph explorer',
+        searchAriaLabel: 'Search the knowledge graph',
+        searchLabel: 'Search concepts',
+        searchPlaceholder: 'Search concepts…',
+        searching: 'Searching…',
+        search: 'Search',
+        truncatedNotice:
+          'This view shows only part of the knowledge graph. Search for a concept to focus on it.',
+        viewLimitNotice:
+          'This view is limited to a selection of concepts. Search for a concept to focus on it.',
+        suggestionsAriaLabel: 'Concept suggestions',
+        noSuggestions: 'No matching concepts.',
+        suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
+        backToOverview: 'Back to overview',
+        retry: 'Retry',
+        canvasAriaLabel:
+          'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',
+        zoomInAriaLabel: 'Zoom in on the knowledge graph',
+        zoomIn: 'Zoom in',
+        zoomOutAriaLabel: 'Zoom out of the knowledge graph',
+        zoomOut: 'Zoom out',
+        fitView: 'Fit view',
+        resetLayout: 'Reset layout',
+        legendAriaLabel: 'Concept type legend',
+        conceptTypes: 'Concept types',
+        shapeCircle: 'circle',
+        shapeDiamond: 'diamond',
+        shapeRoundedSquare: 'rounded square',
+        shapeHexagon: 'hexagon',
+        shapeTriangle: 'triangle',
+        shapePentagon: 'pentagon',
+        shapeStar: 'star',
+        shapeOctagon: 'octagon',
+        loading: 'Loading knowledge graph…',
+        searchFirstPrompt:
+          'Search for a concept to explore the knowledge graph.',
+        unavailableTitle: 'Knowledge graph unavailable',
+        notReadyTitle: 'Knowledge graph not ready',
+        checkAgain: 'Check again',
+        searchResults: 'Search results',
+        showAsList: 'Show as list',
+        loadedConcepts: 'Loaded concepts ({count})',
+        noConceptsLoaded: 'No concepts loaded.',
+        loadedRelationships: 'Loaded relationships ({count})',
+        noRelationshipsLoaded: 'No relationships loaded.',
+        selectRelationship: 'Select relationship {source} to {target}: {label}',
+        selectSymmetricRelationship:
+          'Select relationship between {source} and {target}: {label}',
+        searchUnavailable: 'Search is temporarily unavailable. Try again.',
+        connectionsUnavailable:
+          'Connections are temporarily unavailable. Try again.',
+        graphUnavailable: 'The knowledge graph is temporarily unavailable.',
+        searchResultsLoadedAnnouncement:
+          '{count, plural, one {# search result loaded.} other {# search results loaded.}}',
+        conceptsLoadedAnnouncement:
+          '{count, plural, one {# concept loaded.} other {# concepts loaded.}}',
+        selectedConceptAnnouncement: 'Selected {label}.',
+        selectedRelationshipAnnouncement: 'Selected relationship.',
+        detailsClosedAnnouncement: 'Details closed.',
+        notAvailableYet:
+          'The knowledge graph is not available yet. Please try again later or contact your lecturer.',
+      },
+      details: {
+        detailsFallback: 'Details',
+        ariaLabel: 'Knowledge graph details',
+        relationship: 'Relationship',
+        concept: 'Concept',
+        closeAriaLabel: 'Close details',
+        type: 'Type',
+        connections: 'Connections',
+        summary: 'Summary',
+        content: 'Content',
+        sources: 'Sources',
+        loadingConnections: 'Loading connections…',
+        expandConnections: 'Expand connections',
+        from: 'From',
+        to: 'To',
+        concepts: 'Concepts',
+        evidence: 'Evidence',
+        pages: '{count, plural, one {Page {pages}} other {Pages {pages}}}',
+        properties: 'Properties',
+      },
       edgePrompt:
         'Explain the relationship “{relationship}” between “{source}” and “{target}”.',
     },
@@ -288,7 +391,7 @@ export default {
       modelUnavailable: 'No model is available for this chatbot.',
       toolLimitsTitle: 'Preview limits',
       toolLimitsNotice:
-        'Preview supports document queries only. Attachments and other tools are unavailable.',
+        'Preview supports document queries and feedback cards. Attachments and other tools are unavailable.',
       loginTitle: 'Lecturer login required',
       loginMessage:
         'Sign in to KlickerUZH Manage with the account that owns this chatbot to open its preview.',
@@ -368,6 +471,8 @@ export default {
       dataProtectionTitle: 'Data Protection',
       dataProtectionText:
         'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. Conversations may be reviewed in anonymised form by the KlickerUZH team or your lecturers to improve chatbot quality and course content.',
+      dataProtectionTextAssessment:
+        'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. In this assessment, your conversations are stored together with your identity. Authorised lecturers and assessment staff receive them for grading, exam review and follow-up. Other participants cannot see them.',
       consentText:
         'By using the chatbot you acknowledge and accept these conditions. If you have feedback or concerns, please contact your lecturers.',
       decline: 'Decline',
@@ -706,6 +811,9 @@ export default {
         'You need to create a KlickerUZH account or log in before you can access this chatbot.',
       redirectNotice: 'After logging in, you will return to this chatbot.',
       loginButton: 'Go to KlickerUZH Login',
+      assessmentMessage:
+        'Sign in to the exam app with your Edu-ID, then open the chatbot link again.',
+      assessmentLoginButton: 'Go to exam login',
     },
     response: {
       errorLabel: 'Error',
@@ -713,6 +821,8 @@ export default {
         "I'm sorry, I couldn't reach the server. Please check your connection and try again.",
       genericError:
         "I'm sorry, something went wrong while processing your request. Please try again.",
+      turnInProgress:
+        'The previous answer is still being finished. Wait a moment, then send your message again.',
       connectionInterrupted:
         'Connection interrupted — response may be incomplete.',
       truncated:
