@@ -419,7 +419,18 @@ export async function getKBGraphTerminalResult(
           task.actionId?.endsWith(`:${name}`)
       )
   )
-  return terminalTask ? terminalTask.output : details.run.output
+  if (terminalTask) {
+    return terminalTask.output
+  }
+  // Hatchet can end a run without running its failure handler, for example when
+  // a step times out waiting for a worker. No task emitted a terminal result
+  // then, and the run-level output is some other task's payload. Report that as
+  // a missing result instead of handing unrelated output to contract validation.
+  const runOutput = details.run.output
+  return hasResultOutput(runOutput) &&
+    'contract_version' in (runOutput as object)
+    ? runOutput
+    : null
 }
 
 export function getKBGraphSourceUrl(

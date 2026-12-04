@@ -115,6 +115,7 @@ import {
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
 import { readServedModelId } from '@/src/lib/server/servedModel'
+import { withSseKeepaliveResponse } from '@/src/lib/server/sseKeepalive'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -189,6 +190,11 @@ import { ThreadService } from '@/src/services/threads'
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
+
+// Exam answers run on a high-effort reasoning model and, with a whole cohort
+// writing at once, can take longer than a minute. The self-hosted server does
+// not enforce maxDuration, so the assessment turn deadline below is the bound.
+const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
 
 class MCPDiscoveryDeadlineError extends Error {
   constructor() {
@@ -1349,7 +1355,10 @@ export async function POST(
   }
 
   // Taken before the claim, so preparation and streaming share one bound.
-  const turnDeadlineMs = Date.now() + maxDuration * 1000
+  const turnDeadlineSeconds = assessment
+    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    : maxDuration
+  const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
@@ -1368,9 +1377,9 @@ export async function POST(
                 chatMode: selectedMode,
                 modelId: selectedModelConfig.id,
               },
-              // The answer stream is aborted after maxDuration, so a turn
+              // The answer stream is aborted at the turn deadline, so a turn
               // cannot outlive it; the margin covers finalization.
-              inProgressBoundMs: (maxDuration + 30) * 1000,
+              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
             },
           }
         : {}),
@@ -3043,7 +3052,7 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    return result.toUIMessageStreamResponse({
+    const response = result.toUIMessageStreamResponse({
       sendReasoning: showReasoning,
       consumeSseStream: consumeStream,
       onError: (error) => {
@@ -3104,6 +3113,9 @@ export async function POST(
         }
       },
     })
+    // Assessment answers can reason silently past the ingress idle timeout;
+    // SSE comments keep the connection open without changing the message.
+    return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
     await closeMcpTools()
     finishLangfuseTrace('error', { stage: 'request' })

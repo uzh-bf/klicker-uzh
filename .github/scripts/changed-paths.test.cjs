@@ -435,6 +435,8 @@ test('a push records the diff of the complete pushed range', async () => {
     fs.readFileSync(records, 'utf8').split('\0').filter(Boolean),
     ['A', 'packages/graphql.txt']
   )
+  // Later steps of the same job read branch ancestry from this clone.
+  assert.equal(git(root, 'rev-parse', '--is-shallow-repository'), 'false')
 })
 
 // An undeterminable diff must stay unproven. Writing an empty file would let a
