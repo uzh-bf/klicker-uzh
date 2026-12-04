@@ -9,7 +9,12 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { cleanupTest } from '../util/cleanup.js'
-import { CONTROL_DATA, LECTURER_ID, viewPorts } from '../util/constants.js'
+import {
+  CONTROL_DATA,
+  LECTURER_ID,
+  URL_AUTH,
+  viewPorts,
+} from '../util/constants.js'
 import { expect, test } from '../util/fixtures.js'
 import { createQuestionSC } from '../util/fixtures/elements.js'
 import { removeSoftDeletedLiveQuiz } from '../util/fixtures/manage.js'
@@ -67,6 +72,224 @@ test('CLEANUP', cleanupTest)
 
 test.describe
   .serial('Test functionalities of frontend-control application', () => {
+  test('recovers from startup read failures without redirecting', async ({
+    page,
+    loginLecturerControl,
+  }) => {
+    await loginLecturerControl()
+    const controlUrl = new URL(page.url())
+    const startupReads = new Set([
+      'UserProfile',
+      'GetControlCourseOverview',
+      'GetUserRunningLiveQuizzes',
+      'GetUnassignedControlLiveQuizzes',
+    ])
+    const expectedStartupReads = [...startupReads].sort()
+    const failedReads = new Set<string>()
+    const failedReadAttempts = new Map<string, number>()
+    const interceptedFailures = new WeakSet<object>()
+    const successfulReads = new Set<string>()
+    const unexpectedOperations: string[] = []
+    let failReads = true
+    let holdFirstProfileFailure = true
+    let markProfileRequestStarted!: () => void
+    let releaseProfileFailure!: () => void
+    const profileRequestStarted = new Promise<void>((resolve) => {
+      markProfileRequestStarted = resolve
+    })
+    const profileFailureReleased = new Promise<void>((resolve) => {
+      releaseProfileFailure = resolve
+    })
+
+    await page.route(graphQLRoute, async (route) => {
+      const operationName = graphQLOperationName(route.request())
+      if (!operationName || !startupReads.has(operationName)) {
+        unexpectedOperations.push(operationName ?? 'unclassified')
+        await route.abort('failed')
+        return
+      }
+
+      if (failReads) {
+        interceptedFailures.add(route.request())
+        failedReads.add(operationName)
+        if (operationName === 'UserProfile' && holdFirstProfileFailure) {
+          holdFirstProfileFailure = false
+          markProfileRequestStarted()
+          await profileFailureReleased
+        }
+        await route.abort('failed')
+        return
+      }
+
+      await route.continue()
+    })
+    page.on('requestfailed', (request) => {
+      if (!interceptedFailures.has(request)) return
+      const operationName = graphQLOperationName(request)
+      if (!operationName || !startupReads.has(operationName)) return
+      failedReadAttempts.set(
+        operationName,
+        (failedReadAttempts.get(operationName) ?? 0) + 1
+      )
+    })
+    page.on('response', async (response) => {
+      if (!graphQLRoute.test(response.url()) || !response.ok()) return
+      const operationName = graphQLOperationName(response.request())
+      if (!operationName || !startupReads.has(operationName)) return
+
+      const body = (await response.json().catch(() => null)) as {
+        data?: Record<string, unknown> | null
+        errors?: unknown[]
+      } | null
+      if (body?.data && !body.errors?.length) successfulReads.add(operationName)
+    })
+
+    const waitForReads = async (operations: Set<string>) => {
+      await expect
+        .poll(() => [...operations].sort(), { timeout: 45_000 })
+        .toEqual(expectedStartupReads)
+    }
+    const waitForFailedReads = async () => {
+      await waitForReads(failedReads)
+      await expect
+        .poll(
+          () =>
+            expectedStartupReads.map(
+              (name) => failedReadAttempts.get(name) ?? 0
+            ),
+          { timeout: 45_000 }
+        )
+        .toEqual(expectedStartupReads.map(() => 3))
+    }
+    const expectControlLocation = async () => {
+      await expect
+        .poll(() => {
+          const currentUrl = new URL(page.url())
+          return [currentUrl.origin, currentUrl.pathname]
+        })
+        .toEqual([controlUrl.origin, controlUrl.pathname])
+    }
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await profileRequestStarted
+    const startupLoading = page.getByTestId('control-startup-loading')
+    await expect(startupLoading).toBeVisible()
+    await expect(startupLoading).toHaveAttribute('role', 'status')
+    const loadingLayout = await startupLoading.evaluate((element) => {
+      const container = element.parentElement
+      if (!container) return null
+      const style = getComputedStyle(container)
+      const padding = [
+        style.paddingTop,
+        style.paddingRight,
+        style.paddingBottom,
+        style.paddingLeft,
+      ]
+      return {
+        centered:
+          style.display === 'flex' &&
+          style.alignItems === 'center' &&
+          style.justifyContent === 'center',
+        fullHeight:
+          container.getBoundingClientRect().height >=
+          document.documentElement.clientHeight,
+        safeAreaPadding: padding.every((value) => Number.parseFloat(value) > 0),
+      }
+    })
+    expect(loadingLayout).toEqual({
+      centered: true,
+      fullHeight: true,
+      safeAreaPadding: true,
+    })
+
+    releaseProfileFailure()
+    const startupError = page.getByTestId('control-startup-error')
+    await expect(startupError).toBeVisible({ timeout: 45_000 })
+    await expect(startupError).toHaveAttribute('role', 'alert')
+    await expect(
+      startupError.getByTestId('control-startup-retry')
+    ).toBeVisible()
+    await waitForFailedReads()
+    await expectControlLocation()
+    expect(unexpectedOperations).toEqual([])
+
+    failedReads.clear()
+    successfulReads.clear()
+    failReads = false
+    await startupError.getByTestId('control-startup-retry').click()
+    await waitForReads(successfulReads)
+    await expect(startupError).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByTestId(/^course-/).first()).toBeVisible()
+    await expect(page.getByTestId('unassigned-live-quizzes')).toBeVisible()
+    await expectControlLocation()
+
+    failReads = true
+    failedReads.clear()
+    failedReadAttempts.clear()
+    successfulReads.clear()
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(startupError).toBeVisible({ timeout: 45_000 })
+    await waitForFailedReads()
+    await expectControlLocation()
+    expect(unexpectedOperations).toEqual([])
+
+    failReads = false
+    successfulReads.clear()
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await waitForReads(successfulReads)
+    await expect(startupError).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByTestId(/^course-/).first()).toBeVisible()
+    await expect(page.getByTestId('unassigned-live-quizzes')).toBeVisible()
+    await expectControlLocation()
+    expect(unexpectedOperations).toEqual([])
+
+    failReads = true
+    failedReads.clear()
+    failedReadAttempts.clear()
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await waitForFailedReads()
+    // Allow the terminal network error to reach React before checking retained data.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        })
+    )
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByTestId('unassigned-live-quizzes')).toBeVisible()
+    await expect(startupError).toHaveCount(0)
+    await expectControlLocation()
+    expect(unexpectedOperations).toEqual([])
+  })
+
+  test('confirmed unauthorized read returns to lecturer authentication', async ({
+    page,
+    loginLecturerControl,
+  }) => {
+    await loginLecturerControl()
+    await expect(page.getByTestId('unassigned-live-quizzes')).toBeVisible()
+    let rejectedProfiles = 0
+    await page.route(graphQLRoute, async (route) => {
+      if (graphQLOperationName(route.request()) !== 'UserProfile') {
+        await route.continue()
+        return
+      }
+      rejectedProfiles += 1
+      await route.fulfill({
+        json: {
+          data: { userProfile: null },
+          errors: [{ message: 'Unauthorized' }],
+        },
+      })
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const authOrigin = new URL(process.env.URL_AUTH ?? URL_AUTH).origin
+    await expect(page).toHaveURL((url) => url.origin === authOrigin)
+    expect(rejectedProfiles).toBeGreaterThan(0)
+  })
+
   test('Create a live quiz with a new SC question to test execution from control app', async ({
     page,
     loginLecturer,
