@@ -263,3 +263,23 @@ its actual policy/runtime identities before claiming live acceptance. An extra
 paid replay remains separately authorized. Roll back by selecting the previous
 qualified action/config/skill set through a source revert; changes to live
 activation or credentials retain their own authority.
+
+### Compare two recorded reviews
+
+Run `node util/compare-ocr-runs.mjs FIRST_RUN_ID SECOND_RUN_ID` with an
+authenticated GitHub CLI and `unzip`. The optional third argument selects an
+`OWNER/REPO` using the same workflows. Both runs must have finished. The command reads the latest
+attempt of each run and prints JSON with both measurements and their differences
+(second minus first). It checks the repository, PR, reviewed head and actual
+from/to commits. Stack comparisons also check the frozen stack identity and
+ordered ranges. A target-branch advance can leave the reviewed range identical.
+
+The lifecycle draft workflow supplies its frozen identity in the seven-day
+diagnostics artifact. The individual and stack command jobs supply their
+review range in the producing job log. Expired or missing identity prevents a
+comparison. Unavailable metrics are `null`. First-finding time starts at
+`review_started` and ends at the first completed `code_comment` tool call.
+Usable advice counts broker-validated answers. A tool call can complete with
+an error. Costs use the local adapter’s pinned MOAT reference rates. When some
+attempts have no usage receipt, the reported-response subtotal covers only
+priced responses and the complete estimate remains unknown.
