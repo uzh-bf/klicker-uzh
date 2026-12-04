@@ -1,8 +1,9 @@
-import {
+import type {
   ConfusionTimestep,
   Feedback,
-  type GetLiveQuizEvaluationDisplayQuery,
+  GetLiveQuizEvaluationDisplayQuery,
   LocaleType,
+  SecretVoteRoundEvaluation,
   StackEvaluation,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
@@ -10,7 +11,7 @@ import {
   ChartType,
 } from '@klicker-uzh/shared-components/src/constants'
 import Leaderboard, {
-  LeaderboardCombinedEntry,
+  type LeaderboardCombinedEntry,
 } from '@klicker-uzh/shared-components/src/Leaderboard'
 import { useSessionStorage } from '@uidotdev/usehooks'
 import { UserNotification } from '@uzh-bf/design-system'
@@ -52,6 +53,8 @@ interface ActivityEvaluationProps {
   type?: ActivityEvaluationType
   // per-question projection settings set from the controller app
   displaySettings?: GetLiveQuizEvaluationDisplayQuery['liveQuizEvaluationDisplay']
+  // counts of finalised secret-vote rounds, shown instead of participants
+  secretVoteRounds?: SecretVoteRoundEvaluation[] | null
 }
 
 function ActivityEvaluation({
@@ -68,6 +71,7 @@ function ActivityEvaluation({
   hideActiveBlockResults = false,
   type = 'Asynchronous',
   displaySettings,
+  secretVoteRounds,
 }: ActivityEvaluationProps) {
   const router = useRouter()
   const t = useTranslations()
@@ -337,6 +341,9 @@ function ActivityEvaluation({
           chartType={chartType}
           setChartType={setChartType}
           currentInstance={instanceResults[activeInstance]}
+          secretVoteRound={secretVoteRounds?.find(
+            (round) => round.instanceId === instanceResults[activeInstance]?.id
+          )}
         />
       </div>
     </>

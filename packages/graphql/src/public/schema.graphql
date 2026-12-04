@@ -50,6 +50,7 @@ type ActivityEvaluation {
   name: String!
   pinCode: String
   results: [StackEvaluation!]!
+  secretVoteRounds: [SecretVoteRoundEvaluation!]
 }
 
 type ActivityFeedback {
@@ -3827,6 +3828,13 @@ enum ReviewStatus {
   INCOMPLETE
   MODIFIED_AFTER_REVIEW
   REVIEWED
+}
+
+type SecretVoteRoundEvaluation {
+  accepted: Int!
+  counted: Int!
+  instanceId: Int!
+  voters: Int!
 }
 
 type SelectionActivityEvaluationData {

@@ -4843,6 +4843,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       totalParticipants: 'Total Teilnehmende: {number}',
       totalParticipantsInclAnon:
         'Total Teilnehmende: {number} ({anonymous} anonym)',
+      secretVoteCounts:
+        'Abgestimmt: {voters} · Stimmen angenommen: {accepted} · Stimmen gezählt: {counted}',
+      secretVoteCountsDiffer:
+        'Die Zahlen weichen voneinander ab. Entscheiden Sie, ob die Abstimmung wiederholt werden muss.',
       showSolution: 'Lösung anzeigen',
       showExplanation: 'Erklärung anzeigen',
       showSolutionInfo:

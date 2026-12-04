@@ -109,3 +109,21 @@ failure caused by the audit line itself rather than this stack.
   are folded into ADR 0058 and this plan (fail-closed routing, lease instead
   of a pending set, close cut, PWA response contract, re-cut stack). Next:
   layer 1.
+- 2026-12-04: Layers 1 to 3 implemented on one branch, one commit per layer
+  (the session may push only one branch, so the stack is one draft PR with
+  layered commits). Type checks pass for util, graphql, response-api, the
+  response worker, hatchet and frontend-manage. Targeted suites pass with
+  local PostgreSQL and Redis: graphql live-quiz lifecycle (22, of which 9
+  secret-vote), response-api (33, of which 12 against a real assessment Redis),
+  response worker (36, including the processor guard and 6 ballot tests).
+  Additions beyond the first draft: activation refuses to rebuild a round that
+  already saw a voter, acceptance or close (concurrent activation); the
+  finalisation starts 35 seconds after the close so in-flight submissions finish
+  or lose their lock first. The Manage result view was checked in a browser
+  against a synthetic API (counts, mismatch warning, German text); not yet
+  against the full stack.
+- Open before a real vote: audit lifecycle event for the finalisation counts
+  (would extend the audit contract, a pause trigger); a Manage toggle instead of
+  the flag script; Hatchet, ingress and Redis-persistence retention around a
+  vote; end-to-end rehearsal through the PWA on staging.
+

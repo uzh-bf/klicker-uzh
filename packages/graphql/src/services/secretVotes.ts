@@ -186,6 +186,27 @@ export async function filterFinalisedSecretVoteBlocks<
   )
 }
 
+// Counts of the current execution of each given (finalised) block.
+export async function getSecretVoteRoundCounts(
+  prisma: Pick<DB.PrismaClient, 'secretVoteRound'>,
+  blocks: (Pick<DB.ElementBlock, 'execution'> & {
+    elements: Pick<DB.ElementInstance, 'id'>[]
+  })[]
+) {
+  if (blocks.length === 0) return []
+  const rounds = await prisma.secretVoteRound.findMany({
+    where: {
+      OR: blocks.map((block) => ({
+        elementBlockExecution: block.execution,
+        instanceId: { in: block.elements.map((instance) => instance.id) },
+      })),
+    },
+    select: { instanceId: true, voters: true, accepted: true, counted: true },
+    orderBy: { instanceId: 'asc' },
+  })
+  return rounds
+}
+
 export type SecretVoteFinalisationOutcome = 'finalised' | 'stale' | 'not_closed'
 
 // Finalises every instance of a closed secret-vote block: waits until the

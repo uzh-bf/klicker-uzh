@@ -1442,10 +1442,19 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
         fixture.keys.closed
       )
     ).toBe(0)
-    expect(
-      (await getLiveQuizEvaluation({ id: fixture.quizId }, fixture.context))
-        ?.results
-    ).toHaveLength(1)
+    const evaluation = await getLiveQuizEvaluation(
+      { id: fixture.quizId },
+      fixture.context
+    )
+    expect(evaluation?.results).toHaveLength(1)
+    expect(evaluation?.secretVoteRounds).toEqual([
+      {
+        instanceId: fixture.instance.id,
+        voters: 1,
+        accepted: 1,
+        counted: 1,
+      },
+    ])
 
     // idempotent, and a request for an older execution is obsolete
     expect(await finaliseSecretVoteBlock(input, deps)).toBe('finalised')

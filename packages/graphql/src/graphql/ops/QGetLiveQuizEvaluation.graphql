@@ -9,6 +9,13 @@ query GetLiveQuizEvaluation($id: String!, $hmac: String) {
     isAssessmentEnabled
     pinCode
 
+    secretVoteRounds {
+      instanceId
+      voters
+      accepted
+      counted
+    }
+
     ...EvaluationResults
 
     feedbacks {

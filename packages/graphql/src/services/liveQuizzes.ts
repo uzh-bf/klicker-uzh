@@ -76,6 +76,7 @@ import { upsertDailyTimelineEntry } from './participants.js'
 import {
   deleteSecretVoteData,
   filterFinalisedSecretVoteBlocks,
+  getSecretVoteRoundCounts,
   markSecretVoteBlockClosed,
   prepareSecretVoteBlock,
 } from './secretVotes.js'
@@ -3429,6 +3430,9 @@ export async function getLiveQuizEvaluation(
       liveQuiz.status === DB.PublicationStatus.ENDED
         ? liveQuiz.confusionFeedbacks
         : null, // only shown on evaluation for completed quizzes
+    secretVoteRounds: liveQuiz.isSecretVote
+      ? await getSecretVoteRoundCounts(ctx.prisma, executedBlocks)
+      : null,
   }
 }
 // #endregion
