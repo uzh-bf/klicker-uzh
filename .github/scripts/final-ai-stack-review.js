@@ -11,6 +11,7 @@ const {
   workflowRunIdFromUrl,
   workflowRunUrl,
 } = require('./final-ai-review-shared')
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -3403,6 +3404,8 @@ async function callTopologyModel({
         }
         if (
           !Array.isArray(advice?.content) ||
+          (advice.isError !== undefined &&
+            typeof advice.isError !== 'boolean') ||
           advice.content.length !== 1 ||
           advice.content[0]?.type !== 'text' ||
           typeof advice.content[0].text !== 'string' ||
@@ -3412,21 +3415,7 @@ async function callTopologyModel({
         }
         if (
           advice.isError === true &&
-          ![
-            'invalid_source',
-            'invalid_range',
-            'source_unavailable',
-            'context_too_large',
-            'invalid_question',
-            'advisor_quota_exhausted',
-            'advisor_unavailable',
-            'advisor_output_truncated',
-            'invalid_advice',
-            'response_too_large',
-            'broker_unavailable',
-            'cancelled',
-            'tool_failed',
-          ].includes(advice.content[0].text)
+          !RECOVERABLE_ADVISOR_ERRORS.includes(advice.content[0].text)
         ) {
           throw new Error('Topology advisor returned invalid advice')
         }

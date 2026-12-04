@@ -1436,6 +1436,46 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   }
 })
 
+test('draft qualification runs the whole draft suite with the binary it just built', (t) => {
+  const steps = readWorkflow('check.yml').jobs['check-suite'].steps
+  const qualify = steps.find((step) => step.run?.includes('qualify-draft'))
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-qualification-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+
+  const scripts = path.join(temp, '.github/scripts')
+  fs.mkdirSync(scripts, { recursive: true })
+  // Only the installed executable and suite are synthetic. Run the CI shell verbatim.
+  fs.writeFileSync(
+    path.join(scripts, 'install-patched-ocr.cjs'),
+    `
+    const fs = require('node:fs')
+    const path = require('node:path')
+    require('node:assert/strict').equal(process.argv[2], 'qualify-draft')
+    fs.mkdirSync(process.argv[3], { recursive: true })
+    fs.writeFileSync(path.join(process.argv[3], 'ocr'), 'built draft binary')
+  `
+  )
+  const suite = path.join(scripts, 'ocr-draft-review.test.cjs')
+  fs.writeFileSync(
+    suite,
+    `
+    require('node:test')('qualification witness', () => {
+      const fs = require('node:fs')
+      const assert = require('node:assert/strict')
+      assert.ok(!process.execArgv.some((arg) => /^--test-(name-pattern|skip-pattern|only|shard)(=|$)/.test(arg)))
+      assert.equal(process.env.OCR_REQUIRE_DRAFT_BINARY, '1')
+      assert.equal(fs.readFileSync(process.env.OCR_TEST_DRAFT_BINARY, 'utf8'), 'built draft binary')
+      fs.writeFileSync('suite-ran', '1')
+    })
+  `
+  )
+  execFileSync('bash', ['-eu', '-c', qualify.run], {
+    cwd: temp,
+    env: { PATH: process.env.PATH, RUNNER_TEMP: temp },
+  })
+  assert.ok(fs.existsSync(path.join(temp, 'suite-ran')))
+})
+
 test('trusted priority envelopes are exact acyclic derivatives and required wrappers reject missing results', () => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   generate(root)
