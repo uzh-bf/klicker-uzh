@@ -6092,6 +6092,53 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Dieses Beispiel wurde während Ihrer Bearbeitung geändert. Ihr Entwurf ist weiterhin geöffnet. Schliessen Sie den Dialog und öffnen Sie das Beispiel erneut, bevor Sie wieder speichern.',
       responseExampleReviewForbidden:
         'Nur die Eigentümerin oder der Eigentümer des Chatbots kann Antwortbeispiele überprüfen.',
+      responseExampleBaselineTitle: 'Dieses Beispiel testen',
+      responseExampleBaselineDescription:
+        'Erstellen Sie eine Chatbot-Antwort und vergleichen Sie sie mit der erwarteten Antwort. Der Chatbot sieht die erwartete Antwort nicht.',
+      responseExampleBaselineAllowance:
+        'Die Antwort wird über Ihr BASE-Modellguthaben abgerechnet. Ein bei positivem Guthaben gestarteter Test kann das verbleibende Guthaben überschreiten.',
+      responseExampleBaselineRun: 'Test starten',
+      responseExampleBaselineRunAgain: 'Neuen Test starten',
+      responseExampleBaselineRetry: 'Teststart erneut senden',
+      responseExampleBaselineRefresh: 'Status aktualisieren',
+      responseExampleBaselineLoading: 'Test wird geladen ...',
+      responseExampleBaselineLoadError:
+        'Der Test konnte nicht geladen werden. Aktualisieren Sie den Status, um es erneut zu versuchen.',
+      responseExampleBaselineRefreshError:
+        'Der Test konnte nicht aktualisiert werden. Die gespeicherte Antwort wird weiterhin angezeigt.',
+      responseExampleBaselineActionError:
+        'Der Test konnte nicht gestartet werden. Prüfen Sie, ob das Beispiel und die Chatbot-Einstellungen aktuell sind.',
+      responseExampleBaselineBudgetError:
+        'Das BASE-Modellguthaben reicht nicht aus, um diesen Test zu starten.',
+      responseExampleBaselineStartUncertain:
+        'Der Test wurde möglicherweise gestartet, sein Status konnte aber nicht bestätigt werden. Aktualisieren Sie den Status; dadurch wird keine weitere Antwort erstellt.',
+      responseExampleBaselineIneligible:
+        'Für einen neuen Test benötigt dieses Beispiel einen verfügbaren Chat-Modus und aktuelle Quellen.',
+      responseExampleBaselineRunning: 'In Bearbeitung',
+      responseExampleBaselineFailed: 'Test beendet',
+      responseExampleBaselineStale: 'Basiert auf einer früheren Version',
+      responseExampleBaselineStaleDescription:
+        'Dieses Ergebnis verwendet eine frühere Version des Beispiels oder der Chatbot-Einstellungen. Starten Sie einen neuen Test für die aktuelle Version.',
+      responseExampleBaselineProgress: 'Der Chatbot erstellt seine Antwort.',
+      responseExampleBaselineFailedDescription:
+        'Der Chatbot konnte diesen Test nicht abschliessen. Starten Sie einen neuen Test, um es erneut zu versuchen.',
+      responseExampleBaselinePass: 'Sieht gut aus',
+      responseExampleBaselineNeedsAttention: 'Bitte prüfen',
+      responseExampleBaselineNotAssessed: 'Nicht bewertet',
+      responseExampleBaselineMissingCitations:
+        'Nicht bewertet: Die Quellenangaben der Antwort fehlen oder sind ungültig.',
+      responseExampleBaselineAssessmentPending:
+        'Die Antwort ist bereit. Der Vergleich läuft noch.',
+      responseExampleBaselineAssessmentUnavailable:
+        'Der Vergleich ist derzeit nicht verfügbar. Die gespeicherte Antwort ist weiterhin verfügbar.',
+      responseExampleBaselineSourceSupportUnassessed:
+        'Der Vergleich prüft den Antworttext, nicht die inhaltliche Belegbarkeit durch die Quellen. Prüfen Sie die Zitate selbst.',
+      responseExampleBaselineActualAnswer: 'Chatbot-Antwort',
+      responseExampleBaselineIdealAnswer: 'Erwartete Antwort',
+      responseExampleBaselineSources: 'Quellen',
+      responseExampleBaselineNoSources: 'Keine Quellenangaben verfügbar.',
+      responseExampleBaselineAnswerUnavailable: 'Keine Antwort verfügbar.',
+      responseExampleBaselineQuestion: 'Getestete Frage',
       answerCollections: 'Antwort-Sammlungen',
       answerCollectionsDescription:
         'Hier finden Sie alle Ihre Antwort-Sammlungen. Sie benötigen diese zur Erstellung bestimmter komplexer Fragetypen, wie beispielsweise Auswahl-Fragen und Fallstudien. Um bestehende Antwort-Sammlungen anderer Nutzer zu importieren oder Zugriff auf diese zu beantragen, besuchen Sie bitte den <link>Katalog</link>.',

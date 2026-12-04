@@ -584,7 +584,20 @@ export function prepareHatchetTasks({
     },
   })
 
+  const runResponseExampleBaseline = hatchet.task({
+    name: 'run-response-example-baseline',
+    retries: 0,
+    executionTimeout: '8h',
+    onCrons: ['* * * * *'],
+    fn: (input: { runId: string }) =>
+      handlers.handleRunResponseExampleBaseline(
+        { runId: input?.runId },
+        globalContext
+      ),
+  })
+
   const tasks = {
+    runResponseExampleBaseline,
     updateGroupAverageScores,
     runningRandomGroupAssignments,
     finalRandomGroupAssignments,

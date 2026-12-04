@@ -24,6 +24,7 @@ import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import ContentInput from '../../common/ContentInput'
+import ChatbotResponseExampleBaseline from './ChatbotResponseExampleBaseline'
 
 type ResponseExample = ResponseExampleDataFragment
 
@@ -157,7 +158,6 @@ function ChatbotResponseExampleReview({
     data?.getChatbotResponseExamples?.examples ?? EMPTY_RESPONSE_EXAMPLES
   const chatModes = data?.getChatbotResponseExamples?.chatModes ?? []
   const isMutating = approving || editing || rejecting
-
   useEffect(() => {
     if (
       loading ||
@@ -611,6 +611,14 @@ function ChatbotResponseExampleReview({
                       </Button>
                     )}
                   </div>
+                )}
+                {example.status === ResponseExampleStatus.Approved && (
+                  <ChatbotResponseExampleBaseline
+                    chatbotId={chatbotId}
+                    exampleId={example.id}
+                    exampleUpdatedAt={example.updatedAt}
+                    canStart={chatModeAvailable && citationParityComplete}
+                  />
                 )}
               </article>
             )

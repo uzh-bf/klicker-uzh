@@ -3076,6 +3076,7 @@ type Mutation {
   startElementGeneration(input: StartElementGenerationInput!): ElementGenerationBuild!
   startGroupActivity(activityId: String!, groupId: String!): GroupActivityDetails
   startLiveQuiz(id: String!): LiveQuizMeta
+  startResponseExampleBaseline(chatbotId: String!, exampleId: String!, previousTestId: String, requestId: String!): ResponseExampleBaseline
   submitChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!, expectedStudentCount: Int!, useCase: String!): Chatbot
   submitGroupActivityDecisions(activityId: Int!, responses: [StackResponseInput!]!): Int
   subscribeToPush(courseId: String!, subscriptionObject: SubscriptionObjectInput!): Participation
@@ -3662,6 +3663,7 @@ type Query {
   getPracticeQuizList: [CourseOverview!]
   getPracticeQuizSummary(id: String!): ActivitySummary
   getPreviousStackEvaluation(stackId: Int!): StackFeedback
+  getResponseExampleBaseline(chatbotId: String!, exampleId: String!): ResponseExampleBaseline
   getSingleAnswerCollection(id: Int!): AnswerCollection
   getSingleElementInstance(id: Int!): ElementInstance
   getSingleMicroLearning(id: String!): MicroLearning
@@ -3771,6 +3773,32 @@ type ResponseExample {
   updatedAt: Date!
 }
 
+enum ResponseExampleAssessmentStatus {
+  COMPLETE
+  PENDING
+  SENDING
+  SUBMITTED
+  UNAVAILABLE
+}
+
+type ResponseExampleBaseline {
+  actualAnswer: String
+  actualEvidence: Json
+  assessment: Json
+  assessmentStatus: ResponseExampleAssessmentStatus!
+  chatMode: String!
+  createdAt: Date!
+  errorCode: String
+  exampleId: ID!
+  expectedEvidence: Json!
+  id: ID!
+  idealAnswer: String!
+  question: String!
+  stale: Boolean!
+  status: ResponseExampleTestStatus!
+  updatedAt: Date!
+}
+
 type ResponseExampleEvidenceReference {
   chunkId: String!
   citationAnchor: String!
@@ -3807,6 +3835,13 @@ enum ResponseExampleStyle {
   GUIDED_QUESTIONS
   STEP_BY_STEP_EXPLANATION
   WORKED_EXAMPLE
+}
+
+enum ResponseExampleTestStatus {
+  COMPLETED
+  FAILED
+  QUEUED
+  RUNNING
 }
 
 input ResponseInput {
