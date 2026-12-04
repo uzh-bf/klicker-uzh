@@ -232,6 +232,51 @@ describe('useChatResponse attachment hydration', () => {
     }
   })
 
+  test('ignores SSE keepalive comments without warnings', async () => {
+    const message = {
+      id: 'message-1',
+      role: 'user',
+      parentId: null,
+      content: [{ type: 'text', text: 'hello' }],
+    }
+    storeState.threads = [
+      { id: 'thread-1', messages: [message], allMessages: [message] },
+    ]
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          createStreamingResponse([
+            ': keepalive',
+            '',
+            'data: {"type":"text-delta","delta":"synthetic answer"}',
+            ': keepalive',
+            'data: {"type":"finish"}',
+            'data: [DONE]',
+          ])
+        )
+    )
+    const { generateChatResponse } = useChatResponse(
+      'model-1',
+      'chat',
+      'medium'
+    )
+
+    await generateChatResponse([message] as any, 'thread-1')
+
+    expect(warnSpy).not.toHaveBeenCalledWith(
+      'Failed to parse stream line:',
+      expect.anything(),
+      expect.anything()
+    )
+    const answer = storeState.threads[0]!.messages.find(
+      (item: any) => item.role === 'assistant'
+    )
+    expect(JSON.stringify(answer?.content)).toContain('synthetic answer')
+  })
+
   test('hydrates a historical preview-only trigger message before submit', async () => {
     storeState.threads = [
       {
