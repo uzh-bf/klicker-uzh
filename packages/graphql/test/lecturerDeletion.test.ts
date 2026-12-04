@@ -20,6 +20,12 @@ const { graphql } = createRequire(import.meta.url)(
   'graphql'
 ) as typeof import('graphql')
 
+// Explicit code-unit ordering, identical to the default sort
+function compareText(a: string, b: string) {
+  if (a < b) return -1
+  return a > b ? 1 : 0
+}
+
 it('requires classification of every registered background task', () => {
   const gates = {
     updateGroupAverageScores: 'retained participant groups',
@@ -49,7 +55,9 @@ it('requires classification of every registered background task', () => {
   const tasks = prepareHatchetTasks({
     hatchet: { task: (options: unknown) => options },
   } as Parameters<typeof prepareHatchetTasks>[0])
-  expect(Object.keys(tasks).sort()).toEqual(Object.keys(gates).sort())
+  expect(Object.keys(tasks).sort(compareText)).toEqual(
+    Object.keys(gates).sort(compareText)
+  )
 })
 
 describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => {
@@ -161,11 +169,11 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
       report.blockers
         .filter((entry) => entry.table === 'ActivityLogEntry')
         .map((entry) => entry.id)
-        .sort()
+        .sort(compareText)
     ).toEqual(
       [foreignObject, foreignUser, mixedObject]
         .map((entry) => String(entry.id))
-        .sort()
+        .sort(compareText)
     )
 
     const tombstone = await prisma.element.create({
