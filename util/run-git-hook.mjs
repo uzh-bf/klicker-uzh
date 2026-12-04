@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -101,6 +107,41 @@ export function assertHostDependencies(root) {
       'Host checks require checkout-local yaml. Install root tooling with pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts. For container-backed application checks, set KLICKER_GIT_HOOK_RUNTIME=container.'
     )
   }
+}
+
+// Git silently runs nothing when core.hooksPath names a missing directory.
+// The relative husky path resolves per worktree, so a linked worktree whose
+// install skipped lifecycle scripts commits without any checks.
+export function installHooks(root, environment = process.env) {
+  const require = createRequire(path.join(root, 'package.json'))
+  let husky
+  try {
+    husky = path.join(path.dirname(require.resolve('husky')), 'bin.js')
+  } catch {
+    throw new Error(
+      'Hook installation requires husky. Install root tooling with pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts.'
+    )
+  }
+  run(process.execPath, [husky], {
+    cwd: root,
+    env: cleanGitEnvironment(environment),
+  })
+  const hooks = path.resolve(
+    root,
+    git(root, environment, ['rev-parse', '--git-path', 'hooks']).trim()
+  )
+  const missing = ['pre-commit', 'pre-push'].filter((name) => {
+    try {
+      accessSync(path.join(hooks, name), constants.X_OK)
+      return false
+    } catch {
+      return true
+    }
+  })
+  if (missing.length)
+    throw new Error(
+      `Git hooks not installed: ${missing.join(', ')} missing from ${hooks}. Git skips missing hooks without a warning. Resolve the husky message above and rerun node util/run-git-hook.mjs install.`
+    )
 }
 
 function splitZ(value) {
@@ -600,6 +641,35 @@ function runContainerCommand(root, environment, native, args) {
   run('devrouter', ['exec', root, '--', 'pnpm', ...args], options)
 }
 
+// Contract tests that drive host Git, a host devrouter binary or host-only
+// launchers. Every other `node`/`bash` check runs in the container in
+// container mode, so a linked worktree needs no host install to commit.
+export const HOST_CHECK_TASKS = Object.freeze([
+  'check:git-hooks',
+  'check:playwright-ci',
+  'check:playwright-host',
+])
+
+// Host contract tests cover repository tooling. A commit runs them only when
+// it stages tooling: a root-level file or a path under these directories.
+// CI runs them on every change.
+const HOST_CHECK_PATH_PREFIXES = Object.freeze([
+  '.devcontainer/',
+  '.github/',
+  '.husky/',
+  'packages/next-config/',
+  'playwright/',
+  'util/',
+])
+
+export function stagesTooling(paths) {
+  return paths.some(
+    (changedPath) =>
+      !changedPath.includes('/') ||
+      HOST_CHECK_PATH_PREFIXES.some((prefix) => changedPath.startsWith(prefix))
+  )
+}
+
 async function runCheck(root, environment, native) {
   const options = { cwd: root, env: cleanGitEnvironment(environment) }
   const container = (args) =>
@@ -607,13 +677,28 @@ async function runCheck(root, environment, native) {
   const { scripts } = JSON.parse(
     readFileSync(path.join(root, 'package.json'), 'utf8')
   )
-  if (
-    checkTasks(scripts['check:all']).some((task) =>
-      /^(node|bash) [\w./* -]+$/.test(scripts[task] ?? '')
-    )
+  const isScriptTask = (task) =>
+    /^(node|bash) [\w./* -]+$/.test(scripts[task] ?? '')
+  const runsOnHost = (task) =>
+    isScriptTask(task) && (native || HOST_CHECK_TASKS.includes(task))
+  const toolingStaged = stagesTooling(
+    git(root, environment, [
+      'diff',
+      '--cached',
+      '--name-only',
+      '-z',
+      '--no-renames',
+    ])
+      .split('\0')
+      .filter(Boolean)
   )
-    assertHostDependencies(root)
-  for (const task of checkTasks(scripts['check:all'])) {
+  const tasks = checkTasks(scripts['check:all']).filter((task) => {
+    if (native || toolingStaged || !HOST_CHECK_TASKS.includes(task)) return true
+    console.log(`[git-hook] Skipping ${task}: no tooling paths staged.`)
+    return false
+  })
+  if (tasks.some(runsOnHost)) assertHostDependencies(root)
+  for (const task of tasks) {
     if (task === 'check:format') {
       if (native) {
         run('pnpm', ['run', task], {
@@ -666,7 +751,7 @@ async function runCheck(root, environment, native) {
           container(['exec', ...prefix, `./${file}`])
         }
       }
-    } else if (/^(node|bash) [\w./* -]+$/.test(scripts[task] ?? '')) {
+    } else if (runsOnHost(task)) {
       // Host contract tests may create Git fixtures or invoke host devrouter.
       run('sh', ['-c', scripts[task]], options)
     } else {
@@ -682,8 +767,12 @@ export async function runHook(
   environment = process.env,
   hookArgs = []
 ) {
+  if (mode === 'install') {
+    installHooks(root, environment)
+    return
+  }
   if (!['check', 'build', 'push'].includes(mode))
-    throw new Error('Expected check, build or push')
+    throw new Error('Expected install, check, build or push')
   const runtime = environment.KLICKER_GIT_HOOK_RUNTIME
   if (runtime && !['host', 'container'].includes(runtime))
     throw new Error('KLICKER_GIT_HOOK_RUNTIME must be host or container')
