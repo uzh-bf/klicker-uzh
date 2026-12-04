@@ -105,6 +105,23 @@ describe('createLogger', () => {
     expect(JSON.stringify(record)).not.toContain(secret)
   })
 
+  it('keeps only the type and code of an underlying error', () => {
+    const cause = Object.assign(new TypeError('secret-canary-message'), {
+      code: 'ERR_JWT_EXPIRED',
+    })
+    const error = toSafeError('Verification failed', cause)
+
+    expect(error.message).toBe('Verification failed')
+    expect(error).toEqual(
+      expect.objectContaining({
+        errorType: 'TypeError',
+        code: 'ERR_JWT_EXPIRED',
+      })
+    )
+    expect(JSON.stringify(error)).not.toContain('secret-canary-message')
+    expect(error.stack).not.toContain('secret-canary-message')
+  })
+
   it.each([
     ['authorization', { authorization: 'canary-redact-value' }],
     ['cookie', { cookie: 'canary-redact-value' }],

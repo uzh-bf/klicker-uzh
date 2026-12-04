@@ -9,7 +9,7 @@ const serverRoots = [
   'apps/response-api/src',
   'apps/hatchet-worker-general/src',
   'apps/hatchet-worker-response-processor/src',
-  'apps/auth/src/lib/server',
+  'apps/auth/src/lib',
   'apps/auth/src/pages/api/auth',
   'apps/auth/src/proxy.ts',
   'apps/chat/src/proxy.ts',
@@ -17,14 +17,18 @@ const serverRoots = [
   'apps/olat-api/src',
   'apps/chat/src/app/api',
   'apps/chat/src/lib/server',
-  'apps/chat/src/services/mcpClients.ts',
+  'apps/chat/src/app/auth',
+  'apps/chat/src/services',
   'apps/frontend-manage/src/lib/server',
   'apps/frontend-pwa/src/lib/server',
   'apps/frontend-control/src/lib/server',
   'packages/logging/src',
   'packages/graphql/src/services',
 ]
-const allowedFiles = new Set(['packages/logging/src/edge.ts'])
+const allowedFiles = new Set([
+  'packages/logging/src/edge.ts',
+  'apps/auth/src/lib/telemetry.ts',
+])
 const sourceExtensions = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx'])
 const consoleMethods = new Set(['log', 'info', 'warn', 'error', 'debug'])
 
