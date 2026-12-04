@@ -599,7 +599,7 @@ export async function buildAuditExport(input: {
   if (pendingDelivery.length > 0) {
     verification.pendingDeliveryEventIds = pendingDelivery
       .map(({ eventId }) => eventId)
-      .sort()
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     verification.limitations.push('EVENTS_PENDING_DELIVERY')
     if (verification.coverageStatus === 'COVERED') {
       verification.coverageStatus = 'EVIDENCE_INCOMPLETE'
