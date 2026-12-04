@@ -115,6 +115,7 @@ import {
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
 import { readServedModelId } from '@/src/lib/server/servedModel'
+import { withSseKeepaliveResponse } from '@/src/lib/server/sseKeepalive'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -3051,7 +3052,7 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    return result.toUIMessageStreamResponse({
+    const response = result.toUIMessageStreamResponse({
       sendReasoning: showReasoning,
       consumeSseStream: consumeStream,
       onError: (error) => {
@@ -3112,6 +3113,9 @@ export async function POST(
         }
       },
     })
+    // Assessment answers can reason silently past the ingress idle timeout;
+    // SSE comments keep the connection open without changing the message.
+    return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
     await closeMcpTools()
     finishLangfuseTrace('error', { stage: 'request' })
