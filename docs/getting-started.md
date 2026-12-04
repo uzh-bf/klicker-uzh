@@ -208,7 +208,7 @@ never start services or disable pnpm dependency validation.
 In container mode, plain `node`/`bash` checks run in the container too. Only
 the host contract tests listed in `HOST_CHECK_TASKS` stay on the host, and a
 commit runs them only when it stages a root-level file or a path under
-`.devcontainer/`, `.github/`, `.husky/`, `playwright/` or `util/`; CI runs
+`.devcontainer/`, `.github/`, `.husky/`, `packages/next-config/`, `playwright/` or `util/`; CI runs
 them on every change. Those commits need the root tooling dependencies in this
 checkout; an ancestor checkout's installation does not count. Install them
 explicitly:

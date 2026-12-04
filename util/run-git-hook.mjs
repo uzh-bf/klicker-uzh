@@ -657,6 +657,7 @@ const HOST_CHECK_PATH_PREFIXES = Object.freeze([
   '.devcontainer/',
   '.github/',
   '.husky/',
+  'packages/next-config/',
   'playwright/',
   'util/',
 ])
