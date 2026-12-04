@@ -71,10 +71,8 @@ function parseLog(log) {
   const progress = []
   const diagnostics = []
   let inEnv = false
-  for (const line of log.split(/\r?\n/)) {
-    const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/.exec(line)
-    if (!m) continue
-    const [, time, text] = m
+  const timestampedLine = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/gm
+  for (const [, time, text] of log.matchAll(timestampedLine)) {
     if (text === 'env:') {
       inEnv = true
       continue
