@@ -266,11 +266,31 @@ function reportedCost(text, expected, provider) {
   )
 }
 
-export function summarize(run, job, scope, log, file) {
+export function summarize(run, job, scope, log, file, stackStartLog) {
   const { field, progress, diagnostics } = parseLog(log)
   const draft = scope === 'draft'
   const identity = draft ? json(file('ocr-runtime-identity.json')) : null
-  const input = reviewedInput(run, scope, identity, field)
+  // Publication can be skipped after a failed stack pass. Its start job
+  // already froze the PR and layer identities before review execution.
+  let identityField = field
+  if (stackStartLog !== undefined) {
+    const frozen = parseLog(stackStartLog).field
+    for (const key of ['HEAD_SHA', 'PR_NUMBER', 'STACK_IDENTITY_DIGEST']) {
+      requireEvidence(
+        frozen(key) && (field(key) === undefined || field(key) === frozen(key)),
+        'Stack start and review jobs disagree on frozen identity.'
+      )
+    }
+    requireEvidence(
+      frozen('HEAD_SHA') === field('HEAD_SHA'),
+      'Missing producing stack head.'
+    )
+    identityField = (key) =>
+      ['PR_NUMBER', 'STACK_IDENTITY_DIGEST'].includes(key)
+        ? frozen(key)
+        : field(key)
+  }
+  const input = reviewedInput(run, scope, identity, identityField)
   const prefix = draft
     ? 'draft-ai-review'
     : scope === 'stack'
@@ -437,7 +457,7 @@ function load(repo, id, dir) {
         run.event === 'issue_comment'),
     'Unsupported OCR workflow or event.'
   )
-  const jobs = json(
+  const attemptJobs = json(
     api(
       root +
         '/runs/' +
@@ -447,15 +467,14 @@ function load(repo, id, dir) {
         '/jobs?per_page=100',
       true
     )
+  ).flatMap((page) => page.jobs)
+  const jobs = attemptJobs.filter(
+    (j) =>
+      (draft
+        ? j.name === 'ocr-review'
+        : ['review', 'review_stack'].includes(j.name)) &&
+      j.conclusion !== 'skipped'
   )
-    .flatMap((page) => page.jobs)
-    .filter(
-      (j) =>
-        (draft
-          ? j.name === 'ocr-review'
-          : ['review', 'review_stack'].includes(j.name)) &&
-        j.conclusion !== 'skipped'
-    )
   requireEvidence(
     jobs.length === 1,
     'Expected one producing OCR job for this attempt.'
@@ -499,13 +518,19 @@ function load(repo, id, dir) {
     )
     return command('unzip', ['-p', zip, name]).toString()
   }
-  return summarize(
-    run,
-    job,
-    scope,
-    api(root + '/jobs/' + job.id + '/logs').toString(),
-    read
-  )
+  const logs = (job) => api(root + '/jobs/' + job.id + '/logs').toString()
+  let stackStartLog
+  if (scope === 'stack') {
+    const starts = attemptJobs.filter(
+      (j) => j.name === 'start_stack' && j.conclusion === 'success'
+    )
+    requireEvidence(
+      starts.length === 1,
+      'Missing frozen stack start job for this attempt.'
+    )
+    stackStartLog = logs(starts[0])
+  }
+  return summarize(run, job, scope, logs(job), read, stackStartLog)
 }
 
 if (

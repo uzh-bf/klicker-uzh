@@ -248,3 +248,25 @@ test('resumed stack coverage counts each range once', () => {
   )
   assert.equal(read([initial, initial]).coverage, null)
 })
+
+test('a failed stack review gets its frozen identity from the start job even when publication was skipped', () => {
+  const start = {
+    HEAD_SHA: head,
+    PR_NUMBER: '3',
+    STACK_IDENTITY_DIGEST: 'e'.repeat(64),
+  }
+  const review = env({ HEAD_SHA: head, REVIEW_MODE: 'full', REVIEW_FROM: from })
+  const read = (fields) =>
+    summarize(
+      run,
+      { ...job, conclusion: 'failure' },
+      'stack',
+      review,
+      reader({}),
+      env(fields)
+    )
+  assert.equal(read(start).input.pr, 3)
+  assert.equal(read(start).input.stack, start.STACK_IDENTITY_DIGEST)
+  assert.equal(read(start).coverage, null)
+  assert.throws(() => read({ ...start, HEAD_SHA: policy }), /disagree/)
+})

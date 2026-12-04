@@ -276,7 +276,8 @@ ordered ranges. A target-branch advance can leave the reviewed range identical.
 
 The lifecycle draft workflow supplies its frozen identity in the seven-day
 diagnostics artifact. The individual and stack command jobs supply their
-review range in the producing job log. Expired or missing identity prevents a
+review range in the producing job log. Stack runs also use the frozen identity
+from the same attempt’s stack start job. Expired or missing identity prevents a
 comparison. Unavailable metrics are `null`. First-finding time starts at
 `review_started` and ends at the first completed `code_comment` tool call.
 Usable advice counts broker-validated answers. A tool call can complete with
