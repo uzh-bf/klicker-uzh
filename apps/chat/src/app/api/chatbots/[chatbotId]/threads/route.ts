@@ -1,6 +1,8 @@
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { resolveElearningThreadOrigin } from '@/src/services/elearningContext'
 import { ThreadService } from '@/src/services/threads'
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 
 /**
  * Retrieves all chat threads for the authenticated participant ordered by most recently updated.
@@ -45,13 +47,28 @@ export async function POST(
   const { participantId } = authResult
 
   try {
-    const { title } = await req.json()
-    const thread = await ThreadService.createThread(
+    const body = z
+      .object({
+        title: z.string().max(200).nullable().optional(),
+        origin: z.enum(['elearning']).optional(),
+      })
+      .parse(await req.json())
+    // The eLearning launcher creates its conversation through this route before
+    // it can send a verified snapshot, so the scoped session learner binding —
+    // not the client's optional label — is what tags a thread. A caller without
+    // that identity cannot claim the origin.
+    const origin =
+      resolveElearningThreadOrigin({
+        learnerBinding: authResult.learnerBinding,
+      }) ?? undefined
+    const { thread, created } = await ThreadService.createThread(
       participantId,
       chatbotId,
-      title
+      body.title,
+      undefined,
+      origin
     )
-    return NextResponse.json(thread)
+    return NextResponse.json({ ...thread, created })
   } catch (error) {
     console.error('Failed to create thread:', error)
     return NextResponse.json(

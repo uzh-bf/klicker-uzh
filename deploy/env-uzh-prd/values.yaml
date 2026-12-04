@@ -286,8 +286,8 @@ chat:
     # MEDIUM=auto-v5-gpt-6.1-terra-medium, COMPLEX=auto-v5-gpt-6.2-sol-low,
     # REASONING=auto-v5-gpt-6.2-sol-medium, default=gpt-6-luna-high. No tier
     # uses GPT-6.1 Sol, which stays free for the exam chatbot; per-tier
-    # fallbacks live in the external LiteLLM router_settings. The separate
-    # `auto-v5` entry below is retired once its chatbots are migrated to `auto`.
+    # fallbacks live in the external LiteLLM router_settings. The former
+    # separate `auto-v5` id is retired; its chatbots were migrated to `auto`.
     # Auto is a BASE model; Sol selected directly stays ADVANCED.
     # A chatbot can be pinned to Auto-only via its DB columns
     # (modelSelection=false + allowedModelIds=["auto"]).
@@ -298,18 +298,6 @@ chat:
     - id: auto
       deploymentId: klickeruzh/azure/auto-router-v5
       name: Auto
-      description: Automatic model selection (routes to the best model per request)
-      supportsImageAttachments: true
-      usesResponsesApi: true
-      fallback: false
-      usageClass: BASE
-      maxOutputTokens: 4096
-      cost:
-        input: 1.0
-        output: 5.0
-    - id: auto-v5
-      deploymentId: klickeruzh/azure/auto-router-v5
-      name: Auto v5
       description: Automatic model selection (routes to the best model per request)
       supportsImageAttachments: true
       usesResponsesApi: true
