@@ -187,9 +187,10 @@ describe('assessment audit dispatcher', () => {
       }
       repository.delivered.push(eventId)
     }
-    repository.releaseForRetry = async (eventId: string) => {
+    const releaseForRetry = vi.fn(async (eventId: string) => {
       throw new AuditOutboxLeaseLostError(eventId)
-    }
+    })
+    repository.releaseForRetry = releaseForRetry
 
     await expect(
       dispatchAssessmentAuditOutbox({
@@ -206,5 +207,6 @@ describe('assessment audit dispatcher', () => {
     ).resolves.toMatchObject({ claimed: 2 })
     expect(repository.delivered).toEqual([row.eventId])
     expect(repository.retries).toEqual([])
+    expect(releaseForRetry).not.toHaveBeenCalled()
   })
 })

@@ -419,6 +419,11 @@ async function handleAddAssessmentResponse(
     })
   }
 
+  // Taken after the body and token checks so a slow upload cannot count as
+  // submitted before the block closed, and before the advisory lookup so its
+  // latency cannot push the timestamp past close.
+  const receivedAt = dependencies.now?.() ?? new Date()
+
   // A participant's first recorded answer counts. A later answer from another
   // device or after cleared storage gets an immediate "already recorded"
   // reply; a retry of the same submission continues so it stays idempotent.
@@ -458,9 +463,6 @@ async function handleAddAssessmentResponse(
     }
   }
 
-  // Taken after the body and token checks so a slow upload cannot count as
-  // submitted before the block closed.
-  const receivedAt = dependencies.now?.() ?? new Date()
   const transportAttemptedAt = dependencies.now?.() ?? new Date()
   const message: AssessmentResponseCommand = {
     submissionId,
