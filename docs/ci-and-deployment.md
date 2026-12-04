@@ -975,8 +975,8 @@ secret scanning, suites, both translation legs, selected image builds, and the
 Playwright build and every selected shard. A short duration can cause genuine
 validation failure without reducing the selected coverage.
 
-Before enabling this control, verify that the frozen candidate workflows, their
-immutable executor pins and the trusted router all contain its implementation.
+Before enabling this control, verify that the frozen candidate workflows, the
+`v3` executors they call and the trusted router all contain its implementation.
 Older definitions cannot acquire it retroactively. Reserve the exact selected
 matrix against runner rates, billing rounding and margin; per-job timeouts do
 not enforce an account spending limit. Admission expiry prevents new selection,
@@ -1009,24 +1009,28 @@ Runner startup, dependencies and external services can still delay execution.
 The canonical workflows generate their priority-only execution envelopes with
 `node .github/scripts/priority-ci-workflows.cjs --write`. Edit the canonical
 workflow, regenerate and format the envelopes; CI checks parsed semantic parity using
-`node .github/scripts/priority-ci-workflows.cjs`. The same check compares each
-caller's pinned executor with its generated definition and checks that the commit
-is reachable from a protected remote integration branch (`v3`, `v3-ai`,
-`v3-audit`, or `v3-adaptive-learning`) or has a matching remote retention tag
-`priority-ci-executor-<full SHA>`. A direct fetch by SHA can still succeed after
-the source branch is deleted. Use a full-history checkout for local validation
-when the pin relies on branch ancestry. Priority callers use the exact reviewed
-SHA for runner-group access.
-The validator uses system Git on GitHub runners. Local validation finds Git in
-the absolute directories on `PATH`.
+`node .github/scripts/priority-ci-workflows.cjs`. The same check requires each
+caller to reference its executor as
+`uzh-bf/klicker-uzh/.github/workflows/<name>-execution.yml@v3`, like the
+Playwright caller. GitHub keeps a branch reference resolvable across squash
+merges and deleted task branches, so a caller needs no commit pin and no
+retention tag.
 
-To update the executor and its caller in one PR, commit the generated executor
-first. With publication approval, publish a retention tag at that commit before
-pushing the caller's new SHA. Keep the tag while any supported branch pins that
-SHA. Squash merging creates a new commit, so the original SHA still needs its
-tag after the PR branch is deleted. Verify that the next ordinary GitHub run
-creates jobs. Paid runner, artifact, aggregate and billing acceptance require
-their own evidence.
+A priority run therefore executes the envelope that `v3` holds when the run
+starts, on every base branch. A pull request that changes a canonical workflow
+gets its changed envelope in priority runs only after it merges to `v3`;
+validate such a change with an ordinary hosted run. A priority run for an
+integration branch whose envelopes differ from `v3` executes the `v3` suite,
+so settle that difference before admitting priority there. Change the interface
+of an executor in a pull request of its own, before a caller relies on it.
+Removing or renaming an executor on `v3`, or adding a required input to it,
+stops its callers on every branch and open pull request from starting until
+they follow. A runner-group workflow restriction names an executor at
+`refs/heads/v3`.
+
+Verify that the next ordinary GitHub run creates jobs after a caller or an
+executor interface changed. Paid runner, artifact, aggregate and billing
+acceptance require their own evidence.
 
 Activation requires a finite operator packet covering the exact runner-group
 allowlist, preserved repository selection and other policy fields, one validation,

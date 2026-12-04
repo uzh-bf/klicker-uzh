@@ -1438,11 +1438,9 @@ test('trusted priority envelopes are exact acyclic derivatives and required wrap
     assert.equal(child.concurrency, undefined)
     assert.equal(child.jobs['priority-execution'], undefined)
     assert.equal(child.jobs['priority-status'], undefined)
-    assert.match(
+    assert.equal(
       caller.jobs['priority-execution'].uses,
-      new RegExp(
-        `^uzh-bf/klicker-uzh/\\.github/workflows/${file.replace('.yml', '-execution\\.yml')}@[a-f0-9]{40}$`
-      )
+      `uzh-bf/klicker-uzh/.github/workflows/${file.replace('.yml', '-execution.yml')}@v3`
     )
     const report = caller.jobs['priority-status']
     assert.match(report.if, /always\(\)/)
@@ -1507,185 +1505,44 @@ test('executor generation rejects missing or remapped admission outputs', () => 
   }
 })
 
-test('regenerated executors cannot hide stale or mutable published execution refs', (t) => {
+test('executor validation rejects a stale envelope and any reference other than v3', (t) => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-parity-'))
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
   const directory = path.join(fixture, '.github/workflows')
   fs.mkdirSync(directory, { recursive: true })
-  const pinned = new Map()
   for (const file of Object.keys(TERMINALS)) {
     for (const name of [file, file.replace('.yml', '-execution.yml')]) {
-      const source = fs.readFileSync(
+      fs.copyFileSync(
         path.join(root, '.github/workflows', name),
-        'utf8'
+        path.join(directory, name)
       )
-      fs.writeFileSync(path.join(directory, name), source)
-      if (name.endsWith('-execution.yml')) pinned.set(name, source)
     }
   }
-  const readPinned = (_ref, file) => pinned.get(file)
-  assert.doesNotThrow(() => generate(fixture, false, readPinned))
+  assert.doesNotThrow(() => generate(fixture))
 
   const file = path.join(directory, 'test-unit.yml')
   const workflow = YAML.parse(fs.readFileSync(file, 'utf8'))
   workflow.jobs['test-unit-status'].steps.push({ run: 'exit 1' })
   fs.writeFileSync(file, YAML.stringify(workflow))
-  generate(fixture, true)
   assert.throws(
-    () => generate(fixture, false, readPinned),
-    /pinned priority workflow differs: test-unit.yml/
+    () => generate(fixture),
+    /priority workflow parity is stale: test-unit.yml/
   )
-
-  workflow.jobs['priority-execution'].uses =
-    'uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@v3'
-  fs.writeFileSync(file, YAML.stringify(workflow))
   generate(fixture, true)
-  assert.throws(
-    () => generate(fixture, false, readPinned),
-    /priority workflow requires an exact executor SHA: test-unit.yml/
-  )
-})
+  assert.doesNotThrow(() => generate(fixture))
 
-test('an executor pin survives a squash merge and deletion with remote retention', (t) => {
-  const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-pin-'))
-  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
-  const origin = path.join(fixture, 'origin.git')
-  const checkout = path.join(fixture, 'checkout')
-  fs.mkdirSync(checkout)
-  const git = (...args) =>
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=Test',
-        '-c',
-        'user.email=test@example.invalid',
-        ...args,
-      ],
-      { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
-    ).trimEnd()
-
-  git('init', '--bare', origin)
-  git('init', '--initial-branch=v3')
-  git('remote', 'add', 'origin', origin)
-  git('commit', '--allow-empty', '-m', 'base')
-  git('push', 'origin', 'v3')
-  git('switch', '-c', 'task')
-  const directory = path.join(checkout, '.github/workflows')
-  fs.mkdirSync(directory, { recursive: true })
-  for (const file of Object.keys(TERMINALS)) {
-    const executor = file.replace('.yml', '-execution.yml')
-    fs.copyFileSync(
-      path.join(root, '.github/workflows', executor),
-      path.join(directory, executor)
+  // A commit pin stops resolving once its task branch is squash-merged and
+  // deleted, and another branch holds a different envelope.
+  for (const ref of ['a'.repeat(40), 'v3-ai', 'refs/heads/v3']) {
+    workflow.jobs['priority-execution'].uses =
+      `uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@${ref}`
+    fs.writeFileSync(file, YAML.stringify(workflow))
+    assert.throws(
+      () => generate(fixture),
+      /priority workflow requires its executor at v3: test-unit.yml/
     )
   }
-  git('add', '.github/workflows')
-  git('commit', '-m', 'executor')
-  const sha = git('rev-parse', 'HEAD')
-  const tag = `priority-ci-executor-${sha}`
-  const writeCallers = (ref) => {
-    for (const file of Object.keys(TERMINALS)) {
-      const workflow = readWorkflow(file)
-      workflow.jobs['priority-execution'].uses =
-        `uzh-bf/klicker-uzh/.github/workflows/${file.replace('.yml', '-execution.yml')}@${ref}`
-      fs.writeFileSync(path.join(directory, file), YAML.stringify(workflow))
-    }
-  }
-  git('push', 'origin', 'task')
-  writeCallers(sha)
-  assert.throws(
-    () => generate(checkout),
-    /pinned priority workflow is not retained/
-  )
-
-  git('tag', '-a', '-m', 'retain executor', tag, sha)
-  git('push', 'origin', `refs/tags/${tag}`)
-  assert.doesNotThrow(() => generate(checkout))
-  git('add', '.github/workflows')
-  git('commit', '-m', 'pin executor')
-  git('switch', 'v3')
-  git('merge', '--squash', 'task')
-  git('commit', '-m', 'squash task')
-  git('push', 'origin', 'v3', ':refs/heads/task')
-  const fresh = path.join(fixture, 'fresh')
-  git(
-    'clone',
-    '--no-local',
-    '--single-branch',
-    '--no-tags',
-    '-b',
-    'v3',
-    origin,
-    fresh
-  )
-  assert.throws(() => git('-C', fresh, 'cat-file', '-e', sha))
-  assert.doesNotThrow(() => generate(fresh))
-
-  const squash = git('rev-parse', 'HEAD')
-  git('push', 'origin', `+${squash}:refs/tags/${tag}`)
-  assert.throws(
-    () => generate(checkout),
-    /pinned priority workflow is not retained/
-  )
-  writeCallers(squash)
-  assert.doesNotThrow(() => generate(checkout))
-  git('add', '.github/workflows')
-  git('commit', '-m', 'pin protected history')
-  git('push', 'origin', 'v3')
-  const shallow = path.join(fixture, 'shallow')
-  git(
-    'clone',
-    '--no-local',
-    '--depth=1',
-    '--no-tags',
-    '-b',
-    'v3',
-    origin,
-    shallow
-  )
-  git('-C', shallow, 'fetch', '--no-tags', 'origin', squash)
-  assert.throws(
-    () => generate(shallow),
-    /cannot verify retention .* shallow checkout/
-  )
-
-  git('push', 'origin', `${sha}:refs/heads/v3-ai`)
-  writeCallers(sha)
-  assert.doesNotThrow(() => generate(checkout))
-})
-
-test('local pin validation finds Git in a nonstandard absolute PATH entry', {
-  skip: process.platform === 'win32',
-}, (t) => {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-git-'))
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }))
-  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexit 79\n', {
-    mode: 0o755,
-  })
-  const command = `
-      try {
-        require(process.argv[1]).generate(process.cwd())
-      } catch (error) {
-        process.exitCode = error.cause?.status ?? 1
-      }
-    `
-  assert.throws(
-    () =>
-      execFileSync(
-        process.execPath,
-        ['-e', command, require.resolve('./priority-ci-workflows.cjs')],
-        {
-          cwd: root,
-          env: { ...process.env, PATH: bin, GITHUB_ACTIONS: '' },
-          stdio: ['ignore', 'pipe', 'pipe'],
-          timeout: 10_000,
-        }
-      ),
-    (error) => error.status === 79
-  )
 })
 
 test('every discovered priority compute consumer honors the canary duration and existing defaults', () => {
