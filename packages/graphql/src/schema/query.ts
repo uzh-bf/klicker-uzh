@@ -14,6 +14,7 @@ import * as ElementService from '../services/elements.js'
 import * as FeedbackService from '../services/feedbacks.js'
 import * as GroupService from '../services/groups.js'
 import * as LiveQuizService from '../services/liveQuizzes.js'
+import * as LtiContextService from '../services/ltiContexts.js'
 import * as MicroLearningService from '../services/microLearning.js'
 import { getParticipantAccountDataUse } from '../services/participantAccountDataUse.js'
 import * as ParticipantInvitationService from '../services/participantInvitations.js'
@@ -51,6 +52,7 @@ import {
   CourseDuplicationStatus,
   CourseLeaderboard,
   CourseListEntry,
+  CourseLtiContext,
   CourseOverview,
   CourseStudentTimeline,
   CourseSummary,
@@ -491,6 +493,21 @@ export const Query = builder.queryType({
         resolve: async (_, args, ctx) => {
           return await ActivityService.getCourseActivityIds(args, ctx)
         },
+      }),
+
+      getCourseLtiContexts: t.withAuth(asUser).field({
+        nullable: true,
+        type: [CourseLtiContext],
+        args: {
+          courseId: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.READ,
+          async (_, args, ctx) => {
+            return await LtiContextService.getCourseLtiContexts(args, ctx)
+          }
+        ),
       }),
 
       getCourseSummary: t.withAuth(asUser).field({

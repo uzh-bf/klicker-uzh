@@ -58,6 +58,7 @@ model Course {
   timelineEntries            TimelineEntry[]
   chatbots                   Chatbot[]
   participantInvitations     ParticipantInvitation[]
+  ltiContexts                CourseLtiContext[]
 
   directPermissions  Permission[]
   permissions        DerivedPermission[]
@@ -74,4 +75,40 @@ model Course {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum CourseLtiContextStatus {
+  // seen on an LTI launch, not (yet) approved by a lecturer
+  PENDING
+  // LTI launches from this context may log in to and join the course
+  ALLOWED
+}
+
+// An LMS context (e.g. one OpenOLAT LTI course element) that launched or may
+// launch this course. As soon as one context is ALLOWED, LTI logins for the
+// course are restricted to ALLOWED contexts.
+model CourseLtiContext {
+  id String @id @default(uuid()) @db.Uuid
+
+  // LTI 1.3 context claim id, as forwarded by apps/lti
+  contextId String
+  // LMS course title at the last launch (display only, not trusted)
+  title     String?
+  status    CourseLtiContextStatus @default(PENDING)
+
+  // set when the context was allowed automatically because a course lecturer
+  // launched it as an instructor
+  autoApproved Boolean @default(false)
+
+  firstSeenAt DateTime?
+  lastSeenAt  DateTime?
+
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseId String @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseId, contextId])
+  @@index([courseId, status])
 }
