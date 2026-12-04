@@ -732,6 +732,44 @@ describe('KB graph cost accounting', () => {
     })
   })
 
+  it('holds the reservation of a run that ended without a terminal result', async () => {
+    await prisma.$transaction((tx) =>
+      reserveKBGraphCost(tx, {
+        ownerId,
+        qualityTier: KBGraphQualityTier.STANDARD,
+        env: costEnv,
+        now: NOW,
+      })
+    )
+    const { build } = await createBuild()
+
+    await expect(
+      prisma.$transaction((tx) =>
+        settleKBGraphBuildCost(tx, {
+          buildId: build.id,
+          result: null,
+          finishedAt: NOW,
+        })
+      )
+    ).resolves.toBe('NEEDS_HUMAN_REVIEW')
+
+    await expect(
+      prisma.kBGraphBuild.findUniqueOrThrow({ where: { id: build.id } })
+    ).resolves.toMatchObject({
+      status: KBGraphBuildStatus.FAILED,
+      costStatus: KBGraphCostStatus.NEEDS_HUMAN_REVIEW,
+      errorCode: 'KB_GRAPH_RESULT_MISSING',
+    })
+    await expect(
+      prisma.kBGraphQuota.findUniqueOrThrow({
+        where: { ownerId_semesterKey: { ownerId, semesterKey: '2026-H2' } },
+      })
+    ).resolves.toMatchObject({
+      reservedMinorUnits: 100,
+      settledMinorUnits: 0,
+    })
+  })
+
   it('holds invalid results until a valid late success reconciles the reservation', async () => {
     await prisma.$transaction((tx) =>
       reserveKBGraphCost(tx, {
