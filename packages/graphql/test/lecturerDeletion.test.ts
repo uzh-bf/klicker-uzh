@@ -498,8 +498,12 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     })
 
     const owned = await previewLecturerDeletion(prisma, target)
-    expect(owned.blockers.some((entry) => entry.reason === 'leaf-in-use')).toBe(
-      false
+    expect(owned.blockers).toEqual([])
+    expect(owned.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'course', id: course.id }),
+        expect.objectContaining({ kind: 'competencyTree', id: tree.id }),
+      ])
     )
 
     await prisma.course.update({
@@ -603,7 +607,7 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
 
   it('blocks write-capable delegated logins without changing primary sessions', async () => {
     const target = await user()
-    await prisma.userLogin.create({
+    const login = await prisma.userLogin.create({
       data: {
         userId: target.id,
         password: randomUUID(),
@@ -612,6 +616,15 @@ describe('cooperative lecturer deletion on marked disposable PostgreSQL', () => 
     })
     const report = await previewLecturerDeletion(prisma, target)
     expect(report.blockers.some((b) => b.kind === 'delegatedLogin')).toBe(true)
+    await expect(
+      finalizeLecturerDeletion(prisma, target, { mediaIds: [] })
+    ).rejects.toMatchObject({ code: 'RESIDUAL_DEPENDENCIES' })
+    await prisma.userLogin.update({
+      where: { id: login.id },
+      data: { scope: 'READ_ONLY' },
+    })
+    await finalizeLecturerDeletion(prisma, target, { mediaIds: [] })
+    expect(await prisma.user.count({ where: { id: target.id } })).toBe(0)
   })
 
   it('removes unused private leaves and refuses a nonempty competency tree', async () => {

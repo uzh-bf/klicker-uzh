@@ -610,6 +610,10 @@ async function readRowsByReference(
     return { rows: [], more: false }
   }
 
+  const targetKey = catalog.primaryKeys.get(edge.targetTable)
+  if (targetKey?.length !== 1 || targetKey[0]?.column !== edge.targetColumn) {
+    fail('PREVIEW_INCOMPLETE')
+  }
   const placeholders = values.map((_, index) => `$${index + 1}`).join(', ')
   return readRows(
     tx,
@@ -701,7 +705,7 @@ async function scanMediaReferences(
   const identity = [...ownerId.toLowerCase()]
     .map(
       (char) =>
-        `(?:${char}|%(?:25)*${char.charCodeAt(0).toString(16).padStart(2, '0')}|${String.raw`\\u`}${char.charCodeAt(0).toString(16).padStart(4, '0')})`
+        `(?:${char}|%(?:25)*${char.charCodeAt(0).toString(16).padStart(2, '0')}|${String.raw`\\+u`}${char.charCodeAt(0).toString(16).padStart(4, '0')})`
     )
     .join('')
   const subqueries = [...columnsByTable.entries()].map(([table, columns]) => {
@@ -770,6 +774,15 @@ function nodeFromRow(
   return { table, column: primaryKeys[0]!.column, value }
 }
 
+async function writeCapableLogin(tx: Tx, target: DeletionTarget) {
+  const [login] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"::text AS "id" FROM "UserLogin"
+    WHERE "userId" = ${target.id}::uuid AND "scope" IS DISTINCT FROM 'READ_ONLY'
+    LIMIT 1
+  `
+  return login
+}
+
 async function inspectDirectUserRelations(
   tx: Tx,
   catalog: Catalog,
@@ -818,23 +831,25 @@ async function inspectDirectUserRelations(
       continue
     }
 
+    if (edge.table === 'UserLogin') {
+      const login = await writeCapableLogin(tx, target)
+      if (login)
+        blockers.push(
+          blocker(
+            'UserLogin',
+            login.id,
+            'delegatedLogin',
+            'write-capable-login'
+          )
+        )
+      for (const row of result.rows)
+        privateRows.add(rowKey(edge.table, rowIdentity(edge.table, row)))
+      continue
+    }
+
     for (const row of result.rows) {
       const id = rowIdentity(edge.table, row)
-      if (edge.table === 'UserLogin') {
-        const scopes = await tx.$queryRaw<
-          Array<{ id: string }>
-        >`SELECT "id"::text AS "id" FROM "UserLogin" WHERE "userId" = ${target.id}::uuid AND "scope" <> 'READ_ONLY' LIMIT 1`
-        if (scopes.length)
-          blockers.push(
-            blocker(
-              'UserLogin',
-              scopes[0]!.id,
-              'delegatedLogin',
-              'write-capable-login'
-            )
-          )
-        privateRows.add(rowKey(edge.table, id))
-      } else if (SHARING_TABLES.has(edge.table) && edge.column === 'userId') {
+      if (SHARING_TABLES.has(edge.table) && edge.column === 'userId') {
         if (!privateRows.has(rowKey(edge.table, id))) {
           blockers.push(
             blocker(edge.table, id, 'sharing', 'foreign-object-access')
@@ -1390,6 +1405,11 @@ async function readExactUser(
   target: DeletionTarget,
   forUpdate: boolean
 ) {
+  const [namespace] = await tx.$queryRaw<Array<{ name: string | null }>>`
+    SELECT pg_catalog.current_schema()::text AS name
+  `
+  if (namespace?.name !== 'public') fail('PREVIEW_INCOMPLETE')
+  await tx.$executeRawUnsafe('SET LOCAL search_path TO public, pg_temp')
   const rows = await tx.$queryRawUnsafe<
     Array<{
       id: string
@@ -1489,6 +1509,8 @@ export async function purgePrivateElement(
   try {
     await prisma.$transaction(
       async (tx) => {
+        const user = await lockExactUser(tx, target)
+        if (user.deletionMarker) fail('ELEMENT_REFUSED')
         const rows = await tx.$queryRaw<
           Array<{
             ownerId: string
@@ -1564,6 +1586,7 @@ async function mediaRowsForTarget(tx: Tx, target: DeletionTarget) {
 }
 
 async function finalGuard(tx: Tx, catalog: Catalog, target: DeletionTarget) {
+  if (await writeCapableLogin(tx, target)) fail('RESIDUAL_DEPENDENCIES')
   const allowedRows = new Set([rowKey('User', target.id)])
   for (const edge of catalog.userEdges) {
     const allowed = FINAL_DELETE_USER_FKS.has(`${edge.table}.${edge.column}`)
