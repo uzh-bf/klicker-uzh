@@ -210,6 +210,20 @@ fragment EvaluationResults on ActivityEvaluation {
         }
       }
 
+      ... on ArtifactAssignmentEvaluation {
+        __typename
+        id
+        type
+        name
+        content
+        explanation
+        hasSampleSolution
+        hasAnswerFeedbacks
+        results {
+          totalAnswers
+          anonymousAnswers
+        }
+      }
       ... on ContentActivityEvaluationData {
         __typename
         id

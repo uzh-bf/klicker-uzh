@@ -242,7 +242,8 @@ export type ElementOptionsInput = OptionsChoicesInput &
   OptionsNumericalInput &
   OptionsFreeTextInput &
   OptionsSelectionInput &
-  OptionsCaseStudyInput
+  OptionsCaseStudyInput &
+  ElementOptionsContent
 
 export type ElementManipulationInput = {
   id?: number | null
@@ -288,6 +289,8 @@ export type StackResponseInput = {
   instanceId: number
   type: ElementType
   flashcardResponse?: FlashcardCorrectness | null
+  artifactRevisionId?: string | null
+  artifactReflection?: string | null
   contentReponse?: boolean | null
   choicesResponse?: ChoicesResponse[] | null
   numericalResponse?: number | null
@@ -442,6 +445,7 @@ export enum ResponseCorrectness {
 }
 
 export enum StackFeedbackStatus {
+  COMPLETED = 'completed',
   UNANSWERED = 'unanswered',
   MANUALLY_GRADED = 'manuallyGraded',
   CORRECT = 'correct',
@@ -483,7 +487,25 @@ export type SingleQuestionResponseContent = {
   viewed: boolean
 }
 
+export type ArtifactHistoryTurn = {
+  id: string
+  prompt: string
+  before: string
+  proposed: string | null
+  status: 'applied' | 'proposed' | 'declined' | 'unchanged'
+}
+
+export type ArtifactAssignmentAnswer = {
+  history?: ArtifactHistoryTurn[]
+  revisionId: string
+  digest: string
+  model: AssignmentModel
+  reflection: string
+  prompts: string[]
+}
+
 export type SingleQuestionResponse =
+  | ArtifactAssignmentAnswer
   | SingleQuestionResponseChoices
   | SingleQuestionResponseValue
   | SingleQuestionResponseFlashcard
@@ -609,7 +631,68 @@ export interface ElementOptionsCaseStudy extends BaseElementOptions {
 }
 
 export interface ElementOptionsFlashcard {}
-export interface ElementOptionsContent {}
+export type ActivityArtifactCashflow = {
+  when: 'maturity' | 'year-end'
+  amount: 'face' | number
+}
+
+/**
+ * Declarative bond exercise accepted by the publisher's trusted frame. The
+ * host validates exactly these fields before handing the definition to the
+ * isolated renderer.
+ */
+export type HedgingExercise = {
+  kind: 'liability-hedge-v1'
+  font?: 'comic-sans' | null
+  title: string
+  discount: 'spot' | 'flat'
+}
+export type SourceArtifact = {
+  kind: 'html-document'
+  title: string
+  html: string
+}
+export type AssignmentModel = HedgingExercise | SourceArtifact
+export type AssignmentCanvasSnapshot = {
+  history?: ArtifactHistoryTurn[]
+  instanceId: number
+  title: string
+  url: string
+  frameUrl: string
+  revisionId: string
+  starterId: string
+  current: AssignmentModel
+  threadId: string | null
+  pending: { id: string; base: string; model: AssignmentModel } | null
+}
+export type ActivityArtifactExercise = HedgingExercise | BondExercise
+export type BondExercise = {
+  title: string
+  years: number
+  face: number
+  cashflows: ActivityArtifactCashflow[]
+}
+
+/**
+ * Immutable revision captured for a Content Element. `subject` is the mapped
+ * lecturer the revision was resolved for. It stays server-side and is reused
+ * for later authorized reads.
+ */
+export type ActivityArtifactPin = {
+  artifactId: string
+  revisionId: string
+  digest: string
+  version: number
+  title: string
+  url: string
+  renderedDigest: string
+  exercise: ActivityArtifactExercise
+  subject: string
+}
+
+export interface ElementOptionsContent {
+  activityArtifact?: ActivityArtifactPin | null
+}
 
 export type ElementOptions =
   | ElementOptionsChoices
@@ -671,6 +754,7 @@ export type ElementData =
   | NumericalElementData
   | FlashcardElementData
   | ContentElementData
+  | IElementData<'ARTIFACT_ASSIGNMENT', ElementOptionsContent>
   | SelectionElementData
   | CaseStudyElementData
 

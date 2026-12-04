@@ -48,6 +48,7 @@ function StudentAssessmentResponseModal({
     ResponseCorrectness | 'UNSET',
     React.ReactNode
   > = {
+    [ResponseCorrectness.Ungraded]: <span>—</span>,
     [ResponseCorrectness.Correct]: (
       <div className="text-uzh-darkgreen-100">
         <FontAwesomeIcon icon={faCheckCircle} className="mr-2" />

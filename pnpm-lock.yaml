@@ -272,6 +272,16 @@ importers:
         specifier: ~3.1.14
         version: 3.1.14
 
+  apps/artifact-pilot:
+    dependencies:
+      pg:
+        specifier: 8.16.3
+        version: 8.16.3
+    devDependencies:
+      tailwindcss:
+        specifier: ~4.3.3
+        version: 4.3.3
+
   apps/auth:
     dependencies:
       '@auth/prisma-adapter':
@@ -1082,6 +1092,9 @@ importers:
 
   apps/frontend-manage:
     dependencies:
+      '@assistant-ui/react':
+        specifier: 0.15.1
+        version: 0.15.1(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(immer@10.1.1)(ioredis@5.11.1(supports-color@8.1.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(redis@5.12.1(@opentelemetry/api@1.9.1))(use-sync-external-store@1.6.0(react@19.2.8))
       '@apollo/client':
         specifier: 3.13.8
         version: 3.13.8(@types/react@19.2.18)(graphql-ws@5.16.0(graphql@16.11.0))(graphql@16.11.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)

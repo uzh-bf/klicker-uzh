@@ -1,5 +1,17 @@
 fragment ElementDataWithoutSolutions on ElementInstance {
+  checkActivityArtifact
   elementData {
+    ... on ArtifactAssignmentElementData {
+      __typename
+      id
+      elementId
+      name
+      type
+      content
+      explanation
+      basePoints
+      pointsMultiplier
+    }
     ... on ChoicesElementData {
       __typename
       id
