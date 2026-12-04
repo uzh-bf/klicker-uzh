@@ -98,6 +98,9 @@ model ElementInstance {
   responses           QuestionResponse[]
   detailResponses     QuestionResponseDetail[]
   liveQuizResponses   LiveQuizResponse[]
+  secretBallots       SecretBallot[]
+  secretVoters        SecretVoteParticipation[]
+  secretVoteRounds    SecretVoteRound[]
   feedbacks           ElementFeedback[]
   instanceStatistics  InstanceStatistics?
   instancePerformance InstancePerformance?

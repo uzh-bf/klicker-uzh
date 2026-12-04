@@ -65,6 +65,7 @@ function LiveQuizEvaluation() {
       pinCode={evaluation?.pinCode ?? null}
       leaderboard={leaderboard}
       displaySettings={displayData?.liveQuizEvaluationDisplay}
+      secretVoteRounds={evaluation?.secretVoteRounds}
     />
   )
 }

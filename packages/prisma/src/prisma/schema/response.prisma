@@ -145,6 +145,44 @@ model LiveQuizResponse {
   @@index([instanceId, elementBlockExecution])
 }
 
+// Secret votes (ADR 0058): who voted and what was voted live in unrelated
+// tables. No row relates a participant to a choice, and none of these tables
+// has a timestamp or a serial identifier that would preserve arrival order.
+model SecretBallot {
+  submissionId String @id @db.Uuid // random per submit action, also the idempotency key
+  choice       Int
+
+  instance              ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  instanceId            Int
+  elementBlockExecution Int
+
+  @@index([instanceId, elementBlockExecution])
+}
+
+model SecretVoteParticipation {
+  instance              ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  instanceId            Int
+  elementBlockExecution Int
+
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  participantId String      @db.Uuid
+
+  @@id([instanceId, elementBlockExecution, participantId])
+}
+
+model SecretVoteRound {
+  instance              ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  instanceId            Int
+  elementBlockExecution Int
+
+  voters   Int // participants marked as voted
+  accepted Int // ballots the response API handed to Hatchet
+  counted  Int // ballots aggregated into the results
+  late     Int @default(0) // ballots that reached the worker after finalisation, discarded
+
+  @@id([instanceId, elementBlockExecution])
+}
+
 enum PointCorrectionType {
   ALL_COURSE
   PARTICIPATING

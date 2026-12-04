@@ -1254,5 +1254,39 @@ describe.runIf(runDatabaseTests)(
         })
       ).toBe(4)
     })
+
+    it('discards a secret-vote submission before writing anything', async () => {
+      await prisma.liveQuiz.update({
+        where: { id: LIVE_QUIZ_ID },
+        data: { isSecretVote: true },
+      })
+      try {
+        const testHarness = harness()
+
+        await expect(
+          processAssessmentResponse(
+            command(),
+            testHarness.context,
+            testHarness.dependencies
+          )
+        ).rejects.toBeInstanceOf(NonRetryableError)
+
+        expect(
+          await prisma.liveQuizResponse.count({ where: { instanceId } })
+        ).toBe(0)
+        expect(
+          await prisma.assessmentAuditOutboxEvent.count({
+            where: { liveQuizId: LIVE_QUIZ_ID },
+          })
+        ).toBe(0)
+        expect(testHarness.dependencies.redis.hsetnx).not.toHaveBeenCalled()
+        expect(testHarness.push).not.toHaveBeenCalled()
+      } finally {
+        await prisma.liveQuiz.update({
+          where: { id: LIVE_QUIZ_ID },
+          data: { isSecretVote: false },
+        })
+      }
+    })
   }
 )

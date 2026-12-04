@@ -104,6 +104,17 @@ export type AssessmentResponseCommand<TResponse = unknown> = {
   loggingContext?: HatchetLoggingContext
 }
 
+// Identity-free ballot of a secret-vote live quiz (ADR 0058). Carries no
+// participant, timestamp, or logging context by design; the submissionId is
+// the random per-submit ID that deduplicates retries.
+export type SecretBallotCommand = {
+  liveQuizId: string
+  instanceId: number
+  blockExecution: number
+  choice: number
+  submissionId: string
+}
+
 export interface AssessmentResponseReceipt {
   status: 'response_submitted'
   submissionId: string
@@ -206,6 +217,11 @@ export interface HatchetHandlers {
     globalCtx: HatchetHandlerGlobalContext,
     executionCtx: Context<unknown>
   ) => Promise<boolean>
+  handleSecretVoteFinalisation: (
+    input: { liveQuizId: string; blockId: number; execution: number },
+    globalCtx: HatchetHandlerGlobalContext,
+    executionCtx: Context<unknown>
+  ) => Promise<boolean>
   handleStandardLiveQuizBlockClosureAggregation: (
     { liveQuizId, blockId }: { liveQuizId: string; blockId: number },
     globalCtx: HatchetHandlerGlobalContext,
@@ -290,6 +306,15 @@ export interface PreparedHatchetTasks {
     {
       liveQuizId: string
       blockId: number
+      loggingContext?: HatchetLoggingContext
+    },
+    { success: boolean }
+  >
+  finaliseSecretVoteBlock: TaskWorkflowDeclaration<
+    {
+      liveQuizId: string
+      blockId: number
+      execution: number
       loggingContext?: HatchetLoggingContext
     },
     { success: boolean }

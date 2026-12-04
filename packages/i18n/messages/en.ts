@@ -4742,6 +4742,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       totalParticipants: 'Total participants: {number}',
       totalParticipantsInclAnon:
         'Total participants: {number} ({anonymous} anonymous)',
+      secretVoteCounts:
+        'Voted: {voters} · Ballots accepted: {accepted} · Ballots counted: {counted}',
+      secretVoteLate: 'Arrived late, not counted: {late}',
+      secretVoteCountsDiffer:
+        'The counts differ. Decide whether the vote has to be repeated.',
       showSolution: 'Show solution',
       showExplanation: 'Show explanation',
       showSolutionInfo:
