@@ -1257,6 +1257,40 @@ describe('chatbot authoring revision transitions', () => {
     ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
   })
 
+  it('keeps unrelated saves working after a selected link is detached', async () => {
+    const bot = await seed()
+    const { link } = await seedKnowledgeBaseLink(bot.id)
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: 0,
+        input: {
+          customModeConfig: {
+            modes: [{ name: 'Case discussion', knowledgeBaseLinkId: link.id }],
+          },
+        },
+      },
+      owner
+    )
+    await dependencies.prisma.kBChatbot.update({
+      where: { id: link.id },
+      data: { isEnabled: false },
+    })
+
+    const renamed = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: saved?.revisionVersion ?? 0,
+        input: { metadata: { name: 'Renamed tutor' } },
+      },
+      owner
+    )
+    expect(renamed?.revisionVersion).toBe((saved?.revisionVersion ?? 0) + 1)
+    await expect(
+      submit(bot.id, renamed?.revisionVersion ?? 0)
+    ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
+  })
+
   it('publishes a valid per-mode KB link only on approval', async () => {
     const bot = await seed()
     const { link } = await seedKnowledgeBaseLink(bot.id)

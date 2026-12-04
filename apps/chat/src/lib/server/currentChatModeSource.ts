@@ -119,13 +119,19 @@ function currentModeScope(
   return modeScope(chatbot, selectedMode, ownerPreview)
 }
 
-function mediaSourceLink(
+/**
+ * The live source of a mode that can authorize stored media: its link and
+ * every knowledge base the mode retrieves from. A mode that follows the
+ * default may retrieve from further knowledge bases next to the link's one.
+ */
+function mediaSource(
   scope: ResolvedModeKnowledgeBaseScope<MCPScopedConfiguration>
 ) {
+  const link = scope.link
   return scope.hasDocQueryAccess &&
-    scope.kbIds?.length === 1 &&
-    scope.kbIds[0] === scope.link?.kbId
-    ? scope.link
+    link &&
+    scope.kbIds?.includes(link.kbId.toLowerCase())
+    ? { link, kbIds: scope.kbIds }
     : null
 }
 
@@ -147,11 +153,11 @@ function unmarkedMessageKnowledgeBaseScope(
   try {
     const scope = currentModeScope(chatbot, selectedMode, false)
     if (!managed) return scope.kbIds ?? null
-    const link = mediaSourceLink(scope)
-    if (!link || !messageCreatedAt) return null
-    const row = chatbot.knowledgeBases.find(({ id }) => id === link.id)
+    const source = mediaSource(scope)
+    if (!source || !messageCreatedAt) return null
+    const row = chatbot.knowledgeBases.find(({ id }) => id === source.link.id)
     if (!row || row.createdAt > messageCreatedAt) return null
-    return [link.kbId]
+    return [...source.kbIds]
   } catch {
     return null
   }
@@ -226,16 +232,16 @@ export async function readMessageKnowledgeBaseScope({
   }
 
   try {
-    const link = mediaSourceLink(
+    const source = mediaSource(
       currentModeScope(chatbot, provenance.chatMode, false)
     )
     if (
-      !link ||
-      link.id !== provenance.kbLinkId ||
-      link.kbId !== provenance.kbId
+      !source ||
+      source.link.id !== provenance.kbLinkId ||
+      source.link.kbId !== provenance.kbId
     )
       return null
-    return [link.kbId]
+    return [...source.kbIds]
   } catch {
     return null
   }

@@ -326,3 +326,63 @@ describe('createDocQueryScopedFetch', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 })
+
+describe('resolveModeKnowledgeBaseScope default-link knowledge bases', () => {
+  const LINK_KB_ID = TEST_KB_ID
+  const SHARED_KB_ID = TEST_KB_ID_2
+  const OTHER_KB_ID = '9016810d-31e9-4b39-9529-cd46feb2fb63'
+  const link = {
+    id: TEST_JTI,
+    kbId: LINK_KB_ID,
+    isDefault: true,
+    isEnabled: true,
+    kb: { deletedAt: null },
+  }
+
+  function binding(chatMode: string, kbIds: string[]) {
+    return {
+      chatMode,
+      isEnabled: true,
+      allowedTools: ['doc_query'],
+      parameters: { required: true, toolAlias: 'doc_query', kb_ids: kbIds },
+      mcpServer: { id: 'kb-server', name: 'KB' },
+    }
+  }
+
+  function resolve(
+    chatMode: string,
+    kbIds: string[],
+    customModeConfig: unknown = null
+  ) {
+    const configurations = [binding(chatMode, kbIds)]
+    return resolveModeKnowledgeBaseScope({
+      customModeConfig,
+      selectedMode: chatMode,
+      knowledgeBaseLinks: [link],
+      configurations,
+      effectiveConfigurations: configurations,
+    })
+  }
+
+  test('keeps further knowledge bases next to the default link', () => {
+    const scope = resolve('tutor', [SHARED_KB_ID, LINK_KB_ID])
+
+    expect(scope.link?.id).toBe(link.id)
+    expect(scope.kbIds).toEqual([LINK_KB_ID, SHARED_KB_ID].sort())
+    expect(scope.hasDocQueryAccess).toBe(true)
+  })
+
+  test('narrows a binding that no longer includes the default link', () => {
+    const scope = resolve('tutor', [SHARED_KB_ID, OTHER_KB_ID])
+
+    expect(scope.kbIds).toEqual([LINK_KB_ID])
+  })
+
+  test('narrows an explicitly assigned mode to its one knowledge base', () => {
+    const scope = resolve('cm_case', [SHARED_KB_ID, LINK_KB_ID], {
+      modes: [{ key: 'cm_case', knowledgeBaseLinkId: link.id }],
+    })
+
+    expect(scope.kbIds).toEqual([LINK_KB_ID])
+  })
+})

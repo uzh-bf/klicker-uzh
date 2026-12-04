@@ -7,7 +7,8 @@ ALTER TABLE "ResponseExample" ADD COLUMN     "sourceKbLinkId" UUID;
 ALTER TABLE "KBChatbot" ADD COLUMN     "isDefault" BOOLEAN NOT NULL DEFAULT false;
 
 -- Preserve live grants only when the owner and the old managed projection agree.
--- MCP-only configurations have no managed link and are left untouched.
+-- A projection may name further knowledge bases next to the linked one; modes
+-- that follow the default keep them. MCP-only configurations are left untouched.
 DO $$
 BEGIN
   IF EXISTS (
@@ -27,7 +28,8 @@ BEGIN
         (config.parameters->>'toolAlias' = 'doc_query') AND
         ((config.parameters->'required') = 'true'::jsonb) AND
         ((NOT (config.parameters ? 'kb_ids') AND lower(config.parameters->>'kb_id') = link."kbId"::text)
-        OR (NOT (config.parameters ? 'kb_id') AND config.parameters->'kb_ids' = jsonb_build_array(link."kbId"::text))), false)
+        OR (NOT (config.parameters ? 'kb_id') AND jsonb_typeof(config.parameters->'kb_ids') = 'array'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(config.parameters->'kb_ids') entry WHERE lower(entry) = link."kbId"::text))), false)
   ) THEN
     RAISE EXCEPTION 'Knowledge-base configuration must be reconciled before migration';
   END IF;

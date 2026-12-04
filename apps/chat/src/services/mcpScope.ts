@@ -398,6 +398,24 @@ function scopeKnowledgeBaseConfiguration<T extends MCPScopedConfiguration>(
   return { ...configuration, parameters: nextParameters }
 }
 
+/**
+ * A mode without its own assignment follows the chatbot default. Its binding
+ * may name further knowledge bases next to the default one, such as a shared
+ * reference collection attached by an administrator; those stay in scope as
+ * long as the binding still includes the default. Only an explicit per-mode
+ * assignment narrows retrieval to exactly one knowledge base.
+ */
+function keepsDefaultKnowledgeBaseScope(
+  configuration: MCPScopedConfiguration,
+  link: ChatbotKnowledgeBaseLink,
+  explicit: string | null | undefined
+): boolean {
+  if (explicit) return false
+  return resolveDocQueryParameters(configuration.parameters).kbIds.includes(
+    normalizeDocQueryKbId(link.kbId)
+  )
+}
+
 export interface ResolvedModeKnowledgeBaseScope<
   T extends MCPScopedConfiguration,
 > {
@@ -504,7 +522,8 @@ export function resolveModeKnowledgeBaseScope<
   }
   const withoutRetrieval = link
     ? effectiveConfigurations.map((configuration) =>
-        isKnowledgeBaseConfiguration(configuration)
+        isKnowledgeBaseConfiguration(configuration) &&
+        !keepsDefaultKnowledgeBaseScope(configuration, link, explicit)
           ? scopeKnowledgeBaseConfiguration(configuration, link.kbId)
           : configuration
       )

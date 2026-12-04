@@ -935,10 +935,22 @@ async function lockChatbotRevision(
 async function assertRevisionKnowledgeBaseLinks(
   tx: Prisma.TransactionClient,
   chatbot: ChatbotRevisionRecord,
-  revision: ChatbotAuthoringRevision
+  revision: ChatbotAuthoringRevision,
+  previous?: ChatbotAuthoringRevision
 ) {
+  // A draft save rechecks only link assignments it sets or changes, so a link
+  // detached after it was assigned does not block unrelated section saves.
+  // Submission and approval pass no previous revision and check every mode.
+  const previousLinkIds = new Map(
+    (previous?.customModeConfig?.modes ?? []).map((mode) => [
+      mode.key,
+      mode.knowledgeBaseLinkId ?? null,
+    ])
+  )
   const selectedModes = (revision.customModeConfig?.modes ?? []).filter(
-    (mode) => mode.knowledgeBaseLinkId != null
+    (mode) =>
+      mode.knowledgeBaseLinkId != null &&
+      previousLinkIds.get(mode.key) !== mode.knowledgeBaseLinkId
   )
   if (selectedModes.length === 0) return
 
@@ -1513,7 +1525,7 @@ export async function saveChatbotRevision(
         ),
       }
     }
-    await assertRevisionKnowledgeBaseLinks(tx, chatbot, next)
+    await assertRevisionKnowledgeBaseLinks(tx, chatbot, next, current)
     await assertGraphRetrievalTransition(
       ctx,
       chatbot.ownerId,
