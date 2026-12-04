@@ -865,7 +865,17 @@ export async function processAssessmentResponse(
     if (transactionResult.kind === 'rejected') {
       throw new NonRetryableError(transactionResult.reasonCode)
     }
+    // response-api reads this marker to answer a participant's repeat
+    // submission with "already recorded" before it reaches this worker.
+    const recordedSubmissionMarker = [
+      `${instanceKey}:participants`,
+      `${message.blockExecution}:${message.participantId}`,
+    ] as const
     if (transactionResult.kind === 'duplicate') {
+      await dependencies.redis.hsetnx(
+        ...recordedSubmissionMarker,
+        message.submissionId
+      )
       return { status: 208 }
     }
 
@@ -881,6 +891,10 @@ export async function processAssessmentResponse(
       `${instanceKey}:votes`,
       message.correlationId,
       'accepted'
+    )
+    await dependencies.redis.hsetnx(
+      ...recordedSubmissionMarker,
+      message.submissionId
     )
     const quizInfo = await dependencies.redis.hgetall(`${instanceKey}:info`)
     const pointsAwarded = Number.isNaN(awardedBasePoints)

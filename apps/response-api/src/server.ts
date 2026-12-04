@@ -39,6 +39,12 @@ export interface ResponseServerDependencies {
   verifyToken: VerifyToken
   logger: NodeRequestLog['log']
   now?: () => Date
+  // Reads the submission id the response processor recorded for a
+  // participant's answer to an instance (Redis HGET on the assessment cache).
+  findRecordedSubmission?: (
+    key: string,
+    field: string
+  ) => Promise<string | null>
 }
 
 export function validateResponseServerConfig(
@@ -411,6 +417,45 @@ async function handleAddAssessmentResponse(
     return sendJson(req, res, dependencies.allowedOrigins, 401, {
       error: 'missing_invalid_assessment_cookie',
     })
+  }
+
+  // A participant's first recorded answer counts. A later answer from another
+  // device or after cleared storage gets an immediate "already recorded"
+  // reply; a retry of the same submission continues so it stays idempotent.
+  // The lookup fails open, because the worker rejects duplicates durably.
+  if (dependencies.findRecordedSubmission !== undefined) {
+    let recordedSubmissionId: string | null = null
+    try {
+      recordedSubmissionId = await dependencies.findRecordedSubmission(
+        `lq:${liveQuizId}:i:${instanceId}:participants`,
+        `${correlationData.execution}:${participant.sub}`
+      )
+    } catch {
+      requestLog.log.warn(
+        {
+          event: 'response.duplicate_check.unavailable',
+          err: toSafeError('Recorded submission lookup failed'),
+        },
+        'Recorded submission lookup failed'
+      )
+    }
+    if (
+      recordedSubmissionId !== null &&
+      recordedSubmissionId !== submissionId
+    ) {
+      requestLog.log.info(
+        {
+          event: 'response.recorded_before',
+          liveQuizId,
+          instanceId: String(instanceId),
+        },
+        'Assessment response already recorded'
+      )
+      return sendJson(req, res, dependencies.allowedOrigins, 208, {
+        status: 'response_recorded_before',
+        submissionId,
+      })
+    }
   }
 
   // Taken after the body and token checks so a slow upload cannot count as

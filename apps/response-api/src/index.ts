@@ -25,6 +25,23 @@ const redis = new Redis({
   lazyConnect: assessmentMode,
 })
 
+const assessmentRedis = assessmentMode
+  ? new Redis({
+      family: 4,
+      host: process.env.REDIS_ASSESSMENT_HOST,
+      password: process.env.REDIS_ASSESSMENT_PASS ?? '',
+      port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6381),
+      tls: process.env.REDIS_ASSESSMENT_TLS ? {} : undefined,
+      // The duplicate check is advisory, so a slow cache must not hold up a
+      // submission.
+      commandTimeout: 500,
+      maxRetriesPerRequest: 1,
+    })
+  : undefined
+assessmentRedis?.on('error', () => {
+  // Lookup failures are logged per request; the connection retries itself.
+})
+
 const serverDependencies: ResponseServerDependencies = {
   assessmentMode,
   allowedOrigins,
@@ -35,6 +52,12 @@ const serverDependencies: ResponseServerDependencies = {
     hatchetClient.events.push(name, payload, options),
   verifyToken: verifyJWT,
   logger,
+  ...(assessmentRedis === undefined
+    ? {}
+    : {
+        findRecordedSubmission: (key: string, field: string) =>
+          assessmentRedis.hget(key, field),
+      }),
 }
 
 validateResponseServerConfig(serverDependencies)
