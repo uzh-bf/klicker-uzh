@@ -414,6 +414,18 @@ async function handleAddAssessmentResponse(
     })
   }
 
+  // A secret-vote submission must never enter the identity-bound assessment
+  // path (ADR 0058). Routing follows the signed claim, never cached state.
+  if (correlationData.secret === true) {
+    requestLog.log.info(
+      { event: 'response.rejected', reason: 'secret_vote_unavailable' },
+      'Assessment response rejected'
+    )
+    return sendJson(req, res, dependencies.allowedOrigins, 503, {
+      error: 'secret_vote_unavailable',
+    })
+  }
+
   const transportAttemptedAt = dependencies.now?.() ?? new Date()
   const message: AssessmentResponseCommand = {
     submissionId,

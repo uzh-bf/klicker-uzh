@@ -526,11 +526,13 @@ export async function updateLiveQuizBlockResultsFromCache({
     }
 
     // skip instances without cached results (e.g., expired cache entries),
-    // so that persisted results are never overwritten with empty ones
-    const cachedInstanceResults = Object.entries(instanceResults).filter(
-      ([, instanceResult]) =>
-        Number.isFinite(instanceResult.anonymousResults.total)
-    )
+    // so that persisted results are never overwritten with empty ones.
+    // Secret-vote results are written only by their finalisation (ADR 0058).
+    const cachedInstanceResults = quiz.isSecretVote
+      ? []
+      : Object.entries(instanceResults).filter(([, instanceResult]) =>
+          Number.isFinite(instanceResult.anonymousResults.total)
+        )
 
     const updateArgs = {
       where: { id: quizId },

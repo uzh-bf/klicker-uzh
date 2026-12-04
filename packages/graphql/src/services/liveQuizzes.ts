@@ -72,6 +72,12 @@ import {
 } from './assessmentAuditRollout.js'
 import { sendTeamsNotification } from './notifications.js'
 import { upsertDailyTimelineEntry } from './participants.js'
+import {
+  deleteSecretVoteData,
+  filterFinalisedSecretVoteBlocks,
+  markSecretVoteBlockClosed,
+  prepareSecretVoteBlock,
+} from './secretVotes.js'
 import { computeStackEvaluation } from './stacks.js'
 
 // TODO: rework scheduling for serverless
@@ -1565,6 +1571,26 @@ export async function activateLiveQuizBlock(
     return quiz
   }
 
+  if (quiz.isSecretVote) {
+    const rejection = await prepareSecretVoteBlock({
+      quiz,
+      block: newBlock,
+      prisma: ctx.prisma,
+      redis: ctx.redisAssessmentExec,
+    })
+    if (rejection) {
+      await recordRejectedAssessmentAction(ctx, {
+        liveQuizId: quizId,
+        actionType: 'ASSESSMENT_BLOCK_ACTIVATE',
+        reasonCode: rejection,
+        requiredPermission: 'EXECUTE',
+        targetType: 'BLOCK',
+        targetId: String(blockId),
+      })
+      return null
+    }
+  }
+
   // set the new block to active
   const activatedAt = new Date()
   const updateBlock = async (prisma: PrismaTransactionClient) =>
@@ -1686,6 +1712,8 @@ export async function activateLiveQuizBlock(
                   instanceId: instance.id,
                   execution: updatedQuiz.activeBlock!.execution,
                   liveQuizId: quiz.id,
+                  // routes the submission to the secret-vote path (ADR 0058)
+                  ...(quiz.isSecretVote ? { secret: true } : {}),
                   sub: '', // dummy sub, since this value is required
                 },
                 process.env.APP_SECRET as string,
@@ -1751,10 +1779,14 @@ export async function activateLiveQuizBlock(
               )
             : undefined,
         })
-        redisMulti.hmset(`lq:${quiz.id}:i:${instance.id}:results`, {
-          participants: 0,
-          ...(instance.results as ElementResultsChoices).choices,
-        })
+        // secret-vote ballots are tallied in PostgreSQL by the finalisation,
+        // never in the live result cache (ADR 0058)
+        if (!updatedQuiz.isSecretVote) {
+          redisMulti.hmset(`lq:${quiz.id}:i:${instance.id}:results`, {
+            participants: 0,
+            ...(instance.results as ElementResultsChoices).choices,
+          })
+        }
 
         break
       }
@@ -1860,12 +1892,31 @@ export async function deactivateLiveQuizBlock(
   isScheduled?: boolean
 ) {
   let isAssessmentEnabled = false
+  let isSecretVote = false
   try {
     const auditMode = await ctx.prisma.liveQuiz.findUnique({
       where: { id: quizId },
-      select: { isAssessmentEnabled: true },
+      select: {
+        isAssessmentEnabled: true,
+        isSecretVote: true,
+        activeBlockId: true,
+        activeBlock: {
+          select: { execution: true, elements: { select: { id: true } } },
+        },
+      },
     })
     isAssessmentEnabled = auditMode?.isAssessmentEnabled ?? false
+    isSecretVote = auditMode?.isSecretVote ?? false
+
+    // stop accepting secret-vote ballots before the block is closed, so the
+    // finalisation sees a complete round (ADR 0058)
+    if (isSecretVote && auditMode?.activeBlockId === blockId) {
+      await markSecretVoteBlockClosed({
+        liveQuizId: quizId,
+        block: auditMode.activeBlock!,
+        redis: ctx.redisAssessmentExec,
+      })
+    }
     const res = auditMode?.isAssessmentEnabled
       ? await runInAuditTransaction(
           ctx.prisma,
@@ -2017,7 +2068,9 @@ export async function deactivateLiveQuizBlock(
   try {
     // schedule another aggregation event through hatchet that runs 5 minutes after block closure
     // -> heuristic: by then, all submissions should have been processed and the aggregated results on the instance should be final
-    if (isAssessmentEnabled) {
+    // secret-vote rounds have no responses to aggregate; their results are
+    // written by the secret-vote finalisation only (ADR 0058)
+    if (isAssessmentEnabled && !isSecretVote) {
       await ctx.tasks.aggregateLiveQuizBlockResultsAssessment.schedule(
         dayjs().add(5, 'minute').toDate(),
         {
@@ -2026,7 +2079,7 @@ export async function deactivateLiveQuizBlock(
           loggingContext: ctx.requestContext,
         }
       )
-    } else {
+    } else if (!isAssessmentEnabled) {
       await ctx.tasks.aggregateLiveQuizBlockResultsStandard.schedule(
         dayjs().add(5, 'minute').toDate(),
         {
@@ -2890,8 +2943,9 @@ export async function getLiveQuizSummary(
     return acc_b
   }, 0)
 
-  // get results for active blocks
-  if (liveQuiz.activeBlock) {
+  // get results for active blocks (an open secret-vote round has no cached
+  // results, ADR 0058)
+  if (liveQuiz.activeBlock && !liveQuiz.isSecretVote) {
     const cachedResults = await getCachedBlockResults({
       redisExec: redis,
       activeBlock: liveQuiz.activeBlock,
@@ -3302,11 +3356,22 @@ export async function getLiveQuizEvaluation(
     ? ctx.redisAssessmentExec
     : ctx.redisExec
 
+  // secret-vote results exist only once a round is finalised: an open round
+  // shows nothing, and a closed round shows nothing until its counts are
+  // stored (ADR 0058)
+  const executedBlocks = liveQuiz.isSecretVote
+    ? await filterFinalisedSecretVoteBlocks(ctx.prisma, liveQuiz.blocks)
+    : liveQuiz.blocks
+
   // load results from active block as well
   let activeBlockWithResults:
     | (DB.ElementBlock & { elements: DB.ElementInstance[] })
     | undefined
-  if (liveQuiz.activeBlockId && liveQuiz.activeBlock) {
+  if (
+    !liveQuiz.isSecretVote &&
+    liveQuiz.activeBlockId &&
+    liveQuiz.activeBlock
+  ) {
     const cachedResults = await getCachedBlockResults({
       redisExec: redis,
       activeBlock: liveQuiz.activeBlock,
@@ -3330,8 +3395,8 @@ export async function getLiveQuizEvaluation(
   // compute evaluation
   const blockEvaluations = computeStackEvaluation(
     typeof activeBlockWithResults !== 'undefined'
-      ? [...liveQuiz.blocks, { ...activeBlockWithResults, active: true }]
-      : liveQuiz.blocks
+      ? [...executedBlocks, { ...activeBlockWithResults, active: true }]
+      : executedBlocks
   )
 
   return {
@@ -3777,6 +3842,12 @@ export async function resetAssessmentLiveQuiz(
               },
             })
           }
+
+          // secret-vote ballots, voters, and counts go with the responses
+          await deleteSecretVoteData({
+            tx,
+            instanceIds: block.elements.map((instance) => instance.id),
+          })
         }
 
         await emitCoveredAssessmentAuditEvents({
@@ -4208,6 +4279,8 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
             instanceId: instance.id,
             execution: quiz.activeBlock!.execution,
             liveQuizId: quiz.id,
+            // routes the submission to the secret-vote path (ADR 0058)
+            ...(quiz.isSecretVote ? { secret: true } : {}),
             sub: '', // dummy sub, since this value is required
           },
           process.env.APP_SECRET as string,
@@ -4608,6 +4681,15 @@ export const handleAssessmentLiveQuizBlockClosureAggregation: HatchetHandlers['h
     if (!quiz) {
       executionCtx.logger.info(
         `No quiz found for ID ${liveQuizId} in status PUBLISHED or ENDED`
+      )
+      return true
+    }
+
+    // secret-vote results come from their finalisation, never from responses
+    // (ADR 0058); rebuilding them here would overwrite the tally
+    if (quiz.isSecretVote) {
+      executionCtx.logger.info(
+        `Skipping response aggregation for secret-vote live quiz ${liveQuizId}`
       )
       return true
     }

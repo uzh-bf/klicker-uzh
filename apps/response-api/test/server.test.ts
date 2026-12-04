@@ -264,6 +264,24 @@ describe('assessment response receipt', () => {
     })
     expect(deps.pushEvent).not.toHaveBeenCalled()
   })
+
+  it('never sends a secret-vote submission down the assessment path', async () => {
+    const verifyToken = dependencies().verifyToken
+    const deps = dependencies({
+      verifyToken: vi.fn(async (token, secret, options) => {
+        const payload = await verifyToken(token, secret, options)
+        return token === CORRELATION_TOKEN
+          ? { ...payload, secret: true }
+          : payload
+      }),
+    })
+    const baseUrl = await startServer(deps)
+
+    const response = await submit(baseUrl)
+
+    expect(response.status).toBe(503)
+    expect(deps.pushEvent).not.toHaveBeenCalled()
+  })
 })
 
 describe('regular response transport', () => {

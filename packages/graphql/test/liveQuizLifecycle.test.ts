@@ -6,7 +6,8 @@ import {
 } from '@klicker-uzh/prisma'
 import * as DB from '@klicker-uzh/prisma/client'
 import { DisplayMode } from '@klicker-uzh/types'
-import type { Redis } from 'ioredis'
+import { secretVoteKeys } from '@klicker-uzh/util'
+import { Redis as IORedis, type Redis } from 'ioredis'
 import schedule from 'node-schedule'
 import {
   afterAll,
@@ -24,6 +25,8 @@ import {
   deactivateLiveQuizBlock,
   endLiveQuiz,
   getControlLiveQuizFeedbacks,
+  getLiveQuizEvaluation,
+  resetAssessmentLiveQuiz,
 } from '../src/services/liveQuizzes.js'
 
 vi.mock('node-schedule', () => ({
@@ -1131,5 +1134,258 @@ describe('live quiz lifecycle concurrency', () => {
       activeBlockId: null,
       finishedAt: null,
     })
+  })
+})
+
+describe('secret-vote lifecycle (ADR 0058)', () => {
+  let assessmentRedis: Redis
+  const usedKeys: string[] = []
+
+  beforeAll(() => {
+    assessmentRedis = new IORedis({
+      host: process.env.REDIS_ASSESSMENT_HOST ?? '127.0.0.1',
+      port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6380),
+    })
+  })
+
+  afterEach(async () => {
+    if (usedKeys.length > 0) await assessmentRedis.del(...usedKeys.splice(0))
+  })
+
+  afterAll(async () => {
+    await assessmentRedis?.quit()
+  })
+
+  async function createSecretVoteFixture() {
+    const fixture = await createFixture({ withParticipant: true })
+    const instance = await addCloseQuestion(fixture)
+    await prisma.elementInstance.update({
+      where: { id: instance.id },
+      data: {
+        elementData: {
+          ...instance.elementData,
+          options: {
+            choices: [0, 1, 2].map((ix) => ({
+              ix,
+              value: `Synthetic choice ${ix}`,
+              correct: false,
+            })),
+            displayMode: DisplayMode.LIST,
+            hasSampleSolution: false,
+          },
+        } as unknown as typeof instance.elementData,
+      },
+    })
+    await prisma.liveQuiz.update({
+      where: { id: fixture.quizId },
+      data: {
+        isAssessmentEnabled: true,
+        isSecretVote: true,
+        pinCode: randomUUID(),
+      },
+    })
+    const block = await prisma.elementBlock.findUniqueOrThrow({
+      where: { id: fixture.blockId },
+    })
+    const keys = secretVoteKeys({
+      liveQuizId: fixture.quizId,
+      instanceId: instance.id,
+      execution: block.execution,
+    })
+    const resultsKey = `lq:${fixture.quizId}:i:${instance.id}:results`
+    usedKeys.push(
+      keys.meta,
+      keys.eligible,
+      keys.voted,
+      keys.accepted,
+      keys.closed,
+      resultsKey
+    )
+    const standardRedis = createRedisStub({ quizId: fixture.quizId })
+    const live = createContext({
+      ownerId: fixture.ownerId,
+      client: prisma,
+      redis: assessmentRedis,
+    })
+    live.context.redisExec = standardRedis.redis
+    return { ...fixture, ...live, instance, keys, resultsKey, standardRedis }
+  }
+
+  it('freezes the electorate before activation and keeps the round out of the result cache', async () => {
+    const fixture = await createSecretVoteFixture()
+
+    expect(
+      await activateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    ).not.toBeNull()
+
+    expect(await assessmentRedis.zrange(fixture.keys.eligible, 0, -1)).toEqual([
+      fixture.participantId,
+    ])
+    expect(await assessmentRedis.hget(fixture.keys.meta, 'choiceCount')).toBe(
+      '3'
+    )
+    expect(await assessmentRedis.exists(fixture.resultsKey)).toBe(0)
+
+    const published = fixture.pubSubPublish.mock.calls[0] as unknown as [
+      string,
+      { activeBlock: { elements: { correlationKey: string }[] } },
+    ]
+    const [, claims] =
+      published[1].activeBlock.elements[0]!.correlationKey.split('.')
+    expect(JSON.parse(Buffer.from(claims!, 'base64url').toString())).toEqual(
+      expect.objectContaining({ instanceId: fixture.instance.id, secret: true })
+    )
+
+    expect(
+      await deactivateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    ).toBe(true)
+    expect(await assessmentRedis.get(fixture.keys.closed)).toBe('1')
+    expect(fixture.taskSchedule.assessment).not.toHaveBeenCalled()
+    expect(fixture.taskSchedule.standard).not.toHaveBeenCalled()
+    const closed = await prisma.elementInstance.findUniqueOrThrow({
+      where: { id: fixture.instance.id },
+    })
+    expect(closed.results).toEqual({ choices: {}, total: 0 })
+  })
+
+  it.each([
+    'time limit',
+    'not single choice',
+    'already executed',
+  ] as const)('refuses to open a secret-vote round when the block is %s', async (reason) => {
+    const fixture = await createSecretVoteFixture()
+    if (reason === 'time limit') {
+      await prisma.elementBlock.update({
+        where: { id: fixture.blockId },
+        data: { timeLimit: 60 },
+      })
+    } else if (reason === 'not single choice') {
+      await prisma.elementInstance.update({
+        where: { id: fixture.instance.id },
+        data: { elementType: DB.ElementType.MC },
+      })
+    } else {
+      await prisma.elementBlock.update({
+        where: { id: fixture.blockId },
+        data: { status: DB.ElementBlockStatus.EXECUTED },
+      })
+    }
+
+    expect(
+      await activateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    ).toBeNull()
+    expect(
+      await prisma.liveQuiz.findUniqueOrThrow({
+        where: { id: fixture.quizId },
+        select: { activeBlockId: true },
+      })
+    ).toEqual({ activeBlockId: null })
+    expect(fixture.pubSubPublish).not.toHaveBeenCalled()
+    expect(await assessmentRedis.exists(fixture.keys.eligible)).toBe(0)
+  })
+
+  it('never rebuilds a round that already has a voter', async () => {
+    const fixture = await createSecretVoteFixture()
+    await assessmentRedis.zadd(fixture.keys.voted, 0, fixture.participantId!)
+
+    expect(
+      await activateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    ).toBeNull()
+    expect(await assessmentRedis.zcard(fixture.keys.voted)).toBe(1)
+    expect(fixture.pubSubPublish).not.toHaveBeenCalled()
+  })
+
+  it('shows a closed round only once it is finalised', async () => {
+    const fixture = await createSecretVoteFixture()
+    await activateLiveQuizBlock(
+      { quizId: fixture.quizId, blockId: fixture.blockId },
+      fixture.context
+    )
+    await deactivateLiveQuizBlock(
+      { quizId: fixture.quizId, blockId: fixture.blockId },
+      fixture.context
+    )
+    const evaluate = async () =>
+      (await getLiveQuizEvaluation({ id: fixture.quizId }, fixture.context))
+        ?.results ?? null
+
+    expect(await evaluate()).toEqual([])
+
+    const block = await prisma.elementBlock.findUniqueOrThrow({
+      where: { id: fixture.blockId },
+    })
+    await prisma.secretVoteRound.create({
+      data: {
+        instanceId: fixture.instance.id,
+        elementBlockExecution: block.execution,
+        voters: 1,
+        accepted: 1,
+        counted: 1,
+      },
+    })
+    expect(await evaluate()).toHaveLength(1)
+  })
+
+  it('discards ballots, voters, and counts when the quiz is reset', async () => {
+    const fixture = await createSecretVoteFixture()
+    await prisma.derivedPermission.createMany({
+      data: [
+        { courseId: fixture.courseId },
+        { liveQuizId: fixture.quizId },
+      ].map((object) => ({
+        ...object,
+        userId: fixture.ownerId,
+        permissionLevel: DB.PermissionLevel.OWNER,
+      })),
+    })
+    await activateLiveQuizBlock(
+      { quizId: fixture.quizId, blockId: fixture.blockId },
+      fixture.context
+    )
+    await deactivateLiveQuizBlock(
+      { quizId: fixture.quizId, blockId: fixture.blockId },
+      fixture.context
+    )
+    const block = await prisma.elementBlock.findUniqueOrThrow({
+      where: { id: fixture.blockId },
+    })
+    const round = {
+      instanceId: fixture.instance.id,
+      elementBlockExecution: block.execution,
+    }
+    await prisma.secretBallot.create({
+      data: { ...round, submissionId: randomUUID(), choice: 1 },
+    })
+    await prisma.secretVoteParticipation.create({
+      data: { ...round, participantId: fixture.participantId! },
+    })
+    await prisma.secretVoteRound.create({
+      data: { ...round, voters: 1, accepted: 1, counted: 1 },
+    })
+    await prisma.liveQuiz.update({
+      where: { id: fixture.quizId },
+      data: { status: DB.PublicationStatus.ENDED, finishedAt: new Date() },
+    })
+
+    expect(
+      await resetAssessmentLiveQuiz({ id: fixture.quizId }, fixture.context)
+    ).not.toBeNull()
+
+    const where = { instanceId: fixture.instance.id }
+    expect(await prisma.secretBallot.count({ where })).toBe(0)
+    expect(await prisma.secretVoteParticipation.count({ where })).toBe(0)
+    expect(await prisma.secretVoteRound.count({ where })).toBe(0)
   })
 })
