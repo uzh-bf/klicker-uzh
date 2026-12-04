@@ -42,6 +42,10 @@ if (
   throw new Error('INSTANCE_ID, PEAK_RPS and HOLD_RPS must be positive numbers')
 }
 
+if (hold > peak) {
+  throw new Error('HOLD_RPS must not exceed PEAK_RPS')
+}
+
 // Evaluate the production guard on the parsed host, not the raw URL string.
 const originMatch = baseUrl.match(/^https?:\/\/([^/?#]+)\/?$/i)
 if (!originMatch) {
@@ -52,7 +56,11 @@ if (authority.includes('@') || authority.includes('%')) {
   throw new Error('RESPONSE_API_URL must not contain credentials or escapes')
 }
 const host = authority.toLowerCase().replace(/:\d+$/, '')
-const isLocal = host === 'localhost' || host.endsWith('.localhost')
+const isLocal =
+  host === 'localhost' ||
+  host === '[::1]' ||
+  /^127\.\d+\.\d+\.\d+$/.test(host) ||
+  host.endsWith('.localhost')
 if (!isLocal && !baseUrl.toLowerCase().startsWith('https://')) {
   throw new Error('RESPONSE_API_URL must use https for non-local targets')
 }
