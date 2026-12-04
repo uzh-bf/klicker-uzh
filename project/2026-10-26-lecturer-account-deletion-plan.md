@@ -195,40 +195,15 @@ outstanding source blockers constitute terminal source delivery.
 
 ## Progress
 
-Source candidate prepared; final recovery corrections, their verification and hosted CI remain pending.
-Full path, standard execution, existing two-layer draft stack retained. Lower:
-https://github.com/uzh-bf/klicker-uzh/pull/6736. Upper:
-https://github.com/uzh-bf/klicker-uzh/pull/6737. No real account, cloud or deployment
-effects. No schema, auth, upload or account-freezing changes.
+The [inventory layer](https://github.com/uzh-bf/klicker-uzh/pull/6736) and the
+[operator command](https://github.com/uzh-bf/klicker-uzh/pull/6737) are ready for
+review. Both received Greptile Plus reviews. Inventory revision `ab1952c1f6`
+passed 19 synthetic service tests. The command at `41ff4ca053` passed all 34
+service and command tests, including persisted operations and interrupted deletion
+recovery. Hosted CI passed on both revisions. The cumulative review ran, but the
+topology step failed on an upstream request before publishing a final verdict.
 
-The user removed freezing. Opus's two plan consultations were dispositioned:
-accepted hostname-independent media, foreign-grantee blockers, explicit course
-recovery, delegated-login and background-task coverage, per-step/media checks and
-audit verification. Broader concurrent-write locking was rejected under the
-cooperative contract. Complete capped media discovery remains conservative;
-production-size latency and real Azure behavior are documented operational gaps.
-
-Independent lower risk review passed after explicit ADR0042 historic disclaimer
-acceptance guards. Upper risk review passed. Integrated final review found old soft-deleted question replay; its correction review accepted the tombstone and token fixes and identified a pre-send receipt edge. The current candidate distinguishes a proven no-send lease loss from an unknown mutation outcome. New regression tests await execution; no final pass is claimed. Both simplifiers completed; applied
-local redundancy removal, public-schema signature reduction and intended-course
-map. Reports in ignored project/_local/reviews. All source paths were covered.
-
-Verification: freshly reset identity-guarded disposable DB, 24 focused tests pass;
-all four draft activity types and course completion use real mutation/service
-logic. Whole-run sharing stop, lost response without replay, stuck course without
-resubmit, retained history and media drift are covered. Script and GraphQL
-checkers pass. Root check:all was split only for the two host-only suites:
-35 container tasks and 162 host tests pass. Full root build:23 tasks pass.
-Focused Opengrep reports zero findings and no parse errors. No browser contract
-changes or migration; screenshots do not apply. Final runtime shutdown pending.
-
-Substantive package size: lower 2202 lines including consequential integration
-tests, upper approximately1800 lines; no generated output or dependency additions.
-Each layer has one coherent responsibility and independently runnable tests.
-Main preserved unrelated checkout work. Existing task branches remain unchanged
-in topology and names. Ordinary commits/pushes/drafts are within approved source
-delivery; readiness, merge and real deletion require their separate authority.
-
-Terminal remains complete source reviews and exact-head hosted checks for both
-drafts, with the task runtime stopped. No CI, synthetic test or preview grants
-real-deletion authority.
+Inventory revision `3b5a731ada` addresses the subsequent schema, dependency,
+media and account-identity review comments and passed all 19 service tests,
+repository checks and the full build. Verify the integrated command and hosted
+checks on the updated stack, then run final stack review on the top PR.
