@@ -374,62 +374,35 @@ test('paid jobs and legacy required coverage reject stale preparation on rerun',
   }
 })
 
-test('draft OCR skips same-repository sync updates and preserves other admission', () => {
-  const gate = readWorkflow('check-ocr-review.yml').jobs['ocr-review'].if
-  const repository = 'synthetic/project'
-  const context = (action, ref, overrides = {}) => ({
-    repository,
-    event: {
+test('draft lifecycle events never dispatch the paid reference caller', () => {
+  const workflow = readWorkflow('check-ocr-review.yml')
+  for (const action of workflow.on.pull_request_target.types) {
+    const event = {
       action,
-      pull_request: {
-        draft: true,
-        user: { login: 'synthetic-bot' },
-        head: { ref, repo: { full_name: repository } },
-        ...overrides,
-      },
-    },
-  })
-
-  for (const ref of [
-    'sync/v3-into-v3-ai-0123456789',
-    'sync/v3-ai-into-v3-audit-0123456789',
-    'sync/v3-ai-into-v3-adaptive-learning-0123456789',
-  ]) {
-    assert.equal(evaluateGate(gate, context('synchronize', ref)), false)
-    for (const action of ['opened', 'reopened', 'converted_to_draft']) {
-      assert.equal(evaluateGate(gate, context(action, ref)), true)
+      pull_request: { draft: true, user: { login: 'author' } },
     }
-    assert.equal(
-      evaluateGate(
-        gate,
-        context('synchronize', ref, {
-          head: { ref, repo: { full_name: 'synthetic/fork' } },
-        })
-      ),
-      true
-    )
+    assert.equal(evaluateGate(workflow.jobs['ocr-review'].if, { event }), false)
   }
-  const ordinary = 'rs/synthetic-change'
-  assert.equal(evaluateGate(gate, context('synchronize', ordinary)), true)
-  assert.equal(
-    evaluateGate(gate, context('opened', ordinary, { draft: false })),
-    false
-  )
-  assert.equal(
-    evaluateGate(
-      gate,
-      context('opened', ordinary, { user: { login: 'dependabot[bot]' } })
-    ),
-    false
-  )
 })
 
 test('trusted review policy admits only lifecycle events and exact PR commands', () => {
   const workflow = readWorkflow('check-ocr-final-review.yml')
   const gate = workflow.jobs.trusted_policy.if
 
+  const cancel = workflow.concurrency['cancel-in-progress']
+  assert.equal(evaluateGate(cancel, { event_name: 'issue_comment' }), false)
+  assert.equal(
+    evaluateGate(cancel, { event_name: 'pull_request_target' }),
+    true
+  )
+
   const allowed = [
     { name: 'pull_request_target' },
+    ...['/review-draft', '/review-stack'].map((comment) => ({
+      name: 'issue_comment',
+      issuePullRequest: true,
+      comment,
+    })),
     {
       name: 'issue_comment',
       issuePullRequest: true,
@@ -636,10 +609,9 @@ const READY_FOR_REVIEW_LIFECYCLE_WORKFLOWS = new Map([
     'the ready boundary runs the envelope so it can validate the existing full proof of an unchanged head instead of rebuilding and retesting it',
   ],
   [
-    'check-ocr-final-review.yml',
-    'final review ownership transfers from the draft review at the ready boundary',
+    'check-ocr-review.yml',
+    'the release-qualified reference caller skips paid execution',
   ],
-  ['check-ocr-review.yml', 'owned code review re-runs at the ready boundary'],
   ['codeql-analysis.yml', 'owned code scanning re-runs at the ready boundary'],
   [
     'v3_sonarcloud.yml',

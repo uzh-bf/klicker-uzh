@@ -2412,6 +2412,27 @@ test('rejects a forked member and a one-layer stack', async () => {
   assert.equal(oneLayer.valid, false)
 })
 
+test('reviews a verified stack with a draft layer from the top PR', async () => {
+  const { github, pulls } = stackFixture()
+  pulls[13].draft = true
+  const response = await github.request()
+  response.data[0].pull_requests.find((layer) => layer.number === 13).draft =
+    true
+  github.request = async () => response
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(membership.valid, true, membership.reason)
+  const plan = await buildStackReviewPlan({
+    github,
+    context: context(),
+    membership,
+  })
+  assert.equal(plan.eligible, true)
+})
+
 test('fails closed on a member with missing identity fields', async () => {
   const { github, pulls } = stackFixture()
   const originalGet = github.rest.pulls.get
@@ -2428,7 +2449,7 @@ test('fails closed on a member with missing identity fields', async () => {
   })
   assert.equal(membership.valid, false)
   assert.equal(membership.identityDigest, '')
-  assert.match(membership.reason, /open and ready/)
+  assert.ok(membership.reason)
   github.rest.pulls.get = originalGet
 })
 
@@ -4701,6 +4722,7 @@ test('latest stack drift becomes an error even when the top SHA is unchanged', (
     publishOutcome: 'success',
   })
   assert.equal(status.state, 'error')
+  assert.equal(isStackReviewCommand('/review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack now'), false)
 })
