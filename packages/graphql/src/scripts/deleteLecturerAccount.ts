@@ -785,6 +785,10 @@ export async function main(args = process.argv.slice(2)) {
     throw new LecturerDeletionCommandError(
       'This command supports the repository public schema only'
     )
+  if (database.pathname.length <= 1)
+    throw new LecturerDeletionCommandError(
+      'DATABASE_URL must name the database explicitly'
+    )
   const environment = hash({
     database: [
       database.hostname,
@@ -839,6 +843,7 @@ export async function main(args = process.argv.slice(2)) {
       password: process.env.REDIS_PASS,
       tls: process.env.REDIS_TLS ? {} : undefined,
       lazyConnect: true,
+      commandTimeout: 10_000,
       maxRetriesPerRequest: 0,
       retryStrategy: () => null,
     })
@@ -931,7 +936,7 @@ export async function main(args = process.argv.slice(2)) {
         ) {
           if (values.apply) {
             if (
-              values['confirm-user'] !== target.id ||
+              values['confirm-user']?.toLowerCase() !== target.id ||
               values['confirm-email'] !== target.email ||
               values['confirm-environment'] !== environment
             )
@@ -982,7 +987,7 @@ export async function main(args = process.argv.slice(2)) {
         return
       }
       if (
-        values['confirm-user'] !== target.id ||
+        values['confirm-user']?.toLowerCase() !== target.id ||
         values['confirm-email'] !== target.email ||
         values['confirm-environment'] !== environment
       )
@@ -1292,10 +1297,18 @@ export async function main(args = process.argv.slice(2)) {
         await save(receiptPath, run)
       } else if (!run.storageComplete) {
         await assertLease()
+        await assertCourseDuplicationClear(run.originalActions)
         run.storageIntended = true
         await save(receiptPath, run)
-        await assertCourseDuplicationClear(run.originalActions)
-        await assertLease()
+        try {
+          await assertLease()
+        } catch (error) {
+          // Nothing was sent to Azure on this path, so the intent can be
+          // withdrawn and a confirmed resume may submit the delete once.
+          run.storageIntended = false
+          await save(receiptPath, run)
+          throw error
+        }
         await container.deleteIfExists()
         const acceptedAt = Date.now()
         const deadline = acceptedAt + 60_000
