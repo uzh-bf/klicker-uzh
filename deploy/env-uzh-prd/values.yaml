@@ -255,6 +255,10 @@ chat:
     enabled: true
     serviceUrl: 'http://explainer-service.prd-explainer.svc.cluster.local:3018'
 
+  # Structured feedback cards in Tutor, Quizzer and Writing Coach.
+  feedback:
+    enabled: true
+
   # Account usage stays inert in production: the base-budget backfill has not
   # run there, so turning enforcement on would refuse every unbudgeted account.
   # The lifecycle switch alone records usage without refusing anything. Both
