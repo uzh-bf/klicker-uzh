@@ -502,6 +502,9 @@ chatAssessment:
   ingress:
     annotations:
       cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+      # Exam answers stream for up to 120 s (assessment turn deadline);
+      # keep HAProxy's 50 s default inactivity timeout from cutting them.
+      haproxy.org/timeout-server: 150s
     className: haproxy
     hosts:
       - host: assessment-chat.klicker.uzh.ch
