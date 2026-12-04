@@ -123,7 +123,14 @@ runs:
           # Compare the complete push, including earlier commits in a batch.
           # Missing/deleted initial refs fall back to running the suite below.
           if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
-            git fetch --depth=1 origin "$BEFORE_SHA" || true
+            # A full clone keeps its history here as well: a shallow graft at
+            # the previous head cuts the ancestry of the pushed branch for every
+            # later step of the job.
+            if [ -f "$(git rev-parse --git-dir)/shallow" ]; then
+              git fetch --depth=1 origin "$BEFORE_SHA" || true
+            else
+              git fetch origin "$BEFORE_SHA" || true
+            fi
             diff=$(git diff --name-only "$BEFORE_SHA" HEAD) || diff=""
             if [ -n "$diff" ]; then record_diff "$BEFORE_SHA" HEAD; fi
           else
