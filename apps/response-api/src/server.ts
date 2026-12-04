@@ -271,7 +271,6 @@ async function handleAddAssessmentResponse(
   dependencies: ResponseServerDependencies,
   requestLog: NodeRequestLog
 ) {
-  const receivedAt = dependencies.now?.() ?? new Date()
   let payload: unknown
   try {
     payload = await readBody(req)
@@ -414,6 +413,9 @@ async function handleAddAssessmentResponse(
     })
   }
 
+  // Taken after the body and token checks so a slow upload cannot count as
+  // submitted before the block closed.
+  const receivedAt = dependencies.now?.() ?? new Date()
   const transportAttemptedAt = dependencies.now?.() ?? new Date()
   const message: AssessmentResponseCommand = {
     submissionId,
@@ -486,7 +488,7 @@ function resolveRequestLogRoute(
 }
 
 export function createResponseServer(dependencies: ResponseServerDependencies) {
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     let requestLog: NodeRequestLog | undefined
     try {
       if (req.method === 'OPTIONS') {
@@ -535,4 +537,8 @@ export function createResponseServer(dependencies: ResponseServerDependencies) {
       })
     }
   })
+  // Bound slow uploads so a submission cannot stay open past block close.
+  server.headersTimeout = 10_000
+  server.requestTimeout = 15_000
+  return server
 }
