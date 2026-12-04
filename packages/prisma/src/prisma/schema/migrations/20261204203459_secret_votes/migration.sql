@@ -27,6 +27,7 @@ CREATE TABLE "SecretVoteRound" (
     "voters" INTEGER NOT NULL,
     "accepted" INTEGER NOT NULL,
     "counted" INTEGER NOT NULL,
+    "late" INTEGER NOT NULL DEFAULT 0,
 
     CONSTRAINT "SecretVoteRound_pkey" PRIMARY KEY ("instanceId","elementBlockExecution")
 );

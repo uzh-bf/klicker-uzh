@@ -3834,6 +3834,7 @@ type SecretVoteRoundEvaluation {
   accepted: Int!
   counted: Int!
   instanceId: Int!
+  late: Int!
   voters: Int!
 }
 

@@ -16,7 +16,7 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-export type SecretBallotOutcome = 'stored' | 'duplicate'
+export type SecretBallotOutcome = 'stored' | 'duplicate' | 'late'
 
 export async function processSecretBallot(
   ballot: SecretBallotCommand,
@@ -48,6 +48,7 @@ export async function processSecretBallot(
         elementBlock: {
           select: {
             liveQuizId: true,
+            execution: true,
             liveQuiz: { select: { isSecretVote: true } },
           },
         },
@@ -61,6 +62,10 @@ export async function processSecretBallot(
     ) {
       throw new NonRetryableError('SECRET_BALLOT_NOT_A_SECRET_VOTE')
     }
+    // a reset discards the ballots of earlier executions
+    if (instance.elementBlock.execution !== ballot.blockExecution) {
+      throw new NonRetryableError('SECRET_BALLOT_STALE_EXECUTION')
+    }
     const { choices } = (
       instance.elementData as { options: { choices: unknown[] } }
     ).options
@@ -68,19 +73,18 @@ export async function processSecretBallot(
       throw new NonRetryableError('SECRET_BALLOT_INVALID')
     }
 
-    const finalised = await tx.secretVoteRound.findUnique({
+    // A ballot after the finalisation is discarded without its choice but
+    // counted as late, so the loss shows in the round's counts however long
+    // its push took. A Hatchet retry after a lost acknowledgement could count
+    // it twice; that overstates a discrepancy but never alters the tally.
+    const { count: late } = await tx.secretVoteRound.updateMany({
       where: {
-        instanceId_elementBlockExecution: {
-          instanceId: ballot.instanceId,
-          elementBlockExecution: ballot.blockExecution,
-        },
+        instanceId: ballot.instanceId,
+        elementBlockExecution: ballot.blockExecution,
       },
-      select: { instanceId: true },
+      data: { late: { increment: 1 } },
     })
-    if (finalised) {
-      // shows up as accepted > counted in the round's counts
-      throw new NonRetryableError('SECRET_BALLOT_AFTER_FINALISATION')
-    }
+    if (late > 0) return { outcome: 'late' }
 
     const { count } = await tx.secretBallot.createMany({
       data: [

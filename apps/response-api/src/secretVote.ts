@@ -52,13 +52,16 @@ return 'claimed'
 `
 
 // Step 5: after Hatchet holds the ballot, mark the voter, count the ballot
-// without identity, and release the own lock. KEYS: voted, accepted, lock.
-// ARGV: participant ID, lock token.
+// without identity, and release the own lock. A finalised round (no meta) is
+// left alone so no key outlives it, and a resent command counts once.
+// KEYS: meta, voted, accepted, lock. ARGV: participant ID, lock token.
 const CONFIRM_SCRIPT = `
-redis.call('ZADD', KEYS[1], 0, ARGV[1])
-redis.call('INCR', KEYS[2])
-if redis.call('GET', KEYS[3]) == ARGV[2] then
-  redis.call('DEL', KEYS[3])
+if redis.call('EXISTS', KEYS[1]) == 1 and
+  redis.call('ZADD', KEYS[2], 0, ARGV[1]) == 1 then
+  redis.call('INCR', KEYS[3])
+end
+if redis.call('GET', KEYS[4]) == ARGV[2] then
+  redis.call('DEL', KEYS[4])
 end
 return 1
 `
@@ -138,7 +141,8 @@ export async function submitSecretBallot({
   try {
     await redis.eval(
       CONFIRM_SCRIPT,
-      3,
+      4,
+      keys.meta,
       keys.voted,
       keys.accepted,
       lockKey,

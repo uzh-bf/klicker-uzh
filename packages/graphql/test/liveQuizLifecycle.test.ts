@@ -322,6 +322,7 @@ function createContext({
     redisAssessmentExec: redis,
     pubSub: { publish: pubSubPublish },
     emitter: { emit: emitterEmit },
+    log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     tasks: {
       aggregateLiveQuizBlockResultsStandard: {
         schedule: taskSchedule.standard,
@@ -1388,6 +1389,32 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     return closedAt!.getTime()
   }
 
+  it('retries scheduling the finalisation and alerts when it keeps failing', async () => {
+    const { sendTeamsNotification } = await import(
+      '../src/services/notifications.js'
+    )
+    vi.mocked(sendTeamsNotification).mockClear()
+    const fixture = await createSecretVoteFixture()
+    fixture.taskSchedule.secretVote.mockRejectedValue(new Error('hatchet down'))
+    await activateLiveQuizBlock(
+      { quizId: fixture.quizId, blockId: fixture.blockId },
+      fixture.context
+    )
+
+    expect(
+      await deactivateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    ).toBe(true)
+    expect(fixture.taskSchedule.secretVote).toHaveBeenCalledTimes(3)
+    expect(sendTeamsNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining('finaliseSecretVotes.ts'),
+      })
+    )
+  })
+
   it('finalises a closed round without keeping any voter-ballot relation', async () => {
     const fixture = await createSecretVoteFixture()
     const closedAt = await runRound(fixture, { accepted: 1, ballots: [2] })
@@ -1422,7 +1449,7 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
       await prisma.secretVoteRound.findUniqueOrThrow({
         where: { instanceId_elementBlockExecution: round },
       })
-    ).toEqual({ ...round, voters: 1, accepted: 1, counted: 1 })
+    ).toEqual({ ...round, voters: 1, accepted: 1, counted: 1, late: 0 })
     expect(
       await prisma.secretVoteParticipation.findMany({ where: round })
     ).toEqual([{ ...round, participantId: fixture.participantId }])
@@ -1453,11 +1480,15 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
         voters: 1,
         accepted: 1,
         counted: 1,
+        late: 0,
       },
     ])
 
-    // idempotent, and a request for an older execution is obsolete
+    // idempotent, a retry removes Redis state a failed unlink left, and a
+    // request for an older execution is obsolete
+    await assessmentRedis.zadd(fixture.keys.voted, 0, fixture.participantId!)
     expect(await finaliseSecretVoteBlock(input, deps)).toBe('finalised')
+    expect(await assessmentRedis.exists(fixture.keys.voted)).toBe(0)
     expect(
       await finaliseSecretVoteBlock(
         { ...input, execution: fixture.execution + 1 },

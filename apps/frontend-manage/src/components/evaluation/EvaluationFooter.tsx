@@ -206,7 +206,9 @@ function EvaluationFooter({
 function SecretVoteCounts({ round }: { round: SecretVoteRoundEvaluation }) {
   const t = useTranslations()
   const isConsistent =
-    round.voters === round.accepted && round.accepted === round.counted
+    round.voters === round.accepted &&
+    round.accepted === round.counted &&
+    round.late === 0
 
   return (
     <div
@@ -218,6 +220,8 @@ function SecretVoteCounts({ round }: { round: SecretVoteRoundEvaluation }) {
         accepted: round.accepted,
         counted: round.counted,
       })}
+      {round.late > 0 &&
+        ` · ${t('manage.evaluation.secretVoteLate', { late: round.late })}`}
       {!isConsistent && (
         <Tooltip tooltip={t('manage.evaluation.secretVoteCountsDiffer')}>
           <FontAwesomeIcon

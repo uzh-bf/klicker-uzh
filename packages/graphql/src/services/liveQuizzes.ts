@@ -2084,15 +2084,12 @@ export async function deactivateLiveQuizBlock(
         }
       )
     } else if (isSecretVote && secretVoteExecution !== undefined) {
-      await ctx.tasks.finaliseSecretVoteBlock.schedule(
-        dayjs().add(SECRET_VOTE_FINALISATION_DELAY_SECONDS, 'second').toDate(),
-        {
-          liveQuizId: quizId,
-          blockId,
-          execution: secretVoteExecution,
-          loggingContext: ctx.requestContext,
-        }
-      )
+      await scheduleSecretVoteFinalisation({
+        quizId,
+        blockId,
+        execution: secretVoteExecution,
+        ctx,
+      })
     } else if (!isAssessmentEnabled) {
       await ctx.tasks.aggregateLiveQuizBlockResultsStandard.schedule(
         dayjs().add(5, 'minute').toDate(),
@@ -2117,6 +2114,57 @@ export async function deactivateLiveQuizBlock(
   }
 
   return true
+}
+
+// The finalisation is the only path that produces a secret-vote result
+// (ADR 0058), so scheduling is retried and a lasting failure alerts the
+// operators, who recover with src/scripts/finaliseSecretVotes.ts.
+async function scheduleSecretVoteFinalisation({
+  quizId,
+  blockId,
+  execution,
+  ctx,
+}: {
+  quizId: string
+  blockId: number
+  execution: number
+  ctx: Context
+}) {
+  const attempts = 3
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await ctx.tasks.finaliseSecretVoteBlock.schedule(
+        dayjs().add(SECRET_VOTE_FINALISATION_DELAY_SECONDS, 'second').toDate(),
+        {
+          liveQuizId: quizId,
+          blockId,
+          execution,
+          loggingContext: ctx.requestContext,
+        }
+      )
+      return
+    } catch (error) {
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 500 * attempt))
+        continue
+      }
+      ctx.log.error(
+        {
+          event: 'hatchet.schedule.failed',
+          task: 'finalise-secret-vote-block',
+          liveQuizId: quizId,
+          blockId,
+          errorType: error instanceof Error ? error.name : 'unknown',
+        },
+        'Secret-vote finalisation could not be scheduled'
+      )
+      await sendTeamsNotification({
+        scope: 'graphql/deactivateLiveQuizBlock',
+        text: `ERROR - secret-vote finalisation of block ${blockId} in live quiz ${quizId} could not be scheduled; run finaliseSecretVotes.ts`,
+      }).catch(() => {})
+      return
+    }
+  }
 }
 
 async function removeCacheEntriesBlock({

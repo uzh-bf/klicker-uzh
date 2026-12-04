@@ -147,19 +147,30 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       expect(await prisma.secretBallot.count({ where: { instanceId } })).toBe(0)
     })
 
-    it('discards a ballot that arrives after the finalisation', async () => {
+    it('counts a ballot that arrives after the finalisation as late', async () => {
       await prisma.secretVoteRound.create({
         data: {
           instanceId,
           elementBlockExecution: blockExecution,
           voters: 1,
-          accepted: 2,
+          accepted: 1,
           counted: 1,
         },
       })
-      await expect(processSecretBallot(ballot())).rejects.toThrow(
-        'SECRET_BALLOT_AFTER_FINALISATION'
-      )
+      expect(await processSecretBallot(ballot())).toEqual({ outcome: 'late' })
+      expect(await prisma.secretBallot.count({ where: { instanceId } })).toBe(0)
+      expect(
+        await prisma.secretVoteRound.findMany({
+          where: { instanceId },
+          select: { counted: true, late: true },
+        })
+      ).toEqual([{ counted: 1, late: 1 }])
+    })
+
+    it('discards a ballot of another block execution', async () => {
+      await expect(
+        processSecretBallot(ballot({ blockExecution: blockExecution + 1 }))
+      ).rejects.toThrow('SECRET_BALLOT_STALE_EXECUTION')
       expect(await prisma.secretBallot.count({ where: { instanceId } })).toBe(0)
     })
   }

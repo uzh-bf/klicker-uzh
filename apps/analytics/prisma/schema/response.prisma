@@ -178,6 +178,7 @@ model SecretVoteRound {
   voters   Int // participants marked as voted
   accepted Int // ballots the response API handed to Hatchet
   counted  Int // ballots aggregated into the results
+  late     Int @default(0) // ballots that reached the worker after finalisation, discarded
 
   @@id([instanceId, elementBlockExecution])
 }

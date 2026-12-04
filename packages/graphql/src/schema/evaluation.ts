@@ -37,6 +37,7 @@ export interface ISecretVoteRoundEvaluation {
   voters: number
   accepted: number
   counted: number
+  late: number
 }
 
 export interface IStackFeedback {
@@ -289,6 +290,7 @@ export const SecretVoteRoundEvaluation = builder
       voters: t.exposeInt('voters'),
       accepted: t.exposeInt('accepted'),
       counted: t.exposeInt('counted'),
+      late: t.exposeInt('late'),
     }),
   })
 // #endregion

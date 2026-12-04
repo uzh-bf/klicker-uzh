@@ -544,6 +544,29 @@ describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
       expect(JSON.stringify(logRecords)).not.toContain('transport details')
     })
 
+    it('leaves no Redis state behind when the push outlasts the finalisation', async () => {
+      await openRound()
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const pushEvent = vi.fn(async () => {
+        await held
+        return { eventId: 'hatchet-event-1' }
+      })
+      const baseUrl = await startServer(secretDependencies({ pushEvent }))
+
+      const pending = vote(baseUrl)
+      await vi.waitFor(() => expect(pushEvent).toHaveBeenCalledTimes(1))
+      // the finalisation deletes the round's keys while the push is in flight
+      await redis.del(keys.meta, keys.eligible, keys.voted, keys.accepted)
+      release()
+
+      expect((await pending).status).toBe(200)
+      expect(await redis.exists(keys.voted, keys.accepted)).toBe(0)
+      expect(await redis.exists(keys.lock(PARTICIPANT_ID))).toBe(0)
+    })
+
     it('lets only one of two concurrent submissions through', async () => {
       await openRound()
       let release!: () => void

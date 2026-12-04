@@ -122,6 +122,14 @@ failure caused by the audit line itself rather than this stack.
   or lose their lock first. The Manage result view was checked in a browser
   against a synthetic API (counts, mismatch warning, German text); not yet
   against the full stack.
+- 2026-12-04: Integrated final review found four issues, all confirmed and
+  fixed: a ballot whose push outlasts the finalisation is now counted as
+  `late` on the round instead of vanishing (and its late voter mark no longer
+  re-creates Redis keys; a resent confirm counts once); finalisation
+  scheduling is retried, alerts on lasting failure, and has a recovery script;
+  a finalisation retry still removes leftover Redis state; the ballot worker
+  discards ballots of another block execution. Suites: graphql lifecycle 23,
+  response-api 36, ballot worker 7.
 - Open before a real vote: audit lifecycle event for the finalisation counts
   (would extend the audit contract, a pause trigger); a Manage toggle instead of
   the flag script; Hatchet, ingress and Redis-persistence retention around a

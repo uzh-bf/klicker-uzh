@@ -201,7 +201,13 @@ export async function getSecretVoteRoundCounts(
         instanceId: { in: block.elements.map((instance) => instance.id) },
       })),
     },
-    select: { instanceId: true, voters: true, accepted: true, counted: true },
+    select: {
+      instanceId: true,
+      voters: true,
+      accepted: true,
+      counted: true,
+      late: true,
+    },
     orderBy: { instanceId: 'asc' },
   })
   return rounds
@@ -213,8 +219,9 @@ export type SecretVoteFinalisationOutcome = 'finalised' | 'stale' | 'not_closed'
 // counted ballots reach the accepted count (at most until the drain deadline),
 // then, under the lock that ballot inserts share, records who voted, writes
 // the tally into the instance results, stores the counts, and deletes the
-// ballots. Idempotent: a finalised instance is skipped. A ballot arriving
-// later is rejected by the response worker and shows as accepted > counted.
+// ballots. Idempotent: a finalised instance only has its Redis state removed.
+// A ballot arriving later is discarded by the response worker and counted as
+// late on the round.
 export async function finaliseSecretVoteBlock(
   {
     liveQuizId,
@@ -270,12 +277,23 @@ export async function finaliseSecretVoteBlock(
       instanceId: instance.id,
       execution,
     })
-    const isFinalised = async () =>
-      (await prisma.secretVoteRound.findUnique({
-        where: { instanceId_elementBlockExecution: round },
-        select: { instanceId: true },
-      })) !== null
-    if (await isFinalised()) continue
+    const removeRedisState = () =>
+      redis.unlink(
+        keys.meta,
+        keys.eligible,
+        keys.voted,
+        keys.accepted,
+        keys.closed
+      )
+    const finalised = await prisma.secretVoteRound.findUnique({
+      where: { instanceId_elementBlockExecution: round },
+      select: { instanceId: true },
+    })
+    if (finalised) {
+      // a retry after the commit still removes what a failed unlink left
+      await removeRedisState()
+      continue
+    }
 
     // wait for in-flight submissions and outstanding ballots
     for (;;) {
@@ -343,13 +361,7 @@ export async function finaliseSecretVoteBlock(
       await tx.secretBallot.deleteMany({ where: round })
     })
 
-    await redis.unlink(
-      keys.meta,
-      keys.eligible,
-      keys.voted,
-      keys.accepted,
-      keys.closed
-    )
+    await removeRedisState()
   }
 
   return 'finalised'

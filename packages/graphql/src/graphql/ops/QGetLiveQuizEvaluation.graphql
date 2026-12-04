@@ -14,6 +14,7 @@ query GetLiveQuizEvaluation($id: String!, $hmac: String) {
       voters
       accepted
       counted
+      late
     }
 
     ...EvaluationResults

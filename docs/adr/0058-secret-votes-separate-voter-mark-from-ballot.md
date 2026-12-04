@@ -117,13 +117,17 @@ ballot inserts for the same instance also take, it writes one
 `SecretVoteParticipation` row per voter, aggregates the ballots into
 `ElementInstance.results`, stores the counts, and deletes the `SecretBallot`
 rows of that block execution. A ballot that arrives after finalisation is
-discarded and shows up as `accepted > counted`. Afterwards the Redis state is
-deleted. Results are not readable through any evaluation path (cockpit,
+discarded without its choice and increments the round's `late` count, so it
+stays visible however long its push took; its voter mark is not written
+either. Afterwards the Redis state is deleted, also by a retry of a
+finalisation that already committed. Scheduling the task is retried; when it
+keeps failing, the operators are alerted and finalise the round with
+`packages/graphql/src/scripts/finaliseSecretVotes.ts`. Results are not readable through any evaluation path (cockpit,
 control app, evaluation link) before finalisation has committed, and the
 standard close aggregation never runs for secret instances.
 
 **Counts instead of voiding.** The result view shows `voters`, `accepted`,
-and `counted`. The system never voids a round; whether a difference
+and `counted`, and `late` when it is not zero. The system never voids a round; whether a difference
 requires a repeat is the chair's decision. `counted < voters` means a ballot
 was lost after acceptance. `counted > voters` means a ballot was counted for a
 push that the response API saw as failed and the participant then submitted
