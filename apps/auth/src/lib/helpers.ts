@@ -333,12 +333,13 @@ export async function createParticipantAffiliations(
         (linkedAccount.participantId !== participantId ||
           linkedAccount.ssoType !== provider)
       ) {
-        console.warn(
-          'Skipping participant affiliation already linked to another account',
+        log?.warn(
           {
-            participantId,
+            event: 'auth.affiliation.linked_elsewhere',
+            outcome: 'skipped',
             sameParticipant: linkedAccount.participantId === participantId,
-          }
+          },
+          'Skipping participant affiliation already linked to another account'
         )
         continue
       }
