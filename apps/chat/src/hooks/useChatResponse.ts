@@ -475,6 +475,8 @@ export function useChatResponse(
             for (const line of lines) {
               if (!line.trim()) continue
               if (line === 'data: [DONE]') continue
+              // SSE comments (e.g. the server's `: keepalive`) carry no data
+              if (line.startsWith(':')) continue
 
               try {
                 // standard SSE format: "data: {json}" or raw JSON
