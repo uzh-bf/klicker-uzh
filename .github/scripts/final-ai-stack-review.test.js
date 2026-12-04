@@ -6,6 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
 const { invalidCleanCheckChanges } = require('./final-ai-review-fixtures')
 const {
   FINAL_REVIEW_MODEL,
@@ -4386,17 +4387,15 @@ test('topology continues past bounded advisor errors and honors the remaining sh
     context: context(),
     membership,
   })
-  for (const error of [
-    'advisor_quota_exhausted',
-    'advisor_unavailable',
-    'advisor_output_truncated',
-    'source_unavailable',
-    'cancelled',
-    'tool_failed',
+  const rejected = [
+    'invalid_advisor_allowance',
     'diagnostics_unavailable',
+    'invalid_tool_call',
+    'docs_unavailable',
+    'unknown_advisor_error',
     'UNTRUSTED_ERROR',
-    null,
-  ]) {
+  ]
+  for (const error of [...RECOVERABLE_ADVISOR_ERRORS, ...rejected, null]) {
     await t.test(error ?? 'already exhausted', async (t) => {
       prepareDiagnosticsReceipt(t)
       const requests = []
@@ -4444,7 +4443,7 @@ test('topology continues past bounded advisor errors and honors the remaining sh
         readDiffEvidence: syntheticDiffEvidence,
         rulesText: 'test rules',
       })
-      if (error === 'diagnostics_unavailable' || error === 'UNTRUSTED_ERROR') {
+      if (rejected.includes(error)) {
         await assert.rejects(pending, /invalid advice/)
         assert.equal(requests.length, 1)
         return
