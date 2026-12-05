@@ -1,9 +1,12 @@
-import { useMutation } from '@apollo/client'
+import { useApolloClient, useMutation } from '@apollo/client'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { LogoutUserDocument } from '@klicker-uzh/graphql/dist/ops'
 import { Button, Select } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { isNativeControl, logoutNativeSession } from '../../lib/nativeSession'
+import { useLocale } from 'next-intl'
 
 interface HeaderProps {
   title: string
@@ -11,6 +14,8 @@ interface HeaderProps {
 
 function Header({ title }: HeaderProps) {
   const router = useRouter()
+  const client = useApolloClient()
+  const locale = useLocale()
   const { pathname, asPath, query } = router
   const [logoutUser, { loading: loggingOut }] = useMutation(LogoutUserDocument)
 
@@ -20,16 +25,18 @@ function Header({ title }: HeaderProps) {
       <div className="flex flex-row">
         <Select
           basic
-          value={router.locale}
+          value={locale}
           items={[
             { value: 'de', label: 'DE', data: { cy: 'language-de' } },
             { value: 'en', label: 'EN', data: { cy: 'language-en' } },
           ]}
-          onChange={(newValue: string) =>
-            router.push({ pathname, query }, asPath, {
-              locale: newValue,
-            })
-          }
+          onChange={(newValue: string) => {
+            if (process.env.NEXT_PUBLIC_CONTROL_BUNDLE === 'true') {
+              router.push(nativeRoute(router.asPath, newValue))
+              return
+            }
+            router.push({ pathname, query }, asPath, { locale: newValue })
+          }}
           className={{
             trigger: 'h-max w-max text-white',
           }}
@@ -39,6 +46,15 @@ function Header({ title }: HeaderProps) {
           basic
           disabled={loggingOut}
           onClick={async () => {
+            if (isNativeControl()) {
+              const { storageCleared } = await logoutNativeSession()
+              await client.clearStore()
+              await router.replace(
+                nativeRoute('/login', locale) +
+                  (storageCleared ? '' : '&storage=unavailable')
+              )
+              return
+            }
             const userIdLogout = await logoutUser()
             userIdLogout.data?.logoutUser
               ? router.push('https://www.klicker.uzh.ch')

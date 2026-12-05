@@ -1,6 +1,5 @@
 import UIKit
 import Capacitor
-import WebKit
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -9,14 +8,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
-        #if DEBUG
-        // Log every WebView navigation (main frame and subframes) to the console.
-        NotificationCenter.default.addObserver(forName: .capacitorDecidePolicyForNavigationAction, object: nil, queue: .main) { note in
-            guard let action = note.object as? WKNavigationAction else { return }
-            let frame = action.targetFrame?.isMainFrame == false ? "subframe" : "main"
-            print("⚡️  Navigating (\(frame)): \(action.request.url?.absoluteString ?? "nil")")
-        }
-        #endif
         return true
     }
 
