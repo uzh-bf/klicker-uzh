@@ -62,7 +62,7 @@ function isModeExplicitlyDisabled(
   return modeConfig?.enabled === false
 }
 
-function isStandardModeEnabled(
+export function isStandardModeEnabled(
   standardModeConfig: unknown,
   systemPrompts: unknown,
   mode: string
