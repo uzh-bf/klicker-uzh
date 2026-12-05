@@ -319,6 +319,7 @@ jobs:
             .github/scripts/ocr-mistral-adapter.test.cjs \
             .github/scripts/ocr-draft-review.test.cjs \
             .github/scripts/ocr-controller.test.cjs \
+            util/compare-ocr-runs.test.mjs \
             .github/scripts/ocr-review-tools.test.cjs \
             .github/scripts/final-ai-review.test.js \
             .github/scripts/final-ai-stack-review.test.js \
@@ -578,7 +579,7 @@ jobs:
       contents: read
       issues: read
       pull-requests: read
-    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@7fd2d0ef0e3ce0392d68ee277b436be295fa501f
+    uses: uzh-bf/klicker-uzh/.github/workflows/check-execution.yml@v3
     secrets: inherit
 
   priority-status:

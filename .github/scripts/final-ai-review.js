@@ -33,7 +33,7 @@ const {
   visibleMarkdown,
 } = require('./ocr-review-shared.cjs')
 
-const FINAL_REVIEW_COMMAND = '/final-review'
+const FINAL_REVIEW_COMMAND = '/review-draft'
 const FINAL_REVIEW_CONTEXT = 'final-ai-review'
 const {
   MOAT_FLASH_MODEL,
@@ -49,7 +49,7 @@ const DISPOSITION_SCHEMA = 'final-ai-disposition/v1'
 const FINAL_REVIEW_WORKFLOW_PATH =
   '.github/workflows/check-ocr-final-review.yml'
 const FINAL_REVIEW_CLEAN_STATUS_PREFIX = `${FINAL_REVIEW_MODEL} final review clean; evidence=`
-const FINAL_REVIEW_REQUIRED_DESCRIPTION = `Manual ${FINAL_REVIEW_MODEL} final review required for this head`
+const REVIEW_AVAILABLE_DESCRIPTION = `CommandCode review available via /review-draft`
 const FINAL_REVIEW_CLEAN_EVIDENCE_SCHEMA = 'final-ai-clean-evidence/v1'
 const FINAL_REVIEW_CLEAN_EVIDENCE_CHECK_NAME = 'Final AI clean evidence'
 const OCR_RUN_MANIFEST_SCHEMA = 'ocr.run-manifest/v1'
@@ -530,7 +530,7 @@ function buildPlanContext({ from, to, cwd }) {
 }
 
 function isFinalReviewCommand(body) {
-  return body === FINAL_REVIEW_COMMAND
+  return body === FINAL_REVIEW_COMMAND || body === '/final-review'
 }
 
 function isTrustedPermission(permission) {
@@ -702,7 +702,6 @@ function isEligibleDefaultPull({ pull, context, baseSha, headSha }) {
   const repository = repositoryName(context)
   return (
     pull.state === 'open' &&
-    !pull.draft &&
     isEligibleBaseBranch({ baseRef: pull.base.ref, context }) &&
     pull.base.repo.full_name === repository &&
     pull.head.repo?.full_name === repository &&
@@ -750,7 +749,6 @@ async function resolvePullEligibility({
 
   if (
     pull.state !== 'open' ||
-    pull.draft ||
     (baseSha && pull.base.sha !== baseSha) ||
     (headSha && pull.head.sha !== headSha) ||
     pull.base.repo.full_name !== repositoryName(context)
@@ -996,7 +994,7 @@ function reviewPolicySettings() {
   return {
     commands: {
       individual: FINAL_REVIEW_COMMAND,
-      stack: '/final-review-stack',
+      stack: '/review-stack',
     },
     contexts: {
       individual: FINAL_REVIEW_CONTEXT,
@@ -1821,12 +1819,12 @@ async function buildReviewPlan({ github, context, pull, trustedSha }) {
 async function initializeFinalReview({ github, context, core }) {
   const pull = context.payload.pull_request
   let state = 'pending'
-  let description = FINAL_REVIEW_REQUIRED_DESCRIPTION
+  let description = REVIEW_AVAILABLE_DESCRIPTION
 
   if (pull.state !== 'open') {
     state = 'error'
     description = 'Final review is unavailable for a closed pull request'
-  } else if (!pull.draft) {
+  } else {
     try {
       const eligibility = await resolvePullEligibility({
         github,
@@ -1886,7 +1884,7 @@ async function authorizeFinalReview({ github, context, core, trustedSha }) {
   const plan = await buildReviewPlan({ github, context, pull, trustedSha })
   if (!plan.eligible) {
     return deny(
-      'Final review requires an open, ready PR targeting the default branch, a designated consolidation branch, or a verified native stack'
+      'Final review requires an open PR targeting the default branch, a designated consolidation branch, or a verified native stack'
     )
   }
   if (
@@ -2817,7 +2815,7 @@ function renderFinalReviewChunks(result, headSha, reviewMetadata = {}) {
   const header = [
     marker,
     metadataMarker,
-    `## Final AI review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
+    `## CommandCode draft review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
     '',
     `Reviewed commit \`${headSha.slice(0, 12)}\`. This is a single diff-led operational review, not a full production-readiness audit.`,
     '',
@@ -2962,7 +2960,7 @@ function decideFinalStatus({
   ) {
     return {
       state: 'error',
-      description: 'PR range changed; run /final-review for the current range',
+      description: 'PR range changed; run /review-draft for the current range',
     }
   }
   if (
@@ -2999,7 +2997,7 @@ function canFinalizeLatestStatus(latestStatus, context) {
     !latestStatus?.target_url ||
     latestStatus.target_url === workflowRunUrl(context) ||
     (latestStatus.state === 'pending' &&
-      latestStatus.description === FINAL_REVIEW_REQUIRED_DESCRIPTION)
+      latestStatus.description === REVIEW_AVAILABLE_DESCRIPTION)
   )
 }
 
