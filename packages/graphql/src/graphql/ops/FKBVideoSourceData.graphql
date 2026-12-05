@@ -1,0 +1,44 @@
+fragment KBVideoSourceData on KBVideoSource {
+  id
+  kbId
+  name
+  sourceKind
+  externalRef
+  sourceUrl
+  directoryUrl
+  kalturaCategoryId
+  cutMode
+  namePattern
+  captionLanguage
+  status
+  rejectionReason
+  reviewedAt
+  createdAt
+  validUntil
+  requests {
+    id
+    periodLabel
+    periodEnd
+    courseTitle
+    status
+    kalturaCategoryId
+    requestedByName
+    requestedByEmail
+    grantExpiresAt
+    validUntil
+    createdAt
+    recipients {
+      id
+      name
+      email
+      roles
+    }
+    decisions {
+      id
+      kind
+      recipientId
+      userEmail
+      createdAt
+    }
+  }
+}

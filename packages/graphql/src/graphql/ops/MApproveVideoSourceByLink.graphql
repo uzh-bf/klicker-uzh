@@ -1,0 +1,5 @@
+mutation ApproveVideoSourceByLink($token: String!) {
+  approveVideoSourceByLink(token: $token) {
+    ...VideoApprovalLinkData
+  }
+}

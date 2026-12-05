@@ -1,0 +1,170 @@
+// #region Lecture video sources and their approval
+//
+// A video source binds one Kaltura category to a knowledge base. Links and
+// course directories are interpreted by an institution's course-sources
+// provider (packages/graphql/src/services/courseSources.CONTRACT.md).
+// Nothing is fetched from Kaltura for a source until a listed lecturer has
+// approved it through their emailed link and a Klicker admin has given final
+// approval. The decisions table records who approved or revoked and when. See
+// docs/solutions/integration/video-source-approval.md.
+
+// How a course publishes its edited recordings in the channel.
+enum KBVideoCutMode {
+  CLIP // clips (sourceType 35) of the capture; raw captures wait for their cut
+  EDITED // capture entries trimmed and renamed in place; requires namePattern
+  AS_RECORDED // capture entries published uncut, accepted after a settle delay
+}
+
+enum KBVideoSourceStatus {
+  SUBMITTED // added by a KB owner; not verified and requested yet
+  REJECTED // an admin found the links do not belong together
+  PENDING_APPROVAL // verified and requested; no recipient has approved yet
+  AWAITING_ADMIN // a recipient approved, admin final approval outstanding
+  APPROVED // the gateway may fetch until validUntil
+  REVOKED // a recipient or admin revoked; purge what activeRequestId ingested
+}
+
+enum KBVideoApprovalRequestStatus {
+  OPEN // links can grant until grantExpiresAt
+  APPROVED // a recipient approved, admin final approval outstanding
+  ACTIVE // admin approved; valid until validUntil
+  SUPERSEDED // replaced by a newer request before it became active
+  REVOKED // revoked by a recipient or an admin
+}
+
+enum KBVideoApprovalDecisionKind {
+  APPROVE
+  REVOKE
+  ADMIN_APPROVE
+  ADMIN_REVOKE
+}
+
+model KBVideoSource {
+  id String @id @default(uuid()) @db.Uuid
+
+  kb   KB     @relation(fields: [kbId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  kbId String @db.Uuid
+
+  // Shown to approvers, e.g. "Finance I lecture recordings".
+  name         String
+  // Provider-defined link kind and the id the link names (empty for manual).
+  sourceKind   String
+  externalRef  String?
+  // The recordings link and the course directory link the KB owner entered.
+  sourceUrl    String
+  directoryUrl String
+
+  // Set by the admin who verifies that the links belong together. The
+  // category is what the gateway filters on and what approval binds to.
+  kalturaCategoryId String?
+  cutMode           KBVideoCutMode?
+  // Required for EDITED: only entries whose name matches are course videos.
+  namePattern       String?
+  // The language whose READY caption gates processing, e.g. "de".
+  captionLanguage   String?
+
+  status          KBVideoSourceStatus @default(SUBMITTED)
+  rejectionReason String?
+  // The admin who verified or rejected the source.
+  reviewedById    String?             @db.Uuid
+  reviewedAt      DateTime?
+
+  // The request the source runs (or ran) on, so the gateway check is one row
+  // read. Kept after revocation so the worker knows what to purge.
+  activeRequestId String?   @unique @db.Uuid
+  validUntil      DateTime?
+
+  // The KB owner who submitted the source.
+  createdById String @db.Uuid
+
+  requests KBVideoApprovalRequest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([kbId])
+  @@index([status])
+}
+
+model KBVideoApprovalRequest {
+  id String @id @default(uuid()) @db.Uuid
+
+  source   KBVideoSource @relation(fields: [sourceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  sourceId String        @db.Uuid
+
+  // Bound at request time; the approval never extends past this period.
+  periodLabel       String // e.g. HS26
+  periodEnd         DateTime // exclusive; validUntil on admin approval
+  // Kaltura category at request time; approval covers exactly this id.
+  kalturaCategoryId String
+
+  // Who asked. Name and email are copied so the email and the landing page
+  // keep showing the requester even if the account changes.
+  requestedById    String @db.Uuid
+  requestedByName  String
+  requestedByEmail String
+
+  // Shown in emails and on the approval page.
+  courseTitle     String
+  courseShortName String
+
+  status         KBVideoApprovalRequestStatus @default(OPEN)
+  // Links can approve until here; they can revoke for as long as the request exists.
+  grantExpiresAt DateTime
+  // Period end; set on admin approval.
+  validUntil     DateTime?
+
+  recipients KBVideoApprovalRecipient[]
+  // Who approved and revoked, and when.
+  decisions  KBVideoApprovalDecision[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([sourceId, status])
+}
+
+model KBVideoApprovalRecipient {
+  id String @id @default(uuid()) @db.Uuid
+
+  request   KBVideoApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  requestId String                 @db.Uuid
+
+  name  String
+  email String
+  // Provider roles, e.g. RESPONSIBLE, LECTURER.
+  roles String[]
+
+  // SHA-256 of the emailed link token; the token itself is never stored.
+  tokenSha256 String @unique
+
+  decisions KBVideoApprovalDecision[]
+
+  createdAt DateTime @default(now())
+
+  @@index([requestId])
+}
+
+// Who approved or revoked, and when.
+model KBVideoApprovalDecision {
+  id String @id @default(uuid()) @db.Uuid
+
+  request   KBVideoApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  requestId String                 @db.Uuid
+
+  // Set for decisions taken through a recipient's link.
+  recipient   KBVideoApprovalRecipient? @relation(fields: [recipientId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  recipientId String?                   @db.Uuid
+
+  kind KBVideoApprovalDecisionKind
+
+  // The signed-in account that decided.
+  userId    String @db.Uuid
+  userEmail String
+
+  createdAt DateTime @default(now())
+
+  @@index([requestId])
+}
+
+// #endregion
