@@ -2,6 +2,8 @@ import { signJWT } from '@klicker-uzh/util'
 import { Provider } from 'ltijs'
 // @ts-ignore
 import Database from 'ltijs-sequelize'
+import { parseAudienceSecrets, selectSigningSecret } from './audienceSecrets.js'
+import { extractLaunchContextClaims } from './launchClaims.js'
 import { appendJwt, resolveLaunchTarget } from './launchTarget.js'
 
 // Validate required environment variables
@@ -9,6 +11,9 @@ if (!process.env.APP_ORIGIN_LTI) {
   console.error('APP_ORIGIN_LTI is required but not defined')
   process.exit(1)
 }
+
+// fail fast on a malformed configuration instead of on the first launch
+const AUDIENCE_SECRETS = parseAudienceSecrets(process.env.LTI_AUDIENCE_SECRETS)
 
 const PROVIDER_OPTIONS = {
   appRoute: '/',
@@ -60,34 +65,15 @@ if (process.env.LTI_DB_TYPE === 'postgres') {
 // LTI launch callback (token has been verified by ltijs beforehand)
 // @ts-ignore The type here is wrong, a Promise is accepted as per official docs
 Provider.onConnect(async (token, req, res) => {
-  console.log('LTI launch callback:', token)
+  const contextClaims = extractLaunchContextClaims(token)
+  console.log(
+    `event=lti_launch_callback hasContext=${Boolean(contextClaims.context_id)}`
+  )
 
   if (!process.env.APP_ORIGIN_LTI) {
     console.error('APP_ORIGIN_LTI is required but not defined')
     process.exit(1)
   }
-
-  const jwt = await signJWT(
-    {
-      sub: token.user,
-      email: token.userInfo.email,
-      scope: 'LTI1.3',
-    },
-    process.env.APP_SECRET as string,
-    {
-      algorithm: 'HS256',
-      expiresIn: '5m',
-      issuer: process.env.APP_ORIGIN_LTI,
-    }
-  )
-
-  res.cookie('lti-token', jwt, {
-    maxAge: 5 * 60 * 1000,
-    path: '/',
-    secure: true,
-    sameSite: 'none',
-    domain: process.env.COOKIE_DOMAIN as string,
-  })
 
   const launchTarget = resolveLaunchTarget(token, {
     query: req.query as Record<string, unknown>,
@@ -112,9 +98,45 @@ Provider.onConnect(async (token, req, res) => {
     })
   }
 
+  const signingSecret = selectSigningSecret(
+    launchTarget.target,
+    AUDIENCE_SECRETS,
+    process.env.APP_SECRET as string
+  )
+
+  const jwt = await signJWT(
+    {
+      sub: token.user,
+      email: token.userInfo.email,
+      scope: 'LTI1.3',
+      // the launch target origin, so a receiving app can reject tokens that
+      // were issued for another app under the same secret
+      aud: launchTarget.target.origin,
+      ...contextClaims,
+    },
+    signingSecret.secret,
+    {
+      algorithm: 'HS256',
+      expiresIn: '5m',
+      issuer: process.env.APP_ORIGIN_LTI,
+    }
+  )
+
+  // the cookie is only read by Klicker apps; a token signed with an
+  // audience secret would not verify there and must not replace theirs
+  if (signingSecret.kind === 'app') {
+    res.cookie('lti-token', jwt, {
+      maxAge: 5 * 60 * 1000,
+      path: '/',
+      secure: true,
+      sameSite: 'none',
+      domain: process.env.COOKIE_DOMAIN as string,
+    })
+  }
+
   const redirectUrl = appendJwt(launchTarget.target, jwt)
   console.log(
-    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname}`
+    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname} signing=${signingSecret.kind}`
   )
 
   return res.redirect(redirectUrl)
