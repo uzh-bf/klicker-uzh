@@ -33,14 +33,15 @@ const {
   visibleMarkdown,
 } = require('./ocr-review-shared.cjs')
 
-const FINAL_REVIEW_COMMAND = '/final-review'
+const FINAL_REVIEW_COMMAND = '/review-draft'
 const FINAL_REVIEW_CONTEXT = 'final-ai-review'
 const {
-  MISTRAL_DEEPSEEK_MODEL,
-  MISTRAL_URL,
+  MOAT_FLASH_MODEL,
+  MOAT_URL,
   callMistral,
 } = require('./ocr-mistral-adapter.cjs')
-const FINAL_REVIEW_MODEL = MISTRAL_DEEPSEEK_MODEL
+const FINAL_REVIEW_PROFILE = 'moat-flash'
+const FINAL_REVIEW_MODEL = MOAT_FLASH_MODEL
 const FINAL_REVIEW_BOT = 'github-actions[bot]'
 const FINAL_REVIEW_SCHEMA = 'final-ai-review/v4'
 const FINAL_REVIEW_POLICY_SCHEMA = 'final-ai-policy/v1'
@@ -48,7 +49,7 @@ const DISPOSITION_SCHEMA = 'final-ai-disposition/v1'
 const FINAL_REVIEW_WORKFLOW_PATH =
   '.github/workflows/check-ocr-final-review.yml'
 const FINAL_REVIEW_CLEAN_STATUS_PREFIX = `${FINAL_REVIEW_MODEL} final review clean; evidence=`
-const FINAL_REVIEW_REQUIRED_DESCRIPTION = `Manual ${FINAL_REVIEW_MODEL} final review required for this head`
+const REVIEW_AVAILABLE_DESCRIPTION = `CommandCode review available via /review-draft`
 const FINAL_REVIEW_CLEAN_EVIDENCE_SCHEMA = 'final-ai-clean-evidence/v1'
 const FINAL_REVIEW_CLEAN_EVIDENCE_CHECK_NAME = 'Final AI clean evidence'
 const OCR_RUN_MANIFEST_SCHEMA = 'ocr.run-manifest/v1'
@@ -82,9 +83,9 @@ const FINAL_REVIEW_POLICY_PATHS = Object.freeze(
     '.github/open-code-review/ocr-compression.patch',
   ].sort()
 )
-const MISTRAL_TOOL_CANARY_MARKER = 'KLICKER_FINAL_REVIEW_TOOL_CANARY'
-const MISTRAL_TOOL_CANARY_NAME = 'final_review_probe'
-const MISTRAL_TOOL_CANARY_TIMEOUT_MS = 30_000
+const MOAT_TOOL_CANARY_MARKER = 'KLICKER_FINAL_REVIEW_TOOL_CANARY'
+const MOAT_TOOL_CANARY_NAME = 'final_review_probe'
+const MOAT_TOOL_CANARY_TIMEOUT_MS = 30_000
 const OCR_MAX_COMPLETION_TOKENS = 16_384
 const REPORT_LIMIT = 55_000
 const MAX_INCREMENTAL_PATHS = 20
@@ -529,7 +530,7 @@ function buildPlanContext({ from, to, cwd }) {
 }
 
 function isFinalReviewCommand(body) {
-  return body === FINAL_REVIEW_COMMAND
+  return body === FINAL_REVIEW_COMMAND || body === '/final-review'
 }
 
 function isTrustedPermission(permission) {
@@ -540,7 +541,7 @@ function buildOCRPolicy() {
   return {
     language: 'English',
     llm: {
-      url: MISTRAL_URL,
+      url: MOAT_URL,
       model: FINAL_REVIEW_MODEL,
       protocol: 'openai',
       extra_body: {
@@ -550,7 +551,7 @@ function buildOCRPolicy() {
   }
 }
 
-function buildMistralToolCanaryRequest() {
+function buildMoatToolCanaryRequest() {
   const policy = buildOCRPolicy()
   return {
     model: policy.llm.model,
@@ -563,7 +564,7 @@ function buildMistralToolCanaryRequest() {
       },
       {
         role: 'user',
-        content: `Call ${MISTRAL_TOOL_CANARY_NAME} with marker ${MISTRAL_TOOL_CANARY_MARKER}.`,
+        content: `Call ${MOAT_TOOL_CANARY_NAME} with marker ${MOAT_TOOL_CANARY_MARKER}.`,
       },
     ],
     ...policy.llm.extra_body,
@@ -571,14 +572,14 @@ function buildMistralToolCanaryRequest() {
       {
         type: 'function',
         function: {
-          name: MISTRAL_TOOL_CANARY_NAME,
+          name: MOAT_TOOL_CANARY_NAME,
           description: 'Confirm that the selected route supports tool calls.',
           parameters: {
             type: 'object',
             properties: {
               marker: {
                 type: 'string',
-                const: MISTRAL_TOOL_CANARY_MARKER,
+                const: MOAT_TOOL_CANARY_MARKER,
               },
             },
             required: ['marker'],
@@ -589,57 +590,54 @@ function buildMistralToolCanaryRequest() {
     ],
     tool_choice: {
       type: 'function',
-      function: { name: MISTRAL_TOOL_CANARY_NAME },
+      function: { name: MOAT_TOOL_CANARY_NAME },
     },
   }
 }
 
-function validateMistralToolCanaryResponse(payload) {
+function validateMoatToolCanaryResponse(payload) {
   const toolCalls = payload?.choices?.[0]?.message?.tool_calls
   if (
     payload?.model !== FINAL_REVIEW_MODEL ||
     !Array.isArray(toolCalls) ||
     toolCalls.length !== 1 ||
     toolCalls[0]?.type !== 'function' ||
-    toolCalls[0]?.function?.name !== MISTRAL_TOOL_CANARY_NAME
+    toolCalls[0]?.function?.name !== MOAT_TOOL_CANARY_NAME
   ) {
-    throw new Error('Mistral tool canary did not return the expected tool call')
+    throw new Error('Moat tool canary did not return the expected tool call')
   }
   let args
   try {
     args = JSON.parse(toolCalls[0].function.arguments)
   } catch {
-    throw new Error('Mistral tool canary did not return the expected tool call')
+    throw new Error('Moat tool canary did not return the expected tool call')
   }
   if (
     !args ||
     typeof args !== 'object' ||
     Array.isArray(args) ||
     Object.keys(args).length !== 1 ||
-    args.marker !== MISTRAL_TOOL_CANARY_MARKER
+    args.marker !== MOAT_TOOL_CANARY_MARKER
   ) {
-    throw new Error('Mistral tool canary did not return the expected tool call')
+    throw new Error('Moat tool canary did not return the expected tool call')
   }
   return {
-    provider: 'Mistral',
+    provider: FINAL_REVIEW_PROFILE,
   }
 }
 
-async function verifyMistralToolAccess({
-  token,
-  fetchImpl = globalThis.fetch,
-}) {
-  if (!token) throw new Error('MISTRAL_API_KEY is required')
+async function verifyMoatToolAccess({ token, fetchImpl = globalThis.fetch }) {
+  if (!token) throw new Error('CMD_API_KEY is required')
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable')
   const payload = await callMistral({
     apiKey: token,
-    body: buildMistralToolCanaryRequest(),
-    provider: 'mistral-deepseek',
+    body: buildMoatToolCanaryRequest(),
+    provider: FINAL_REVIEW_PROFILE,
     diagnosticsStage: 'preflight',
     fetchImpl,
-    timeoutMs: MISTRAL_TOOL_CANARY_TIMEOUT_MS,
+    timeoutMs: MOAT_TOOL_CANARY_TIMEOUT_MS,
   })
-  return validateMistralToolCanaryResponse(payload)
+  return validateMoatToolCanaryResponse(payload)
 }
 
 function buildOCRConfig() {
@@ -704,7 +702,6 @@ function isEligibleDefaultPull({ pull, context, baseSha, headSha }) {
   const repository = repositoryName(context)
   return (
     pull.state === 'open' &&
-    !pull.draft &&
     isEligibleBaseBranch({ baseRef: pull.base.ref, context }) &&
     pull.base.repo.full_name === repository &&
     pull.head.repo?.full_name === repository &&
@@ -752,7 +749,6 @@ async function resolvePullEligibility({
 
   if (
     pull.state !== 'open' ||
-    pull.draft ||
     (baseSha && pull.base.sha !== baseSha) ||
     (headSha && pull.head.sha !== headSha) ||
     pull.base.repo.full_name !== repositoryName(context)
@@ -998,7 +994,7 @@ function reviewPolicySettings() {
   return {
     commands: {
       individual: FINAL_REVIEW_COMMAND,
-      stack: '/final-review-stack',
+      stack: '/review-stack',
     },
     contexts: {
       individual: FINAL_REVIEW_CONTEXT,
@@ -1014,7 +1010,7 @@ function reviewPolicySettings() {
     },
     model: FINAL_REVIEW_MODEL,
     ocr: buildOCRPolicy(),
-    mistral_url: MISTRAL_URL,
+    moat_url: MOAT_URL,
     report_limit: REPORT_LIMIT,
     review_schemas: {
       individual: FINAL_REVIEW_SCHEMA,
@@ -1823,12 +1819,12 @@ async function buildReviewPlan({ github, context, pull, trustedSha }) {
 async function initializeFinalReview({ github, context, core }) {
   const pull = context.payload.pull_request
   let state = 'pending'
-  let description = FINAL_REVIEW_REQUIRED_DESCRIPTION
+  let description = REVIEW_AVAILABLE_DESCRIPTION
 
   if (pull.state !== 'open') {
     state = 'error'
     description = 'Final review is unavailable for a closed pull request'
-  } else if (!pull.draft) {
+  } else {
     try {
       const eligibility = await resolvePullEligibility({
         github,
@@ -1888,7 +1884,7 @@ async function authorizeFinalReview({ github, context, core, trustedSha }) {
   const plan = await buildReviewPlan({ github, context, pull, trustedSha })
   if (!plan.eligible) {
     return deny(
-      'Final review requires an open, ready PR targeting the default branch, a designated consolidation branch, or a verified native stack'
+      'Final review requires an open PR targeting the default branch, a designated consolidation branch, or a verified native stack'
     )
   }
   if (
@@ -2819,7 +2815,7 @@ function renderFinalReviewChunks(result, headSha, reviewMetadata = {}) {
   const header = [
     marker,
     metadataMarker,
-    `## Final AI review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
+    `## CommandCode draft review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
     '',
     `Reviewed commit \`${headSha.slice(0, 12)}\`. This is a single diff-led operational review, not a full production-readiness audit.`,
     '',
@@ -2964,7 +2960,7 @@ function decideFinalStatus({
   ) {
     return {
       state: 'error',
-      description: 'PR range changed; run /final-review for the current range',
+      description: 'PR range changed; run /review-draft for the current range',
     }
   }
   if (
@@ -3001,7 +2997,7 @@ function canFinalizeLatestStatus(latestStatus, context) {
     !latestStatus?.target_url ||
     latestStatus.target_url === workflowRunUrl(context) ||
     (latestStatus.state === 'pending' &&
-      latestStatus.description === FINAL_REVIEW_REQUIRED_DESCRIPTION)
+      latestStatus.description === REVIEW_AVAILABLE_DESCRIPTION)
   )
 }
 
@@ -3462,11 +3458,11 @@ function runCli() {
     console.log('Ephemeral OCR configuration removed')
     return
   }
-  if (command === 'verify-mistral-tools') {
-    return verifyMistralToolAccess({
-      token: process.env.MISTRAL_API_KEY,
+  if (command === 'verify-moat-tools') {
+    return verifyMoatToolAccess({
+      token: process.env.CMD_API_KEY,
     }).then(({ provider }) => {
-      console.log(`Mistral tool canary passed via ${provider}`)
+      console.log(`Moat tool canary passed via ${provider}`)
     })
   }
   if (command === 'validate-ocr-preview') {
@@ -3654,6 +3650,7 @@ module.exports = {
   FINAL_REVIEW_CLEAN_EVIDENCE_SCHEMA,
   FINAL_REVIEW_CLEAN_STATUS_PREFIX,
   FINAL_REVIEW_MODEL,
+  FINAL_REVIEW_PROFILE,
   FINAL_REVIEW_POLICY_SCHEMA,
   FINAL_REVIEW_SCHEMA,
   FINAL_REVIEW_WORKFLOW_PATH,
@@ -3669,7 +3666,7 @@ module.exports = {
   buildOCRPolicy,
   buildOCRConfig,
   buildOCRResultDiagnostic,
-  buildMistralToolCanaryRequest,
+  buildMoatToolCanaryRequest,
   buildReviewPlan,
   buildPlanContext,
   buildReviewBackground,
@@ -3706,6 +3703,6 @@ module.exports = {
   validateOCRResult,
   validateOCRPreview,
   validateFinding,
-  verifyMistralToolAccess,
+  verifyMoatToolAccess,
   writeOCRConfig,
 }

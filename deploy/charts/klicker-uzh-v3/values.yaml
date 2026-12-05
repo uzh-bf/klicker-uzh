@@ -81,6 +81,7 @@ global:
     control: ''
     assessmentApi: ''
     assessmentPwa: ''
+    assessmentChat: ''
 
 hatchet:
   client:
@@ -222,8 +223,9 @@ chat:
   priorityClassName: production-workload
   accountUsageEnforcementEnabled: false
   lifecycleWritersEnabled: false
-  # Allows active requests and pending trace exports time to drain on shutdown.
-  terminationGracePeriodSeconds: 90
+  # Allows active requests (up to the 120s assessment turn deadline) and
+  # pending trace exports time to drain on shutdown.
+  terminationGracePeriodSeconds: 150
 
   replicaCount: 1
 
@@ -272,6 +274,11 @@ chat:
     enabled: false
     serviceUrl: ''
 
+  # Structured feedback cards (the show_feedback tool) in Tutor, Quizzer and
+  # Writing Coach.
+  feedback:
+    enabled: false
+
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/chat
     pullPolicy: Always
@@ -293,6 +300,38 @@ chat:
     limits:
       memory: 400Mi
 
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+# Separate chat deployment for exams. It runs the regular chat image (and tag)
+# with CHAT_ASSESSMENT_MODE, so students sign in through the assessment PWA and
+# only assessment-enabled courses are served. Secrets, probes, course images
+# and the shared model gateway come from the regular `chat` settings.
+chatAssessment:
+  enabled: false
+  priorityClassName: production-workload
+  replicaCount: 1
+
+  service:
+    type: ClusterIP
+    port: 3000
+
+  ingress:
+    enabled: true
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: 256m
+      cert-manager.io/cluster-issuer: letsencrypt
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 200Mi
+    limits:
+      memory: 400Mi
 
   nodeSelector: {}
 

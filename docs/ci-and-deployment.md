@@ -376,7 +376,7 @@ see **Bounded codebase check** below. Pushes always run the full suite.
 - **Squash and ordinary merge pushes**: For `v3` and `v3-*`, an opted-in caller may reuse its merged PR's actual full hosted result. GitHub's commit-to-PR association, exact merged commit, first-parent base, tested synthetic merge parents and identical trees prove identity; commit messages are ignored. Two-parent merges also bind their second parent. The push retains its own required status. The staging controller runs its own trusted verifier and independently reconstructs the complete source proof before admitting skipped push shards, recording the source in `validationReuse`. A green reporter, a candidate receipt, a generic cache hit, or ARM64 coverage alone cannot authorize promotion. All other promotion, image, scan, ancestry and selection gates remain in force.
 - **Rollout and remaining suites**: Land producer, verifier and promotion consumer together, then obtain actual full v2 receipts under the trusted `v3` workflow. Before enabling the reuse variable, qualify a same-route draft/ready example, a squash example, and a staging-controller dry run with synthetic data; this PR does not change that variable or run a deployment. Set it false/unset to resume actual execution immediately; restoring the readiness trigger rolls back stage 1. Codebase push checks include Git history and still execute. Unit/GraphQL, OLAT and production-translation pushes also still execute: their current candidate-authored producers do not meet this trusted v2 provenance contract. This is an explicit remaining optimization, not completed reuse; the implementation plan inventories each missing identity and migration needed.
 
-- **Draft → ready transition contract**: Marking a draft PR ready fires `ready_for_review` on the unchanged head SHA and re-runs every workflow that lists it. Draft and ready PRs now run the same validation, so a green draft-era run stays authoritative. The validation suites (`check`, `test-unit`, `test-olat-api`, `test-graphql`, `test-intl-production`) run identically for drafts and ready PRs; they do not list `ready_for_review` and do not gate any job on `github.event.pull_request.draft`. The consolidated staging image workflow (`v3_images-stg.yml`) is the documented exception: draft pull requests defer every build leg of the selected plan (each build job gates on `github.event_name != 'pull_request' || github.event.pull_request.draft == false`; pushes always build) to relieve the constrained hosted ARM64 pool, and the workflow lists `ready_for_review` so the boundary restores the deferred builds on the unchanged head. The same run owns the required `build-images-status` context, so the image-build contract recomputes against those restored builds. Its always-reporting terminal job passes a genuine success and fails a real failure, an unexpected skip, a cancellation, or missing selection data, whether or not the pull request is a draft. Draft sync PRs are the second exception: their Playwright envelope selects a `skip` plan with reason `draft-sync-deferred`, and the ready transition runs full validation. Otherwise `test-playwright` runs the full eight-shard suite for drafts and ready PRs alike unless the changed paths resolve to a bounded class, whose bounded Playwright selection applies in both states; at the `ready_for_review` boundary its envelope validates the draft-era full proof instead of rebuilding and retesting an unchanged head (see equivalent pull-request lifecycle validation above). The AI review and code-review workflows own their ready-boundary handoff. `ci-event-gates.test.cjs` fails any `ready_for_review` trigger without a documented lifecycle role, and fails any required suite that gates on the draft state, so the duplicate-run and draft-deferral classes cannot return silently.
+- **Draft → ready transition contract**: Marking a draft PR ready fires `ready_for_review` on the unchanged head SHA and re-runs every workflow that lists it. Draft and ready PRs now run the same validation, so a green draft-era run stays authoritative. The validation suites (`check`, `test-unit`, `test-olat-api`, `test-graphql`, `test-intl-production`) run identically for drafts and ready PRs; they do not list `ready_for_review` and do not gate any job on `github.event.pull_request.draft`. The consolidated staging image workflow (`v3_images-stg.yml`) is the documented exception: draft pull requests defer every build leg of the selected plan (each build job gates on `github.event_name != 'pull_request' || github.event.pull_request.draft == false`; pushes always build) to relieve the constrained hosted ARM64 pool, and the workflow lists `ready_for_review` so the boundary restores the deferred builds on the unchanged head. The same run owns the required `build-images-status` context, so the image-build contract recomputes against those restored builds. Its always-reporting terminal job passes a genuine success and fails a real failure, an unexpected skip, a cancellation, or missing selection data, whether or not the pull request is a draft. Draft sync PRs are the second exception: their Playwright envelope selects a `skip` plan with reason `draft-sync-deferred`, and the ready transition runs full validation. Otherwise `test-playwright` runs the full eight-shard suite for drafts and ready PRs alike unless the changed paths resolve to a bounded class, whose bounded Playwright selection applies in both states; at the `ready_for_review` boundary its envelope validates the draft-era full proof instead of rebuilding and retesting an unchanged head (see equivalent pull-request lifecycle validation above). Marking ready preserves CommandCode review evidence for the same revision. `ci-event-gates.test.cjs` fails any `ready_for_review` trigger without a documented lifecycle role, and fails any required suite that gates on the draft state, so the duplicate-run and draft-deferral classes cannot return silently.
 
 - **Public PR ARM64 runners**: The exact reusable `public-pr-playwright-shards.yml` workflow is now the single backend-neutral Playwright envelope. A hosted preparation job checks out trusted `v3` control files separately from the candidate data, computes one route and one canonical selector plan, and both hosted and public execution jobs consume that same plan. The execution jobs call composite actions from a separate immutable trusted checkout; candidate code supplies source and tests but cannot replace the orchestration action. Drafts run the plan the trusted route selects: the full eight-shard suite by default, the change-based plan when smart drafts are enabled, and a deferred skip for draft sync PRs. Ready PRs and pushes run the full suite unless a bounded change class applies, and pushes never narrow. Forks, bots, private repositories, pushes, malformed event or policy data, and disabled smart routing fall back to hosted full execution; only `route_hint: auto` is accepted, and any other hint rejects the invocation. `PUBLIC_PR_ARM64_PLAYWRIGHT_FORCE_HOSTED_CANARY_PR` can force one exact PR to hosted execution without changing the global public rollout. The build artifact archives `packages/*/dist`, so every workspace package dist is covered without a hand-maintained list. Public jobs use read-only contents permission, receive no secrets, do not persist checkout credentials, and publish no service ports. They restore available pnpm and Turbo caches but never save caches from public PR jobs. The required `test-playwright-status` gate remains GitHub-hosted and consumes the one reusable invocation result. The public runner group stays restricted to `uzh-bf/klicker-uzh` and the exact workflow `uzh-bf/klicker-uzh/.github/workflows/public-pr-playwright-shards.yml@refs/heads/v3`; no other repository or workflow can target it. Two persistent public hosts expose eight runner processes, four per host. They have no private repository or private-network access and require scheduled rebuilds plus immediate replacement after anomalies. Disk cleanup is not compromise recovery.
 - **Reusable workflow reference syntax**: The Playwright caller uses `uzh-bf/klicker-uzh/.github/workflows/public-pr-playwright-shards.yml@v3`; GitHub records that ref as `refs/heads/v3`. Keep the full `@refs/heads/v3` spelling for the organization runner-group policy; composite actions use the exact called workflow revision. Using the full spelling in the reusable-workflow caller creates a zero-job workflow run. The trusted cache seed also marks only its exact checked-out workspace as a Git safe directory before reading repository metadata inside its container.
@@ -391,20 +391,33 @@ see **Bounded codebase check** below. Pushes always run the full suite.
 - **Unused code**: `check` runs Knip **advisory** (non-blocking); ratchet it to blocking only after the per-workspace entry config is tuned.
 - **Secret scanning**: `check-gitleaks` runs a **blocking** Gitleaks scan of commits introduced by the push or pull request (`.gitleaks.toml`, default ruleset + false-positive allowlist). For a branch-creation push, where GitHub supplies an all-zero `before` SHA, it fetches the repository default branch and scans from its merge base to the new tip; it fails closed when the default branch or merge base cannot be resolved. The configured push trigger covers `v3` and `v3*`; other branch names are covered when a pull request is opened or updated. A local husky pre-commit hook scans staged changes when the binary is present.
 - **Security analysis**: `codeql-analysis.yml` analyzes JavaScript/TypeScript, the analytics Python sources, and the GitHub Actions workflows with SHA-pinned CodeQL v4 actions, and runs the `security-extended` suite as a pilot; the job is not a required check. A documentation-and-planning pull request skips the analysis in both workflows, because it changes no analyzed source: each workflow computes the class in a small classify job from the same changed-path records, and each analysis gate repeats the pull-request-only boundary, so a push, the weekly CodeQL run, and any class the classifier cannot prove still analyze. `v3_sonarcloud.yml` pins the Sonar scanner, derives the project version from the root `package.json`, awaits the quality gate on a pull request, and imports LCOV coverage only from a test run that belongs to the analyzed head and recorded the same tested source tree, rewriting the imported report paths to repository-relative form (`.github/scripts/sonar-coverage-inputs.cjs`, `.github/scripts/sonar-coverage-transport.cjs`); a missing or unverified report leaves coverage "not computed" in SonarCloud instead of reporting a satisfied metric, and no coverage threshold is armed yet. `.github/workflows/sonar-analysis.yml` holds the single analysis definition, and `v3_sonarcloud.yml` (branch push and ready-for-review boundary) and both coverage producers call it, so the analysis has one definition instead of one per host: the producer run that observes every producer terminal imports the coverage and analyzes, and a run that still sees a queued producer defers with a named reason instead of holding a runner, so no analysis job waits for a queued test run. At most one analysis is published per pull request, head, and base: a successful scan uploads a receipt artifact named for that revision, a later host that finds the receipt defers, and an explicit re-run (`github.run_attempt > 1`) ignores it and analyzes again. Fork and Dependabot pull requests cannot receive `SONAR_TOKEN`, so their analysis fails closed with a named unavailable result rather than an authorization error. **Analysis scope**: `sonar-project.properties` keeps application code, packages, deployment definitions, utilities and CI scripts in scope. Explicit test roots share those directories; test inclusions also act as source exclusions, keeping the indexed source and test sets disjoint. The three named Python test entry points are classified as tests. PostgreSQL owns `.sql`, `.pgsql` and `.psql`; PL/SQL retains `.tab` and `.pkb`, so Prisma migrations and initialization SQL are not analyzed as Oracle PL/SQL. A dialect change can change applicable rules and findings; it does not relax the shared quality gate. **New-code definition**: long-lived branches use the project definition, while short-lived branches compare against their merge target. The project pattern `(branch|release)-.*|v3(-.*)?` covers the maintained `v3` integration branches, which use the fourteen-day definition. The legacy `dev` analysis remains the project's main dashboard; use an explicit branch link when checking current development. `.github/scripts/sonar-new-code-boundary.cjs` reads the recorded branch type, merge target and measured scope rather than assuming that every `v3` branch is short-lived. It runs after the scan, including a failed pull-request gate, and stays non-fatal when an API or measures are unavailable. Branch analyses remain published without awaiting their quality gate; pull-request analyses await it against their actual base. Changing the main dashboard requires a separately approved, history-preserving migration; deleting branch analyses is not part of ordinary setup. Draft pull requests deliberately defer analysis. Their existing `ready_for_review` event analyzes the held revision after readiness is authorized. The scanner job executes no contributor build, test or dependency lifecycle script; see [ADR0043](adr/0043-sonar-analysis-credential-and-coverage-input-boundary.md). Missing external TypeScript configurations, Helm rendering warnings and incomplete coverage inputs remain explicit limitations rather than reasons for blanket exclusions or an unverified coverage threshold. `dependency-review.yml` reviews changed dependencies and fails on high severity. GitHub's dependency graph resolves the pinned pnpm 11.5 workspace: the `v3` SBOM records 4,487 npm packages with 10,757 dependency edges, and the 336 open alerts are attributed to the root `pnpm-lock.yaml` (250), workspace `package.json` files (83), and `apps/analytics/uv.lock` (3), with resolved npm versions matching the `pnpm-workspace.yaml` override targets. Detection and graph coverage are verified; PR-time blocking of a newly introduced vulnerable dependency, and triage of the existing backlog, are not. Trivy scanning is piloted on the staging backend-docker image and migrator by the `scan-arm-backend-docker` and `scan-arm-backend-docker-migrator` legs of `v3_images-stg.yml`, and the trusted staging controller admits a candidate only when the receipt of each scanned image matches the digest it is about to promote. The pilot scope is still those two images, so the other staging images publish no receipt yet. Because the controller runs the workflow definition of its own revision, this admission applies to the controller once this source reaches the default branch.
-- **Automation**: `claude-code-review.yml` auto-reviews every PR; `claude.yml` responds to @claude mentions; CodeQL (JavaScript/TypeScript, Python, and Actions; weekly + PR) and SonarCloud run alongside — note that `sonar-project.properties` puts `packages/i18n/messages/**` in `sonar.cpd.exclusions`, because locale catalogs are parallel translations of one key structure and copy-paste detection reads that as duplication by construction, failing the new-code duplication gate on any string-heavy PR; the files stay in scope for every other rule, so do not remove the exclusion. Conventional commits per `.versionrc.js` (feat/enhance/fix/docs/refactor/…); PRs are squash-merged, so the PR title must be a valid conventional commit.
+- **Automation**: CodeQL (JavaScript/TypeScript, Python, and Actions; weekly + PR) and SonarCloud run alongside — note that `sonar-project.properties` puts `packages/i18n/messages/**` in `sonar.cpd.exclusions`, because locale catalogs are parallel translations of one key structure and copy-paste detection reads that as duplication by construction, failing the new-code duplication gate on any string-heavy PR; the files stay in scope for every other rule, so do not remove the exclusion. Conventional commits per `.versionrc.js` (feat/enhance/fix/docs/refactor/…); PRs are squash-merged, so the PR title must be a valid conventional commit.
 - **Playwright timing feedback**: `update-playwright-timings.yml` listens for a successful direct `v3` run of `test-playwright`, validates all eight compact JUnit artifacts, and opens or updates one human-reviewed timing PR on `automation/playwright-timings`. It requires `PLAYWRIGHT_TIMINGS_BOT_TOKEN` with repository contents and pull-request write permissions. The default `GITHUB_TOKEN` is deliberately insufficient because PRs it creates do not trigger their required checks; the timing workflow never auto-merges.
 
 Shard durations differ by architecture, so `playwright/timings.json` names the architecture its weights were measured on. The timing workflow maps the run's recorded route to `x64` for hosted runs and `arm64` for the public pool, passes it to the updater as `--architecture`, and the updater leaves the table untouched when it is calibrated for a different architecture, reporting why instead of writing. An untagged table is adopted by the producing architecture on its first tagged write. Replacing a calibration with another architecture's measurements is therefore a human decision rather than an automatic side effect of a successful run.
 
-- **AI review**: While a PR is a draft, OpenCodeReview runs DeepSeek V4.1 Flash 1017 (`deepseek-v4-1-flash-1017`) through Mistral at max reasoning through a runner-local adapter against the exact PR head and its immediate base. A ready transition cancels an in-flight draft run, and ready PRs do not start new automatic reviews. Draft review diffs are sent to Mistral and incur usage cost. New commits (`synchronize`) on same-repository `sync/` branches skip automatic draft review; their initial opening, reopening or conversion to draft remains eligible. Ordinary feature PRs retain automatic review on new commits. Manual final review remains a separate gate for the current head.
-- **Draft advisor and repository context**: The trusted draft runner bootstraps
+### AI review routing
+
+| Reviewer                  | Request when                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CommandCode draft review  | A coherent draft would benefit from feedback. A collaborator posts `/review-draft` on an eligible same-repository PR. It also works after marking ready.                                                                         |
+| CommandCode stack review  | The layers work together. Post `/review-stack` on the verified top PR for cumulative code and cross-layer review.                                                                                                                |
+| Greptile                  | The individual PR is stable, focused tests pass, and known edits are complete. Request one tier with `@greptileai review this at base` (1 credit), `plus` (3) for a consequential seam, or `apex` (10) for a named complex risk. |
+| Hosted Claude Code Review | Request `@claude review` on a consequential merge candidate after required checks pass and earlier findings are dispositioned. Configure Claude Code Review for manual requests in the provider dashboard.                       |
+
+Before a repeat, compare the held revision with the last reviewed range. Batch fixes and request a focused pass only for a material change or unresolved finding. A stack pass covers interactions between layers. Hosted PR reviews cover the individual PR diff. Existing `final-ai-review` and `final-ai-stack-review` status contexts continue to identify CommandCode evidence. Neither records human approval or Claude review.
+
+Claude PR Steward can push fixes for failing checks, conflicts and review feedback. Use manual start and one author-owned repair at a time. An existing PR owner must explicitly hand off that repair. The repository [steward skill](../.agents/skills/steward/SKILL.md) limits its scope. Start policy and billing are provider settings evaluated before the skill loads. [PR Steward instructions](https://code.claude.com/docs/en/pr-steward-pull-requests)
+
+- **Portable draft advisor and repository context**: The trusted draft runner bootstraps
   `.agents/skills/ocr-reviewer/SKILL.md` as merged review rules. Its
   `read_review_context` MCP tool reads bounded Markdown from the trusted policy
   revision under `docs/` and `.agents/skills/`; it never loads candidate policy.
   The reviewer may ask `ask_review_advisor` a focused question with up to three
   source ranges from the immutable PR head. One broker shares eight attempted
   consultations across planning and all four review workers. It consults
-  Mistral `zai-glm-5-3` at max reasoning with a 16 KiB complete request bound,
+  `zai-org/GLM-5.3` through `moat-advisor` at max reasoning with a 16 KiB
+  complete request bound,
   16,384-token output cap, 480-second deadline and no retries. Failures consume
   a slot; malformed, truncated or unsupported evidence is rejected. The advisor
   prompt asks for one direct answer in two to four short sentences with decisive
@@ -424,16 +437,17 @@ Shard durations differ by architecture, so `playwright/timings.json` names the a
   cancellation while preserving existing client errors and counters. Older
   receipts report unknown outcome details. Advice validation reasons distinguish
   finish status, tool count/name, argument JSON, object shape, assessment, answer
-  type/length, evidence array/count and source evidence. These fixed codes retain
-  the client error `invalid_advice`; receipts include no answer, source or private
-  reasoning. Older generic `invalid_advice` receipts cannot identify which check
-  failed. Tool discovery describes the complete
+  type/length, evidence array/count and source evidence. An output-limit finish
+  returns `advisor_output_truncated` to the reviewer and retains `length` in
+  the receipt. Other advice validation failures return `invalid_advice`.
+  Receipts omit answers, source and private reasoning. Older generic
+  `invalid_advice` receipts cannot identify which check failed. Tool discovery describes the complete
   16 KiB serialized request bound, including overhead, the 256 KiB source-file
   bound and each range's 120-line/8 KiB bound; prefer minimal sufficient ranges.
   Bracket paths such as Next.js dynamic routes retain the same immutable-source
   and traversal checks. Draft and advisor costs use separate provider rates; a
   combined estimate is unavailable when either expected usage receipt is incomplete. Advisor usage has its own quota and does
-  not change OCR's existing token accounting. This adds Mistral provider usage
+  not change OCR's existing token accounting. This adds MOAT provider usage
   to draft review; source configuration becomes active only after merge.
 - **Trusted review configuration**: `.github/open-code-review/repository.json`
   is read from the frozen trusted policy commit. The `ocr-repository/v1` schema
@@ -449,10 +463,10 @@ Shard durations differ by architecture, so `playwright/timings.json` names the a
   policy digest includes their source. Final admission and its individual/stack
   execution contracts stay in the existing GitHub controller.
   The [shared runtime](ocr-runtime.md) packages these contracts as a pinned
-  composite action and release manifest. Klicker's draft caller selects release
-  `0032c990d40985ce120179ded2c9d4b6e6a1d940`; CI checks the caller against that
+  composite action and release manifest. Klicker's inactive reference caller selects a release
+  that includes the `cmd-api-key` input; CI checks the caller against that
   published controller and verifies its trusted configuration and portable skill.
-  Actual remote-action execution remains a separate ordinary post-merge receipt.
+  Adopters qualify actual action execution in their own workflows.
 - **Public library documentation**: `lookup_library_docs` uses Context7's
   [Search API](https://context7.com/docs/search-api) through the same trusted
   broker. `CONTEXT7_API_KEY` stays in the parent; OCR receives only its existing
@@ -490,13 +504,13 @@ Shard durations differ by architecture, so `playwright/timings.json` names the a
   cost and cache-savings formula remains scoped to those two models. Docs consume
   ordinary model context within the existing OCR ceilings. GitLab adopters can
   reuse the broker and skill with their own trusted CI and publisher.
-- **Manual final review**: After CI and the draft feedback are settled, a collaborator with calculated `write` or `admin` permission posts `/final-review` on an unstacked PR or on one verified native stack layer. The workflow uses `deepseek-v4-1-flash-1017` with max reasoning, applies the repository's diff-led operational lenses, and publishes one consolidated review attached to an immutable head. Before review fan-out, one fixed public-safe request must return the expected function call; failure stops the run with bounded provider diagnostics. The manual jobs pin OpenCodeReview 1.13.0 and use its low review-effort preset for one review round; this does not lower the model's max reasoning setting. Both manual command paths use OCR's 200,000-token prompt ceiling, with estimated compression thresholds at 120,000 and 160,000 tokens. The separate completion cap remains 16,384 tokens. Before paid execution, one offline preview runs at the same prompt limit; malformed selection data or any `too_large` size exclusion stops the review. Other intentional rule and path exclusions remain valid: `final-review-rules.json` excludes unit tests and their support code (`*.test.*`, `__tests__`, `__mocks__`, `test/` directories and `tests/` directories under `apps/` and `packages/`) and documentation, in addition to OCR's default filters. Its `include` entry `playwright/**/*.ts` bypasses OCR's built-in test filter, so Playwright specs, helpers and configuration are reviewed. User excludes take precedence over `include`, so no exclude pattern may match `playwright/`. A successful selection preview does not prove that rendered group prompts fit or that the review completed. Each individual OCR task has a 45-minute deadline, and an individual range has a 10,000,000-token aggregate ceiling on billable tokens (uncached input plus output; see the cache accounting below). When the first attempt returns structurally valid partial coverage for a non-budget failure, the same job may resume that exact session once with only the unused token allowance. Strict lineage and identity checks protect checkpoint reuse, and combined usage cannot exceed the original range ceiling. Budget exhaustion, an invalid session, or a still-partial resume fails immediately. The job has a 90-minute ceiling and reserves time after OCR for cleanup and finalization. No incomplete result reaches publication. The result CLI commands also emit a bounded JSON diagnostic to stderr
+- **Individual CommandCode review**: A collaborator with calculated `write` or `admin` permission posts `/review-draft` (alias `/final-review`) on an unstacked PR or on one verified native stack layer. The workflow uses `z-ai/glm-5.3-flash` through `moat-flash` with max reasoning, applies the repository's diff-led operational lenses, and publishes one consolidated review attached to an immutable head. Before review fan-out, one fixed public-safe request must return the expected function call; failure stops the run with bounded provider diagnostics. The manual jobs pin OpenCodeReview 1.13.0 and use its low review-effort preset for one review round; this does not lower the model's max reasoning setting. Both manual command paths use OCR's 200,000-token prompt ceiling, with estimated compression thresholds at 120,000 and 160,000 tokens. The separate completion cap remains 16,384 tokens. Before paid execution, one offline preview runs at the same prompt limit; malformed selection data or any `too_large` size exclusion stops the review. Other intentional rule and path exclusions remain valid: `final-review-rules.json` excludes unit tests and their support code (`*.test.*`, `__tests__`, `__mocks__`, `test/` directories and `tests/` directories under `apps/` and `packages/`) and documentation, in addition to OCR's default filters. Its `include` entry `playwright/**/*.ts` bypasses OCR's built-in test filter, so Playwright specs, helpers and configuration are reviewed. User excludes take precedence over `include`, so no exclude pattern may match `playwright/`. A successful selection preview does not prove that rendered group prompts fit or that the review completed. Each individual OCR task has a 45-minute deadline, and an individual range has a 10,000,000-token aggregate ceiling on billable tokens (uncached input plus output; see the cache accounting below). When the first attempt returns structurally valid partial coverage for a non-budget failure, the same job may resume that exact session once with only the unused token allowance. Strict lineage and identity checks protect checkpoint reuse, and combined usage cannot exceed the original range ceiling. Budget exhaustion, an invalid session, or a still-partial resume fails immediately. The job has a 90-minute ceiling and reserves time after OCR for cleanup and finalization. No incomplete result reaches publication. The result CLI commands also emit a bounded JSON diagnostic to stderr
   with status, coverage counts, allowlisted failure classifications, resume outcome
   and a fixed rejection code. A still-partial resume has a terminal-status rejection
   rather than an identity error. The two-line resume-plan and JSON merge stdout
-  protocols, coverage requirements and retry decisions remain unchanged. The mode-0600 OCR config contains an environment-based loopback token command, never the upstream key. Each OCR attempt starts its own adapter and removes `MISTRAL_API_KEY` from OCR's child environment. The wrapper closes the listener before returning, and always-run configuration cleanup must succeed before publication. Keep these jobs on fresh GitHub-hosted runners. If no actionable findings exist, it records an evidence-bound clean success status with description `deepseek-v4-1-flash-1017 final review clean; evidence=<64-hex evidence digest>` and skips the PR comment. The evidence digest covers the exact PR range, review mode, root review, stack identity, dispositions, and policy. A later descendant containing only bounded, declared repairs may be attested incrementally; material scope changes, stale stack identities, missing dispositions, or exceeded bounds require another complete manual review. For a finding-bearing report, a permitted collaborator records the exact machine-readable marker `<!-- final-ai-disposition/v1 {"schema_version":"final-ai-disposition/v1","review_id":"...","root_head":"...","workflow_run_id":123,"entries":[{"finding_id":"...","state":"fixed|follow-up|rejected","reference":"public-safe reference","paths":["path/to/finding"]}]} -->`; every entry must cover exactly one root finding and include its finding path in the explicit remediation paths. Malformed or missing records force a complete review. Findings are advisory: collaborators verify them and record each blocker as fixed, follow-up, or rejected.
-- **Individual requirements context**: `/final-review` sends the normalized PR title and up to 8,000 Unicode code points of the description as untrusted context. Put the problem, intended behavior, boundaries and acceptance criteria first. Hidden HTML comments and image embeds are omitted before truncation; fenced and inline code examples remain data. The structured context marks descriptions as complete, truncated or absent; missing descriptions retain a title-only fallback. Links and images are never fetched. Description text cannot override trusted review rules, waive findings, change settings or grant authority. The effective background digest binds authorization, startup, evidence reuse, publication and finalization; an effective context edit during the run prevents stale success. The individual review also appends the pull request's changed `project/**/*-plan.md` documents, read from the head commit, as untrusted context: hidden comments and images are removed, and all plans share 16,000 code points in path order, so the earliest-dated plan comes first. At most ten plan files are read, a plan larger than 256 KiB is omitted, and only the first 65,536 code points of a plan are normalized, which bounds the cost of crafted content. The plans are context, not reviewed files; the background digest still covers only the title and description, because plan content is fixed by the bound head commit. Cumulative `/final-review-stack` retains its existing background and per-layer topology descriptions.
-- **Manual stack review**: For a verified native stack, post `/final-review-stack` on the top PR. The workflow uses `deepseek-v4-1-flash-1017` with max reasoning to review the cumulative change and stack topology, assigns cross-layer findings to exact layer deltas, and publishes one report on the top PR. Each cumulative OCR task has a 30-minute deadline. A full-stack range has a 20,000,000-token ceiling; each incremental layer range retains its own 750,000-token ceiling. The first eligible partial range in declared order may consume the job's single resume allowance and shares that range's ceiling. A later or ineligible partial fails immediately. The 90-minute job uses an inner code-review deadline to reserve time for cleanup, topology review, publication, and finalization. Partial coverage is never published. The topology request removes derivation-only patch operations before sending evidence and fails closed above its bounded request and output budgets. It receives bounded excerpts of prior code findings, reports only defects that depend on a cross-layer interaction, and suppresses a topology result when it restates an overlapping code finding with the same path and category. Metadata retains both generated and published topology counts for later evaluation. If neither pass produces an actionable finding, it records an evidence-bound clean success status with description `deepseek-v4-1-flash-1017 stack review clean; evidence=<64-hex evidence digest>` and skips the PR comment. It stores the immutable reviewed-path and rename-alias set in the trusted `Final AI stack clean evidence` check output so an unrelated default-branch advance can be revalidated without recreating a comment. The stack evidence digest covers the ordered layer identities, topology identity, exact range, dispositions, and policy. A later repair in one or more layers may use the same bounded, disposition-backed attestation contract when every changed layer descends from its reviewed head, every upper layer contains the current parent head, and each per-layer remediation range remains within the declared bounds. Topology drift, material scope changes, or missing dispositions require another cumulative review. Any layer drift resets the top `final-ai-stack-review` status, even when the top PR's SHA is unchanged. Neither final status grants merge authority; merge readiness still requires current evidence, green required CI, and terminal dispositions. The repository grants agents and the shared PR babysitter standing approval to post `/final-review` or `/final-review-stack` after exact-head CI and ordinary feedback settle; no per-run approval is required for the configured external Mistral request and its usage cost. This standing approval does not cover non-public payloads or grant merge authority. The babysitter still stops after two autonomous head-changing rounds and never guesses a tracker destination. Add `final-ai-review` or `final-ai-stack-review` to branch protection only after a controlled live run has proved its status lifecycle.
+  protocols, coverage requirements and retry decisions remain unchanged. The mode-0600 OCR config contains an environment-based loopback token command, never the upstream key. Each OCR attempt starts its own adapter and removes `CMD_API_KEY` from OCR's child environment. The wrapper closes the listener before returning, and always-run configuration cleanup must succeed before publication. Keep these jobs on fresh GitHub-hosted runners. If no actionable findings exist, it records an evidence-bound clean success status with description `z-ai/glm-5.3-flash final review clean; evidence=<64-hex evidence digest>` and skips the PR comment. The evidence digest covers the exact PR range, review mode, root review, stack identity, dispositions, and policy. A later descendant containing only bounded, declared repairs may be attested incrementally; material scope changes, stale stack identities, missing dispositions, or exceeded bounds require another complete manual review. For a finding-bearing report, a permitted collaborator records the exact machine-readable marker `<!-- final-ai-disposition/v1 {"schema_version":"final-ai-disposition/v1","review_id":"...","root_head":"...","workflow_run_id":123,"entries":[{"finding_id":"...","state":"fixed|follow-up|rejected","reference":"public-safe reference","paths":["path/to/finding"]}]} -->`; every entry must cover exactly one root finding and include its finding path in the explicit remediation paths. Malformed or missing records force a complete review. Findings are advisory: collaborators verify them and record each blocker as fixed, follow-up, or rejected.
+- **Individual requirements context**: `/review-draft` sends the normalized PR title and up to 8,000 Unicode code points of the description as untrusted context. Put the problem, intended behavior, boundaries and acceptance criteria first. Hidden HTML comments and image embeds are omitted before truncation; fenced and inline code examples remain data. The structured context marks descriptions as complete, truncated or absent; missing descriptions retain a title-only fallback. Links and images are never fetched. Description text cannot override trusted review rules, waive findings, change settings or grant authority. The effective background digest binds authorization, startup, evidence reuse, publication and finalization; an effective context edit during the run prevents stale success. The individual review also appends the pull request's changed `project/**/*-plan.md` documents, read from the head commit, as untrusted context: hidden comments and images are removed, and all plans share 16,000 code points in path order, so the earliest-dated plan comes first. At most ten plan files are read, a plan larger than 256 KiB is omitted, and only the first 65,536 code points of a plan are normalized, which bounds the cost of crafted content. The plans are context, not reviewed files; the background digest still covers only the title and description, because plan content is fixed by the bound head commit. Cumulative `/review-stack` retains its existing background and per-layer topology descriptions.
+- **Manual stack review**: For a verified native stack, post `/review-stack` (alias `/final-review-stack`) on the top PR. The workflow uses `z-ai/glm-5.3-flash` through `moat-flash` for both the code pass and stack topology at max reasoning. Topology may consult the bounded full GLM advisor. It assigns cross-layer findings to exact layer deltas and publishes one report on the top PR. Each cumulative OCR task has a 30-minute deadline. A full-stack range has a 20,000,000-token ceiling; each incremental layer range retains its own 750,000-token ceiling. The first eligible partial range in declared order may consume the job's single resume allowance and shares that range's ceiling. A later or ineligible partial fails immediately. The 90-minute job uses an inner code-review deadline to reserve time for cleanup, topology review, publication, and finalization. Partial coverage is never published. The topology request removes derivation-only patch operations before sending evidence and fails closed above its bounded request and output budgets. It receives bounded excerpts of prior code findings, reports only defects that depend on a cross-layer interaction, and suppresses a topology result when it restates an overlapping code finding with the same path and category. Metadata retains both generated and published topology counts for later evaluation. If neither pass produces an actionable finding, it records an evidence-bound clean success status with description `z-ai/glm-5.3-flash stack review clean; evidence=<64-hex evidence digest>` and skips the PR comment. It stores the immutable reviewed-path and rename-alias set in the trusted `Final AI stack clean evidence` check output so an unrelated default-branch advance can be revalidated without recreating a comment. The stack evidence digest covers the ordered layer identities, topology identity, exact range, dispositions, and policy. A later repair in one or more layers may use the same bounded, disposition-backed attestation contract when every changed layer descends from its reviewed head, every upper layer contains the current parent head, and each per-layer remediation range remains within the declared bounds. Topology drift, material scope changes, or missing dispositions require another cumulative review. Any layer drift resets the top `final-ai-stack-review` status, even when the top PR's SHA is unchanged. Neither final status grants merge authority; merge readiness still requires current evidence, green required CI, and terminal dispositions. The repository grants agents and the shared PR babysitter standing approval to post `/final-review` or `/final-review-stack` after exact-head CI and ordinary feedback settle; no per-run approval is required for the configured external MOAT request and its usage cost. This standing approval does not cover non-public payloads or grant merge authority. The babysitter still stops after two autonomous head-changing rounds and never guesses a tracker destination. Add `final-ai-review` or `final-ai-stack-review` to branch protection only after a controlled live run has proved its status lifecycle.
 - **Stack topology evidence**: The topology pass receives unified Git diffs for
   every frozen layer, including unchanged lower layers during incremental repair.
   The root diff starts at the verified merge base; upper diffs use their recorded
@@ -521,7 +535,7 @@ Shard durations differ by architecture, so `playwright/timings.json` names the a
   policy, context, digest and reviewed-path validation remain required. A green
   workflow can otherwise appear stale when its returned URL is compared only
   with the requested workflow URL.
-- **Publisher rejection diagnostics**: A failed validation or publisher step keeps its exact rejected JSON input as a one-day workflow artifact. The individual job retains its initial, resumed, or final result JSON as applicable. An allowed resume that remains partial is reported as an incomplete review instead of an identity mismatch. The stack job normally retains the combined code result and optional topology result. An incremental validation or resume failure may instead retain the exact affected range result JSONs, while a combine failure retains every range result passed to the failed combine step. The workflow never adds stderr, Mistral configuration, stack manifests, review-range directories as directories, unrelated wildcard inputs, or runner workspaces to these artifacts. Treat the payloads as public because this repository is public: use them only for offline parser diagnosis, never as authorization to replay or publish a review. The upload runs only after the corresponding validation or publisher step fails and does not change the failed job or final status. Live artifact proof remains a post-merge check because `pull_request_target` uses workflow code from the default branch. See [OpenCodeReview publisher rejection payloads](./solutions/integration/opencodereview-publisher-rejection-payloads.md) for the failure pattern and safe diagnostic boundary.
+- **Publisher rejection diagnostics**: A failed validation or publisher step keeps its exact rejected JSON input as a one-day workflow artifact. The individual job retains its initial, resumed, or final result JSON as applicable. An allowed resume that remains partial is reported as an incomplete review instead of an identity mismatch. The stack job normally retains the combined code result and optional topology result. An incremental validation or resume failure may instead retain the exact affected range result JSONs, while a combine failure retains every range result passed to the failed combine step. The workflow never adds stderr, MOAT configuration, stack manifests, review-range directories as directories, unrelated wildcard inputs, or runner workspaces to these artifacts. Treat the payloads as public because this repository is public: use them only for offline parser diagnosis, never as authorization to replay or publish a review. The upload runs only after the corresponding validation or publisher step fails and does not change the failed job or final status. Live artifact proof remains a post-merge check because `pull_request_target` uses workflow code from the default branch. See [OpenCodeReview publisher rejection payloads](./solutions/integration/opencodereview-publisher-rejection-payloads.md) for the failure pattern and safe diagnostic boundary.
 - **Final-review compression engine**: The manual individual and stack jobs build OCR 1.13.0 from immutable upstream commit `1672852136fc87748249d22bce0819f33419ea79` using Go 1.26.9, a verified source archive and the repository's compression patch. Installation runs the affected upstream race tests and fails closed; it never falls back to an unpatched executable. The installer and patch participate in review policy identity, and every attempt checks the executable's source/patch version marker. The compressor preserves the original review instructions, reserves their context cost, keeps one rolling summary in compressible history and includes evicted tool calls and results in the next summary. Group dispatch reserves rendered rules and maximum plan output before splitting oversized groups without excluding any selected path; oversized singletons still fail. Prompt, completion and aggregate ceilings, model, reasoning effort and complete-coverage validation remain unchanged. Synthetic request/token improvements establish an execution regression fix; complete live review remains a separate activation check.
 - **Compression telemetry**: Patched manual binaries emit fixed lifecycle records with estimated context tokens before and after each compression computation. The adapter exposes sanitized progress events and bounded aggregate counts in the existing execution artifact and job summary. `rebuilt` means a usable snapshot was produced; a background snapshot can later be discarded, so these estimates are neither applied-context reductions nor billable usage or USD savings. Failed, cancelled and unchanged computations retain distinct counts. A version marker and fully drained, balanced records establish complete telemetry, including zero attempts. Missing instrumentation, malformed records, overflow or an incomplete stderr drain reports telemetry as unavailable while preserving cost accounting and the review outcome. Released draft binaries remain uninstrumented.
 - **Offline qualification**: Public-safe synthetic receipts and a dependency-free evaluator live under `.github/open-code-review/qualification/`. The evaluator's strict synthetic contract covers explicit blocker and false-blocker dispositions, prompt-injection text treated as untrusted data, valid and invalid stack topology, exact path ownership, incomplete coverage, and token-counter consistency. It is intentionally separate from the runtime OCR parser and does not claim to validate live provider receipts. Run `node --test .github/open-code-review/qualification/final-review-qualification.test.js` and `node .github/open-code-review/qualification/final-review-qualification.js`; this checks deterministic local contracts and reports offline-only metrics. OCR 1.13.0 synthetic qualification exercises the released binary against the same adapter without a live key. Source tests cover token translation, native thinking-history restoration, bounded requests and cache, capability authentication, child isolation, and shutdown. The adapter digest participates in final-review policy identity, so earlier route evidence cannot silently qualify the new route. Neither offline path qualifies live model behavior, proves first-trigger success, or makes a merge-readiness decision. Real `/final-review` and `/final-review-stack` proof remains a post-merge gate because `pull_request_target` executes trusted default-branch workflow code.
@@ -532,37 +546,51 @@ trusted helper suites dependency-free. YAML-based workflow assertions belong in
 `ocr-self-update-guard.test.cjs`, which runs after dependency installation in
 the codebase check.
 
-The draft workflow selects `OCR_ADAPTER_PROVIDER=mistral-deepseek` for both startup
-and the separate summary process. Drafts and the advisor require only
-`MISTRAL_API_KEY`. The draft endpoint is
-`https://api.mistral.ai/v1/chat/completions`, the model is
-`deepseek-v4-1-flash-1017`, and `reasoning_effort` is fixed to `max`.
-Manual final, stack code, topology and preflight reviews select the same DeepSeek
-profile with maximum reasoning. Full `zai-glm-5-3` at maximum reasoning is used
-only for focused advisor questions. The advisor receives one question and up to
-three source ranges, each at most 120 lines and 8 KiB; the complete request is
-at most 16 KiB. Eight attempted consultations are shared across the job's
-workers, ranges, resume and topology. Its separate allowance is initialized
-once and cannot reset on a missing or corrupt continuation state. The portable
-reviewer skill directs difficult and architectural questions to the advisor
-after source inspection. The main reviewer validates the advice and owns all
-coverage and final findings. See [the runtime guide](ocr-runtime.md). Unknown
-profiles and missing selected credentials fail closed without a provider switch.
+The draft workflow selects `OCR_ADAPTER_PROVIDER=moat-flash` for both startup
+and the separate summary process. Draft and manual main reviews use MOAT at
+`https://api.commandcode.ai/inference/v1/chat/completions` with model
+`z-ai/glm-5.3-flash` and `reasoning_effort` fixed to `max`. Manual final review,
+stack code review, topology and the tool preflight use `moat-flash` with maximum reasoning.
+Focused advisor questions select `moat-advisor` with
+`zai-org/GLM-5.3` at maximum reasoning. The workflow supplies `CMD_API_KEY` to
+the action through the `cmd-api-key` input, and the composite places it in the
+review step only.
+The advisor receives one question and up to three source ranges, each at most
+120 lines and 8 KiB; the complete request is at most 16 KiB. Eight attempted
+consultations are shared across the job's workers, ranges, resume and topology.
+Its separate allowance is initialized once and cannot reset on a missing or
+corrupt continuation state. The portable reviewer skill directs difficult and
+architectural questions to the advisor after source inspection. The main
+reviewer validates the advice and owns all coverage and final findings. See
+[the runtime guide](ocr-runtime.md). Unknown profiles and missing selected
+credentials fail closed without a provider switch.
 The adapter converts OCR's `max_completion_tokens` to `max_tokens` and exposes
-only final text plus separate reasoning metadata. OpenRouter's native
-`reasoning_details` stay intact in memory; OCR-facing reasoning prefers its
-nonempty `reasoning` string, then text/summary details, then legacy
-`reasoning_content`, avoiding duplicate reasoning. Complete native turns stay in
-bounded process memory and are restored on conversation replay; missing or
-ambiguous history fails closed. OCR compression rewrites the conversation prefix;
-a retained turn may then match one native payload by exact assistant identity
-and reasoning hash. When the SDK omits reasoning, an exact tool turn may instead
-match within its validated conversation key; cross-task and ambiguous matches
-remain rejected. Main review requests offering `task_done` force tool use with `tool_choice: any` for Mistral and `required` for OpenRouter; a length-limited response without a tool call may enter OCR's existing continuation loop once per replayed chain, retaining its native history and billable usage. A finished tool-free response or another tool-free turn in that chain still fails closed. Auxiliary grouping, planning, filtering and compression requests remain unchanged. Manual jobs retain seven-day aggregate execution counters for request counts, input/output usage, missing tools, length finishes and history restoration. These receipts contain no prompts, code, reasoning traces, credentials or raw provider errors. The trusted draft runner starts its adapters and broker in the parent process,
-gives OCR an isolated temporary home and scoped loopback capabilities, and closes
-those listeners during bounded cleanup. Neither upstream keys nor native
-history are persisted. Live qualification of a changed draft route requires trusted default-branch
-activation; branch CI runs the current default-branch policy.
+only final text plus separate reasoning metadata. Native reasoning metadata stays
+intact in bounded process memory; OCR-facing reasoning prefers its nonempty
+`reasoning` string, then text/summary details, then legacy `reasoning_content`,
+avoiding duplicate reasoning. Complete native turns are restored on conversation
+replay; missing or ambiguous history fails closed. OCR compression rewrites the
+conversation prefix; a retained turn may then match one native payload by exact
+assistant identity and reasoning hash. When the SDK omits reasoning, an exact
+tool turn may instead match within its validated conversation key; cross-task
+and ambiguous matches remain rejected. Main-review requests offering
+`task_done` force tool use with `tool_choice: required`; a length-limited
+response without a tool call may enter OCR's existing continuation loop once per
+replayed chain, retaining its native history and billable usage. In draft reviews,
+one additional empty length-limited response per main task can continue when
+OCR returns a matching result from the latest tool-call turn since the first
+truncation. Consecutive truncations fail, and compression cannot renew the
+allowance. Only an actual completion tool call can finish the pass. For manual
+MOAT final code reviews, the first tool-free main response may also finish with
+`stop`. OCR asks for a real tool call on the next iteration under the same
+limits. Empty text and prose carry no verdict. Another tool-free `stop` in that
+scope fails closed even if compression has removed the earlier turn.
+Auxiliary grouping, planning, filtering and compression requests remain
+unchanged. Manual jobs retain seven-day aggregate execution counters for request
+counts, input/output usage, missing tools, length finishes and history
+restoration. These receipts contain no prompts, code, reasoning traces,
+credentials or raw provider errors. The trusted draft runner starts its adapters
+and broker in the parent process,
 
 Manual jobs pass the private configuration to the adapter's
 `run --ocr-config <path> -- <command>` option. Each attempt atomically fills in
@@ -590,8 +618,7 @@ valid cache report; consult `cache_usage_responses`, `missing_cache_usage` and
 `invalid_cache_usage` before interpreting them. Cache keys and raw provider metadata
 are never copied into those diagnostics. New receipts include only the
 fixed profile and model identifiers so cost reporting can reject mismatched
-receipts. OpenRouter uses the forwarded key for provider sticky routing; cache
-hits remain opportunistic across endpoints.
+receipts. MOAT profile cache hits remain opportunistic.
 
 Draft reviews use the same bounded, sanitized PR-description context as manual
 reviews, with the existing absent-description fallback. The description remains
@@ -623,23 +650,18 @@ are kept.
 
 Adapter receipts retain the latest observed rejection as `last_upstream_error`
 with an integer HTTP status and an allowlisted numeric `error.code`, or `unknown`.
-Only codes 400, 401, 402, 403, 408, 429, 502 and 503 are retained from the top-level
-JSON error envelope ([OpenRouter error codes](https://openrouter.ai/docs/api_reference/errors-and-debugging)). For OpenRouter HTTP 402/403, a fixed `reason` distinguishes
-`key_budget_exhausted`, `guardrail_budget_exhausted`,
-`in_flight_budget_exhausted` and `credits_insufficient` from the documented
-`error.metadata.limit_source` allowlist. HTTP 403 can also identify a key cap
-from the documented leading `Key limit exceeded` phrase when structured limit
-evidence is absent. Unknown or malformed structured evidence blocks that legacy
-fallback; an arbitrary 403 remains `unknown`. These classifications follow the
-[OpenRouter limits contract](https://openrouter.ai/docs/api_reference/limits).
-Messages, metadata values, account amounts and arbitrary codes are discarded. Parsing
-uses at most 16 KiB of an already bounded response; a body read failure preserves
-the observed HTTP status. Concurrent rejection bodies cannot overwrite a later
-observed rejection. The `OCR upstream_error` summary revalidates these fields and
-uses the last non-null rejection in receipt order, separately from cost and usage
-accounting. Older receipts with status/code but no reason report `reason=unknown`;
-receipts without status/code report this diagnostic as unavailable. Preflight and
-stack topology `callMistral` receipts retain their existing behavior.
+Only codes 400, 401, 402, 403, 408, 429, 502 and 503 are retained from the
+standard JSON error envelope. Messages, metadata values, account amounts and
+arbitrary codes are discarded. Parsing uses at most 16 KiB of an already bounded
+response; a body read failure preserves the observed HTTP status. Concurrent
+rejection bodies cannot overwrite a later observed rejection. The
+`OCR upstream_error` summary revalidates these fields and uses the last non-null
+rejection in receipt order, separately from cost and usage accounting.
+OpenRouter-specific `reason` parsing remains limited to historical receipts from
+that retired route. Older receipts with status/code but no `reason` report
+`reason=unknown`; receipts without status/code report this diagnostic as
+unavailable. Preflight and stack topology receipts retain their existing bounded
+diagnostic behavior.
 
 Draft `OCR coverage` log and summary lines also include the existing sanitized
 `failure_classes` counts (`budget`, `provider`, `timeout`, or `other`) from the
@@ -709,24 +731,17 @@ paths and unknown receipt fields never enter these records. The CLI form is
 `summary <receipt-path> adapter=N [preflight=N] [topology=N]`; draft reporting
 defaults to one adapter lifetime.
 
-`MISTRAL_PRICING` and each profile in `PROVIDERS` in
-`ocr-mistral-adapter.cjs` hold profile-specific USD reference rates and dates,
-sourced from [Mistral's model pricing](https://docs.mistral.ai/models/zai-glm-5-3)
-and [OpenRouter's snapshot catalog](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017). Main reviews use
-[Mistral DeepSeek pricing](https://docs.mistral.ai/models/deepseek-v4-flash-1017):
-$0.30 input, $0.007 cached input and $1.20 output per million tokens, checked
-2026-10-28. The historical GLM Flash profile retains its own rates for explicit
-receipt interpretation; it is not an automatic fallback. New receipts include exact profile/model identity; legacy receipts
-without identity are accepted only for full GLM. Main-review and advisor estimates
-remain separate before combining, even when they share one Mistral key.
-OpenRouter estimates use the catalog reference rates of $0.15 input, $0.003 cached
-input and $0.60 output per million tokens, checked 2026-10-17. Actual endpoint
-prices and time-based overrides vary, so these estimates are labelled as
-reference-price comparisons. Summaries retain three-decimal rate precision and
-refuse to apply a profile's rates to another profile's receipts.
-Refresh the rates and date together when provider pricing changes.
-Summaries label the pricing date and exclude account discounts, taxes, and runner
-costs; these are estimates, not billing receipts.
+Each MOAT profile in `ocr-mistral-adapter.cjs` holds its USD reference rates per
+million tokens from [MOAT's pricing reference](https://commandcode.ai/docs/moat),
+checked 2026-11-26. `moat-flash` maps `z-ai/glm-5.3-flash` to $0.045 fresh
+input, $0.009 cached input and $0.15 output. `moat-advisor` maps
+`zai-org/GLM-5.3` to $0.49 fresh input, $0.091 cached input and $1.54 output.
+Main-review and advisor estimates remain separate before combining, even though
+both use `CMD_API_KEY`. New receipts include exact profile/model identity, and
+summaries refuse to apply one profile's rates to another profile's receipts.
+Refresh the rates and snapshot marker together when MOAT pricing changes.
+These estimates use membership token rates and exclude the membership fee,
+taxes and runner costs.
 
 ### Provider unavailable or paused
 
@@ -779,7 +794,11 @@ Sticky summaries, incremental comment deduplication, low-severity routing and
 existing OCR reasoning, budgets, timeouts and retry behavior are preserved.
 
 The draft adapter recognizes the pinned CLI's planning task affinity shape and
-supplies guidance only from a `stop` response with nonempty final text. Truncated
+returns a local outline for a one-file group with at least 500 added and removed
+lines combined. It lists changed hunk coordinates and available declaration
+landmarks from the supplied diff. The full diff remains in the review.
+`local_outlines` counts these substitutions separately from provider usage.
+Other planning calls supply guidance only from a `stop` response with nonempty final text. Truncated
 or empty plans reach the stock CLI as an empty answer without reasoning, using
 its existing continue-without-plan path. HTTP success, original finish reason,
 returned usage and private native history remain intact; this adds no provider
@@ -794,6 +813,27 @@ keys or response content. The CLI's `phase_completed phase=planning` progress
 event records that its planning request returned; it alone does not prove usable
 guidance. Raw usage journals retain the original response sizes and finish reason
 before the compatibility projection, and aggregate accounting remains unchanged.
+
+The draft job builds the pinned OCR source with its draft-only patch and checks
+the executable's patch identity before starting the review. In the second pass,
+Flash checks each selected file for an additional concrete failure mode. It
+reports a verified defect immediately and closes a ruled-out case once the files
+are checked. On the first model dispatch with four minutes or less left on the
+group deadline, the CLI appends one reminder to finish the
+current candidate. An in-flight request receives the reminder on its next turn
+if time remains. The draft adapter receipt records the first request that
+dispatched the reminder in `first_wrap_up_dispatch`, or `null` if none did.
+The reviewer still has to call the completion tool itself.
+
+For stock draft memory compression, the adapter returns summary text only when
+the provider finishes with `stop`, supplies visible text and requests no tools.
+An unusable answer returns empty text, so OCR keeps its working history. A
+repeat of a recently skipped, identical compression request returns empty
+locally. The adapter retains only request digests for this check.
+`OCR draft compression` reports usable replies, skipped replies and local repeat
+skips. These counters describe what the adapter sent to the CLI. The CLI decides
+whether to install a summary in a continuing review. Paid responses keep
+their original usage receipts.
 
 Manual individual and stack code reviews use human-audience progress through the
 adapter's `OCR_ADAPTER_PROGRESS_FD=3` opt-in. Their shell functions bind descriptor
@@ -935,8 +975,8 @@ secret scanning, suites, both translation legs, selected image builds, and the
 Playwright build and every selected shard. A short duration can cause genuine
 validation failure without reducing the selected coverage.
 
-Before enabling this control, verify that the frozen candidate workflows, their
-immutable executor pins and the trusted router all contain its implementation.
+Before enabling this control, verify that the frozen candidate workflows, the
+`v3` executors they call and the trusted router all contain its implementation.
 Older definitions cannot acquire it retroactively. Reserve the exact selected
 matrix against runner rates, billing rounding and margin; per-job timeouts do
 not enforce an account spending limit. Admission expiry prevents new selection,
@@ -969,15 +1009,28 @@ Runner startup, dependencies and external services can still delay execution.
 The canonical workflows generate their priority-only execution envelopes with
 `node .github/scripts/priority-ci-workflows.cjs --write`. Edit the canonical
 workflow, regenerate and format the envelopes; CI checks parsed semantic parity using
-`node .github/scripts/priority-ci-workflows.cjs`. The same check compares each
-caller's pinned executor with its generated definition. Missing Git objects are
-fetched by exact SHA from the existing origin without making the checkout shallow;
-unavailable content, mutable refs and mismatches fail the check. Priority callers execute the
-published envelopes at an exact reviewed commit, which allows runner-group access
-to be restricted to those immutable workflow refs. Publish an executor commit
-before updating caller pins; GitHub resolves even disabled reusable calls. Before publication, draft CI exercises
-ordinary jobs and synthetic new-source contracts only. Source validation is
-separate from actual paid job, artifact, aggregate and billing acceptance.
+`node .github/scripts/priority-ci-workflows.cjs`. The same check requires each
+caller to reference its executor as
+`uzh-bf/klicker-uzh/.github/workflows/<name>-execution.yml@v3`, like the
+Playwright caller. GitHub keeps a branch reference resolvable across squash
+merges and deleted task branches, so a caller needs no commit pin and no
+retention tag.
+
+A priority run therefore executes the envelope that `v3` holds when the run
+starts, on every base branch. A pull request that changes a canonical workflow
+gets its changed envelope in priority runs only after it merges to `v3`;
+validate such a change with an ordinary hosted run. A priority run for an
+integration branch whose envelopes differ from `v3` executes the `v3` suite,
+so settle that difference before admitting priority there. Change the interface
+of an executor in a pull request of its own, before a caller relies on it.
+Removing or renaming an executor on `v3`, or adding a required input to it,
+stops its callers on every branch and open pull request from starting until
+they follow. A runner-group workflow restriction names an executor at
+`refs/heads/v3`.
+
+Verify that the next ordinary GitHub run creates jobs after a caller or an
+executor interface changed. Paid runner, artifact, aggregate and billing
+acceptance require their own evidence.
 
 Activation requires a finite operator packet covering the exact runner-group
 allowlist, preserved repository selection and other policy fields, one validation,

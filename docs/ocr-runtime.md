@@ -12,11 +12,11 @@ The action owns the repeated draft execution and publication steps. The
 The operator procedure remains `rs-ocr`; the model-facing procedure remains
 `.agents/skills/ocr-reviewer/SKILL.md`.
 
-Klicker's draft workflow selects the action through the full commit SHA in
-`.github/workflows/check-ocr-review.yml`. It retains one repository-owned
-job with the existing admission and execution policy; repeated draft steps live
-in that pinned release. Individual/stack final controllers retain their existing
-execution and admission. Other callers migrate independently after donor
+Klicker keeps a tested reference caller in
+`.github/workflows/check-ocr-review.yml` for adopters of automatic
+draft review. Klicker's own draft and stack reviews run on request through
+the [manual review workflow](ci-and-deployment.md#ai-review-routing).
+Other callers migrate independently after donor
 qualification. Native GitLab still needs a qualified trusted controller and
 publisher for its selected instance; the Node runtime alone does not establish
 that support.
@@ -31,23 +31,22 @@ missing assets and changed bytes are rejected. The action source must be pinned
 by its complete Git commit; mutable refs are rejected. The manifest records no
 enclosing commit hash, avoiding a self-reference.
 
-Draft and final main reviews use `deepseek-v4-1-flash-1017` at maximum reasoning.
-The fixed Mistral profile is `mistral-deepseek`; its upstream remains
-`/v1/chat/completions`. Mistral's [Responses preview](https://docs.mistral.ai/studio/conversations/responses)
-is stateless and still requires resending prior output, so it does not replace
-the adapter or reduce context automatically. Responses transport needs its own
-history, tool-call, terminal-state and usage qualification before adoption.
+Draft and final main reviews use `z-ai/glm-5.3-flash` through the fixed
+`moat-flash` profile at maximum reasoning. MOAT's OpenAI-compatible upstream is
+`https://api.commandcode.ai/inference/v1/chat/completions`. Main-review requests that offer `task_done` set
+`tool_choice` to `required`.
 
-The full `zai-glm-5-3` model is available only through focused advisor
-consultations at maximum reasoning. Each request contains one question and
-selected source excerpts; it receives neither the complete diff nor the
-reviewer conversation. The portable skill directs difficult and architectural
-questions to that advisor after source inspection.
+The full `zai-org/GLM-5.3` model is used through the `moat-advisor` profile for
+focused advisor consultations at maximum reasoning. Stack topology runs on Flash and may ask the full GLM advisor for focused advice. Each
+advisor request contains one question and selected source excerpts; it receives
+neither the complete diff nor the reviewer conversation. The portable skill
+directs difficult and architectural questions to that advisor after source
+inspection.
 
-The draft profile uses stock npm `@alibaba-group/open-code-review@1.13.0`,
-`deepseek-v4-1-flash-1017` through Mistral and the existing bounded `zai-glm-5-3` advisor.
-Verification checks the stock version and the immutable upstream publisher's
-digest. It does not claim platform-specific stock binary digest verification.
+The draft action builds OCR 1.13.0 from the pinned upstream archive with the
+draft second-pass patch and the Go version in the manifest. Installation
+verifies the draft patch identity in the executable version and the digest of
+the pinned publisher. Stock npm OCR remains a separate compatibility fixture.
 Final execution keeps its separate pinned upstream source, compression patch,
 Go toolchain and executable provenance. The shared action does not run final
 review or grant its approval. Final code review attaches the same bounded
@@ -87,7 +86,7 @@ and `publisherRoot` explicitly; the legacy runner CLI retains its prior defaults
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `verify-release`                            | Checks release assets and complete action ref; emits fixed install/publisher outputs.                                          |
 | `prepare`                                   | Validates the GitHub draft event and repository identities, freezes policy/head/base/range and validates trusted config/skill. |
-| `verify-install`                            | Verifies stock CLI version and publisher source digest.                                                                        |
+| `verify-install`                            | Verifies draft CLI patch identity and publisher source digest.                                                                 |
 | `run`                                       | Supplies frozen caller inputs to the existing runner, preserving its exit code and credential isolation.                       |
 | `validate`                                  | Produces the exact-head publication envelope, retaining partial coverage.                                                      |
 | `summary`                                   | Prints the existing estimated cost, caching savings and outcome diagnostics.                                                   |
@@ -169,9 +168,12 @@ For donor changes, include the runtime and caller adoption in one PR:
 
 1. Commit the complete runtime and updated asset manifest. Record that commit's
    full SHA before changing the caller.
-2. In a later commit on the same branch, pin
-   `OWNER/REPOSITORY/.github/actions/ocr-review@FULL_COMMIT_SHA` to that runtime
-   commit. Push both commits to the action's existing repository.
+2. Run `bash util/pin-ocr-runtime.sh` in the clean candidate checkout with the
+   workspace dependencies installed. Set `OCR_TEST_DRAFT_BINARY` to the absolute
+   path of the draft executable produced by `install-patched-ocr.cjs qualify-draft`
+   for this candidate. The command checks formatting across the checkout, runs
+   the complete draft suite with that executable, verifies the release manifest
+   and checks the proposed caller YAML before writing its SHA. Commit that pin on the same branch and push both commits.
 3. Qualify the selected release and compare its verified manifest with the final
    candidate's verified manifest. Equal manifests bind equal runtime assets;
    later runtime changes require another runtime commit and refreshed pin.
@@ -200,8 +202,9 @@ a 45-minute timeout and `OCR_NO_UPDATE: '1'`. Its only execution step is the pin
 action with these explicit bindings:
 
 ```yaml
+uses: OWNER/REPOSITORY/.github/actions/ocr-review@FULL_COMMIT_SHA
 with:
-  mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
+  cmd-api-key: ${{ secrets.CMD_API_KEY }}
   context7-api-key: ${{ secrets.CONTEXT7_API_KEY }}
   github-token: ${{ github.token }}
   provider-paused: ${{ vars.OCR_PROVIDER_PAUSED }}
@@ -211,7 +214,9 @@ The workflow resolves the trusted repository pause variable and passes it as an
 action input. The composite reads the input only in the review step; the `vars`
 context is unavailable inside composite action metadata. Omitted
 or empty input keeps provider calls enabled, `true` pauses them, and invalid
-values fail closed.
+values fail closed. The composite maps the `cmd-api-key` action input to
+`CMD_API_KEY` only inside the review step. Pin action releases that include
+`cmd-api-key` by complete commit SHA; older runtime pins are incompatible.
 
 Do not expose these credentials through job-level environment variables.
 Repository-specific activation can narrow the normal draft expression and must
@@ -246,7 +251,11 @@ Shared-runtime changes select a hosted offline qualification step that installs
 stock OCR into a temporary prefix and supplies `OCR_TEST_BINARY`,
 `OCR_TEST_PUBLISHER` and `OCR_REQUIRE_STOCK_BINARY=1` to the central and existing
 native fixtures. Providers and tools are synthetic. Missing fixtures fail that
-step; a skipped native test in another suite is not qualification evidence.
+step. Patched draft qualification runs the entire draft suite with
+`OCR_TEST_DRAFT_BINARY` and `OCR_REQUIRE_DRAFT_BINARY=1`. Its version check
+binds the executable to the pinned source and draft patch. The shared review
+fixtures run on both binaries, and the two second-pass closure cases use the
+patched binary.
 
 Source checks, hosted offline qualification, merged policy and live provider
 acceptance are separate evidence. Observe the next genuine ordinary review at
@@ -254,3 +263,24 @@ its actual policy/runtime identities before claiming live acceptance. An extra
 paid replay remains separately authorized. Roll back by selecting the previous
 qualified action/config/skill set through a source revert; changes to live
 activation or credentials retain their own authority.
+
+### Compare two recorded reviews
+
+Run `node util/compare-ocr-runs.mjs FIRST_RUN_ID SECOND_RUN_ID` with an
+authenticated GitHub CLI and `unzip`. The optional third argument selects an
+`OWNER/REPO` using the same workflows. Both runs must have finished. The command reads the latest
+attempt of each run and prints JSON with both measurements and their differences
+(second minus first). It checks the repository, PR, reviewed head and actual
+from/to commits. Stack comparisons also check the frozen stack identity and
+ordered ranges. A target-branch advance can leave the reviewed range identical.
+
+The lifecycle draft workflow supplies its frozen identity in the seven-day
+diagnostics artifact. The individual and stack command jobs supply their
+review range in the producing job log. Stack runs also use the frozen identity
+from the same attempt’s stack start job. Expired or missing identity prevents a
+comparison. Unavailable metrics are `null`. First-finding time starts at
+`review_started` and ends at the first completed `code_comment` tool call.
+Usable advice counts broker-validated answers. A tool call can complete with
+an error. Costs use the local adapter’s pinned MOAT reference rates. When some
+attempts have no usage receipt, the reported-response subtotal covers only
+priced responses and the complete estimate remains unknown.
