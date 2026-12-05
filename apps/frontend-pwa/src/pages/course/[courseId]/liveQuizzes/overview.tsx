@@ -2,40 +2,53 @@ import { useQuery } from '@apollo/client'
 import { faChalkboardUser } from '@fortawesome/free-solid-svg-icons'
 import { GetCourseRunningLiveQuizzesDocument } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
-import getParticipantToken from '@lib/getParticipantToken'
+import { addApolloState } from '@lib/apollo'
+import type { ParticipantTokenSource } from '@lib/getParticipantToken'
+import {
+  participantRedirect,
+  resolveCoursePageSession,
+} from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { H2, UserNotification } from '@uzh-bf/design-system'
-import { GetServerSidePropsContext } from 'next'
+import type { GetServerSidePropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import nookies from 'nookies'
-import Layout from '../../../../components/Layout'
 import LinkButton from '../../../../components/common/LinkButton'
+import Layout from '../../../../components/Layout'
 
 function LiveQuizOverview({
   isInactive,
   courseId,
   participantToken,
   cookiesAvailable,
+  tokenSource,
+  redirectTo,
+  relayToServer,
 }: {
   isInactive: boolean
   courseId: string
-  participantToken?: string
+  participantToken?: string | null
   cookiesAvailable?: boolean
+  tokenSource?: ParticipantTokenSource
+  relayToServer?: boolean
+  redirectTo?: string
 }) {
   const t = useTranslations()
 
   useParticipantToken({
     participantToken,
     cookiesAvailable,
+    tokenSource,
+    replaceTo: redirectTo,
+    relayToServer,
   })
 
   const { data, loading } = useQuery(GetCourseRunningLiveQuizzesDocument, {
     variables: { courseId: courseId },
-    skip: isInactive,
+    skip: isInactive || !!redirectTo,
   })
 
-  if (loading) {
+  if (redirectTo || loading) {
     return (
       <Layout>
         <Loader />
@@ -101,7 +114,10 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
+    const { apolloClient, auth, props } = await resolveCoursePageSession(
+      ctx,
+      ctx.params.courseId
+    )
     const result = await apolloClient.query({
       query: GetCourseRunningLiveQuizzesDocument,
       variables: {
@@ -111,51 +127,22 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     // if there is no result (e.g., the shortname is not valid)
     if (!result?.data?.getCourseRunningLiveQuizzes) {
-      return {
-        props: {
-          isInactive: true,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
+      return { props: { ...props, isInactive: true } }
     }
 
     // if only a single live quiz is running, redirect directly to the corresponding quiz page
     // or if linkTo is set, redirect to the specified link
     if (result.data.getCourseRunningLiveQuizzes.length === 1) {
-      return {
-        redirect: {
-          destination: `${ctx.locale ? `/${ctx.locale}` : ''}/session/${result.data.getCourseRunningLiveQuizzes[0].id}`,
-          permanent: false,
-        },
-      }
+      return participantRedirect({
+        destination: `${ctx.locale ? `/${ctx.locale}` : ''}/session/${result.data.getCourseRunningLiveQuizzes[0].id}`,
+        auth,
+        ctx,
+      })
     }
 
-    const { participantToken, cookiesAvailable } = await getParticipantToken({
-      apolloClient,
-      courseId: ctx.params.courseId,
-      ctx,
-    })
-
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          courseId: ctx.params.courseId,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
-      props: {
-        courseId: ctx.params.courseId,
-        messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-          .default,
-      },
-    })
+    return auth.participantToken
+      ? { props }
+      : addApolloState(apolloClient, { props })
   } catch (error) {
     console.error('Error in getServerSideProps on live quiz overview:', error)
 
