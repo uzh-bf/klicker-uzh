@@ -3,12 +3,11 @@
 Spaced-repetition practice quizzes and the course practice pool ordered stacks
 by an SM-2 due date. SM-2 ignores how much time passed since the last answer,
 resets every failed element to a one-day interval and cannot express partial
-answers except as a pass/fail threshold. An offline replay of exported
-practice-quiz answers compared it with FSRS-6 and FSRS-7: within a student,
-SM-2 ranked elements by recall barely better than chance, while both FSRS
-versions ranked clearly better, and FSRS-7 was best in every group, especially
-for repeats on the same day. Fitting the FSRS-7 weights to Klicker answers did
-not improve its predictions, so the published default weights are used.
+answers except as a pass/fail threshold. An offline replay of all
+spaced-repetition practice answers since 2022 showed that FSRS-7 ranks each
+student's elements by recall clearly better than SM-2 (per-student AUC 0.72
+against 0.63). Fitting its weights to Klicker answers did not improve this
+ranking considerably, so the published default weights are used.
 
 Each `QuestionResponse` now also stores the FSRS-7 memory state (slow and fast
 stability, difficulty). Answers are mapped to ratings from the graded
@@ -24,12 +23,16 @@ The order shows unanswered stacks first, then answered stacks by the lowest
 predicted recall at load time among their graded elements, then stacks that
 only contain elements without recall information, least recently viewed first.
 Ordering by current recall rather than by a due date matches what the
-evaluation measured and needs no stored date; `nextDueAt` is still written,
-and for graded elements it is the time when recall falls to 90 %.
+evaluation measured and needs no stored date; `nextDueAt` is still written for
+graded elements as the time when recall falls to 90 %.
 
-SM-2 keeps updating its existing fields in parallel, so the switch can be
-reverted without losing state. Its fields and function are removed in a later
-change. Responses answered before the switch are given an FSRS state by
-replaying their stored answers; until then, their recall is estimated from the
-SM-2 interval, and an element answered again starts its FSRS state from that
-answer until the replay recomputes it from the full history.
+SM-2 is no longer computed. Its fields stay in the schema, unchanged, until a
+later cleanup removes them; going back to SM-2 would mean replaying it from the
+stored answers. A graded element without FSRS state has not been answered yet,
+so there is no SM-2 fallback. To make that hold for earlier answers, KlickerUZH
+accepts no answers during the release until a one-time backfill
+(`packages/graphql/src/scripts/2026-12-02_backfill_fsrs_state.ts`) has
+regraded and replayed every response's stored answers. Choice answers stored
+before July 2025 hold only the selected indices and are converted to the
+current format before regrading. If some answer attempts were not stored, the
+stored answers are replayed and the gap is reported.
