@@ -84,6 +84,7 @@ test('receipt identifies the scanned artifact, run and scanner', () => {
   assert.deepEqual(receipt.policy, {
     failOn: ['HIGH', 'CRITICAL'],
     failOnUnfixed: false,
+    fixableFindings: 'warned-not-gating',
     unfixedFindings: 'reported-not-gating',
   })
   assert.deepEqual(receipt.reports, {
@@ -255,6 +256,25 @@ test('policy CLI exits 1 for fixable findings and 0 for unfixed ones', () => {
   const reported = runCli(['check', '--report', blocking])
   assert.equal(reported.status, 0)
   assert.match(reported.stdout, /::warning::CRITICAL CVE-1 in /)
+
+  const injected = path.join(directory, 'injected.json')
+  fs.writeFileSync(
+    injected,
+    JSON.stringify(
+      trivyDocument([
+        {
+          VulnerabilityID: 'CVE-3',
+          PkgName: 'pkg\r\n::error::forged 100%',
+          Severity: 'HIGH',
+          FixedVersion: '2.0.0',
+        },
+      ])
+    )
+  )
+  const encoded = runCli(['check', '--report', injected])
+  assert.equal(encoded.status, 0)
+  assert.doesNotMatch(encoded.stdout, /^::error::/m)
+  assert.match(encoded.stdout, /in pkg%0D%0A::error::forged 100%25 /)
   assert.equal(runCli(['check', '--report', unfixedOnly]).status, 0)
   assert.equal(
     runCli(['check', '--report', path.join(directory, 'absent.json')]).status,

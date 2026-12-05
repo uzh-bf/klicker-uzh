@@ -14,7 +14,10 @@
 // The decision functions are pure so the contract is covered without a token,
 // a network, or an Actions run.
 
-const { RECEIPT_SCHEMA_VERSION } = require('./image-scan-receipt.cjs')
+const {
+  FIXABLE_FINDINGS_WARNED,
+  RECEIPT_SCHEMA_VERSION,
+} = require('./image-scan-receipt.cjs')
 const {
   CONSOLIDATED_WORKFLOW_PATH,
   STAGING_IMAGE_TARGETS,
@@ -88,7 +91,11 @@ function validateScanReceipt(receipt, expected) {
   if (
     !Array.isArray(failOn) ||
     FAIL_SEVERITIES.some((severity) => !failOn.includes(severity)) ||
-    receipt.policy?.failOnUnfixed !== false
+    receipt.policy?.failOnUnfixed !== false ||
+    // Receipts written before fixable findings became warnings lack the field.
+    ![undefined, FIXABLE_FINDINGS_WARNED].includes(
+      receipt.policy?.fixableFindings
+    )
   ) {
     return rejected('receipt policy does not match the fixable-only policy')
   }
