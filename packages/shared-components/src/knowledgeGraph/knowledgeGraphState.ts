@@ -151,6 +151,13 @@ export type KnowledgeGraphAction =
       nodeId: string
       announcement?: string
     }
+  | {
+      // Shows an overview the viewer already holds, such as the full map
+      // behind a guided start, without another read.
+      type: 'show-overview'
+      response: KnowledgeGraphResponse
+      announcement?: string
+    }
   | { type: 'select-node'; nodeId: string; announcement?: string }
   | { type: 'select-edge'; edgeId: string; announcement?: string }
   | { type: 'focus-search-result'; nodeId: string; announcement?: string }
@@ -501,6 +508,15 @@ export function knowledgeGraphReducer(
         suggestionResponse: null,
         suggestionRequestId: null,
       }
+
+    case 'show-overview': {
+      if (state.view !== 'overview') return state
+      return {
+        ...replaceKnowledgeGraphResponse(state, action.response),
+        view: 'overview',
+        announcement: action.announcement ?? state.announcement,
+      }
+    }
 
     case 'select-suggestion': {
       const selected = action.response.nodes.find(
