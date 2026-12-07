@@ -365,7 +365,12 @@ function PracticeQuizSettingsStep({
                           tooltip={t(
                             'manage.activityWizard.adaptive.settings.randomizedRoutingHelp'
                           )}
-                          className={{ element: 'shrink-0' }}
+                          // The design-system label does not wrap (w-max);
+                          // let it shrink so the long label stays in the card.
+                          className={{
+                            root: '[&>div]:w-auto [&>div]:min-w-0',
+                            element: 'shrink-0',
+                          }}
                           data={{ cy: 'adaptive-randomized-routing' }}
                         />
                       )}
