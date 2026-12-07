@@ -23,6 +23,14 @@ import MultiplierSelector from '../MultiplierSelector'
 import WizardNavigation from '../WizardNavigation'
 import type { PracticeQuizWizardStepProps } from './PracticeQuizWizard'
 
+// The design-system switch label is w-max, so long labels (especially in
+// German) run past the narrow adaptive settings card. Let the label container
+// shrink and wrap instead.
+const WRAPPING_SWITCH = {
+  root: '[&>div]:w-auto [&>div]:min-w-0',
+  element: 'shrink-0',
+}
+
 function PracticeQuizSettingsStep({
   editMode,
   formRef,
@@ -300,7 +308,7 @@ function PracticeQuizSettingsStep({
                           tooltip={t(
                             'manage.activityWizard.adaptive.settings.allowRetakesHelp'
                           )}
-                          className={{ element: 'shrink-0' }}
+                          className={WRAPPING_SWITCH}
                           data={{ cy: 'adaptive-allow-retakes' }}
                         />
                       )}
@@ -316,7 +324,7 @@ function PracticeQuizSettingsStep({
                               tooltip={t(
                                 'manage.activityWizard.adaptive.settings.retakeStartFromPreviousResultHelp'
                               )}
-                              className={{ element: 'shrink-0' }}
+                              className={WRAPPING_SWITCH}
                               data={{ cy: 'adaptive-retake-start-previous' }}
                             />
                             {values.adaptiveConfig
@@ -330,7 +338,9 @@ function PracticeQuizSettingsStep({
                                   'manage.activityWizard.adaptive.settings.retakeStartMaxAgeDaysHelp'
                                 )}
                                 className={{
-                                  root: 'w-full',
+                                  // Lets the long (German) label wrap; the
+                                  // input keeps its full width.
+                                  root: 'w-full [&_.min-w-max]:w-auto [&_.min-w-max]:min-w-0',
                                   field: 'w-full',
                                   tooltip: 'z-20',
                                 }}
@@ -347,7 +357,7 @@ function PracticeQuizSettingsStep({
                               tooltip={t(
                                 'manage.activityWizard.adaptive.settings.retakePreferNewQuestionsHelp'
                               )}
-                              className={{ element: 'shrink-0' }}
+                              className={WRAPPING_SWITCH}
                               data={{ cy: 'adaptive-retake-prefer-new' }}
                             />
                           </>
@@ -363,12 +373,7 @@ function PracticeQuizSettingsStep({
                           tooltip={t(
                             'manage.activityWizard.adaptive.settings.randomizedRoutingHelp'
                           )}
-                          // The design-system label does not wrap (w-max);
-                          // let it shrink so the long label stays in the card.
-                          className={{
-                            root: '[&>div]:w-auto [&>div]:min-w-0',
-                            element: 'shrink-0',
-                          }}
+                          className={WRAPPING_SWITCH}
                           data={{ cy: 'adaptive-randomized-routing' }}
                         />
                       )}
