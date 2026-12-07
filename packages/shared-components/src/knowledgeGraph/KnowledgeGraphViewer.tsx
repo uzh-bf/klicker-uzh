@@ -1010,7 +1010,8 @@ export function KnowledgeGraphViewer({
   ])
 
   // The details sheet grows as its connections load; re-centre with it. Once
-  // nothing is selected, nothing is kept centred.
+  // nothing is selected, nothing is kept centred. A host that refits the graph
+  // on every resize does not watch the sheet, so a selection keeps its zoom.
   const hasSelection =
     state.selectedNodeId !== null || state.selectedEdgeId !== null
   useEffect(() => {
@@ -1018,6 +1019,7 @@ export function KnowledgeGraphViewer({
       keepCenteredIdRef.current = null
       return
     }
+    if (!preserveViewportOnResize) return
     const details = containerRef.current
       ?.closest('[data-cy="knowledge-graph-viewer"]')
       ?.querySelector('[data-cy="knowledge-graph-details"]')
@@ -1025,7 +1027,7 @@ export function KnowledgeGraphViewer({
     if (details == null || observer === null) return
     observer.observe(details)
     return () => observer.unobserve(details)
-  }, [hasSelection])
+  }, [hasSelection, preserveViewportOnResize])
 
   const indexes = useMemo(() => {
     return {

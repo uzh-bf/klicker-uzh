@@ -514,6 +514,9 @@ export function knowledgeGraphReducer(
       return {
         ...replaceKnowledgeGraphResponse(state, action.response),
         view: 'overview',
+        // Switching the view drops every read still in flight; a late result
+        // is discarded, so none of them may keep its operation busy.
+        activeRequestIds: emptyActiveRequestIds,
         announcement: action.announcement ?? state.announcement,
       }
     }
