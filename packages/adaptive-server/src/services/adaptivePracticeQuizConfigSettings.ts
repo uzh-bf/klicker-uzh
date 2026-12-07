@@ -91,7 +91,14 @@ export function resolvePresetSettings(
     rootBalancedPlacement: pilot,
     attemptSelectionPolicy: isResearch
       ? (research?.attemptSelectionPolicy ?? defaults.attemptSelectionPolicy)
-      : defaults.attemptSelectionPolicy,
+      : // "Allow repeats" off: one attempt only (FIRST_COMPLETED forbids a
+        // retake). Diagnostic only; the pilot keeps its fixed policy and IRT
+        // v2 is reset to LATEST_COMPLETED during preparation.
+        input.preset === DB.AdaptivePracticeQuizPreset.DIAGNOSTIC &&
+          !pilot &&
+          input.allowRetakes === false
+        ? DB.AdaptiveAttemptSelectionPolicy.FIRST_COMPLETED
+        : defaults.attemptSelectionPolicy,
     levelMappingRule: pilot
       ? DB.AdaptiveLevelMappingRule.NEAREST
       : isResearch

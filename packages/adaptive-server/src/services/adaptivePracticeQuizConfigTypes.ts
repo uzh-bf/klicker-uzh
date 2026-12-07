@@ -39,6 +39,8 @@ export type AdaptivePracticeQuizConfigInput = {
   retakeStartMaxAgeDays?: number | null
   retakePreferNewQuestions?: boolean | null
   randomizedRouting?: boolean | null
+  /** false: students take the quiz once (no retake). Diagnostic only. */
+  allowRetakes?: boolean | null
   nodeOverrides?: AdaptivePracticeQuizNodeOverrideInput[] | null
   elementOverrides?: AdaptivePracticeQuizElementOverrideInput[] | null
   researchSettings?: AdaptivePracticeQuizResearchSettingsInput | null

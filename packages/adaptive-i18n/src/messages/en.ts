@@ -457,9 +457,9 @@ const messages = {
           preset: 'Preset',
           totalQuestionCap: 'Maximum questions',
           showTimer: 'Show timer',
-          repetitionInterval: 'Retake after (days)',
-          repetitionIntervalHelp:
-            'Days a student waits after finishing before taking the quiz again; 0 allows an immediate retake. The latest completed attempt counts.',
+          allowRetakes: 'Allow repeats',
+          allowRetakesHelp:
+            'On: students can take the quiz again right after finishing it, and their latest completed attempt counts. Off: each student takes the quiz once.',
           retakeStartFromPreviousResult: 'Start at last result',
           retakeStartFromPreviousResultHelp:
             "A retake begins with questions near the student's last result instead of the middle of the scale. The new result is calculated from the new answers only.",

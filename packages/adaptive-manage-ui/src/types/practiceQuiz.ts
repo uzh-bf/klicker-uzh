@@ -31,6 +31,8 @@ export type AdaptivePracticeQuizConfigFormValues = {
   retakeStartMaxAgeDays: string
   retakePreferNewQuestions: boolean
   randomizedRouting: boolean
+  /** false: one attempt only (stored as FIRST_COMPLETED). */
+  allowRetakes: boolean
   attemptSelectionPolicy: AdaptiveAttemptSelectionPolicy
   levelMappingRule: AdaptiveLevelMappingRule
   topInformationRatio: string

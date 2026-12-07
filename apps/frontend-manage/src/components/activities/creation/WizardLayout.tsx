@@ -117,6 +117,7 @@ export interface PracticeQuizFormValues extends CommonFormValues {
     retakeStartMaxAgeDays: string
     retakePreferNewQuestions: boolean
     randomizedRouting: boolean
+    allowRetakes: boolean
     attemptSelectionPolicy: AdaptiveAttemptSelectionPolicy
     levelMappingRule: AdaptiveLevelMappingRule
     topInformationRatio: string

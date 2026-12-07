@@ -399,3 +399,49 @@ describe('mastery tier', () => {
     ).toBeUndefined()
   })
 })
+
+describe('allow repeats', () => {
+  test('is on for new quizzes and sent as entered', () => {
+    const config = {
+      ...createAdaptivePracticeQuizDefaultConfig(),
+      competenceTreeId: 'tree-id',
+    }
+    expect(config.allowRetakes).toBe(true)
+    expect(
+      serializeAdaptivePracticeQuizConfig({ ...config, allowRetakes: false })
+    ).toMatchObject({ allowRetakes: false })
+  })
+
+  test('loads a one-attempt quiz with repeats off', () => {
+    const preview = {
+      config: {
+        competenceTreeId: 'tree-id',
+        scaleVersionId: null,
+        measurementVersion: AdaptiveMeasurementVersion.IrtV1,
+        preset: AdaptivePracticeQuizPreset.Diagnostic,
+        totalQuestionCap: 20,
+        timeLimitSeconds: null,
+        perLeafQuestionCap: null,
+        minQuestionsPerLeaf: 2,
+        minItemsPerCoverageCell: 5,
+        classificationZ: 1.28,
+        classificationToleranceBands: 1,
+        levelReachedFrom: 0.7,
+        showTimer: true,
+        retakeStartFromPreviousResult: true,
+        retakeStartMaxAgeDays: 30,
+        retakePreferNewQuestions: true,
+        randomizedRouting: true,
+        attemptSelectionPolicy: 'FIRST_COMPLETED',
+        levelMappingRule: 'NEAREST',
+        topInformationRatio: 0.8,
+        defaultDiscrimination: 1.2,
+      },
+      nodes: [],
+      assignments: [],
+    } as unknown as Parameters<typeof mapAdaptivePracticeQuizPreviewToForm>[0]
+    expect(mapAdaptivePracticeQuizPreviewToForm(preview).allowRetakes).toBe(
+      false
+    )
+  })
+})

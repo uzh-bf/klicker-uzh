@@ -104,7 +104,9 @@ async function submitPracticeQuizForm({
       multiplier: adaptive ? 0 : parseInt(values.multiplier),
       courseId: values.courseId!,
       order: values.order,
-      resetTimeDays: parseInt(values.resetTimeDays),
+      // Adaptive quizzes have no retake interval: "Allow repeats" either
+      // allows an immediate retake or none at all (FIRST_COMPLETED).
+      resetTimeDays: adaptive ? 0 : parseInt(values.resetTimeDays),
     }
 
     if (editMode && id) {

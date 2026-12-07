@@ -221,6 +221,7 @@ export function registerAdaptivePracticeQuizConfigContractTests() {
 
     expect(getSchemaFieldNames('AdaptivePracticeQuizConfigInput')).toEqual(
       [
+        'allowRetakes',
         'competenceTreeId',
         'elementOverrides',
         'nodeOverrides',
