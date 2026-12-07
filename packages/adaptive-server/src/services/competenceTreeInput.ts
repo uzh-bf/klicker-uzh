@@ -1,5 +1,6 @@
 import {
   DEFAULT_DISCRIMINATION,
+  normalizeAdaptiveLevelGroupLabel,
   DEFAULT_THETA_RANGE,
   MAX_ABSOLUTE_THETA,
   MAX_COMPETENCE_TREE_DEPTH,
@@ -13,6 +14,10 @@ import {
   type CompetenceTreeLevelColorInput,
   normalizeCompetenceTreeLevelColor,
 } from './competenceTreeLevelColors.js'
+import {
+  assertValidCompetenceTreeLevelGroups,
+  type CompetenceTreeLevelGroupInput,
+} from './competenceTreeLevelGroups.js'
 import {
   type CompetenceTreeValidationResult,
   hasControlledAdaptiveAnswer,
@@ -32,6 +37,8 @@ export type CompetenceTreeLevelInput = {
   order: number
   /** Optional `#RRGGBB` presentation color; null uses the default palette. */
   color?: string | null
+  /** Optional abstract level (B1 for B1.2); blank or null means none. */
+  groupLabel?: string | null
 }
 
 export type CompetenceTreeNodeInput = {
@@ -86,6 +93,11 @@ export type CompetenceTreeMetadataInput = {
   defaultTimeLimitSeconds?: number | null
   /** Cosmetic level colors; editable even when the structure is locked. */
   levelColors?: CompetenceTreeLevelColorInput[] | null
+  /**
+   * Abstract levels of every level of the tree; editable even when the
+   * structure is locked. Omitted or empty keeps the stored grouping.
+   */
+  levelGroups?: CompetenceTreeLevelGroupInput[] | null
 }
 
 export type DuplicateCompetenceTreeInput = {
@@ -116,7 +128,9 @@ export function prepareTreeInput(
     key: level.key.trim(),
     label: level.label.trim(),
     color: normalizeCompetenceTreeLevelColor(level.color),
+    groupLabel: normalizeAdaptiveLevelGroupLabel(level.groupLabel),
   }))
+  assertValidCompetenceTreeLevelGroups(levels)
   const nodes = input.nodes.map((node) => ({
     ...node,
     key: node.key.trim(),
@@ -299,6 +313,7 @@ export async function persistTreeStructure(
         label: level.label,
         order: level.order,
         color: level.color ?? null,
+        groupLabel: level.groupLabel ?? null,
       },
       select: { id: true },
     })

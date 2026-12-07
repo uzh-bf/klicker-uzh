@@ -12,6 +12,7 @@ import type {
   CompetenceTreeElementAssignmentUpdateInput as CompetenceTreeElementAssignmentUpdateInputType,
   CompetenceTreeInput as CompetenceTreeInputType,
   CompetenceTreeLevelColorInput as CompetenceTreeLevelColorInputType,
+  CompetenceTreeLevelGroupInput as CompetenceTreeLevelGroupInputType,
   CompetenceTreeLevelInput as CompetenceTreeLevelInputType,
   CompetenceTreeLevelView,
   CompetenceTreeMetadataInput as CompetenceTreeMetadataInputType,
@@ -58,6 +59,8 @@ export function createCompetenceTreeSchema(
       label: t.string({ required: true }),
       order: t.int({ required: true }),
       color: t.string({ required: false }),
+      // Abstract level (B1 for B1.2); blank or null means none.
+      groupLabel: t.string({ required: false }),
     }),
   })
   const CompetenceTreeLevelColorInputRef =
@@ -70,6 +73,18 @@ export function createCompetenceTreeSchema(
         levelId: t.int({ required: true }),
         // Null clears the override (default palette).
         color: t.string({ required: false }),
+      }),
+    })
+  const CompetenceTreeLevelGroupInputRef =
+    builder.inputRef<CompetenceTreeLevelGroupInputType>(
+      'CompetenceTreeLevelGroupInput'
+    )
+  const CompetenceTreeLevelGroupInput =
+    CompetenceTreeLevelGroupInputRef.implement({
+      fields: (t) => ({
+        levelId: t.int({ required: true }),
+        // Blank or null removes the level from its abstract level.
+        groupLabel: t.string({ required: false }),
       }),
     })
   const CompetenceTreeNodeInputRef =
@@ -189,6 +204,10 @@ export function createCompetenceTreeSchema(
         type: [CompetenceTreeLevelColorInput],
         required: false,
       }),
+      levelGroups: t.field({
+        type: [CompetenceTreeLevelGroupInput],
+        required: false,
+      }),
     }),
   })
   const DuplicateCompetenceTreeInputRef =
@@ -271,6 +290,7 @@ export function createCompetenceTreeSchema(
       label: t.exposeString('label'),
       order: t.exposeInt('order'),
       color: t.exposeString('color', { nullable: true }),
+      groupLabel: t.exposeString('groupLabel', { nullable: true }),
       theta: t.exposeFloat('theta'),
       lowerBound: t.float({
         nullable: true,

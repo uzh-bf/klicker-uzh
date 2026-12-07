@@ -110,6 +110,10 @@ declare global {
       // IRT_V1 randomized routing (Catalyst SEQUENTIAL_ROOTS_V8). Stored only
       // when switched off; absent means on, as in every earlier publication.
       randomizedRouting?: false
+      // IRT_V1 abstract levels (B1 for B1.1–B1.3) frozen at publishing, by
+      // competence tree level id (the IRT_V1 runtime level ids). Absent when
+      // the tree has none, and in publications written before them.
+      levelGroups?: Array<{ label: string; levelIds: number[] }>
       topInformationRatio: number
       levelMappingRule: 'NEAREST' | 'MASTERY'
       thetaMin: number

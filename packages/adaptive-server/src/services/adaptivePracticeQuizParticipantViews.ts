@@ -86,6 +86,8 @@ export type AdaptiveResultLevelBand = {
   endPosition: number
   /** Lecturer-chosen band color; null uses the default palette. */
   color?: string | null
+  /** Abstract level of the band (B1 for B1.2); null without one. */
+  groupLabel?: string | null
   // Whether the published pool has at least one element at this level, so
   // the result can mark estimates beyond the measurable range.
   hasElements?: boolean
@@ -434,7 +436,8 @@ function serializeAdaptiveStudentResultCore(
       serializeLevelBands(
         runtime.algorithm.levels,
         settings,
-        competenceTreeLevelColorsById(runtime.tree.levels)
+        competenceTreeLevelColorsById(runtime.tree.levels),
+        runtime.levelGroups
       ),
       runtime.algorithm.levels.filter(({ id }) =>
         runtime.pool.some(({ levelId }) => levelId === id)

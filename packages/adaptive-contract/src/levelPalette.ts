@@ -85,6 +85,34 @@ function resolveGroups(labels: readonly string[]) {
   return parsed
 }
 
+/**
+ * Main-level prefix per label (A2.1 -> A2), or null for the unprefixed
+ * outer levels; null overall when the labels do not form a contiguous prefix
+ * scheme with at least two groups. Used to suggest abstract levels.
+ */
+export function getAdaptiveLevelLabelGroups(
+  labels: readonly string[]
+): Array<string | null> | null {
+  return resolveGroups(labels)?.map((entry) => entry?.group ?? null) ?? null
+}
+
+/**
+ * Explicit abstract levels (groupLabel per level, in level order) as parsed
+ * entries: a level without one is its own group, so it stays on the ramp.
+ * Null when no level has an abstract level.
+ */
+const UNGROUPED = '\u0000ungrouped-'
+
+function explicitGroups(
+  groupLabels: ReadonlyArray<string | null | undefined> | undefined
+): ParsedLabel[] | null {
+  if (!groupLabels?.some((label) => label?.trim())) return null
+  return groupLabels.map((label, index) => ({
+    group: label?.trim() || `${UNGROUPED}${index}`,
+    sub: 0,
+  }))
+}
+
 export type AdaptiveLevelColorSpec = {
   lightness: number
   chroma: number
@@ -135,9 +163,10 @@ export function hasAdaptiveLevelMarkerContrast(color: string) {
  */
 export function getAdaptiveLevelColors(
   labels: readonly string[],
-  overrides?: readonly AdaptiveLevelColorOverride[]
+  overrides?: readonly AdaptiveLevelColorOverride[],
+  groupLabels?: ReadonlyArray<string | null | undefined>
 ): string[] {
-  return getAdaptiveLevelColorSpecs(labels).map(
+  return getAdaptiveLevelColorSpecs(labels, groupLabels).map(
     ({ lightness, chroma, hue }, index) => {
       const override = overrides?.[index]?.toLowerCase()
       return isAdaptiveLevelColor(override)
@@ -147,12 +176,17 @@ export function getAdaptiveLevelColors(
   )
 }
 
+/**
+ * `groupLabels` (abstract levels, in label order) replace the label-prefix
+ * grouping when any level has one.
+ */
 export function getAdaptiveLevelColorSpecs(
-  labels: readonly string[]
+  labels: readonly string[],
+  groupLabels?: ReadonlyArray<string | null | undefined>
 ): AdaptiveLevelColorSpec[] {
   const count = labels.length
   if (count === 0) return []
-  const parsed = resolveGroups(labels)
+  const parsed = explicitGroups(groupLabels) ?? resolveGroups(labels)
 
   // Ramp coordinate per ramp level: sublevel steps count 1, main-level steps
   // GROUP_GAP. Neutral (unprefixed) outside levels are not on the ramp.
@@ -194,7 +228,8 @@ export function getAdaptiveLevelColorSpecs(
       lightness: LIGHTNESS_MAX - (LIGHTNESS_MAX - LIGHTNESS_MIN) * fraction,
       chroma: CHROMA_MIN + (CHROMA_MAX - CHROMA_MIN) * fraction,
       hue: HUE,
-      group: entry?.group ?? null,
+      // Ungrouped levels of an explicit grouping have a private key.
+      group: entry && !entry.group.startsWith(UNGROUPED) ? entry.group : null,
       groupEnd,
     }
   })
@@ -205,6 +240,8 @@ export type AdaptiveLevelPaletteBand = {
   order: number
   /** Optional lecturer-chosen color; null/undefined uses the default. */
   color?: string | null
+  /** Abstract level (B1 for B1.2); replaces the label-prefix grouping. */
+  groupLabel?: string | null
 }
 
 function orderBands(bands: ReadonlyArray<AdaptiveLevelPaletteBand>) {
@@ -220,7 +257,8 @@ export function getAdaptiveLevelBandColors(
   const ordered = orderBands(bands)
   const colors = getAdaptiveLevelColors(
     ordered.map(({ band }) => band.label),
-    ordered.map(({ band }) => band.color)
+    ordered.map(({ band }) => band.color),
+    ordered.map(({ band }) => band.groupLabel)
   )
   const result = new Array<string>(bands.length)
   for (const [position, { index }] of ordered.entries()) {
@@ -238,7 +276,8 @@ export function getAdaptiveLevelGroupEnds(
 ): boolean[] {
   const ordered = orderBands(bands)
   const specs = getAdaptiveLevelColorSpecs(
-    ordered.map(({ band }) => band.label)
+    ordered.map(({ band }) => band.label),
+    ordered.map(({ band }) => band.groupLabel)
   )
   const result = new Array<boolean>(bands.length)
   for (const [position, { index }] of ordered.entries()) {

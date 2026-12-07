@@ -1,3 +1,4 @@
+import { findAdaptiveLevelGroupIssue } from '@klicker-uzh/adaptive-contract'
 import { useLazyQuery, useMutation, useQuery } from '@apollo/client'
 import {
   faArrowLeft,
@@ -156,7 +157,8 @@ function CompetenceTreeEditorContent({ treeId }: { treeId?: string }) {
     isOwner &&
     form.name.trim().length > 0 &&
     form.displayName.trim().length > 0 &&
-    !hasInvalidNumberFields
+    !hasInvalidNumberFields &&
+    findAdaptiveLevelGroupIssue(form.levels) === null
   const isDirty = useMemo(
     () => JSON.stringify(form) !== JSON.stringify(savedForm),
     [form, savedForm]

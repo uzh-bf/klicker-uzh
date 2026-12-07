@@ -31,8 +31,9 @@ export function getLevelColorRows(
   const ordered = orderedLevels(levels)
   const labels = ordered.map((level) => level.label)
   const overrides = ordered.map((level) => normalizedOverride(level.color))
-  const defaults = getAdaptiveLevelColors(labels)
-  const colors = getAdaptiveLevelColors(labels, overrides)
+  const groups = ordered.map((level) => level.groupLabel)
+  const defaults = getAdaptiveLevelColors(labels, undefined, groups)
+  const colors = getAdaptiveLevelColors(labels, overrides, groups)
   const groupEnds = getAdaptiveLevelGroupEnds(ordered)
   return ordered.map((level, index) => ({
     key: level.key,

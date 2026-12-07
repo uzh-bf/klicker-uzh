@@ -423,6 +423,10 @@ export function createAdaptivePracticeQuizRuntimeSchema(
         nullable: true,
         resolve: ({ color }) => color ?? null,
       }),
+      groupLabel: t.string({
+        nullable: true,
+        resolve: ({ groupLabel }) => groupLabel ?? null,
+      }),
       hasElements: t.boolean({
         resolve: (band) => band.hasElements ?? true,
       }),

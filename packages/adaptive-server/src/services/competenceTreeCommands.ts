@@ -17,6 +17,7 @@ import {
   validatePreparedTree,
 } from './competenceTreeInput.js'
 import { persistCompetenceTreeLevelColors } from './competenceTreeLevelColors.js'
+import { persistCompetenceTreeLevelGroups } from './competenceTreeLevelGroups.js'
 import type {
   CompetenceTreeDetail,
   CompetenceTreeElementAssignmentUpdateInput,
@@ -137,9 +138,11 @@ export async function updateCompetenceTreeMetadata(
       where: { id, ownerId: ctx.user.sub },
       data: { ...metadata, ...defaults },
     })
-    // Colors are cosmetic, so they are saved here (not via replace) and stay
-    // editable when a practice quiz locks the tree structure.
+    // Colors and abstract levels are presentation settings, so they are saved
+    // here (not via replace) and stay editable when a practice quiz locks the
+    // tree structure.
     await persistCompetenceTreeLevelColors(tx, id, input.levelColors ?? [])
+    await persistCompetenceTreeLevelGroups(tx, id, input.levelGroups ?? [])
   })
   return await getRequiredCompetenceTree(id, ctx)
 }
@@ -327,6 +330,7 @@ export async function duplicateCompetenceTree(
           label: level.label,
           order: level.order,
           color: level.color,
+          groupLabel: level.groupLabel,
         })),
         nodes: source.nodes.map((node) => ({
           key: nodeKeys.get(node.id)!,

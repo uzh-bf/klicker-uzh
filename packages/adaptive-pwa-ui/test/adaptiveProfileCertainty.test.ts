@@ -268,6 +268,21 @@ describe('main level segments', () => {
       { label: 'C2', grouped: true, startIndex: 13, endIndex: 15 },
     ])
   })
+  it('follows explicit abstract levels instead of the label prefixes', () => {
+    expect(
+      getAdaptiveMainLevelSegments([
+        { label: 'A2.1', groupLabel: 'Basic' },
+        { label: 'A2.2', groupLabel: 'Basic' },
+        { label: 'B1.1', groupLabel: 'Basic' },
+        { label: 'B1.2', groupLabel: null },
+        { label: 'B1.3', groupLabel: 'Independent' },
+      ])
+    ).toEqual([
+      { label: 'Basic', grouped: true, startIndex: 0, endIndex: 2 },
+      { label: 'B1.2', grouped: false, startIndex: 3, endIndex: 3 },
+      { label: 'Independent', grouped: true, startIndex: 4, endIndex: 4 },
+    ])
+  })
   it('keeps one segment per level on ungrouped scales', () => {
     expect(
       getAdaptiveMainLevelSegments([

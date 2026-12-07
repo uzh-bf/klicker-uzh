@@ -188,6 +188,11 @@ model CompetenceTreeLevel {
   // of the tree structure, publications, scales, or fingerprints. Null uses
   // the default ordinal palette.
   color String?
+  // Optional abstract level (B1 for B1.1–B1.3): one tier above the levels,
+  // contiguous in level order (validated by the host). Presentation and
+  // mastery only; editable while quizzes lock the structure, frozen per
+  // publication. Null = no abstract level.
+  groupLabel String?
 
   tree   CompetenceTree @relation(fields: [treeId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   treeId String         @db.Uuid

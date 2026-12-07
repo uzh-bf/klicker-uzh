@@ -1574,6 +1574,15 @@ const messages = {
       levelColorsDescription:
         'Farben werden nur für die Darstellung der Ergebnisse verwendet. Stufen ohne eigene Farbe verwenden die Standardpalette (Blau von hell nach dunkel, Grau für eine tiefste Stufe ohne Präfix). Farben können jederzeit geändert werden, auch nachdem der Baum in einem Quiz verwendet wird.',
       levelColorPreview: 'Vorschau der Stufenfarben in den Ergebnisansichten',
+      levelGroup: 'Übergeordnete Stufe',
+      levelGroupNone: 'keine',
+      levelGroupsSuggest: 'Übergeordnete Stufen vorschlagen',
+      levelGroupsDescription:
+        'Übergeordnete Stufen fassen aufeinanderfolgende Stufen zusammen, zum Beispiel B1.1, B1.2 und B1.3 zu B1. Ergebnisse zeigen dann auch die übergeordnete Stufe, und die Beherrschung kann für sie angezeigt werden. Lassen Sie das Feld leer, wenn eine Stufe zu keiner übergeordneten Stufe gehört. Übergeordnete Stufen können jederzeit geändert werden; Quizzes verwenden sie ab der nächsten Veröffentlichung.',
+      levelGroupsNotContiguous:
+        'Die Stufen einer übergeordneten Stufe müssen aufeinander folgen. Benennen Sie eine der Gruppen um oder ordnen Sie die Stufen neu.',
+      levelGroupsTooLong:
+        'Namen übergeordneter Stufen haben höchstens 100 Zeichen.',
       assignmentsAffectedTitle: 'Zuordnungen werden geändert',
       levelReorderWarning:
         'Durch das Verschieben von Stufen ändern sich deren Schwierigkeitsanker; bestehende Zuordnungen können betroffen sein. Fortfahren?',

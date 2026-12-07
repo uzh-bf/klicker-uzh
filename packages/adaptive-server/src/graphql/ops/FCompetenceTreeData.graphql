@@ -30,6 +30,7 @@ fragment CompetenceTreeData on CompetenceTree {
     label
     order
     color
+    groupLabel
     theta
     lowerBound
     upperBound

@@ -5,6 +5,7 @@ fragment FAdaptivePracticeQuizTestingHistory on AdaptivePracticeQuizTestingHisto
     startPosition
     endPosition
     color
+    groupLabel
     hasElements
   }
   entries {

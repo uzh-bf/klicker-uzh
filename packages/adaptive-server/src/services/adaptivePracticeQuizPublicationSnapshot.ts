@@ -3,6 +3,7 @@ import {
   ADAPTIVE_CLASSIFICATION_POLICY_V1,
   ADAPTIVE_V2_DIAGNOSTIC_RELEASE,
   ADAPTIVE_V2_RANDOMIZATION_VERSION,
+  resolveAdaptiveLevelGroups,
 } from '@klicker-uzh/adaptive-contract'
 import * as DB from '@klicker-uzh/prisma/client'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
@@ -610,6 +611,18 @@ function adaptiveV1RetakeSnapshot(
   }
 }
 
+function frozenLevelGroups(
+  levels: ReadonlyArray<{
+    id: number
+    label: string
+    order: number
+    groupLabel: string | null
+  }>
+) {
+  const levelGroups = resolveAdaptiveLevelGroups(levels)
+  return levelGroups ? { levelGroups } : {}
+}
+
 function buildEvidenceMinimumSnapshot(
   prepared: PreparedAdaptiveConfiguration
 ): PrismaJson.PrismaAdaptiveEvidenceMinimumSnapshot {
@@ -638,6 +651,9 @@ function buildEvidenceMinimumSnapshot(
           ...(prepared.config.randomizedRouting
             ? {}
             : { randomizedRouting: false as const }),
+          // Mastery of an abstract level depends on the grouping, so it is
+          // frozen like the mastery mark; absent for a flat scale.
+          ...frozenLevelGroups(prepared.tree.levels),
         }
       : {}),
     topInformationRatio: prepared.config.topInformationRatio,
