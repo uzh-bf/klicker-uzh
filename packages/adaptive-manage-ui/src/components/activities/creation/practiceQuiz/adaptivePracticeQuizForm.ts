@@ -6,6 +6,7 @@ import {
 import {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveLevelMappingRule,
+  AdaptiveMeasurementVersion,
   type AdaptivePracticeQuizConfigInput,
   AdaptivePracticeQuizPreset,
   PracticeQuizMode,
@@ -298,7 +299,13 @@ export function mapAdaptivePracticeQuizPreviewToForm(
 ): AdaptivePracticeQuizConfigFormValues {
   return {
     competenceTreeId: preview.config.competenceTreeId,
-    scaleVersionId: preview.config.scaleVersionId ?? undefined,
+    // The form reads a scale as "calibrated IRT v2". An IRT v1 quiz also has
+    // one once published (the legacy scale created for the publication),
+    // which would hide its v1 settings and resubmit it as a v2 quiz.
+    scaleVersionId:
+      preview.config.measurementVersion === AdaptiveMeasurementVersion.IrtV1
+        ? undefined
+        : (preview.config.scaleVersionId ?? undefined),
     preset: preview.config.preset,
     totalQuestionCap: String(preview.config.totalQuestionCap),
     timeLimitMinutes:

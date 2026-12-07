@@ -1,4 +1,5 @@
 import {
+  AdaptiveMeasurementVersion,
   AdaptivePracticeQuizPreset,
   PracticeQuizMode,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -336,5 +337,45 @@ describe('randomized routing', () => {
         randomizedRouting: false,
       })?.randomizedRouting
     ).toBeUndefined()
+  })
+})
+
+describe('published IRT v1 quizzes', () => {
+  test('load without their legacy scale, so v1 settings stay editable', () => {
+    const preview = {
+      config: {
+        competenceTreeId: 'tree-id',
+        scaleVersionId: 'legacy-scale-id',
+        measurementVersion: AdaptiveMeasurementVersion.IrtV1,
+        preset: AdaptivePracticeQuizPreset.Diagnostic,
+        totalQuestionCap: 20,
+        timeLimitSeconds: null,
+        perLeafQuestionCap: null,
+        minQuestionsPerLeaf: 2,
+        minItemsPerCoverageCell: 5,
+        classificationZ: 1.28,
+        classificationToleranceBands: 1,
+        levelReachedFrom: 0.7,
+        showTimer: true,
+        retakeStartFromPreviousResult: true,
+        retakeStartMaxAgeDays: 30,
+        retakePreferNewQuestions: true,
+        randomizedRouting: false,
+        attemptSelectionPolicy: 'LATEST_COMPLETED',
+        levelMappingRule: 'NEAREST',
+        topInformationRatio: 0.8,
+        defaultDiscrimination: 1.2,
+      },
+      nodes: [],
+      assignments: [],
+    } as unknown as Parameters<typeof mapAdaptivePracticeQuizPreviewToForm>[0]
+
+    const form = mapAdaptivePracticeQuizPreviewToForm(preview)
+    expect(form.scaleVersionId).toBeUndefined()
+    expect(serializeAdaptivePracticeQuizConfig(form)).toMatchObject({
+      scaleVersionId: undefined,
+      classificationToleranceBands: 1,
+      randomizedRouting: false,
+    })
   })
 })
