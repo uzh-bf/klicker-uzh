@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.4.0-alpha.104](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.103...v3.4.0-alpha.104) (2026-12-07)
+
+
+### Bug Fixes
+
+* **chat:** tag exam traces and log aborted answers in production ([#7184](https://github.com/uzh-bf/klicker-uzh/issues/7184)) ([f59f845](https://github.com/uzh-bf/klicker-uzh/commit/f59f845e2a7a8b0771c405ca340fceb37ddbcf1a))
+* **hatchet:** count the graph build timeout from the run start ([#7175](https://github.com/uzh-bf/klicker-uzh/issues/7175)) ([1b3cffa](https://github.com/uzh-bf/klicker-uzh/commit/1b3cffa1c64a616a77ff9e7d850e283016367085))
+
+
+### Enhancements
+
+* **deploy:** lower the production GraphQL CPU request to 100m ([#7046](https://github.com/uzh-bf/klicker-uzh/issues/7046)) ([57d8210](https://github.com/uzh-bf/klicker-uzh/commit/57d8210f04f750925b160de874cca7903799876d))
+* **manage:** copy the LTI link for a published chatbot ([#7185](https://github.com/uzh-bf/klicker-uzh/issues/7185)) ([94b7cd1](https://github.com/uzh-bf/klicker-uzh/commit/94b7cd1119624edccb591a5f2c6f9bd27e25b5c0))
+
 ## [3.4.0-alpha.103](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.102...v3.4.0-alpha.103) (2026-12-04)
 
 
