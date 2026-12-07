@@ -20,7 +20,11 @@ import {
   AuditAppendConflictError,
 } from '../ports/append-sink.js'
 
-export const AUDIT_DISPATCH_MAX_BATCHES = 20
+// A run keeps claiming batches until this much time has passed, then finishes
+// the batch in flight. The dispatcher task runs once per minute under
+// Hatchet's default 60-second execution timeout, so the budget leaves room for
+// that last batch.
+export const AUDIT_DISPATCH_RUN_BUDGET_MILLISECONDS = 40_000
 export const AUDIT_DISPATCH_CONCURRENCY = 8
 export const AUDIT_RETRY_BASE_MILLISECONDS = 2_000
 export const AUDIT_RETRY_CAP_MILLISECONDS = 5 * 60 * 1_000
@@ -196,14 +200,23 @@ export async function dispatchAssessmentAuditOutbox(input: {
   now?: () => Date
   random?: () => number
   maxBatches?: number
+  runBudgetMilliseconds?: number
   concurrency?: number
 }): Promise<AuditDispatchSummary> {
   const now = input.now ?? (() => new Date())
   const random = input.random ?? Math.random
-  const maxBatches = input.maxBatches ?? AUDIT_DISPATCH_MAX_BATCHES
+  const maxBatches = input.maxBatches ?? Number.POSITIVE_INFINITY
+  const runBudgetMilliseconds =
+    input.runBudgetMilliseconds ?? AUDIT_DISPATCH_RUN_BUDGET_MILLISECONDS
   const concurrency = input.concurrency ?? AUDIT_DISPATCH_CONCURRENCY
-  if (!Number.isInteger(maxBatches) || maxBatches < 1) {
+  if (
+    maxBatches !== Number.POSITIVE_INFINITY &&
+    (!Number.isInteger(maxBatches) || maxBatches < 1)
+  ) {
     throw new TypeError('Audit dispatcher maxBatches must be positive')
+  }
+  if (!Number.isFinite(runBudgetMilliseconds) || runBudgetMilliseconds <= 0) {
+    throw new TypeError('Audit dispatcher run budget must be positive')
   }
   if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new TypeError('Audit dispatcher concurrency must be positive')
@@ -266,8 +279,12 @@ export async function dispatchAssessmentAuditOutbox(input: {
     }
   }
 
+  const runStartedAt = now().getTime()
   for (let batchNumber = 0; batchNumber < maxBatches; batchNumber += 1) {
     const claimedAt = now()
+    if (claimedAt.getTime() - runStartedAt >= runBudgetMilliseconds) {
+      break
+    }
     const rows = await input.repository.claim(input.workerId, claimedAt)
     if (rows.length === 0) {
       break
