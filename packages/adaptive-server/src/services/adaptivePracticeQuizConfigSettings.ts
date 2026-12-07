@@ -189,6 +189,18 @@ export function assertRandomizedRoutingSupported(
   }
 }
 
+/** IRT_V1-only settings that an IRT v2 configuration must not use. */
+export function assertMeasurementSettingsSupported(
+  measurementVersion: DB.AdaptiveMeasurementVersion,
+  settings: Pick<
+    ResolvedPresetSettings,
+    'classificationToleranceBands' | 'randomizedRouting'
+  >
+) {
+  assertClassificationToleranceSupported(measurementVersion, settings)
+  assertRandomizedRoutingSupported(measurementVersion, settings)
+}
+
 function configurationError(message: string, code: string): GraphQLError {
   return new GraphQLError(message, { extensions: { code } })
 }

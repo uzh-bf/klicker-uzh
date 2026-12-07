@@ -14,9 +14,8 @@ import {
 } from './adaptiveElementValidation.js'
 import { findAdditionalLeafMappingIssue } from './adaptivePracticeQuizAdditionalLeaves.js'
 import {
-  assertClassificationToleranceSupported,
+  assertMeasurementSettingsSupported,
   assertPlacementPilotSettings,
-  assertRandomizedRoutingSupported,
   type ResolvedPresetSettings,
   resolvePresetSettings,
 } from './adaptivePracticeQuizConfigSettings.js'
@@ -206,11 +205,7 @@ export async function prepareConfigurationInput(
       DB.AdaptiveAttemptSelectionPolicy.LATEST_COMPLETED
   }
   assertPlacementPilotSettings(input, settings)
-  assertClassificationToleranceSupported(
-    measurement.measurementVersion,
-    settings
-  )
-  assertRandomizedRoutingSupported(measurement.measurementVersion, settings)
+  assertMeasurementSettingsSupported(measurement.measurementVersion, settings)
   const prepared = await prepareConfiguration({
     tree,
     settings,
