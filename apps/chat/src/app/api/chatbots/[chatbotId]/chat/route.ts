@@ -2902,6 +2902,24 @@ export async function POST(
             partialTextLength: partialContent.length,
             partialReasoningLength: partialReasoningContent.length,
           })
+          // Production record of a stopped answer (the event above is
+          // dev-only): a cut-off exam answer must be traceable in the pod log.
+          // Metadata only, never answer text.
+          console.warn('[chat] Answer stream aborted:', {
+            requestId,
+            assistantMessageId,
+            assessment,
+            cause: req.signal.aborted
+              ? 'client'
+              : assessment && Date.now() >= turnDeadlineMs
+                ? 'turn_deadline'
+                : 'unknown',
+            firstChunkReceived: hasLoggedFirstChunk,
+            elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
+            elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+            partialTextLength: partialContent.length,
+          })
 
           // The marker-only result still closes an aborted lifecycle when the
           // provider reports no reliable usage.
@@ -3001,7 +3019,8 @@ export async function POST(
           {
             traceName: LANGFUSE_CHAT_TRACE_NAME,
             sessionId: langfuseContext.sessionId,
-            tags: ['chat'],
+            // Exam turns share the project; the tag separates them.
+            tags: assessment ? ['chat', 'assessment'] : ['chat'],
             metadata: {
               requestId,
               chatbotId: langfuseContext.pseudonymousChatbotId,
