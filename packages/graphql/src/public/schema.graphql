@@ -563,6 +563,11 @@ enum AdaptiveLevelMappingRule {
   NEAREST
 }
 
+enum AdaptiveMasteryTier {
+  ABSTRACT_LEVEL
+  LEVEL
+}
+
 enum AdaptiveMeasurementVersion {
   IRT_V1
   IRT_V2_EAP_GRID_1
@@ -678,6 +683,7 @@ type AdaptivePracticeQuizConfig {
   defaultDiscrimination: Float!
   levelMappingRule: AdaptiveLevelMappingRule!
   levelReachedFrom: Float!
+  masteryTier: AdaptiveMasteryTier!
   measurementVersion: String!
   minItemsPerCoverageCell: Int!
   minQuestionsPerLeaf: Int!
@@ -700,6 +706,7 @@ input AdaptivePracticeQuizConfigInput {
   competenceTreeId: String!
   elementOverrides: [AdaptivePracticeQuizElementOverrideInput!]
   levelReachedFrom: Float
+  masteryTier: AdaptiveMasteryTier
   minItemsPerCoverageCell: Int
   minQuestionsPerLeaf: Int
   nodeOverrides: [AdaptivePracticeQuizNodeOverrideInput!]

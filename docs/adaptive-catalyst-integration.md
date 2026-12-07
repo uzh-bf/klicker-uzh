@@ -208,13 +208,20 @@ and the loaded runtime exposes it as `masteryFrom`. Dry runs store it with
 `masteryMark: true`; earlier runs without that flag shifted the bands instead
 and are still drawn that way.
 
-With abstract levels (see below), the same mark also applies to the abstract
-level of the reported level: its band runs from the plain start of its first
-level to the plain end of its last level, so B1 counts as mastered from 70% of
-B1.1–B1.3. Results carry `abstractLevelLabel`, `abstractMastered` and
-`nextAbstractLevelLabel`, and students see a second note ("B1 mastered –
-ready for B2"). The abstract note appears only when the estimate lies in the
-abstract level of the reported level. Dry runs show the per-level mark only.
+The lecturer chooses which tier the note describes
+(`PracticeQuizAdaptiveConfig.masteryTier`, "Show mastery for": Off / Each
+level / Abstract levels). New quizzes default to abstract levels; existing
+configurations keep `LEVEL`. For `ABSTRACT_LEVEL`, the band of the abstract
+level (see below) runs from the plain start of its first level to the plain
+end of its last level, so B1 counts as mastered from 70% of B1.1–B1.3. Only
+one tier is reported: results carry either `mastered`/`nextLevelLabel` or
+`abstractLevelLabel`/`abstractMastered`/`nextAbstractLevelLabel`, and the
+student sees one note ("B1 mastered – ready for B2"). A level without an
+abstract level keeps its own note, and the abstract note appears only when
+the estimate lies in the abstract level of the reported level. IRT_V1
+publications freeze `masteryTier: 'ABSTRACT_LEVEL'` in `evidenceMinimumSnapshot`
+(absent means each level). The authoring UI offers abstract levels only for
+trees that have them. Dry runs show the per-level mark only.
 
 ### Abstract levels (host only)
 

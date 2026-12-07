@@ -496,6 +496,13 @@ function AdaptivePracticeQuizSetupStep({
                 <AdaptiveStoppingSettings
                   config={values.adaptiveConfig}
                   onChange={updateConfig}
+                  hasAbstractLevels={
+                    selectedTree
+                      ? selectedTree.levels.some((level) =>
+                          Boolean(level.groupLabel?.trim())
+                        )
+                      : undefined
+                  }
                 />
               )}
               {!courseId ? (

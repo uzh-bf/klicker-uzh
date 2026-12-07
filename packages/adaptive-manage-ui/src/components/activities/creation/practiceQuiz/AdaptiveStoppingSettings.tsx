@@ -2,19 +2,26 @@ import {
   ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM,
   MIN_ADAPTIVE_MASTERY_FROM,
 } from '@klicker-uzh/adaptive-contract'
-import { FormikNumberField, Switch } from '@uzh-bf/design-system'
+import { AdaptiveMasteryTier } from '@klicker-uzh/graphql/dist/ops'
+import { FormikNumberField, Select, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import { useEffect } from 'react'
 import type { AdaptivePracticeQuizConfigFormValues } from '../../../../types/practiceQuiz'
 import { isPlacementPilotConfig } from './adaptivePracticeQuizForm'
 import LevelReachedFromInput from './LevelReachedFromInput'
 import RequiredCertaintySelect from './RequiredCertaintySelect'
 
+type MasteryChoice = 'OFF' | AdaptiveMasteryTier
+
 function AdaptiveStoppingSettings({
   config,
   onChange,
+  hasAbstractLevels,
 }: {
   config: AdaptivePracticeQuizConfigFormValues
   onChange: (config: AdaptivePracticeQuizConfigFormValues) => void
+  /** Whether the selected tree has abstract levels; undefined while loading. */
+  hasAbstractLevels?: boolean
 }) {
   const t = useTranslations('manage.activityWizard.adaptive.stopping')
   const update = (patch: Partial<AdaptivePracticeQuizConfigFormValues>) =>
@@ -22,6 +29,28 @@ function AdaptiveStoppingSettings({
   const placementPilot = isPlacementPilotConfig(config)
   // The stored mark is 0 when mastery is off; an invalid entry keeps it on.
   const masteryOn = Number(config.levelReachedFrom || '0') !== 0
+  // A tree without abstract levels can only show each level's mastery.
+  const flatTree = hasAbstractLevels === false
+  useEffect(() => {
+    if (flatTree && config.masteryTier === AdaptiveMasteryTier.AbstractLevel)
+      onChange({ ...config, masteryTier: AdaptiveMasteryTier.Level })
+  }, [flatTree, config, onChange])
+  const masteryChoice: MasteryChoice = masteryOn
+    ? flatTree
+      ? AdaptiveMasteryTier.Level
+      : config.masteryTier
+    : 'OFF'
+  const chooseMastery = (choice: MasteryChoice) =>
+    update(
+      choice === 'OFF'
+        ? { levelReachedFrom: '0' }
+        : {
+            masteryTier: choice,
+            levelReachedFrom: masteryOn
+              ? config.levelReachedFrom
+              : String(ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM),
+          }
+    )
   return (
     <section
       className="space-y-4 rounded border border-gray-200 p-4"
@@ -72,22 +101,31 @@ function AdaptiveStoppingSettings({
                 cy="adaptive-classification-tolerance"
               />
               <p className="mt-1 text-sm text-gray-600">{t('certaintyHint')}</p>
-              <div className="mt-4">
-                <Switch
-                  id="adaptive-mastery-enabled"
-                  label={t('masteryEnabled')}
-                  aria-label={t('masteryEnabled')}
-                  checked={masteryOn}
-                  onCheckedChange={(enabled) =>
-                    update({
-                      levelReachedFrom: enabled
-                        ? String(ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM)
-                        : '0',
-                    })
-                  }
-                  data={{ cy: 'adaptive-mastery-toggle' }}
-                />
-              </div>
+              <label
+                className="mb-1 mt-4 block text-sm font-bold"
+                htmlFor="adaptive-mastery-tier"
+              >
+                {t('masteryShowFor')}
+              </label>
+              <Select
+                id="adaptive-mastery-tier"
+                value={masteryChoice}
+                onChange={(value) => chooseMastery(value as MasteryChoice)}
+                items={[
+                  { value: 'OFF', label: t('masteryOff') },
+                  {
+                    value: AdaptiveMasteryTier.Level,
+                    label: t('masteryLevel'),
+                  },
+                  {
+                    value: AdaptiveMasteryTier.AbstractLevel,
+                    label: t('masteryAbstractLevel'),
+                    disabled: flatTree,
+                  },
+                ]}
+                className={{ root: 'w-full', trigger: 'w-full' }}
+                data={{ cy: 'adaptive-mastery-tier' }}
+              />
               {masteryOn ? (
                 <>
                   <label
@@ -111,7 +149,12 @@ function AdaptiveStoppingSettings({
                 </>
               ) : null}
               <p className="mt-1 text-sm text-gray-600">
-                {masteryOn ? t('reachedFromHint') : t('masteryOffHint')}
+                {!masteryOn
+                  ? t('masteryOffHint')
+                  : masteryChoice === AdaptiveMasteryTier.AbstractLevel
+                    ? t('reachedFromAbstractHint')
+                    : t('reachedFromHint')}
+                {flatTree ? ` ${t('masteryNoAbstractLevels')}` : ''}
               </p>
             </>
           )}

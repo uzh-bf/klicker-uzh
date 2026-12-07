@@ -173,7 +173,7 @@ describe('abstract level mastery', () => {
     expect(mastery(-0.9, 0)!.group).toMatchObject({ mastered: null })
   })
 
-  it('reports both tiers for the reported level, with the next abstract level', () => {
+  describe('reported tier', () => {
     const levelsById = new Map(levels.map((level) => [level.id, level]))
     const settings = {
       totalQuestionCap: 10,
@@ -188,43 +188,95 @@ describe('abstract level mastery', () => {
       { label: 'Low', levelIds: [1, 2] },
       { label: 'High', levelIds: [3, 4] },
     ]
-    expect(
+    const view = (
+      theta: number,
+      levelId: number,
+      masteryTier?: 'LEVEL' | 'ABSTRACT_LEVEL',
+      groups: typeof levelGroups | null = levelGroups
+    ) =>
       serializeMasteryView({
-        estimate: { theta: -0.9, levelId: 2 },
+        estimate: { theta, levelId },
         levelsById,
         settings,
         masteryFrom: 0.7,
-        levelGroups,
+        levelGroups: groups,
+        masteryTier,
       })
-    ).toEqual({
-      mastered: false,
-      nextLevelLabel: 'L2',
-      abstractLevelLabel: 'Low',
-      abstractMastered: true,
-      nextAbstractLevelLabel: 'High',
+
+    it('reports each level by default and only that tier', () => {
+      expect(view(-0.9, 2)).toEqual({
+        mastered: false,
+        nextLevelLabel: 'L2',
+        abstractLevelLabel: null,
+        abstractMastered: null,
+        nextAbstractLevelLabel: null,
+      })
     })
-    // Under a tolerance the reported level can sit in the other abstract
-    // level than the estimate: no abstract indication then.
-    expect(
-      serializeMasteryView({
-        estimate: { theta: 0.2, levelId: 2 },
-        levelsById,
-        settings,
-        masteryFrom: 0.7,
-        levelGroups,
+
+    it('reports only the abstract level when the lecturer chose it', () => {
+      expect(view(-0.9, 2, 'ABSTRACT_LEVEL')).toEqual({
+        mastered: null,
+        nextLevelLabel: null,
+        abstractLevelLabel: 'Low',
+        abstractMastered: true,
+        nextAbstractLevelLabel: 'High',
       })
-    ).toMatchObject({ abstractLevelLabel: 'Low', abstractMastered: null })
-    expect(
-      serializeMasteryView({
-        estimate: { theta: -0.9, levelId: 2 },
-        levelsById,
-        settings,
-        masteryFrom: 0.7,
+      // Under a tolerance the reported level can sit in another abstract
+      // level than the estimate: no indication then.
+      expect(view(0.2, 2, 'ABSTRACT_LEVEL')).toMatchObject({
+        abstractLevelLabel: 'Low',
+        abstractMastered: null,
       })
-    ).toMatchObject({
-      abstractLevelLabel: null,
-      abstractMastered: null,
-      nextAbstractLevelLabel: null,
     })
+
+    it('falls back to the level for levels without an abstract level', () => {
+      expect(
+        view(-0.9, 2, 'ABSTRACT_LEVEL', [{ label: 'High', levelIds: [3, 4] }])
+      ).toMatchObject({
+        mastered: false,
+        nextLevelLabel: 'L2',
+        abstractLevelLabel: null,
+        abstractMastered: null,
+      })
+      expect(view(-0.9, 2, 'ABSTRACT_LEVEL', null)).toMatchObject({
+        mastered: false,
+        abstractLevelLabel: null,
+      })
+    })
+  })
+})
+
+describe('mastery tier setting', () => {
+  const treeDefaults = {
+    defaultDiscrimination: 1.2,
+    defaultTotalQuestionCap: 50,
+    defaultTimeLimitSeconds: null,
+  }
+  const resolve = (
+    masteryTier?: DB.AdaptiveMasteryTier | null,
+    preset: DB.AdaptivePracticeQuizPreset = DB.AdaptivePracticeQuizPreset
+      .DIAGNOSTIC,
+    scaleVersionId?: string
+  ) =>
+    resolvePresetSettings(
+      { competenceTreeId: 'tree', preset, scaleVersionId, masteryTier },
+      treeDefaults
+    ).masteryTier
+
+  it('defaults to each level and keeps the chosen tier', () => {
+    expect(resolve()).toBe(DB.AdaptiveMasteryTier.LEVEL)
+    expect(resolve(DB.AdaptiveMasteryTier.ABSTRACT_LEVEL)).toBe(
+      DB.AdaptiveMasteryTier.ABSTRACT_LEVEL
+    )
+  })
+
+  it('keeps the placement pilot on each level', () => {
+    expect(
+      resolve(
+        DB.AdaptiveMasteryTier.ABSTRACT_LEVEL,
+        DB.AdaptivePracticeQuizPreset.PLACEMENT,
+        'scale'
+      )
+    ).toBe(DB.AdaptiveMasteryTier.LEVEL)
   })
 })

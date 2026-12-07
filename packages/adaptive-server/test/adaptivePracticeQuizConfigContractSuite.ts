@@ -94,8 +94,12 @@ const adaptiveConfigFieldBehavior = {
     consumer: 'engine classification tolerance bands',
   },
   levelReachedFrom: {
-    kind: 'runtime',
-    consumer: 'share of a level band reached before the level is reported',
+    kind: 'display',
+    consumer: 'mastery mark of the student mastery note (0 = off)',
+  },
+  masteryTier: {
+    kind: 'display',
+    consumer: 'tier of the student mastery note (level or abstract level)',
   },
   topInformationRatio: {
     kind: 'runtime',
@@ -197,6 +201,7 @@ export function registerAdaptivePracticeQuizConfigContractTests() {
         'defaultDiscrimination',
         'levelMappingRule',
         'levelReachedFrom',
+        'masteryTier',
         'measurementVersion',
         'minItemsPerCoverageCell',
         'minQuestionsPerLeaf',
@@ -230,6 +235,7 @@ export function registerAdaptivePracticeQuizConfigContractTests() {
         'classificationToleranceBands',
         'classificationZ',
         'levelReachedFrom',
+        'masteryTier',
         'minItemsPerCoverageCell',
         'minQuestionsPerLeaf',
         'perLeafQuestionCap',

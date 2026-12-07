@@ -91,11 +91,17 @@ export function serializeMasteryView({
   settings,
   masteryFrom,
   levelGroups = null,
+  masteryTier = 'LEVEL',
 }: {
   estimate: Pick<ReportedEstimate, 'theta' | 'levelId'> | undefined
   levelsById: Map<number, AdaptiveRuntimeLevel>
   settings: AdaptiveRuntimeSettings
   masteryFrom: number
+  /**
+   * The tier the lecturer chose for the note. With ABSTRACT_LEVEL a level
+   * without an abstract level keeps its own note.
+   */
+  masteryTier?: 'LEVEL' | 'ABSTRACT_LEVEL'
   /** Abstract levels frozen with the publication, by runtime level id. */
   levelGroups?: ReadonlyArray<{ label: string; levelIds: number[] }> | null
 }) {
@@ -125,22 +131,26 @@ export function serializeMasteryView({
       levels.flatMap(({ order }) => groupLabelByOrder.get(order) ?? [])
     ),
   ]
+  // Only one tier is reported, so the student sees one note.
+  if (masteryTier === 'ABSTRACT_LEVEL' && abstractLevelLabel !== null) {
+    return {
+      ...NO_MASTERY,
+      abstractLevelLabel,
+      // Only when the estimate lies in the abstract level of the reported
+      // level (it can differ near a group edge under a classification
+      // tolerance).
+      abstractMastered:
+        mastery?.group?.label === abstractLevelLabel
+          ? mastery.group.mastered
+          : null,
+      nextAbstractLevelLabel:
+        groupLabels[groupLabels.indexOf(abstractLevelLabel) + 1] ?? null,
+    }
+  }
   return {
+    ...NO_MASTERY,
     // Only for the band of the reported level, so it never contradicts it.
     mastered: mastery?.order === level.order ? mastery.mastered : null,
     nextLevelLabel: levels[levels.indexOf(level) + 1]?.label ?? null,
-    abstractLevelLabel,
-    // Only when the estimate lies in the abstract level of the reported
-    // level (it can differ near a group edge under a classification
-    // tolerance).
-    abstractMastered:
-      abstractLevelLabel !== null &&
-      mastery?.group?.label === abstractLevelLabel
-        ? mastery.group.mastered
-        : null,
-    nextAbstractLevelLabel:
-      abstractLevelLabel === null
-        ? null
-        : (groupLabels[groupLabels.indexOf(abstractLevelLabel) + 1] ?? null),
   }
 }

@@ -29,6 +29,9 @@ model PracticeQuizAdaptiveConfig {
   classificationToleranceBands Int                      @default(0)
   /// IRT_V1 "level reached from" (0-0.95 of a level band); 0 = plain bands.
   levelReachedFrom             Float                    @default(0)
+  /// Tier of the mastery note: each level or its abstract level. Levels
+  /// without an abstract level always use their own note.
+  masteryTier                  AdaptiveMasteryTier      @default(LEVEL)
   topInformationRatio          Float                    @default(0.8)
   defaultDiscrimination        Float                    @default(1.2)
   levelMappingRule             AdaptiveLevelMappingRule @default(NEAREST)

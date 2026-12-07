@@ -437,12 +437,19 @@ const messages = {
             '{count, plural, one {Innerhalb ±# Stufe} other {Innerhalb ±# Stufen}}',
           certaintyHint:
             'Wie sicher das Quiz sein muss, bevor eine Kompetenz als bestimmt gilt: Die Person liegt mit 80 % Sicherheit höchstens so viele Stufen von der angezeigten Stufe entfernt. ±1 ergibt das genauere Ergebnis; mit ±2 sind die meisten deutlich früher fertig. Eine exakte Stufe wird nicht angeboten, weil sie auf feinen Skalen fast nie erreicht wird und das Quiz dann immer bis zum Maximum läuft. Erfordert die aktualisierte adaptive Engine; andernfalls schlägt die Veröffentlichung mit einer klaren Meldung fehl.',
-          masteryEnabled: 'Beherrschung anzeigen',
+          masteryShowFor: 'Beherrschung anzeigen für',
+          masteryOff: 'Aus',
+          masteryLevel: 'Jede Stufe (z. B. B2.1)',
+          masteryAbstractLevel: 'Übergeordnete Stufen (z. B. B2)',
           masteryOffHint:
             'Ergebnisse zeigen nur die Stufe, in der die Schätzung liegt, ohne Hinweis zur Beherrschung.',
+          masteryNoAbstractLevels:
+            'Dieser Kompetenzbaum hat keine übergeordneten Stufen; die Beherrschung wird daher für jede Stufe angezeigt.',
           reachedFrom: 'Gemeistert ab',
           reachedFromHint:
-            'Ab wo innerhalb einer Stufe die Person sie gemeistert hat (5–95 %; empfohlen 70 %). Das Ergebnis zeigt die Stufe, in der die Schätzung liegt, und ab diesem Anteil der Stufe zusätzlich „gemeistert – bereit für die nächste Stufe“, darunter „noch nicht vollständig gemeistert“. Hat der Kompetenzbaum übergeordnete Stufen (B1 für B1.1–B1.3), gilt derselbe Anteil auch für die übergeordnete Stufe als Ganzes: B1 gilt ab 70 % des Bereichs von B1.1 bis B1.3 als gemeistert. Es ist nur dieser Hinweis: Fragen, Ende des Quiz und angezeigte Stufe bleiben gleich.',
+            'Ab wo innerhalb einer Stufe die Person sie gemeistert hat (5–95 %; empfohlen 70 %). Das Ergebnis zeigt die Stufe, in der die Schätzung liegt, und ab diesem Anteil der Stufe zusätzlich „gemeistert – bereit für die nächste Stufe“, darunter „noch nicht vollständig gemeistert“. Es ist nur dieser Hinweis: Fragen, Ende des Quiz und angezeigte Stufe bleiben gleich.',
+          reachedFromAbstractHint:
+            'Ab wo innerhalb einer übergeordneten Stufe die Person sie gemeistert hat (5–95 %; empfohlen 70 %), gemessen über alle ihre Stufen: Bei 70 % gilt B1 ab 70 % des Bereichs von B1.1 bis B1.3 als gemeistert. Das Ergebnis zeigt weiterhin die genaue Stufe (z. B. B1.2) und ergänzt „B1 gemeistert – bereit für B2“ oder „B1 noch nicht vollständig gemeistert“. Stufen ohne übergeordnete Stufe zeigen ihre eigene Beherrschung. Fragen, Ende des Quiz und angezeigte Stufe bleiben gleich.',
           scalePolicy:
             'Konfidenz und vorzeitiges Beenden folgen der genehmigten Regel der gewählten kalibrierten Skala. Die Frage- und Zeitlimits gelten weiterhin.',
           enableTimeLimit: 'Zusätzlich ein Zeitlimit setzen',

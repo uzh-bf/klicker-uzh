@@ -318,6 +318,7 @@ function serializeAdaptiveStudentResultCore(
         settings,
         masteryFrom: runtime.masteryFrom,
         levelGroups: runtime.levelGroups,
+        masteryTier: runtime.masteryTier,
       }),
     }
     return view.levelLabel !== null &&

@@ -63,6 +63,7 @@ export async function replaceAdaptivePracticeQuizConfig(
       classificationZ: settings.classificationZ,
       classificationToleranceBands: settings.classificationToleranceBands,
       levelReachedFrom: settings.levelReachedFrom,
+      masteryTier: settings.masteryTier,
       topInformationRatio: settings.topInformationRatio,
       defaultDiscrimination: settings.defaultDiscrimination,
       levelMappingRule: settings.levelMappingRule,

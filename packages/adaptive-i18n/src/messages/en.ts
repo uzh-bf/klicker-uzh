@@ -426,12 +426,19 @@ const messages = {
             '{count, plural, one {Within ±# level} other {Within ±# levels}}',
           certaintyHint:
             'How sure the quiz must be before a competence counts as determined: the student is, with 80% certainty, within this many levels of the reported level. ±1 gives the more precise result; ±2 lets most students finish much earlier. An exact level is not offered because on fine scales it is almost never reached, so the quiz would always run to the maximum. Requires the upgraded adaptive engine; publishing fails with a clear message otherwise.',
-          masteryEnabled: 'Show mastery',
+          masteryShowFor: 'Show mastery for',
+          masteryOff: 'Off',
+          masteryLevel: 'Each level (e.g. B2.1)',
+          masteryAbstractLevel: 'Abstract levels (e.g. B2)',
           masteryOffHint:
             'Results show only the level the estimate lies in, without a mastery indication.',
+          masteryNoAbstractLevels:
+            'This competence tree has no abstract levels, so mastery is shown for each level.',
           reachedFrom: 'Mastered from',
           reachedFromHint:
-            'Where within a level the student counts as having mastered it (5–95%; recommended 70%). The result shows the level the estimate lies in, plus “mastered – ready for the next level” from this share of the level on, or “not yet fully mastered” below it. When the competence tree has abstract levels (B1 for B1.1–B1.3), the same share also applies to the abstract level as a whole: B1 counts as mastered from 70% of the range of B1.1 to B1.3. It only adds this indication: the questions asked, when the quiz stops and the reported level stay the same.',
+            'Where within a level the student counts as having mastered it (5–95%; recommended 70%). The result shows the level the estimate lies in, plus “mastered – ready for the next level” from this share of the level on, or “not yet fully mastered” below it. It only adds this indication: the questions asked, when the quiz stops and the reported level stay the same.',
+          reachedFromAbstractHint:
+            'Where within an abstract level the student counts as having mastered it (5–95%; recommended 70%), measured over all of its levels: with 70%, B1 counts as mastered from 70% of the range of B1.1 to B1.3. The result still shows the detailed level (e.g. B1.2) and adds “B1 mastered – ready for B2” or “B1 not yet fully mastered”. Levels without an abstract level show their own mastery. The questions asked, when the quiz stops and the reported level stay the same.',
           scalePolicy:
             'Confidence and early stopping follow the approved policy of the selected calibrated scale. The question and time limits below still apply.',
           enableTimeLimit: 'Also set a time limit',

@@ -263,6 +263,13 @@ async function prepareAdaptiveRuntime(
         publication.measurementVersion === DB.AdaptiveMeasurementVersion.IRT_V1
           ? (evidence.levelReachedFrom ?? 0)
           : 0,
+      /** Tier of the mastery note (IRT_V1); LEVEL for earlier publications. */
+      masteryTier:
+        publication.measurementVersion ===
+          DB.AdaptiveMeasurementVersion.IRT_V1 &&
+        evidence.masteryTier === 'ABSTRACT_LEVEL'
+          ? ('ABSTRACT_LEVEL' as const)
+          : ('LEVEL' as const),
       /**
        * Abstract levels frozen with the publication (IRT_V1 runtime level
        * ids); null for a flat scale, IRT v2 and earlier publications.
