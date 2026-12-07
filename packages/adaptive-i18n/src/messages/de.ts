@@ -470,6 +470,9 @@ const messages = {
           retakePreferNewQuestions: 'Neue Fragen bevorzugen',
           retakePreferNewQuestionsHelp:
             'Bereits beantwortete Fragen kommen nur wieder, wenn keine passende neue Frage übrig ist. Unterkompetenzen, die nicht zum aktuellen Niveau passen, werden weiterhin übersprungen.',
+          randomizedRouting: 'Fragen zwischen Studierenden variieren',
+          randomizedRoutingHelp:
+            'Ein (empfohlen): Unter den Fragen, die zur aktuellen Schätzung passen, variiert das Quiz, welche Unterkompetenz als Nächstes kommt und welche von mehreren gleich gut passenden Fragen gestellt wird, sodass Studierende unterschiedliche Fragen sehen. Aus: Die Unterkompetenzen folgen der Reihenfolge im Kompetenzbaum und es wird immer die am besten passende Frage gestellt; Studierende, die gleich antworten, erhalten genau dieselben Fragen. Zum Ausschalten ist die aktualisierte Adaptive-Engine nötig; sonst schlägt das Veröffentlichen mit einer klaren Meldung fehl.',
           attemptPolicy: 'Versuch für die Auswertung',
           advanced: 'Erweiterte adaptive Einstellungen',
           perLeafQuestionCap: 'Maximale Fragen pro Blatt',
@@ -1175,6 +1178,7 @@ const messages = {
             period: 'Gestartet',
             unknown: 'unbekannt',
             notRecorded: 'nicht erfasst',
+            fixedRouting: 'gleiche Fragen bei gleichen Antworten',
           },
           title: 'Versuche (Testumgebung)',
           description:

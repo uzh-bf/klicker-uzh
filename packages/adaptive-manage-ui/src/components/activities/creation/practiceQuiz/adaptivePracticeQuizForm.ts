@@ -74,6 +74,7 @@ export function createAdaptivePracticeQuizDefaultConfig(): AdaptivePracticeQuizC
     retakeStartFromPreviousResult: defaults.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(defaults.retakeStartMaxAgeDays),
     retakePreferNewQuestions: defaults.retakePreferNewQuestions,
+    randomizedRouting: defaults.randomizedRouting,
     attemptSelectionPolicy: toAttemptSelectionPolicy(
       defaults.attemptSelectionPolicy
     ),
@@ -214,6 +215,11 @@ export function serializeAdaptivePracticeQuizConfig(
       defaults.retakeStartMaxAgeDays
     ),
     retakePreferNewQuestions: config.retakePreferNewQuestions,
+    // IRT_V1 only: calibrated-scale (IRT v2) quizzes keep their randomized
+    // selection policy.
+    randomizedRouting: config.scaleVersionId
+      ? undefined
+      : config.randomizedRouting,
     nodeOverrides: config.nodeOverrides.map((override) => ({
       nodeId: override.nodeId,
       enabled: override.enabled,
@@ -314,6 +320,7 @@ export function mapAdaptivePracticeQuizPreviewToForm(
     retakeStartFromPreviousResult: preview.config.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(preview.config.retakeStartMaxAgeDays),
     retakePreferNewQuestions: preview.config.retakePreferNewQuestions,
+    randomizedRouting: preview.config.randomizedRouting,
     attemptSelectionPolicy: preview.config.attemptSelectionPolicy,
     levelMappingRule: preview.config.levelMappingRule,
     topInformationRatio: String(preview.config.topInformationRatio),

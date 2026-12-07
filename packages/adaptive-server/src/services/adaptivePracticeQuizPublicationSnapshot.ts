@@ -633,6 +633,11 @@ function buildEvidenceMinimumSnapshot(
           classificationToleranceBands:
             prepared.config.classificationToleranceBands,
           levelReachedFrom: prepared.config.levelReachedFrom,
+          // Only when off, so publications with the default keep their
+          // earlier snapshot shape.
+          ...(prepared.config.randomizedRouting
+            ? {}
+            : { randomizedRouting: false as const }),
         }
       : {}),
     topInformationRatio: prepared.config.topInformationRatio,

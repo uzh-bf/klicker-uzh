@@ -389,6 +389,7 @@ type AdaptiveAttemptVersion {
   minQuestionsPerLeaf: Int
   publicationVersion: Int
   publishedAt: Date
+  randomizedRouting: Boolean
   totalQuestionCap: Int
 }
 
@@ -682,6 +683,7 @@ type AdaptivePracticeQuizConfig {
   minQuestionsPerLeaf: Int!
   perLeafQuestionCap: Int
   preset: AdaptivePracticeQuizPreset!
+  randomizedRouting: Boolean!
   retakePreferNewQuestions: Boolean!
   retakeStartFromPreviousResult: Boolean!
   retakeStartMaxAgeDays: Int!
@@ -703,6 +705,7 @@ input AdaptivePracticeQuizConfigInput {
   nodeOverrides: [AdaptivePracticeQuizNodeOverrideInput!]
   perLeafQuestionCap: Int
   preset: AdaptivePracticeQuizPreset!
+  randomizedRouting: Boolean
   researchSettings: AdaptivePracticeQuizResearchSettingsInput
   retakePreferNewQuestions: Boolean
   retakeStartFromPreviousResult: Boolean

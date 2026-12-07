@@ -147,6 +147,40 @@ export async function assertAdaptiveEngineSupportsRetakeContext(
   }
 }
 
+/**
+ * Publication guard for switching randomized routing off (Catalyst
+ * SEQUENTIAL_ROOTS_V8); older engines reject `randomizedRouting` as invalid.
+ * The probe is validated without the setting first, so an unavailable engine
+ * is reported as unavailable rather than as an unsupported setting.
+ */
+export async function assertAdaptiveEngineSupportsFixedRouting(
+  enabled: boolean,
+  validator?: AdaptiveEngineValidator
+) {
+  if (!enabled) return
+  const engine = validator ?? createConfiguredValidator()
+  const probe = toleranceProbe()
+  try {
+    await engine.validate(probe)
+  } catch {
+    throw new GraphQLError(
+      'The adaptive calculation service is unavailable. Please try again.',
+      { extensions: { code: 'ADAPTIVE_ENGINE_UNAVAILABLE' } }
+    )
+  }
+  try {
+    await engine.validate({
+      ...probe,
+      settings: { ...probe.settings, randomizedRouting: false },
+    })
+  } catch {
+    throw new GraphQLError(
+      'The adaptive engine does not support fixed question selection yet. Turn "Vary questions between students" back on, or publish again after the engine upgrade.',
+      { extensions: { code: 'ADAPTIVE_RANDOMIZED_ROUTING_ENGINE_UNSUPPORTED' } }
+    )
+  }
+}
+
 function createConfiguredClient(): AdaptiveEngineValidator &
   AdaptiveEngineDecider {
   const baseUrl = process.env.ADAPTIVE_ENGINE_URL

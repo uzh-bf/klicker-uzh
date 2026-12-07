@@ -459,6 +459,9 @@ const messages = {
           retakePreferNewQuestions: 'Prefer new questions',
           retakePreferNewQuestionsHelp:
             'Questions the student answered before come back only when no suitable new question is left. Subcompetences that do not fit the current level are still skipped.',
+          randomizedRouting: 'Vary questions between students',
+          randomizedRoutingHelp:
+            'On (recommended): among the questions that fit the current estimate, the quiz varies which subcompetence comes next and which of several equally suitable questions is asked, so students see different questions. Off: subcompetences follow the order of the competence tree and the best-fitting question is always asked, so students who answer the same way get exactly the same questions. Switching it off requires the upgraded adaptive engine; publishing fails with a clear message otherwise.',
           attemptPolicy: 'Attempt used for results',
           advanced: 'Advanced adaptive settings',
           perLeafQuestionCap: 'Maximum questions per leaf',
@@ -1153,6 +1156,7 @@ const messages = {
             period: 'Started',
             unknown: 'unknown',
             notRecorded: 'not recorded',
+            fixedRouting: 'same questions for the same answers',
           },
           title: 'Attempts (testing environment)',
           description:

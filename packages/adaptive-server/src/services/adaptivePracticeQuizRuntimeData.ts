@@ -204,6 +204,11 @@ async function prepareAdaptiveRuntime(
     ...((evidence.classificationToleranceBands ?? 0) > 0
       ? { classificationToleranceBands: evidence.classificationToleranceBands }
       : {}),
+    // Only present when switched off (Catalyst SEQUENTIAL_ROOTS_V8), so the
+    // default keeps the request shape of older engines.
+    ...(evidence.randomizedRouting === false
+      ? { randomizedRouting: false as const }
+      : {}),
     // The stored "level reached from" share is the mastery mark only
     // (`masteryFrom` below): routing, stopping and reported levels use the
     // plain bands, so it is never part of the engine settings.

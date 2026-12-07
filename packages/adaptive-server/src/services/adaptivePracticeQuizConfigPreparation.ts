@@ -16,6 +16,7 @@ import { findAdditionalLeafMappingIssue } from './adaptivePracticeQuizAdditional
 import {
   assertClassificationToleranceSupported,
   assertPlacementPilotSettings,
+  assertRandomizedRoutingSupported,
   type ResolvedPresetSettings,
   resolvePresetSettings,
 } from './adaptivePracticeQuizConfigSettings.js'
@@ -209,6 +210,7 @@ export async function prepareConfigurationInput(
     measurement.measurementVersion,
     settings
   )
+  assertRandomizedRoutingSupported(measurement.measurementVersion, settings)
   const prepared = await prepareConfiguration({
     tree,
     settings,
@@ -252,6 +254,7 @@ export async function prepareStoredConfiguration(
     retakeStartFromPreviousResult: config.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: config.retakeStartMaxAgeDays,
     retakePreferNewQuestions: config.retakePreferNewQuestions,
+    randomizedRouting: config.randomizedRouting,
   }
   assertPlacementPilotSettings(config, settings)
   const prepared = await prepareConfiguration({
@@ -298,6 +301,7 @@ export async function prepareStoredConfiguration(
       retakeStartFromPreviousResult: config.retakeStartFromPreviousResult,
       retakeStartMaxAgeDays: config.retakeStartMaxAgeDays,
       retakePreferNewQuestions: config.retakePreferNewQuestions,
+      randomizedRouting: config.randomizedRouting,
     },
   }
 }

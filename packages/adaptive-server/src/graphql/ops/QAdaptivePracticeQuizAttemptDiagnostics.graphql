@@ -30,6 +30,7 @@ query QAdaptivePracticeQuizAttemptDiagnostics($practiceQuizId: String!) {
       classificationZ
       classificationToleranceBands
       levelReachedFrom
+      randomizedRouting
     }
     attempts {
       ...FAdaptiveAttemptDiagnosticSummary

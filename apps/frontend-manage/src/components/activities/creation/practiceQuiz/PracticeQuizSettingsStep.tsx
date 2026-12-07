@@ -354,6 +354,21 @@ function PracticeQuizSettingsStep({
                           />
                         </>
                       )}
+                      {/* IRT_V1 only: calibrated-scale quizzes keep their
+                          randomized selection policy. */}
+                      {!values.adaptiveConfig.scaleVersionId && (
+                        <FormikSwitchField
+                          name="adaptiveConfig.randomizedRouting"
+                          label={t(
+                            'manage.activityWizard.adaptive.settings.randomizedRouting'
+                          )}
+                          tooltip={t(
+                            'manage.activityWizard.adaptive.settings.randomizedRoutingHelp'
+                          )}
+                          className={{ element: 'shrink-0' }}
+                          data={{ cy: 'adaptive-randomized-routing' }}
+                        />
+                      )}
                     </div>
 
                     {values.adaptiveConfig.preset ===

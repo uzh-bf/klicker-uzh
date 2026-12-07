@@ -258,6 +258,7 @@ describe('switched-off competences in a stored quiz', () => {
         retakeStartFromPreviousResult: true,
         retakeStartMaxAgeDays: 30,
         retakePreferNewQuestions: true,
+        randomizedRouting: false,
         attemptSelectionPolicy: 'LATEST_COMPLETED',
         levelMappingRule: 'NEAREST',
         topInformationRatio: 0.8,
@@ -308,5 +309,32 @@ describe('scale on new quizzes while IRT v2 authoring is disabled', () => {
     expect(withoutUnauthorableScale(config, true).scaleVersionId).toBe(
       'stale-scale-id'
     )
+  })
+})
+
+describe('randomized routing', () => {
+  test('is on for new quizzes and sent as entered for IRT v1', () => {
+    const config = {
+      ...createAdaptivePracticeQuizDefaultConfig(),
+      competenceTreeId: 'tree-id',
+    }
+    expect(config.randomizedRouting).toBe(true)
+    expect(
+      serializeAdaptivePracticeQuizConfig({
+        ...config,
+        randomizedRouting: false,
+      })
+    ).toMatchObject({ randomizedRouting: false })
+  })
+
+  test('is never sent for calibrated-scale (IRT v2) quizzes', () => {
+    expect(
+      serializeAdaptivePracticeQuizConfig({
+        ...createAdaptivePracticeQuizDefaultConfig(),
+        competenceTreeId: 'tree-id',
+        scaleVersionId: 'scale-id',
+        randomizedRouting: false,
+      })?.randomizedRouting
+    ).toBeUndefined()
   })
 })

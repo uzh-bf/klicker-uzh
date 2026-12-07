@@ -91,6 +91,14 @@ function AdaptiveAttemptVersions({ versions }: { versions: AttemptVersion[] }) {
                           `z ${version.classificationZ}`,
                         minPerLeaf: version.minQuestionsPerLeaf ?? 0,
                       })}
+                  {version.randomizedRouting === false ? (
+                    <div
+                      className="text-gray-500"
+                      data-cy="adaptive-version-fixed-routing"
+                    >
+                      {t(`${KEY}.fixedRouting`)}
+                    </div>
+                  ) : null}
                 </td>
                 <td
                   className="px-3 py-2 font-mono text-xs"

@@ -23,6 +23,7 @@ fragment AdaptivePracticeQuizPreviewData on AdaptivePracticeQuizPreview {
     retakeStartFromPreviousResult
     retakeStartMaxAgeDays
     retakePreferNewQuestions
+    randomizedRouting
   }
   competenceTree {
     id

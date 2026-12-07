@@ -5,6 +5,7 @@ import { adaptiveServiceError } from './adaptivePracticeQuizConfigPreparation.js
 import { loadAdaptiveConfigurationForQuiz } from './adaptivePracticeQuizConfigViews.js'
 import {
   assertAdaptiveEngineSupportsClassificationTolerance,
+  assertAdaptiveEngineSupportsFixedRouting,
   assertAdaptiveEngineSupportsRetakeContext,
 } from './adaptivePracticeQuizEngineCapabilities.js'
 import { emitAdaptiveOperationalEvent } from './adaptivePracticeQuizEvents.js'
@@ -106,6 +107,9 @@ export async function materializeAdaptivePracticeQuizPool(
         DB.AdaptiveAttemptSelectionPolicy.FIRST_COMPLETED &&
         (loaded.prepared.config.retakeStartFromPreviousResult ||
           loaded.prepared.config.retakePreferNewQuestions)
+    )
+    await assertAdaptiveEngineSupportsFixedRouting(
+      !loaded.prepared.config.randomizedRouting
     )
   }
   const poolAssignments = selectedPoolAssignments.filter(

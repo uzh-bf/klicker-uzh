@@ -218,6 +218,9 @@ export function createAdaptiveAttemptDiagnosticsSchema(
         levelReachedFrom: t.exposeFloat('levelReachedFrom', {
           nullable: true,
         }),
+        randomizedRouting: t.exposeBoolean('randomizedRouting', {
+          nullable: true,
+        }),
       }),
     })
 

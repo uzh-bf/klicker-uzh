@@ -36,6 +36,7 @@ export type AdaptivePracticeQuizConfigInput = {
   retakeStartFromPreviousResult?: boolean | null
   retakeStartMaxAgeDays?: number | null
   retakePreferNewQuestions?: boolean | null
+  randomizedRouting?: boolean | null
   nodeOverrides?: AdaptivePracticeQuizNodeOverrideInput[] | null
   elementOverrides?: AdaptivePracticeQuizElementOverrideInput[] | null
   researchSettings?: AdaptivePracticeQuizResearchSettingsInput | null
@@ -64,4 +65,5 @@ export type AdaptivePracticeQuizConfigView = Pick<
   | 'retakeStartFromPreviousResult'
   | 'retakeStartMaxAgeDays'
   | 'retakePreferNewQuestions'
+  | 'randomizedRouting'
 >

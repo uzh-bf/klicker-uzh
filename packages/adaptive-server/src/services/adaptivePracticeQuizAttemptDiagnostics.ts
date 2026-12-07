@@ -98,6 +98,8 @@ export type AdaptiveAttemptVersion = {
   classificationZ: number | null
   classificationToleranceBands: number | null
   levelReachedFrom: number | null
+  /** IRT_V1 randomized routing; null for IRT v2 and unpublished groups. */
+  randomizedRouting: boolean | null
 }
 
 export type AdaptiveAttemptDiagnosticsList = {
@@ -264,6 +266,10 @@ export async function loadAdaptiveAttemptVersions(
         classificationToleranceBands:
           evidence?.classificationToleranceBands ?? null,
         levelReachedFrom: evidence?.levelReachedFrom ?? null,
+        randomizedRouting:
+          evidence && group.measurementVersion === 'IRT_V1'
+            ? evidence.randomizedRouting !== false
+            : null,
       }
     })
     .sort((a, b) => b.lastStartedAt.getTime() - a.lastStartedAt.getTime())

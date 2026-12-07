@@ -425,6 +425,8 @@ export function buildAdaptiveDecisionRequest({
 /**
  * The classification tolerance is sent only when above 0: engines before
  * Catalyst SEQUENTIAL_ROOTS_V6 reject the field, and 0 is their exact rule.
+ * `randomizedRouting` is present only as false (SEQUENTIAL_ROOTS_V8), so
+ * quizzes with the default keep the request shape of older engines.
  */
 export function v1EngineSettings(
   settings: AdaptiveRuntimeSettings
