@@ -478,7 +478,11 @@ monitor are the operational failure signals; no sealer-specific heartbeat is add
 
 The dispatcher claims at most 100 rows and 8 MiB per PostgreSQL lease batch,
 processes up to eight deliveries concurrently, and stops after 20 batches per
-Hatchet run. It recomputes and validates the complete canonical envelope against
+Hatchet run. The dispatcher settles a leased row through its
+primary key and lease owner only: the `deliveryState` check guarantees that a
+row has a lease owner exactly while it is `LEASED`, and a `deliveryState`
+filter would move these updates onto a state index whose scan grows with the
+backlog. It recomputes and validates the complete canonical envelope against
 the denormalized outbox columns before delivery. Schema/canonical corruption and
 different-value append conflicts are quarantined with stable reason codes;
 ordinary storage failures return to `PENDING` with full-jitter exponential
