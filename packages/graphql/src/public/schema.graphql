@@ -962,6 +962,8 @@ input AdaptivePracticeQuizResponseInput {
 }
 
 type AdaptivePracticeQuizResult {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   answeredQuestions: Int!
   attemptId: String!
   classification: AdaptivePracticeQuizResultClassification!
@@ -979,6 +981,7 @@ type AdaptivePracticeQuizResult {
   mastered: Boolean
   masteryFrom: Float!
   nearBoundary: Boolean!
+  nextAbstractLevelLabel: String
   nextLevelLabel: String
   position: Float
   practiceQuizId: String!
@@ -998,6 +1001,8 @@ enum AdaptivePracticeQuizResultClassification {
 }
 
 type AdaptivePracticeQuizResultNode {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   children: [AdaptivePracticeQuizResultNode!]!
   classification: AdaptivePracticeQuizResultClassification!
   classificationProbability: Float
@@ -1011,6 +1016,7 @@ type AdaptivePracticeQuizResultNode {
   mastered: Boolean
   name: String!
   nearBoundary: Boolean!
+  nextAbstractLevelLabel: String
   nextLevelLabel: String
   order: Int!
   position: Float

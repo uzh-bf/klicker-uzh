@@ -482,6 +482,13 @@ export function createAdaptivePracticeQuizRuntimeSchema(
       weightShare: t.exposeFloat('weightShare', { nullable: true }),
       mastered: t.exposeBoolean('mastered', { nullable: true }),
       nextLevelLabel: t.exposeString('nextLevelLabel', { nullable: true }),
+      abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+        nullable: true,
+      }),
+      abstractMastered: t.exposeBoolean('abstractMastered', { nullable: true }),
+      nextAbstractLevelLabel: t.exposeString('nextAbstractLevelLabel', {
+        nullable: true,
+      }),
       children: t.expose('children', {
         type: [AdaptiveStudentResultNodeRef],
       }),
@@ -526,6 +533,13 @@ export function createAdaptivePracticeQuizRuntimeSchema(
       masteryFrom: t.exposeFloat('masteryFrom'),
       mastered: t.exposeBoolean('mastered', { nullable: true }),
       nextLevelLabel: t.exposeString('nextLevelLabel', { nullable: true }),
+      abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+        nullable: true,
+      }),
+      abstractMastered: t.exposeBoolean('abstractMastered', { nullable: true }),
+      nextAbstractLevelLabel: t.exposeString('nextAbstractLevelLabel', {
+        nullable: true,
+      }),
       trajectory: t.expose('trajectory', {
         type: [AdaptiveResultTrajectoryPointRef],
       }),

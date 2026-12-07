@@ -30,6 +30,9 @@ query QAdaptivePracticeQuizResultWithPlacementPilot($attemptId: String!) {
     masteryFrom
     mastered
     nextLevelLabel
+    abstractLevelLabel
+    abstractMastered
+    nextAbstractLevelLabel
     competenceProfile {
       ...FAdaptivePracticeQuizResultNodeLevel1
     }

@@ -16,7 +16,13 @@ type ReportedEstimate = Pick<
   'theta' | 'standardError' | 'responseCount' | 'levelId'
 >
 
-export const NO_MASTERY = { mastered: null, nextLevelLabel: null } as const
+export const NO_MASTERY = {
+  mastered: null,
+  nextLevelLabel: null,
+  abstractLevelLabel: null,
+  abstractMastered: null,
+  nextAbstractLevelLabel: null,
+} as const
 
 export function serializeEstimateView({
   estimate,
@@ -76,34 +82,65 @@ export function serializeEstimateView({
 }
 
 /**
- * Mastery indication of a reported level (`levelMasteryOf`); it annotates
- * the level and never changes it.
+ * Mastery indication of a reported level and of its abstract level
+ * (`levelMasteryOf`); it annotates the level and never changes it.
  */
 export function serializeMasteryView({
   estimate,
   levelsById,
   settings,
   masteryFrom,
+  levelGroups = null,
 }: {
   estimate: Pick<ReportedEstimate, 'theta' | 'levelId'> | undefined
   levelsById: Map<number, AdaptiveRuntimeLevel>
   settings: AdaptiveRuntimeSettings
   masteryFrom: number
+  /** Abstract levels frozen with the publication, by runtime level id. */
+  levelGroups?: ReadonlyArray<{ label: string; levelIds: number[] }> | null
 }) {
   const level =
     estimate?.levelId != null ? levelsById.get(estimate.levelId) : undefined
   if (!level || estimate?.theta == null) return NO_MASTERY
   const levels = [...levelsById.values()].sort((a, b) => a.order - b.order)
+  const groupLabelByOrder = new Map(
+    (levelGroups ?? []).flatMap(({ label, levelIds }) =>
+      levelIds.flatMap((id) => {
+        const member = levelsById.get(id)
+        return member ? [[member.order, label] as const] : []
+      })
+    )
+  )
   const mastery = levelMasteryOf({
     theta: estimate.theta,
     levels,
     range: settings.thetaRange,
     mappingRule: settings.levelMappingRule,
     masteryFrom,
+    groupLabelByOrder,
   })
+  const abstractLevelLabel = groupLabelByOrder.get(level.order) ?? null
+  const groupLabels = [
+    ...new Set(
+      levels.flatMap(({ order }) => groupLabelByOrder.get(order) ?? [])
+    ),
+  ]
   return {
     // Only for the band of the reported level, so it never contradicts it.
     mastered: mastery?.order === level.order ? mastery.mastered : null,
     nextLevelLabel: levels[levels.indexOf(level) + 1]?.label ?? null,
+    abstractLevelLabel,
+    // Only when the estimate lies in the abstract level of the reported
+    // level (it can differ near a group edge under a classification
+    // tolerance).
+    abstractMastered:
+      abstractLevelLabel !== null &&
+      mastery?.group?.label === abstractLevelLabel
+        ? mastery.group.mastered
+        : null,
+    nextAbstractLevelLabel:
+      abstractLevelLabel === null
+        ? null
+        : (groupLabels[groupLabels.indexOf(abstractLevelLabel) + 1] ?? null),
   }
 }

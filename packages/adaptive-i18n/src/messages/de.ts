@@ -437,9 +437,12 @@ const messages = {
             '{count, plural, one {Innerhalb ±# Stufe} other {Innerhalb ±# Stufen}}',
           certaintyHint:
             'Wie sicher das Quiz sein muss, bevor eine Kompetenz als bestimmt gilt: Die Person liegt mit 80 % Sicherheit höchstens so viele Stufen von der angezeigten Stufe entfernt. ±1 ergibt das genauere Ergebnis; mit ±2 sind die meisten deutlich früher fertig. Eine exakte Stufe wird nicht angeboten, weil sie auf feinen Skalen fast nie erreicht wird und das Quiz dann immer bis zum Maximum läuft. Erfordert die aktualisierte adaptive Engine; andernfalls schlägt die Veröffentlichung mit einer klaren Meldung fehl.',
+          masteryEnabled: 'Beherrschung anzeigen',
+          masteryOffHint:
+            'Ergebnisse zeigen nur die Stufe, in der die Schätzung liegt, ohne Hinweis zur Beherrschung.',
           reachedFrom: 'Gemeistert ab',
           reachedFromHint:
-            'Ab wo innerhalb einer Stufe die Person sie gemeistert hat (0–95 %; empfohlen 70 %). Das Ergebnis zeigt die Stufe, in der die Schätzung liegt, und ab diesem Anteil der Stufe zusätzlich „gemeistert – bereit für die nächste Stufe“, darunter „noch nicht vollständig gemeistert“. Es ist nur dieser Hinweis: Fragen, Ende des Quiz und angezeigte Stufe bleiben gleich. 0 % schaltet den Hinweis aus.',
+            'Ab wo innerhalb einer Stufe die Person sie gemeistert hat (5–95 %; empfohlen 70 %). Das Ergebnis zeigt die Stufe, in der die Schätzung liegt, und ab diesem Anteil der Stufe zusätzlich „gemeistert – bereit für die nächste Stufe“, darunter „noch nicht vollständig gemeistert“. Hat der Kompetenzbaum übergeordnete Stufen (B1 für B1.1–B1.3), gilt derselbe Anteil auch für die übergeordnete Stufe als Ganzes: B1 gilt ab 70 % des Bereichs von B1.1 bis B1.3 als gemeistert. Es ist nur dieser Hinweis: Fragen, Ende des Quiz und angezeigte Stufe bleiben gleich.',
           scalePolicy:
             'Konfidenz und vorzeitiges Beenden folgen der genehmigten Regel der gewählten kalibrierten Skala. Die Frage- und Zeitlimits gelten weiterhin.',
           enableTimeLimit: 'Zusätzlich ein Zeitlimit setzen',
@@ -732,7 +735,7 @@ const messages = {
           positive: 'Geben Sie einen Wert grösser als 0 ein.',
           questionCapMax: 'Geben Sie höchstens 1000 Fragen ein.',
           levelReachedFromRange:
-            'Geben Sie eine ganze Prozentzahl von 0 bis 95 ein.',
+            'Geben Sie eine ganze Prozentzahl von 5 bis 95 ein.',
           classificationZMax: 'Geben Sie einen Wert von höchstens 5 ein.',
           ratioMax: 'Geben Sie einen Wert von höchstens 1 ein.',
           cellMinimumRange:
@@ -763,7 +766,7 @@ const messages = {
         levelReachedFrom: {
           nearest: 'des Niveaus · kein Hinweis',
           ofTheLevel: 'des Niveaus',
-          invalid: 'Gib eine ganze Zahl von 0 bis {max} ein.',
+          invalid: 'Gib eine ganze Zahl von {min} bis {max} ein.',
         },
         title: 'Adaptive Kohortenauswertung',
         attemptSummary: 'Versuchsübersicht',

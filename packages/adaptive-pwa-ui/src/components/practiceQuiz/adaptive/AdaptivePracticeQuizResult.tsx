@@ -222,12 +222,14 @@ function AdaptivePracticeQuizResult({
             {!placementPilot &&
               result.classification ===
                 AdaptivePracticeQuizResultClassification.Classified &&
-              result.levelLabel &&
-              typeof result.mastered === 'boolean' && (
+              result.levelLabel && (
                 <AdaptiveMasteryNote
                   mastered={result.mastered}
                   levelLabel={result.levelLabel}
                   nextLevelLabel={result.nextLevelLabel}
+                  abstractMastered={result.abstractMastered}
+                  abstractLevelLabel={result.abstractLevelLabel}
+                  nextAbstractLevelLabel={result.nextAbstractLevelLabel}
                   className="mt-2 text-sm"
                 />
               )}
@@ -326,6 +328,9 @@ function AdaptivePracticeQuizResult({
               upperPosition: result.upperPosition,
               mastered: result.mastered,
               nextLevelLabel: result.nextLevelLabel,
+              abstractMastered: result.abstractMastered,
+              abstractLevelLabel: result.abstractLevelLabel,
+              nextAbstractLevelLabel: result.nextAbstractLevelLabel,
             }}
             levelBands={result.levelBands}
             nodes={result.competenceProfile}

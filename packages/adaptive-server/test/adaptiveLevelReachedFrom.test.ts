@@ -1,12 +1,12 @@
 import {
   levelMasteryOf,
   mapLevelsToTheta,
-  mapThetaToLevel,
 } from '@klicker-uzh/adaptive-contract'
 import * as DB from '@klicker-uzh/prisma/client'
 import { describe, expect, it } from 'vitest'
 import { resolvePresetSettings } from '../src/services/adaptivePracticeQuizConfigSettings.js'
 import { v1EngineSettings } from '../src/services/adaptivePracticeQuizEstimatorVersions.js'
+import { serializeMasteryView } from '../src/services/adaptivePracticeQuizV1EstimateView.js'
 
 // Four NEAREST levels on [-3, 3]: points -3, -1, 1, 3; bands at midpoints.
 const levels = [0, 1, 2, 3].map((order) => ({
@@ -99,7 +99,12 @@ describe('level mastery', () => {
     })
 
   it('reports the plain band and whether 70% of it is reached', () => {
-    expect(mastery(-1)).toEqual({ order: 1, share: 0.5, mastered: false })
+    expect(mastery(-1)).toEqual({
+      order: 1,
+      share: 0.5,
+      mastered: false,
+      group: null,
+    })
     expect(mastery(-0.6)).toMatchObject({ order: 1, mastered: true })
     expect(mastery(-0.61)).toMatchObject({ order: 1, mastered: false })
     expect(mastery(1.5)).toMatchObject({ order: 2, mastered: true })
@@ -115,6 +120,111 @@ describe('level mastery', () => {
   })
 
   it('is off at 0', () => {
-    expect(mastery(-0.5, 0).mastered).toBeNull()
+    expect(mastery(-0.5, 0)!.mastered).toBeNull()
+  })
+})
+
+describe('abstract level mastery', () => {
+  // Abstract levels: Low = L0 + L1 (-3..0), High = L2 + L3 (0..3).
+  const groupLabelByOrder = new Map([
+    [0, 'Low'],
+    [1, 'Low'],
+    [2, 'High'],
+    [3, 'High'],
+  ])
+  const mastery = (theta: number, masteryFrom = 0.7) =>
+    levelMasteryOf({
+      theta,
+      levels,
+      range,
+      mappingRule: 'NEAREST',
+      masteryFrom,
+      groupLabelByOrder,
+    })
+
+  it('measures the combined band of the abstract level', () => {
+    // L1 is only 55% reached, but 70% of Low (-3..0) is.
+    expect(mastery(-0.9)).toMatchObject({
+      order: 1,
+      mastered: false,
+      group: { label: 'Low', share: expect.closeTo(0.7), mastered: true },
+    })
+    expect(mastery(-1.5)!.group).toMatchObject({
+      label: 'Low',
+      share: expect.closeTo(0.5),
+      mastered: false,
+    })
+    expect(mastery(2.5)!.group).toMatchObject({
+      label: 'High',
+      mastered: true,
+    })
+  })
+
+  it('has no abstract level for ungrouped bands and no indication at 0', () => {
+    expect(
+      levelMasteryOf({
+        theta: -1,
+        levels,
+        range,
+        masteryFrom: 0.7,
+        groupLabelByOrder: new Map([[3, 'Top']]),
+      })!.group
+    ).toBeNull()
+    expect(mastery(-0.9, 0)!.group).toMatchObject({ mastered: null })
+  })
+
+  it('reports both tiers for the reported level, with the next abstract level', () => {
+    const levelsById = new Map(levels.map((level) => [level.id, level]))
+    const settings = {
+      totalQuestionCap: 10,
+      perLeafQuestionCap: null,
+      minQuestionsPerLeaf: 1,
+      classificationZ: 1.28,
+      topInformationRatio: 0.8,
+      levelMappingRule: 'NEAREST' as const,
+      thetaRange: range,
+    }
+    const levelGroups = [
+      { label: 'Low', levelIds: [1, 2] },
+      { label: 'High', levelIds: [3, 4] },
+    ]
+    expect(
+      serializeMasteryView({
+        estimate: { theta: -0.9, levelId: 2 },
+        levelsById,
+        settings,
+        masteryFrom: 0.7,
+        levelGroups,
+      })
+    ).toEqual({
+      mastered: false,
+      nextLevelLabel: 'L2',
+      abstractLevelLabel: 'Low',
+      abstractMastered: true,
+      nextAbstractLevelLabel: 'High',
+    })
+    // Under a tolerance the reported level can sit in the other abstract
+    // level than the estimate: no abstract indication then.
+    expect(
+      serializeMasteryView({
+        estimate: { theta: 0.2, levelId: 2 },
+        levelsById,
+        settings,
+        masteryFrom: 0.7,
+        levelGroups,
+      })
+    ).toMatchObject({ abstractLevelLabel: 'Low', abstractMastered: null })
+    expect(
+      serializeMasteryView({
+        estimate: { theta: -0.9, levelId: 2 },
+        levelsById,
+        settings,
+        masteryFrom: 0.7,
+      })
+    ).toMatchObject({
+      abstractLevelLabel: null,
+      abstractMastered: null,
+      nextAbstractLevelLabel: null,
+    })
   })
 })

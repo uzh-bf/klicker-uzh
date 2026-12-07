@@ -91,6 +91,8 @@ export type AdaptivePresetDefaults = {
  */
 export const ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM = 0.7
 export const MAX_ADAPTIVE_LEVEL_REACHED_FROM = 0.95
+/** Smallest mastery mark the quiz settings offer while mastery is on. */
+export const MIN_ADAPTIVE_MASTERY_FROM = 0.05
 
 export function isValidAdaptiveLevelReachedFrom(value: number) {
   return (

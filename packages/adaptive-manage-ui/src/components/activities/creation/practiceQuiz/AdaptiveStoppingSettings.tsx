@@ -1,3 +1,7 @@
+import {
+  ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM,
+  MIN_ADAPTIVE_MASTERY_FROM,
+} from '@klicker-uzh/adaptive-contract'
 import { FormikNumberField, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import type { AdaptivePracticeQuizConfigFormValues } from '../../../../types/practiceQuiz'
@@ -16,6 +20,8 @@ function AdaptiveStoppingSettings({
   const update = (patch: Partial<AdaptivePracticeQuizConfigFormValues>) =>
     onChange({ ...config, ...patch })
   const placementPilot = isPlacementPilotConfig(config)
+  // The stored mark is 0 when mastery is off; an invalid entry keeps it on.
+  const masteryOn = Number(config.levelReachedFrom || '0') !== 0
   return (
     <section
       className="space-y-4 rounded border border-gray-200 p-4"
@@ -66,23 +72,46 @@ function AdaptiveStoppingSettings({
                 cy="adaptive-classification-tolerance"
               />
               <p className="mt-1 text-sm text-gray-600">{t('certaintyHint')}</p>
-              <label
-                className="mb-1 mt-4 block text-sm font-bold"
-                htmlFor="adaptive-level-reached-from"
-              >
-                {t('reachedFrom')}
-              </label>
-              <LevelReachedFromInput
-                id="adaptive-level-reached-from"
-                value={config.levelReachedFrom || '0'}
-                // An invalid entry fails the form validation until fixed.
-                onChange={(levelReachedFrom) =>
-                  update({ levelReachedFrom: levelReachedFrom ?? 'invalid' })
-                }
-                cy="adaptive-level-reached-from"
-              />
+              <div className="mt-4">
+                <Switch
+                  id="adaptive-mastery-enabled"
+                  label={t('masteryEnabled')}
+                  aria-label={t('masteryEnabled')}
+                  checked={masteryOn}
+                  onCheckedChange={(enabled) =>
+                    update({
+                      levelReachedFrom: enabled
+                        ? String(ADAPTIVE_DEFAULT_LEVEL_REACHED_FROM)
+                        : '0',
+                    })
+                  }
+                  data={{ cy: 'adaptive-mastery-toggle' }}
+                />
+              </div>
+              {masteryOn ? (
+                <>
+                  <label
+                    className="mb-1 mt-2 block text-sm font-bold"
+                    htmlFor="adaptive-level-reached-from"
+                  >
+                    {t('reachedFrom')}
+                  </label>
+                  <LevelReachedFromInput
+                    id="adaptive-level-reached-from"
+                    value={config.levelReachedFrom}
+                    min={Math.round(MIN_ADAPTIVE_MASTERY_FROM * 100)}
+                    // An invalid entry fails the form validation until fixed.
+                    onChange={(levelReachedFrom) =>
+                      update({
+                        levelReachedFrom: levelReachedFrom ?? 'invalid',
+                      })
+                    }
+                    cy="adaptive-level-reached-from"
+                  />
+                </>
+              ) : null}
               <p className="mt-1 text-sm text-gray-600">
-                {t('reachedFromHint')}
+                {masteryOn ? t('reachedFromHint') : t('masteryOffHint')}
               </p>
             </>
           )}

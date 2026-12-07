@@ -426,9 +426,12 @@ const messages = {
             '{count, plural, one {Within ±# level} other {Within ±# levels}}',
           certaintyHint:
             'How sure the quiz must be before a competence counts as determined: the student is, with 80% certainty, within this many levels of the reported level. ±1 gives the more precise result; ±2 lets most students finish much earlier. An exact level is not offered because on fine scales it is almost never reached, so the quiz would always run to the maximum. Requires the upgraded adaptive engine; publishing fails with a clear message otherwise.',
+          masteryEnabled: 'Show mastery',
+          masteryOffHint:
+            'Results show only the level the estimate lies in, without a mastery indication.',
           reachedFrom: 'Mastered from',
           reachedFromHint:
-            'Where within a level the student counts as having mastered it (0–95%; recommended 70%). The result shows the level the estimate lies in, plus “mastered – ready for the next level” from this share of the level on, or “not yet fully mastered” below it. It only adds this indication: the questions asked, when the quiz stops and the reported level stay the same. 0% switches the indication off.',
+            'Where within a level the student counts as having mastered it (5–95%; recommended 70%). The result shows the level the estimate lies in, plus “mastered – ready for the next level” from this share of the level on, or “not yet fully mastered” below it. When the competence tree has abstract levels (B1 for B1.1–B1.3), the same share also applies to the abstract level as a whole: B1 counts as mastered from 70% of the range of B1.1 to B1.3. It only adds this indication: the questions asked, when the quiz stops and the reported level stay the same.',
           scalePolicy:
             'Confidence and early stopping follow the approved policy of the selected calibrated scale. The question and time limits below still apply.',
           enableTimeLimit: 'Also set a time limit',
@@ -717,7 +720,7 @@ const messages = {
           integer: 'Enter a whole number.',
           positive: 'Enter a value greater than 0.',
           questionCapMax: 'Enter no more than 1000 questions.',
-          levelReachedFromRange: 'Enter a whole percentage from 0 to 95.',
+          levelReachedFromRange: 'Enter a whole percentage from 5 to 95.',
           classificationZMax: 'Enter a value no greater than 5.',
           ratioMax: 'Enter a value no greater than 1.',
           cellMinimumRange: 'Enter a whole number between {min} and {max}.',
@@ -745,7 +748,7 @@ const messages = {
         levelReachedFrom: {
           nearest: 'of the level · no indication',
           ofTheLevel: 'of the level',
-          invalid: 'Enter a whole number from 0 to {max}.',
+          invalid: 'Enter a whole number from {min} to {max}.',
         },
         title: 'Adaptive cohort results',
         attemptSummary: 'Attempt summary',

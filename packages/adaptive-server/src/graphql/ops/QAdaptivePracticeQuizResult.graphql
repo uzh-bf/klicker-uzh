@@ -29,6 +29,9 @@ query QAdaptivePracticeQuizResult($attemptId: String!) {
     masteryFrom
     mastered
     nextLevelLabel
+    abstractLevelLabel
+    abstractMastered
+    nextAbstractLevelLabel
     competenceProfile {
       ...FAdaptivePracticeQuizResultNodeLevel1
     }
@@ -87,4 +90,7 @@ fragment FAdaptivePracticeQuizResultNodeFields on AdaptivePracticeQuizResultNode
   weightShare
   mastered
   nextLevelLabel
+  abstractLevelLabel
+  abstractMastered
+  nextAbstractLevelLabel
 }
