@@ -22,9 +22,12 @@ import {
 
 // A run keeps claiming batches until this much time has passed, then finishes
 // the batch in flight. The dispatcher task runs once per minute under
-// Hatchet's default 60-second execution timeout, so the budget leaves room for
-// that last batch.
+// Hatchet's default 60-second execution timeout, so the budget leaves about
+// 20 seconds for that last batch.
 export const AUDIT_DISPATCH_RUN_BUDGET_MILLISECONDS = 40_000
+// Hard bound on batches per run. The time budget ends a run long before this
+// many batches; the bound only stops a run whose clock does not advance.
+export const AUDIT_DISPATCH_MAX_BATCHES = 500
 export const AUDIT_DISPATCH_CONCURRENCY = 8
 export const AUDIT_RETRY_BASE_MILLISECONDS = 2_000
 export const AUDIT_RETRY_CAP_MILLISECONDS = 5 * 60 * 1_000
@@ -205,14 +208,11 @@ export async function dispatchAssessmentAuditOutbox(input: {
 }): Promise<AuditDispatchSummary> {
   const now = input.now ?? (() => new Date())
   const random = input.random ?? Math.random
-  const maxBatches = input.maxBatches ?? Number.POSITIVE_INFINITY
+  const maxBatches = input.maxBatches ?? AUDIT_DISPATCH_MAX_BATCHES
   const runBudgetMilliseconds =
     input.runBudgetMilliseconds ?? AUDIT_DISPATCH_RUN_BUDGET_MILLISECONDS
   const concurrency = input.concurrency ?? AUDIT_DISPATCH_CONCURRENCY
-  if (
-    maxBatches !== Number.POSITIVE_INFINITY &&
-    (!Number.isInteger(maxBatches) || maxBatches < 1)
-  ) {
+  if (!Number.isInteger(maxBatches) || maxBatches < 1) {
     throw new TypeError('Audit dispatcher maxBatches must be positive')
   }
   if (!Number.isFinite(runBudgetMilliseconds) || runBudgetMilliseconds <= 0) {
@@ -291,6 +291,8 @@ export async function dispatchAssessmentAuditOutbox(input: {
     }
     summary.batches += 1
     summary.claimed += rows.length
+    const deliveredBefore = summary.delivered
+    const retriedBefore = summary.retried
 
     await inParallel(rows, concurrency, async (row) => {
       try {
@@ -303,6 +305,17 @@ export async function dispatchAssessmentAuditOutbox(input: {
         }
       }
     })
+
+    // A batch that delivered nothing and released rows for retry means the
+    // sink is failing. Released rows become claimable again within seconds,
+    // so continuing would retry them many times in one run; the next tick
+    // picks them up instead.
+    if (
+      summary.delivered === deliveredBefore &&
+      summary.retried > retriedBefore
+    ) {
+      break
+    }
   }
 
   return summary
