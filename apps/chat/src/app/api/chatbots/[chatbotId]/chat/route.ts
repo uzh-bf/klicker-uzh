@@ -1001,9 +1001,16 @@ export async function POST(
   // this after automatic and explicit selection so later credit handling
   // cannot restore an advanced model for a guest with remaining credits.
   if (authMode === 'anonymous' && !selectedModelConfig.fallback) {
-    const guestFallback = getModelsForChatbot(chatbot).find(
-      (modelConfig) => modelConfig.fallback
-    )
+    // A fixed-model allow-list such as ['auto'] names no fallback model. Guests
+    // then use the base fallback, as a participant without credits does.
+    const baseFallbackModelId = getParticipantFallbackModelId()
+    const guestFallback =
+      getModelsForChatbot(chatbot).find(
+        (modelConfig) => modelConfig.fallback
+      ) ??
+      modelRegistry.find(
+        (modelConfig) => modelConfig.id === baseFallbackModelId
+      )
     if (!guestFallback) {
       return NextResponse.json(
         { error: 'No fallback model available for guest access' },
