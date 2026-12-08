@@ -5954,6 +5954,53 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'This example changed while you were editing. Your draft is still open. Close this dialog and reopen the example before saving again.',
       responseExampleReviewForbidden:
         'Only the chatbot owner can review response examples.',
+      responseExampleBaselineTitle: 'Test this example',
+      responseExampleBaselineDescription:
+        'Run one chatbot answer and compare it with the expected answer. The chatbot does not see the expected answer.',
+      responseExampleBaselineAllowance:
+        'The answer uses your BASE model allowance. A test started with a positive balance can use more than the remaining balance.',
+      responseExampleBaselineRun: 'Run test',
+      responseExampleBaselineRunAgain: 'Run new test',
+      responseExampleBaselineRetry: 'Retry test start',
+      responseExampleBaselineRefresh: 'Refresh status',
+      responseExampleBaselineLoading: 'Loading test...',
+      responseExampleBaselineLoadError:
+        'The test could not be loaded. Refresh its status to try again.',
+      responseExampleBaselineRefreshError:
+        'The test could not be refreshed. The saved answer is still shown.',
+      responseExampleBaselineActionError:
+        'The test could not be started. Check that the example and chatbot settings are current.',
+      responseExampleBaselineBudgetError:
+        'There is not enough BASE model allowance to start this test.',
+      responseExampleBaselineStartUncertain:
+        'The test may have started, but its status could not be confirmed. Refresh the status; this will not run another answer.',
+      responseExampleBaselineIneligible:
+        'A new test requires an available chat mode and current sources for this example.',
+      responseExampleBaselineRunning: 'In progress',
+      responseExampleBaselineFailed: 'Test stopped',
+      responseExampleBaselineStale: 'Based on an earlier version',
+      responseExampleBaselineStaleDescription:
+        'This result uses an earlier version of the example or chatbot settings. Run a new test to compare the current version.',
+      responseExampleBaselineProgress: 'The chatbot is preparing its answer.',
+      responseExampleBaselineFailedDescription:
+        'The chatbot could not complete this test. Run a new test to try again.',
+      responseExampleBaselinePass: 'Looks good',
+      responseExampleBaselineNeedsAttention: 'Needs attention',
+      responseExampleBaselineNotAssessed: 'Not assessed',
+      responseExampleBaselineMissingCitations:
+        'Not assessed: the answer has missing or invalid citations.',
+      responseExampleBaselineAssessmentPending:
+        'The answer is ready. Its comparison is still in progress.',
+      responseExampleBaselineAssessmentUnavailable:
+        'The comparison is unavailable right now. The saved answer is still available.',
+      responseExampleBaselineSourceSupportUnassessed:
+        'The comparison checks the answer text, not whether the sources support it. Check the citations yourself.',
+      responseExampleBaselineActualAnswer: 'Chatbot answer',
+      responseExampleBaselineIdealAnswer: 'Expected answer',
+      responseExampleBaselineSources: 'Sources',
+      responseExampleBaselineNoSources: 'No source references are available.',
+      responseExampleBaselineAnswerUnavailable: 'No answer is available.',
+      responseExampleBaselineQuestion: 'Tested question',
       answerCollections: 'Answer Collections',
       answerCollectionsDescription:
         'Here you can find all your answer collections. You need these to create certain complex question types, such as selection questions and case studies. To import existing answer collections form other users or request access to these, please visit the <link>catalog</link>.',
