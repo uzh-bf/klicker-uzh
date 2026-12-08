@@ -72,6 +72,18 @@ fragment ElementDataInfo on ElementInstance {
       pointsMultiplier
     }
 
+    ... on ArtifactAssignmentElementData {
+      __typename
+      id
+      elementId
+      name
+      type
+      content
+      explanation
+      basePoints
+      pointsMultiplier
+    }
+
     ... on ContentElementData {
       __typename
       id

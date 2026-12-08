@@ -14,6 +14,7 @@ import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
 
 const ICON_MAP: Record<StackFeedbackStatus, IconDefinition> = {
+  [StackFeedbackStatus.Completed]: faCheck,
   [StackFeedbackStatus.ManuallyGraded]: faCheck,
   [StackFeedbackStatus.Correct]: faCheckDouble,
   [StackFeedbackStatus.Incorrect]: faX,

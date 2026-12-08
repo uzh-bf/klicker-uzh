@@ -6,6 +6,8 @@ mutation ManipulateContentElement(
   $basePoints: Boolean
   $pointsMultiplier: Int
   $tags: [String!]
+  $assignment: Boolean
+  $activityArtifact: ContentArtifactInput
 ) {
   manipulateContentElement(
     id: $id
@@ -15,6 +17,8 @@ mutation ManipulateContentElement(
     basePoints: $basePoints
     pointsMultiplier: $pointsMultiplier
     tags: $tags
+    assignment: $assignment
+    activityArtifact: $activityArtifact
   ) {
     __typename
     ... on ContentElement {
@@ -25,6 +29,15 @@ mutation ManipulateContentElement(
       content
       basePoints
       pointsMultiplier
+      activityArtifact {
+        artifactId
+        revisionId
+        digest
+        version
+        title
+        url
+        renderedDigest
+      }
       tags {
         id
         name

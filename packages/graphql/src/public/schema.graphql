@@ -14,6 +14,34 @@ type Achievement {
   nameEN: String
 }
 
+type ActivityArtifactInstanceResult {
+  artifact: ActivityArtifactRevision
+  available: Boolean!
+}
+
+type ActivityArtifactPin {
+  artifactId: ID!
+  digest: String!
+  exercise: Json!
+  renderedDigest: String!
+  revisionId: ID!
+  title: String!
+  url: String!
+  version: Int!
+}
+
+type ActivityArtifactRevision {
+  artifactId: ID!
+  digest: String!
+  exercise: Json!
+  frameUrl: String!
+  renderedDigest: String!
+  revisionId: ID!
+  title: String!
+  url: String!
+  version: Int!
+}
+
 type ActivityDetails {
   arePointsAwarded: Boolean!
   courseId: String
@@ -290,6 +318,28 @@ type AppliedPointCorrection {
   pointCorrection: PointCorrection!
 }
 
+type ArtifactAssignmentElementData {
+  basePoints: Boolean!
+  content: String!
+  elementId: Int!
+  explanation: String
+  id: ID!
+  name: String!
+  pointsMultiplier: Int!
+  type: ElementType!
+}
+
+type ArtifactAssignmentEvaluation {
+  content: String!
+  explanation: String
+  hasAnswerFeedbacks: Boolean!
+  hasSampleSolution: Boolean!
+  id: Int!
+  name: String!
+  results: ContentElementResults!
+  type: ElementType!
+}
+
 type AssessmentParticipant {
   email: String!
   id: String!
@@ -417,6 +467,8 @@ type AssessmentResultsLiveQuiz {
   quizCorrectnessPoints: Float!
   studentResults: [StudentAssessmentResultsItem!]!
 }
+
+scalar AssignmentPayload
 
 type AvatarSettings {
   accessory: String!
@@ -1141,13 +1193,21 @@ type ContentActivityEvaluationData {
   type: ElementType!
 }
 
+input ContentArtifactInput {
+  artifactId: String!
+  revisionId: String!
+  url: String!
+}
+
 type ContentElement {
+  activityArtifact: ActivityArtifactPin
   basePoints: Boolean!
   content: String!
   createdAt: Date
   derivedAccess: Boolean
   difficultyLevel: Int
   explanation: String
+  hasActivityArtifact: Boolean
   id: Int!
   isArchived: Boolean
   isDeleted: Boolean
@@ -1472,7 +1532,7 @@ enum ElementBlockStatus {
   SCHEDULED
 }
 
-union ElementData = CaseStudyElementData | ChoicesElementData | ContentElementData | FlashcardElementData | FreeTextElementData | NumericalElementData | SelectionElementData
+union ElementData = ArtifactAssignmentElementData | CaseStudyElementData | ChoicesElementData | ContentElementData | FlashcardElementData | FreeTextElementData | NumericalElementData | SelectionElementData
 
 enum ElementDisplayMode {
   GRID
@@ -1772,6 +1832,7 @@ type ElementGenerationWarning {
 }
 
 type ElementInstance {
+  checkActivityArtifact: Boolean
   correlationKey: String
   elementData: ElementData!
   elementType: ElementType!
@@ -1781,7 +1842,7 @@ type ElementInstance {
   type: ElementInstanceType!
 }
 
-union ElementInstanceEvaluation = CaseStudyActivityEvaluationData | ChoicesActivityEvaluationData | ContentActivityEvaluationData | FlashcardActivityEvaluationData | FreeTextActivityEvaluationData | NumericalActivityEvaluationData | SelectionActivityEvaluationData
+union ElementInstanceEvaluation = ArtifactAssignmentEvaluation | CaseStudyActivityEvaluationData | ChoicesActivityEvaluationData | ContentActivityEvaluationData | FlashcardActivityEvaluationData | FreeTextActivityEvaluationData | NumericalActivityEvaluationData | SelectionActivityEvaluationData
 
 input ElementInstanceInput {
   duplicateInstance: Boolean!
@@ -1874,6 +1935,7 @@ type ElementSummary {
 }
 
 enum ElementType {
+  ARTIFACT_ASSIGNMENT
   CASE_STUDY
   CONTENT
   FLASHCARD
@@ -2891,6 +2953,7 @@ type MicroLearning {
 }
 
 type Mutation {
+  acceptArtifactAssignmentEdit(baseRevision: String!, dismiss: Boolean, instanceId: Int!, manualDiscount: String, turnId: String): AssignmentPayload!
   activateLiveQuizBlock(blockId: Int!, quizId: String!): LiveQuiz
   activateParticipantAccount(token: String!): ID
   addActivityMessage(message: String!, objectId: String!, objectType: ObjectType!): ActivityLogEntry
@@ -2904,6 +2967,7 @@ type Mutation {
   approveChatbotRevision(expectedRevisionVersion: Int!, id: String!): Chatbot
   approveObjectSharingRequest(permissionLevel: PermissionLevel!, propagation: Boolean!, requestId: Int!, userId: String!): Boolean!
   approveResponseExample(id: String!): ResponseExampleSet
+  artifactAssignmentTurn(baseRevision: String!, instanceId: Int!, previous: String, prompt: String!): AssignmentPayload!
   attachKbToChatbot(chatbotId: ID!, kbId: ID!): KBChatbotBinding!
   bookmarkElementStack(bookmarked: Boolean!, courseId: String!, stackId: Int!): [Int!]
   cancelLiveQuiz(id: String!): LiveQuiz
@@ -2928,6 +2992,7 @@ type Mutation {
   copyCatalogObjectToAccount(catalogCollectionId: String, objectId: String!, objectType: ObjectType!): Boolean!
   correctAssessmentPointsInstance(awardBasePoints: Boolean, awardBonusPoints: Boolean, awardCorrectnessPoints: Boolean, deductBasePoints: Boolean, deductBonusPoints: Boolean, deductCorrectnessPoints: Boolean, instanceId: Int!, participantId: String, participantIds: [String!], reason: String!, scope: PointCorrectionType!, studentReason: String!): PointCorrection
   correctAssessmentPointsLiveQuiz(awardBasePoints: Boolean, awardBonusPoints: Boolean, awardCorrectnessPoints: Boolean, deductBasePoints: Boolean, deductBonusPoints: Boolean, deductCorrectnessPoints: Boolean, liveQuizId: String!, participantId: String, participantIds: [String!], reason: String!, scope: PointCorrectionType!, studentReason: String!): PointCorrection
+  courseChatAssignmentTurn(baseRevision: String!, chatbotId: String!, instanceId: Int!, messageId: String!, parentId: String, prompt: String!, replyId: String!, threadId: String!): AssignmentPayload!
   createActivityTemplate(activityId: String!, activityType: ActivityType!, copyBeforeConversion: Boolean!, templateDescription: String!, templateInstructions: String!, templateName: String!): Boolean
   createAnswerCollection(answers: [String!]!, description: String!, name: String!): AnswerCollection
   createAssessmentParticipantInvitations(courseId: String!, invitations: [AssessmentParticipantInvitationInput!]!): CreateAssessmentParticipantInvitationsPayload
@@ -2985,11 +3050,13 @@ type Mutation {
   endLiveQuiz(id: String!): LiveQuiz
   endMicroLearning(id: String!): MicroLearning
   ensureParticipation(courseId: String!): Boolean!
+  explainArtifactHedge(instanceId: Int!, rates: [Float!]!, requestId: String!, revisionId: String!): AssignmentPayload!
   extendGroupActivity(endDate: Date!, id: String!): GroupActivity
   extendMicroLearning(endDate: Date!, id: String!): MicroLearning
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean
+  generateArtifactVariants(instanceId: Int!): AssignmentPayload!
   getFileUploadSas(contentType: String!, fileName: String!): FileUploadSAS
   gradeGroupActivitySubmission(gradingDecisions: GroupActivityGradingInput!, groupActivityId: String!, id: Int!): GroupActivityInstance
   grantPrivatePreviewAccess(email: String!): Int
@@ -3017,7 +3084,7 @@ type Mutation {
   logoutUser: ID
   manipulateCaseStudyQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsCaseStudyInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateChoicesQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsChoicesInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!], type: ElementType!): Element
-  manipulateContentElement(basePoints: Boolean, content: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
+  manipulateContentElement(activityArtifact: ContentArtifactInput, assignment: Boolean, basePoints: Boolean, content: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateFlashcardElement(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateFreeTextQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsFreeTextInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
   manipulateNumericalQuestion(basePoints: Boolean, content: String, explanation: String, id: Int, name: String, options: OptionsNumericalInput, pointsMultiplier: Int, status: ElementStatus, tags: [String!]): Element
@@ -3565,7 +3632,11 @@ type PushSubscription {
 }
 
 type Query {
+  activityArtifactForInstance(elementInstanceId: Int!): ActivityArtifactInstanceResult
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
+  artifactAssignmentAnswers(includeRunnable: Boolean, instanceId: Int!, preview: String, receipt: Int): AssignmentPayload!
+  artifactAssignmentDraft(includeSource: Boolean, instanceId: Int!, preview: String): AssignmentPayload!
+  artifactAssignmentVariants(after: Int, group: String, instanceId: Int!, snapshot: String): AssignmentPayload!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage
@@ -3690,6 +3761,7 @@ type Query {
   participantGroups(courseId: String!): [ParticipantGroup!]
   participations(assessmentOnly: Boolean, endpoint: String): [Participation!]
   practiceQuiz(id: String!): PracticeQuiz
+  previewActivityArtifact(url: String!): ActivityArtifactRevision
   previousPointCorrections(courseId: String, instanceId: Int, liveQuizId: String): [PointCorrection!]
   publicParticipantProfile(participantId: String!): Participant
   searchKbKnowledgeGraph(kbId: ID!, query: String!): KnowledgeGraphResponse!
@@ -3697,6 +3769,7 @@ type Query {
   selfAccountDataUse: ParticipantAccountDataUse
   selfWithAchievements: ParticipantWithAchievements
   shortnameQuizzes(shortname: String!): [LiveQuiz!]
+  staffActivityArtifact(artifactId: String!): ActivityArtifactRevision
   studentAssessmentResults(courseId: String!): StudentAssessmentResults
   studentCourseResults(courseId: String!, participantId: String!): [ActivityStudentPerformance!]
   studentLiveQuiz(id: String!): LiveQuiz
@@ -3743,6 +3816,7 @@ type ReducedActivityInfo {
 enum ResponseCorrectness {
   CORRECT
   PARTIAL
+  UNGRADED
   WRONG
 }
 
@@ -4040,6 +4114,7 @@ type StackFeedback {
 }
 
 enum StackFeedbackStatus {
+  completed
   correct
   incorrect
   manuallyGraded
@@ -4048,6 +4123,8 @@ enum StackFeedbackStatus {
 }
 
 input StackResponseInput {
+  artifactReflection: String
+  artifactRevisionId: String
   caseStudyResponse: [CaseStudyCaseResponse!]
   choicesResponse: [ChoicesResponse!]
   contentReponse: Boolean

@@ -330,6 +330,12 @@ export function useEmbeddedChatContext() {
     }
 
     window.addEventListener('message', handleMessage)
+    const pwaUrl = process.env.NEXT_PUBLIC_PWA_URL
+    if (pwaUrl)
+      window.parent.postMessage(
+        { type: 'klicker:chat-context-ready' },
+        new URL(pwaUrl).origin
+      )
 
     return () => {
       window.removeEventListener('message', handleMessage)

@@ -38,6 +38,10 @@ import {
   type ChatWorkspaceSize,
   useChatWorkspace,
 } from './chat-workspace-context'
+import {
+  AssignmentCanvasContent,
+  AssignmentCanvasLauncher,
+} from './assignment-canvas'
 import { PanelIconButton } from './panel-icon-button'
 
 const PANEL_MIN_WIDTH = 320
@@ -170,6 +174,38 @@ function ExplanationPanel({
   )
 }
 
+function AssignmentPanel({ item }: { item: ChatCanvasArtifact<'assignment'> }) {
+  const t = useTranslations('chat.thread.explanation')
+  return (
+    <WorkspacePanel
+      config={{
+        id: 'chat-assignment-panel',
+        testId: 'chat-assignment-panel',
+        testIdPrefix: 'assignment-panel',
+        storageKey: 'klicker-chat-assignment-panel-width',
+        dockedClassName: 'lg:w-[55%] lg:min-w-[30rem]',
+        labels: {
+          region: item.title,
+          enlarge: t('enlarge'),
+          shrink: t('shrink'),
+          fullscreen: t('fullscreen'),
+          restore: t('restore'),
+          close: t('closePanel'),
+          resize: t('resize'),
+          resizeHint: t('resizeHint'),
+        },
+        title: <h2 className="truncate font-semibold">{item.title}</h2>,
+        content: (
+          <AssignmentCanvasContent
+            key={item.pending?.id ?? item.revisionId}
+            item={item}
+          />
+        ),
+      }}
+    />
+  )
+}
+
 /** A feedback card in the shared panel shell, with room for its margin. */
 function FeedbackPanel({ item }: { item: ChatCanvasArtifact<'feedback'> }) {
   const t = useTranslations('chat.thread.feedback')
@@ -211,6 +247,7 @@ const WORKSPACE_PANELS: {
   graph: GraphPanel,
   explanation: ExplanationPanel,
   feedback: FeedbackPanel,
+  assignment: AssignmentPanel,
 }
 
 /**
@@ -254,6 +291,7 @@ export function ChatWorkspaceLayout({ children }: { children: ReactNode }) {
         data-cy="chat-conversation-pane"
       >
         <ChatGraphConceptContext.Provider value={conceptContext}>
+          <AssignmentCanvasLauncher />
           {children}
         </ChatGraphConceptContext.Provider>
       </div>
