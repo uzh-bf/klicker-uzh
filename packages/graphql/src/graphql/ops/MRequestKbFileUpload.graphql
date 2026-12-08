@@ -3,12 +3,18 @@ mutation RequestKbFileUpload(
   $fileName: String!
   $contentType: String!
   $sizeBytes: Int!
+  $transferAttestationVersion: String!
+  $rightsConfirmed: Boolean!
+  $personalDataConfirmed: Boolean!
 ) {
   requestKbFileUpload(
     kbId: $kbId
     fileName: $fileName
     contentType: $contentType
     sizeBytes: $sizeBytes
+    transferAttestationVersion: $transferAttestationVersion
+    rightsConfirmed: $rightsConfirmed
+    personalDataConfirmed: $personalDataConfirmed
   ) {
     uploadSasURL
     containerName

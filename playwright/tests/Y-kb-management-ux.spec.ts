@@ -593,6 +593,15 @@ test.describe('Knowledge base management workspace', () => {
         mimeType: 'text/plain',
         buffer: Buffer.from('pending upload'),
       })
+      const uploadButton = page.getByTestId('confirm-kb-file-upload')
+      await expect(uploadButton).toBeDisabled()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-transfer-notice-en.png'),
+      })
+      await page.getByTestId('kb-rights-confirmation').click()
+      await expect(uploadButton).toBeDisabled()
+      await page.getByTestId('kb-personal-data-confirmation').click()
+      await uploadButton.click()
       await uploadStarted
       await expect(page.getByTestId('close-kb-add-resource-modal')).toHaveCount(
         0
@@ -616,6 +625,8 @@ test.describe('Knowledge base management workspace', () => {
         'Administrative'
       )
       failNextKbMetricsRefresh = true
+      await page.getByTestId('kb-rights-confirmation').click()
+      await page.getByTestId('kb-personal-data-confirmation').click()
       await page.getByTestId('add-kb-url-resource').click()
       await expect(modal).toBeHidden()
       await page.reload()
@@ -718,6 +729,11 @@ test.describe('Knowledge base management workspace', () => {
         page.getByTestId('confirm-kb-file-replacement')
       ).toBeVisible()
       failNextKbMetricsRefresh = true
+      await expect(
+        page.getByTestId('confirm-kb-file-replacement')
+      ).toBeDisabled()
+      await page.getByTestId('kb-rights-confirmation').click()
+      await page.getByTestId('kb-personal-data-confirmation').click()
       await page.getByTestId('confirm-kb-file-replacement').click()
       await expect(replaceModal).toBeHidden()
       expect(replaceCalls).toBe(1)
@@ -902,6 +918,15 @@ test.describe('Knowledge base management workspace', () => {
         fullPage: true,
       })
       await page.getByTestId('done-kb-resource-inspector').click()
+      await page.getByTestId('add-kb-resource').click()
+      await page.getByTestId('choose-kb-resource-document').click()
+      await expect(
+        page.getByTestId('kb-personal-data-confirmation')
+      ).not.toBeChecked()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-transfer-notice-de.png'),
+      })
+      await page.getByTestId('close-kb-add-resource-modal').click()
       await expect(
         page.getByTestId('kb-chatbot-settings').getByText('Konfigurieren')
       ).toBeVisible()
@@ -976,7 +1001,7 @@ test.describe('Knowledge base management workspace', () => {
   test('adds several documents in one drop and keeps the batch intact when one file fails', async ({
     loginLecturer,
     page,
-  }) => {
+  }, testInfo) => {
     await loginLecturer()
 
     const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
@@ -1012,7 +1037,8 @@ test.describe('Knowledge base management workspace', () => {
       // Each reservation is named after its position in the batch so that the
       // blob route can reject exactly the second transfer.
       let reservedUploads = 0
-      let confirmedUploads = 0
+      const confirmedBlobNames: string[] = []
+      let outdatedNotice = false
 
       await page.route('**/graphql*', async (route) => {
         const request = route.request()
@@ -1036,7 +1062,32 @@ test.describe('Knowledge base management workspace', () => {
           operationName = hash ? persistedNames[hash] : undefined
         }
 
+        if (
+          outdatedNotice &&
+          (operationName === 'RequestKbFileUpload' ||
+            operationName === 'CreateKbUrlResource')
+        ) {
+          await route.fulfill({
+            json: {
+              errors: [
+                {
+                  message: 'Confirmation required',
+                  extensions: { code: 'KB_TRANSFER_ATTESTATION_REQUIRED' },
+                },
+              ],
+            },
+          })
+          return
+        }
         if (operationName === 'RequestKbFileUpload') {
+          const variables =
+            request.method() === 'POST'
+              ? request.postDataJSON().variables
+              : JSON.parse(requestUrl.searchParams.get('variables') ?? '{}')
+          expect(variables).toMatchObject({
+            rightsConfirmed: true,
+            personalDataConfirmed: true,
+          })
           reservedUploads += 1
           await route.fulfill({
             status: 200,
@@ -1054,14 +1105,20 @@ test.describe('Knowledge base management workspace', () => {
           return
         }
         if (operationName === 'ConfirmKbFileUpload') {
-          confirmedUploads += 1
+          const { blobName } = request.postDataJSON().variables
+          confirmedBlobNames.push(blobName)
+          if (blobName === 'batch-3.txt' && confirmedBlobNames.length === 2) {
+            // The server accepted the upload, but the browser lost its reply.
+            await route.abort('connectionreset')
+            return
+          }
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
             body: JSON.stringify({
               data: {
                 confirmKbFileUpload: {
-                  id: `batch-resource-${confirmedUploads}`,
+                  id: `batch-resource-${blobName}`,
                 },
               },
             }),
@@ -1128,21 +1185,72 @@ test.describe('Knowledge base management workspace', () => {
         },
       ])
 
+      const uploadButton = page.getByTestId('confirm-kb-file-upload')
+      await expect(uploadButton).toBeDisabled()
+      expect(reservedUploads).toBe(0)
+      await page.getByTestId('kb-rights-confirmation').check()
+      await expect(uploadButton).toBeDisabled()
+      expect(reservedUploads).toBe(0)
+      await page.getByTestId('kb-personal-data-confirmation').check()
+      await uploadButton.click()
+
       const errorToast = page.locator('[data-sonner-toast][data-type="error"]')
-      await expect(errorToast).toContainText(
-        /2 of 3 files were added|2 von 3 Dateien wurden hinzugefügt/
-      )
+      await expect(errorToast).toBeVisible()
       await expect(errorToast).toContainText('beta.txt')
       await expect(errorToast).not.toContainText('alpha.txt')
 
       // The files after the failed one were still transferred, and the modal
       // stays open so the failed file can be chosen again.
       expect(reservedUploads).toBe(3)
-      expect(confirmedUploads).toBe(2)
+      expect(confirmedBlobNames).toEqual(['batch-1.txt', 'batch-3.txt'])
       await expect(modal).toBeVisible()
-
-      await page.getByTestId('close-kb-add-resource-modal').click()
+      await expect(page.getByTestId('kb-rights-confirmation')).not.toBeChecked()
+      await expect(
+        page.getByTestId('kb-personal-data-confirmation')
+      ).not.toBeChecked()
+      await expect(uploadButton).toBeDisabled()
+      await page.getByTestId('kb-rights-confirmation').check()
+      await page.getByTestId('kb-personal-data-confirmation').check()
+      await uploadButton.click()
       await expect(modal).toBeHidden()
+      expect(reservedUploads).toBe(4)
+      expect(confirmedBlobNames).toEqual([
+        'batch-1.txt',
+        'batch-3.txt',
+        'batch-4.txt',
+        'batch-3.txt',
+      ])
+
+      outdatedNotice = true
+      await page.getByTestId('add-kb-resource').click()
+      await page.getByTestId('choose-kb-resource-document').click()
+      await page.getByTestId('kb-file-input').setInputFiles({
+        name: 'notice.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('notice recovery'),
+      })
+      await page.getByTestId('kb-rights-confirmation').check()
+      await page.getByTestId('kb-personal-data-confirmation').check()
+      await uploadButton.click()
+      await expect(page.getByTestId('kb-transfer-notice-expired')).toBeVisible()
+      await expect(uploadButton).toBeDisabled()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-stale-file-notice.png'),
+      })
+
+      await page.reload()
+      await page.getByTestId('add-kb-resource').click()
+      await page.getByTestId('choose-kb-resource-website').click()
+      await page.getByTestId('kb-url-title').fill('Synthetic link')
+      await page.getByTestId('kb-url').fill('https://example.org/notice')
+      await page.getByTestId('kb-rights-confirmation').check()
+      await page.getByTestId('kb-personal-data-confirmation').check()
+      await page.getByTestId('add-kb-url-resource').click()
+      await expect(page.getByTestId('kb-transfer-notice-expired')).toBeVisible()
+      await expect(page.getByTestId('add-kb-url-resource')).toBeDisabled()
+      await modal.screenshot({
+        path: testInfo.outputPath('kb-stale-url-notice.png'),
+      })
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' })
       await page.goto(`${manageUrl}/resources/knowledgeBases`)

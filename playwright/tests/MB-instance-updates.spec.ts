@@ -61,6 +61,8 @@ type ActivityType =
 
 const data = { ...questionsData, ...dmQuestionsData } as MbData
 
+// Later tests edit the activities created by the first one. Retry from cleanup.
+test.describe.configure({ mode: 'serial' })
 test('CLEANUP', cleanupTest)
 
 function editActivityTestId(type: ActivityType, name: string) {
