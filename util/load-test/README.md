@@ -75,6 +75,19 @@ KLICKER_SESSION_TOKEN=<session-token> \
 
 ---
 
+### 5. `response-api-burst.js` (Response API Burst Baseline)
+
+Open-model burst (`ramping-arrival-rate`) against `POST /AddResponse`: warm-up, ramp to `HOLD_RPS` (default 150), hold, spike to `PEAK_RPS` (default 300), drain. It runs the anonymous path by default, so it needs no credentials; set `KLICKER_PARTICIPANT_TOKEN` for the authenticated path. Use a running staging live quiz with an open instance, otherwise the response processor discards the events and only the ingest side is measured.
+
+```bash
+LIVE_QUIZ_ID=<live-quiz-id> INSTANCE_ID=<instance-id> \
+  k6 run util/load-test/response-api-burst.js
+```
+
+While it runs, capture for the same window: response-api CPU, CPU throttling and memory per pod; Hatchet engine CPU and its Postgres; Redis CPU and latency; and the delay between submission and processing for the response processor runs in the Hatchet UI. Which of these saturates first decides the next step: the pod (runtime or replicas), the Hatchet engine (push batching or engine capacity), or Redis.
+
+---
+
 ## Pre-requisites for Chatbot Testing
 
 1. **Course enrollment:** The test participant must be enrolled in the course hosting the target chatbot (`Participation` record).
