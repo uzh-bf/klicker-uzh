@@ -828,7 +828,13 @@ for (const environment of environments) {
   assertReplicaOwnership(
     resources,
     environment.name,
-    { base: 17, stg: 21, prd: 21 }[environment.name]
+    // Enabling assessmentAudit adds the audit dispatcher Deployment alongside
+    // the 17 shared application ones; retiring the media-policy worker left no
+    // further audit Deployment. Staging also enables the audit sealer and runs
+    // the frontend PWA burst tier, the two release asset Deployments, and the
+    // separate assessment chat workload. Production also runs the assessment
+    // chat workload.
+    { base: 17, stg: 23, prd: 21 }[environment.name]
   )
   if (['stg', 'prd'].includes(environment.name)) {
     assertPwaBurstTier(resources, environment.name)

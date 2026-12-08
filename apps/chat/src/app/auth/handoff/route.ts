@@ -1,3 +1,5 @@
+import type { AppLogger } from '@klicker-uzh/logging/node'
+import { toSafeError } from '@klicker-uzh/logging/node'
 import { cookieSecurityOptions } from '@klicker-uzh/util/auth'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -9,8 +11,7 @@ import {
   signPwaEmbedSessionToken,
   verifyChatTabHandoffToken,
 } from '@/src/lib/server/pwaEmbed'
-
-const LOG_PREFIX = '[chat:auth/handoff]'
+import { createLoggedRoute } from '@/src/lib/server/requestLogging'
 
 // Same lifetimes as the LTI launch issues for these cookies.
 const GUEST_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14
@@ -55,7 +56,7 @@ function navigateResponse(path: string) {
  * Turn a handoff token minted by `POST /api/chatbots/:id/handoff` into a
  * first-party chat session for a new top-level tab, then open the chatbot.
  */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest, _context: unknown, log: AppLogger) {
   const query = querySchema.safeParse({
     token: req.nextUrl.searchParams.get('token'),
     threadId: req.nextUrl.searchParams.get('threadId') ?? undefined,
@@ -68,7 +69,13 @@ export async function GET(req: NextRequest) {
   try {
     payload = await verifyChatTabHandoffToken(query.data.token)
   } catch (error) {
-    console.error(LOG_PREFIX, 'Handoff token verification failed:', error)
+    log.warn(
+      {
+        event: 'auth.handoff.token.rejected',
+        err: toSafeError('Handoff token verification failed', error),
+      },
+      'Handoff token verification failed'
+    )
     return noLoginRedirect(null)
   }
 
@@ -139,9 +146,17 @@ export async function GET(req: NextRequest) {
       })
     }
   } catch (error) {
-    console.error(LOG_PREFIX, 'Failed to sign the new-tab session:', error)
+    log.error(
+      {
+        event: 'auth.handoff.session.sign_failed',
+        err: toSafeError('Failed to sign the new-tab session', error),
+      },
+      'Failed to sign the new-tab session'
+    )
     return noLoginRedirect(chatbotId)
   }
 
   return response
 }
+
+export const GET = createLoggedRoute('/auth/handoff', handleGET)
