@@ -74,6 +74,7 @@ model QuestionResponse {
   isMigrated Boolean @default(false)
 
   @@unique([participantId, elementInstanceId])
+  @@index([participationId])
   @@index([practiceQuizId])
   @@index([microLearningId])
   @@index([practiceQuizId, participantId])
@@ -113,6 +114,7 @@ model QuestionResponseDetail {
   @@index([microLearningId])
   @@index([practiceQuizId, participantId])
   @@index([microLearningId, participantId])
+  @@index([participationId, createdAt])
 }
 
 model LiveQuizResponse {
