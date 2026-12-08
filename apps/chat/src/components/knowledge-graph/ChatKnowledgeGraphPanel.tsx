@@ -13,6 +13,7 @@ import {
 import { ChatKnowledgeGraphWorkspace } from './ChatKnowledgeGraphWorkspace'
 
 const QUIZ_MODE = 'quizzer'
+const EXPLAIN_MODE = 'explainer'
 
 /** The graph's heading in the shared workspace panel toolbar. */
 export function ChatKnowledgeGraphPanelTitle() {
@@ -39,11 +40,12 @@ export function ChatKnowledgeGraphPanelTitle() {
 }
 
 /**
- * The knowledge graph inside the shared workspace panel. Its ask and quiz
- * actions draft a question into the composer, which stays usable beside the
- * docked or expanded graph.
+ * Drafts questions about the concept map into the thread composer, worded for
+ * the active mode. Used by the map panel and by the concepts under an answer;
+ * both render at thread scope, so the composer is the thread's, not a
+ * message's edit composer.
  */
-export function ChatKnowledgeGraphPanelContent() {
+export function useGraphPrompts() {
   const t = useTranslations('chat.graphPanel')
   const aui = useAui()
   const workspace = useChatWorkspace()
@@ -52,6 +54,7 @@ export function ChatKnowledgeGraphPanelContent() {
   const setSelectedMode = useSettingsStore((state) => state.setSelectedMode)
   const activeMode = resolveSelectedMode(modeOptions, selectedMode)
   const canQuiz = QUIZ_MODE in modeOptions
+  const canExplain = EXPLAIN_MODE in modeOptions
 
   // Each mode gets the wording it is built to answer, so the drafted
   // question starts the kind of work that mode supports.
@@ -85,12 +88,23 @@ export function ChatKnowledgeGraphPanelContent() {
     )
   }
 
+  // Explaining a concept is the Explainer's work; without that mode the
+  // question is worded for the active one.
+  function explain(label: string) {
+    if (!canExplain) {
+      draft(askPrompt({ kind: 'node', label }))
+      return
+    }
+    setSelectedMode(EXPLAIN_MODE)
+    draft(t('nodePromptExplainer', { topic: label }))
+  }
+
   function draft(prompt: string) {
     const text = aui.composer.getState().text
     aui.composer.setText(text.trim() ? `${text}\n\n${prompt}` : prompt)
-    // Below the split breakpoint the graph covers the conversation, so the
-    // composer only becomes reachable once the panel closes.
-    if (!window.matchMedia(WORKSPACE_SPLIT_QUERY).matches) {
+    // Below the split breakpoint an open panel covers the conversation, so
+    // the composer only becomes reachable once the panel closes.
+    if (workspace.item && !window.matchMedia(WORKSPACE_SPLIT_QUERY).matches) {
       workspace.close({ focusComposer: true })
       return
     }
@@ -104,11 +118,27 @@ export function ChatKnowledgeGraphPanelContent() {
       ?.focus()
   }
 
+  return {
+    ask: (selection: KnowledgeGraphAskSelection) => draft(askPrompt(selection)),
+    quiz: canQuiz ? quiz : undefined,
+    explain,
+  }
+}
+
+/**
+ * The knowledge graph inside the shared workspace panel. Its ask and quiz
+ * actions draft a question into the composer, which stays usable beside the
+ * docked or expanded graph.
+ */
+export function ChatKnowledgeGraphPanelContent() {
+  const workspace = useChatWorkspace()
+  const prompts = useGraphPrompts()
+
   return (
     <ChatKnowledgeGraphWorkspace
       chatbotId={workspace.chatbotId}
-      onAsk={(selection) => draft(askPrompt(selection))}
-      onQuiz={canQuiz ? quiz : undefined}
+      onAsk={prompts.ask}
+      onQuiz={prompts.quiz}
       focusRequest={workspace.graph.focusRequest}
     />
   )

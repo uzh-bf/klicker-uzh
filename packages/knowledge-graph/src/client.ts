@@ -434,6 +434,6 @@ export async function readKnowledgeGraphMentions(
   )
   return mentions.flatMap((mention) => {
     const node = full.get(mention.node.id)
-    return node ? [{ node, text: mention.text }] : []
+    return node ? [{ ...mention, node }] : []
   })
 }
