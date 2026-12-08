@@ -19,19 +19,22 @@ function HomeHeader() {
   const [logoutUser, { loading: loggingOut }] = useMutation(LogoutUserDocument)
 
   return (
-    <div className="border-ctrl-border sticky top-0 z-20 border-b bg-white pt-[env(safe-area-inset-top)]">
+    <div className="border-ctrl-border sticky top-0 z-20 border-b bg-ctrl-surface pt-[env(safe-area-inset-top)]">
       <PageContainer className="flex items-center gap-2.5 py-2.5">
         <span
           aria-hidden
-          className="bg-uzh-blue flex h-7 w-7 items-center justify-center rounded-md text-[15px] font-bold text-white"
+          className="bg-uzh-blue flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[0.9375rem] font-bold text-white"
         >
           K
         </span>
-        <span className="text-ctrl-ink flex-1 truncate text-base font-bold">
+        <span className="text-ctrl-ink min-w-0 flex-1 text-base leading-snug font-bold [overflow-wrap:anywhere]">
           {t('control.home.appName')}
         </span>
+        <label className="sr-only" htmlFor="language-select">
+          {t('control.accessibility.language')}
+        </label>
         <Select
-          basic
+          id="language-select"
           value={locale}
           items={[
             { value: 'de', label: 'DE', data: { cy: 'language-de' } },
@@ -44,7 +47,9 @@ function HomeHeader() {
             }
             router.push({ pathname, query }, asPath, { locale: newValue })
           }}
-          className={{ trigger: 'text-ctrl-ink-2 h-9 w-max text-sm' }}
+          className={{
+            trigger: `${iconButtonClass} h-11 w-auto px-2 text-sm`,
+          }}
           data={{ cy: 'language-select' }}
         />
         <Button

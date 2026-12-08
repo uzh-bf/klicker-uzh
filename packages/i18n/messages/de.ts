@@ -7000,6 +7000,19 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       notFoundHint:
         'Kehre zur Kursübersicht zurück, um ein verfügbares Quiz auszuwählen.',
       backHome: 'Zur Kursübersicht',
+      actionPending: 'Eine andere Aktion wird noch ausgeführt.',
+      actionUncertain:
+        'Die Aktion wurde möglicherweise ausgeführt. Prüfen Sie den aktualisierten Zustand, bevor Sie es erneut versuchen.',
+      offline:
+        'Du bist offline. Stelle die Verbindung wieder her, um das Quiz vor der nächsten Aktion zu aktualisieren.',
+      recovering:
+        'Der aktuelle Quizstatus wird geprüft. Die Steuerung ist bis zur Bestätigung nicht verfügbar.',
+      language: 'Sprache',
+      quizUnavailable: 'Dieses Quiz ist nicht verfügbar oder läuft nicht mehr.',
+      saved: 'Gespeichert',
+      unavailable: 'Nicht verfügbar',
+      responses: 'Antworten',
+      chartValues: 'Diagrammwerte',
       expired:
         'Deine Sitzung ist abgelaufen. Melde dich erneut an, um fortzufahren.',
       storageClearFailed:

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@apollo/client'
+import { NetworkStatus, useMutation, useQuery } from '@apollo/client'
 import { faPlay, faStop } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -22,7 +22,7 @@ import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
 import { useLocale, useTranslations } from 'next-intl'
 import { nativeRoute } from '../../lib/nativeRoute'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { findLast, sort } from 'remeda'
 import ResponsiveSheet from '../../components/common/ResponsiveSheet'
 import {
@@ -65,10 +65,16 @@ function RunningLiveQuiz() {
 
   const quizId = router.query.id as string
 
+  const [online, setOnline] = useState(true)
+  const [recovering, setRecovering] = useState(false)
+  const recovery = useRef({ attempt: 0, blocked: false, refreshing: false })
+  const pendingAction = useRef(false)
+  const observedSessionStatus = useRef<NetworkStatus | null>(null)
   const {
     loading,
     data,
     error: sessionError,
+    networkStatus,
     refetch: refetchSession,
   } = useQuery(GetControlLiveQuizSessionDocument, {
     variables: { id: quizId },
@@ -167,17 +173,145 @@ function RunningLiveQuiz() {
     }
   )
 
-  const runAction = async (action: () => Promise<unknown>) => {
+  const refreshState = useCallback(async () => {
+    if (recovery.current.refreshing) return
+    recovery.current.refreshing = true
+    const attempt = ++recovery.current.attempt
+    recovery.current.blocked = true
+    setRecovering(true)
     try {
-      await action()
+      const [result, feedbackResult] = await Promise.all([
+        refetchSession(),
+        refetchQA(),
+      ])
+      if (
+        attempt === recovery.current.attempt &&
+        !result.error &&
+        !result.errors?.length &&
+        !feedbackResult.error &&
+        !feedbackResult.errors?.length &&
+        navigator.onLine &&
+        document.visibilityState === 'visible'
+      ) {
+        recovery.current.blocked = false
+        setRecovering(false)
+      }
     } catch {
-      toast({
-        type: 'error',
-        message: t('control.liveQuiz.actionFailed'),
-        options: { duration: 5000 },
-      })
+      /* Keep commands blocked until authoritative state is available. */
+    } finally {
+      recovery.current.refreshing = false
     }
-  }
+  }, [refetchSession, refetchQA])
+
+  useEffect(() => {
+    const previous = observedSessionStatus.current
+    observedSessionStatus.current = networkStatus
+    // A recovered poll triggers a new read after uncertainty began. Only that
+    // explicit network refetch restores command authority.
+    if (
+      recovery.current.blocked &&
+      previous !== null &&
+      previous !== NetworkStatus.ready &&
+      networkStatus === NetworkStatus.ready &&
+      data &&
+      !sessionError &&
+      !qaError &&
+      !qaLoading &&
+      qaData !== undefined &&
+      navigator.onLine &&
+      document.visibilityState === 'visible'
+    )
+      void refreshState()
+  }, [
+    data,
+    networkStatus,
+    sessionError,
+    qaData,
+    qaError,
+    qaLoading,
+    refreshState,
+  ])
+
+  useEffect(() => {
+    const unavailable = () => {
+      ++recovery.current.attempt
+      recovery.current.blocked = true
+      setRecovering(true)
+      setOnline(navigator.onLine)
+    }
+    const resume = () => {
+      setOnline(navigator.onLine)
+      if (navigator.onLine && document.visibilityState === 'visible')
+        void refreshState()
+      else unavailable()
+    }
+    const visibility = () => {
+      if (document.visibilityState === 'visible') resume()
+      else unavailable()
+    }
+    setOnline(navigator.onLine)
+    if (!navigator.onLine) unavailable()
+    window.addEventListener('offline', unavailable)
+    window.addEventListener('online', resume)
+    document.addEventListener('visibilitychange', visibility)
+    const currentRecovery = recovery.current
+    return () => {
+      ++currentRecovery.attempt
+      window.removeEventListener('offline', unavailable)
+      window.removeEventListener('online', resume)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [refreshState])
+
+  useEffect(() => {
+    if (sessionError || qaError) {
+      recovery.current.blocked = true
+      setRecovering(true)
+    }
+  }, [sessionError, qaError])
+
+  const commandsBlocked = !online || recovering || !!sessionError || !!qaError
+  const runAction = useCallback(
+    async (action: () => Promise<unknown>) => {
+      if (pendingAction.current) {
+        toast({
+          message: t('control.accessibility.actionPending'),
+        })
+        return false
+      }
+      if (recovery.current.blocked || commandsBlocked || !navigator.onLine) {
+        toast({
+          type: 'error',
+          message: t(
+            navigator.onLine
+              ? 'control.accessibility.recovering'
+              : 'control.accessibility.offline'
+          ),
+        })
+        return false
+      }
+      pendingAction.current = true
+      try {
+        await action()
+        return true
+      } catch {
+        // A read that began before the command settled cannot confirm its outcome.
+        ++recovery.current.attempt
+        recovery.current.blocked = true
+        setRecovering(true)
+        void refreshState()
+        toast({
+          type: 'error',
+          message: t('control.accessibility.actionUncertain'),
+          options: { duration: 5000 },
+        })
+        return false
+      } finally {
+        pendingAction.current = false
+      }
+    },
+    [commandsBlocked, refreshState, t]
+  )
 
   const endedState = ended ?? derivedEnded
   if (endedState) {
@@ -218,13 +352,19 @@ function RunningLiveQuiz() {
         }
       >
         <UserNotification
-          message={t('control.liveQuiz.errorLoadingLiveQuiz')}
+          message={t(
+            !online
+              ? 'control.accessibility.offline'
+              : sessionMissing && !statusError
+                ? 'control.accessibility.quizUnavailable'
+                : 'control.liveQuiz.errorLoadingLiveQuiz'
+          )}
           type="error"
         />
         <div className="mt-4 flex flex-wrap gap-3">
           <Button
             onClick={() => {
-              void refetchSession().catch(() => {})
+              void refreshState()
               if (sessionMissing) void refetchStatus().catch(() => {})
             }}
             data={{ cy: 'retry-load-live-quiz' }}
@@ -294,47 +434,55 @@ function RunningLiveQuiz() {
 
   // one main action per state: close the running block, start the next one,
   // or end the quiz once all blocks are done
-  const renderMainAction = () => {
-    if (activeBlock) {
-      return (
-        <Button
-          loading={deactivatingBlock}
-          onClick={() =>
-            runAction(() =>
-              deactivateLiveQuizBlock({
-                variables: { quizId: id, blockId: activeBlock.id },
-              })
-            )
-          }
-          className={{ root: `${largeButtonClass} ${primaryButtonClass}` }}
-          data={{ cy: 'deactivate-block' }}
-        >
-          <FontAwesomeIcon icon={faStop} className="h-3 w-3" />
-          {t('control.liveQuiz.closeBlockN', { number: activeBlock.order + 1 })}
-        </Button>
-      )
-    }
-    if (nextBlock) {
-      return (
-        <Button
-          loading={activatingBlock}
-          onClick={() =>
-            runAction(() =>
-              activateLiveQuizBlock({
-                variables: { quizId: id, blockId: nextBlock.id },
-              })
-            )
-          }
-          className={{ root: `${largeButtonClass} ${primaryButtonClass}` }}
-          data={{ cy: 'activate-next-block' }}
-        >
-          <FontAwesomeIcon icon={faPlay} className="h-3 w-3" />
-          {t('control.liveQuiz.startBlockN', { number: nextBlock.order + 1 })}
-        </Button>
-      )
-    }
-    return (
+  let mainAction
+  if (activeBlock) {
+    mainAction = (
       <Button
+        loading={deactivatingBlock}
+        disabled={commandsBlocked}
+        onClick={() =>
+          runAction(async () => {
+            const result = await deactivateLiveQuizBlock({
+              variables: { quizId: id, blockId: activeBlock.id },
+            })
+            if (result.data?.deactivateLiveQuizBlock !== true) {
+              throw new Error('running block not closed')
+            }
+          })
+        }
+        className={{ root: `${largeButtonClass} ${primaryButtonClass}` }}
+        data={{ cy: 'deactivate-block' }}
+      >
+        <FontAwesomeIcon icon={faStop} className="h-3 w-3" />
+        {t('control.liveQuiz.closeBlockN', { number: activeBlock.order + 1 })}
+      </Button>
+    )
+  } else if (nextBlock) {
+    mainAction = (
+      <Button
+        loading={activatingBlock}
+        disabled={commandsBlocked}
+        onClick={() =>
+          runAction(async () => {
+            const result = await activateLiveQuizBlock({
+              variables: { quizId: id, blockId: nextBlock.id },
+            })
+            if (!result.data?.activateLiveQuizBlock) {
+              throw new Error('next block not started')
+            }
+          })
+        }
+        className={{ root: `${largeButtonClass} ${primaryButtonClass}` }}
+        data={{ cy: 'activate-next-block' }}
+      >
+        <FontAwesomeIcon icon={faPlay} className="h-3 w-3" />
+        {t('control.liveQuiz.startBlockN', { number: nextBlock.order + 1 })}
+      </Button>
+    )
+  } else {
+    mainAction = (
+      <Button
+        disabled={commandsBlocked}
         onClick={() => setEndSheetOpen(true)}
         className={{ root: `${largeButtonClass} ${dangerButtonClass}` }}
         data={{ cy: 'end-live-quiz' }}
@@ -343,10 +491,32 @@ function RunningLiveQuiz() {
       </Button>
     )
   }
-  const mainAction = renderMainAction()
 
   return (
     <Layout title={name} header={header}>
+      {commandsBlocked && (
+        <div
+          role="status"
+          className="border-ctrl-border bg-ctrl-surface text-ctrl-ink mb-4 rounded-md border p-3"
+        >
+          <p>
+            {t(
+              online
+                ? 'control.accessibility.recovering'
+                : 'control.accessibility.offline'
+            )}
+          </p>
+          {online && (
+            <Button
+              onClick={() => void refreshState()}
+              className={{ root: 'mt-2 min-h-11' }}
+              data={{ cy: 'retry-control-state' }}
+            >
+              {t('control.accessibility.retry')}
+            </Button>
+          )}
+        </div>
+      )}
       <BlockProgress blocks={blocks} />
       <SessionTabs
         tab={tab}
@@ -359,14 +529,39 @@ function RunningLiveQuiz() {
         loading={qaLoading}
         error={qaError}
         refetch={refetchQA}
+        unavailable={commandsBlocked}
+        runAction={runAction}
       />
 
       {tab === 'qa' ? (
-        <div className="mt-4 max-w-[720px]">
-          {qa ? <QAPanel quizId={id} data={qa} /> : <Loader />}
+        <div
+          role="tabpanel"
+          id="control-session-panel-qa"
+          aria-labelledby="control-session-tab-qa"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: APG tab panels need a keyboard target when their first content is noninteractive.
+          tabIndex={0}
+          className="mt-4 max-w-[720px] focus-visible:outline-ctrl-accent focus-visible:outline-2"
+        >
+          {qa ? (
+            <QAPanel
+              quizId={id}
+              data={qa}
+              unavailable={commandsBlocked}
+              runAction={runAction}
+            />
+          ) : (
+            <Loader />
+          )}
         </div>
       ) : tab === 'stats' ? (
-        <div className="mt-4">
+        <div
+          role="tabpanel"
+          id="control-session-panel-stats"
+          aria-labelledby="control-session-tab-stats"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: APG tab panels need a keyboard target when their first content is noninteractive.
+          tabIndex={0}
+          className="mt-4 focus-visible:outline-ctrl-accent focus-visible:outline-2"
+        >
           <StatsPanel
             quizId={id}
             blocks={blocks}
@@ -384,7 +579,14 @@ function RunningLiveQuiz() {
           />
         </div>
       ) : (
-        <>
+        <div
+          role="tabpanel"
+          id="control-session-panel-control"
+          aria-labelledby="control-session-tab-control"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: APG tab panels need a keyboard target when their first content is noninteractive.
+          tabIndex={0}
+          className="focus-visible:outline-ctrl-accent focus-visible:outline-2"
+        >
           {/* bottom padding keeps content clear of the fixed action bar on phones */}
           {/* one grid item per card (no duplicated test hooks): phones stack them,
           from 720px status + evaluation sit left, action + Leinwand right */}
@@ -410,7 +612,7 @@ function RunningLiveQuiz() {
               )}
             </div>
             {/* fixed bottom bar on phones, sticky right column from 720px */}
-            <div className="border-ctrl-border fixed inset-x-0 bottom-0 z-10 border-t bg-white p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))] min-[720px]:sticky min-[720px]:top-[72px] min-[720px]:z-auto min-[720px]:col-start-2 min-[720px]:row-start-1 min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:p-0">
+            <div className="border-ctrl-border control-action-bar fixed inset-x-0 bottom-0 z-10 border-t bg-ctrl-surface p-4 pb-[calc(1rem_+_env(safe-area-inset-bottom))] min-[720px]:sticky min-[720px]:top-[4.5rem] min-[720px]:z-auto min-[720px]:col-start-2 min-[720px]:row-start-1 min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:p-0">
               {mainAction}
             </div>
             {evaluationBlock && (
@@ -421,11 +623,13 @@ function RunningLiveQuiz() {
                   selected={selectedIndex}
                   live={!!activeBlock}
                   isAssessment={isAssessmentEnabled}
+                  unavailable={commandsBlocked}
+                  runAction={runAction}
                 />
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
 
       <ResponsiveSheet
@@ -444,6 +648,7 @@ function RunningLiveQuiz() {
             </Button>
             <Button
               loading={endingLiveQuiz}
+              disabled={commandsBlocked}
               onClick={() =>
                 runAction(async () => {
                   const result = await endLiveQuiz({ variables: { id } })

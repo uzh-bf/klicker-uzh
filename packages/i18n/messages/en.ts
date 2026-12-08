@@ -6835,6 +6835,19 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       notFound: 'This page could not be found.',
       notFoundHint: 'Return to your courses to select an available quiz.',
       backHome: 'Back to courses',
+      actionPending: 'Another action is still in progress.',
+      actionUncertain:
+        'The action may have completed. Check the refreshed state before trying again.',
+      offline:
+        'You are offline. Reconnect to refresh the quiz before using its controls.',
+      recovering:
+        'Checking the current quiz state. Controls are unavailable until it is confirmed.',
+      language: 'Language',
+      quizUnavailable: 'This quiz is unavailable or is no longer running.',
+      saved: 'Saved',
+      unavailable: 'Unavailable',
+      responses: 'Responses',
+      chartValues: 'Chart values',
       expired: 'Your session expired. Sign in again to continue.',
       storageClearFailed:
         'Secure device storage could not be cleared. Please try again.',

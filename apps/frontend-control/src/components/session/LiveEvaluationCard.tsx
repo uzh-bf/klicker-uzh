@@ -5,7 +5,11 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
-import { cardClass } from '../common/styles'
+import {
+  cardClass,
+  outlineButtonClass,
+  smallButtonClass,
+} from '../common/styles'
 
 export type Stack = NonNullable<
   NonNullable<
@@ -35,16 +39,23 @@ function ChoiceBars({
     <div className="flex flex-col gap-2.5">
       {choices.map((choice, ix) => (
         <div key={choice.value}>
-          <div className="text-ctrl-ink mb-1 flex gap-2 text-sm">
-            <b className="text-ctrl-muted">{String.fromCharCode(65 + ix)}</b>
-            <span className="min-w-0 flex-1 truncate">
+          <div className="text-ctrl-ink mb-1 flex items-start gap-2 text-sm">
+            <b className="text-ctrl-muted shrink-0">
+              {String.fromCharCode(65 + ix)}
+            </b>
+            <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
               {plain(choice.value)}
             </span>
-            <b className="tabular-nums">{percent(choice.count, total)}%</b>
+            <b className="shrink-0 tabular-nums">
+              {percent(choice.count, total)}%
+            </b>
           </div>
-          <div className="bg-ctrl-hair h-2 overflow-hidden rounded">
+          <div
+            aria-hidden="true"
+            className="bg-ctrl-hair h-2 overflow-hidden rounded"
+          >
             <div
-              className="bg-uzh-blue h-full transition-[width] duration-500"
+              className="bg-ctrl-accent h-full transition-[width] duration-500"
               style={{ width: `${percent(choice.count, total)}%` }}
             />
           </div>
@@ -84,6 +95,8 @@ function NumericalHistogram({
   }
   const highest = Math.max(1, ...bins.map((bin) => bin.count))
   const format = (n: number) => Number(n.toPrecision(3)).toString()
+  const binLabel = (bin: (typeof bins)[number]) =>
+    numBins === 1 ? format(bin.from) : `${format(bin.from)}–${format(bin.to)}`
 
   return (
     <div>
@@ -95,21 +108,77 @@ function NumericalHistogram({
           >
             <b className="text-ctrl-ink text-xs tabular-nums">{bin.count}</b>
             <div
-              className="bg-uzh-blue min-h-0.5 w-full rounded-t-sm transition-[height] duration-500"
+              className="bg-ctrl-accent min-h-0.5 w-full rounded-t-sm transition-[height] duration-500"
               style={{ height: `${(bin.count / highest) * 100}%` }}
             />
           </div>
         ))}
       </div>
-      <div className="border-ctrl-border text-ctrl-muted flex gap-1 border-t pt-1 text-[11px] font-semibold">
+      <div className="border-ctrl-border text-ctrl-muted flex gap-1 border-t pt-1 text-[0.6875rem] font-semibold">
         {bins.map((bin) => (
           <div key={bin.from} className="min-w-0 flex-1 truncate text-center">
-            {numBins === 1
-              ? format(bin.from)
-              : `${format(bin.from)}–${format(bin.to)}`}
+            {binLabel(bin)}
           </div>
         ))}
       </div>
+      <details className="group mt-3">
+        <summary
+          className={twMerge(
+            smallButtonClass,
+            outlineButtonClass,
+            'flex cursor-pointer list-none items-center justify-between gap-2 rounded-md border [&::-webkit-details-marker]:hidden'
+          )}
+        >
+          <span>{t('control.accessibility.chartValues')}</span>
+          <span
+            aria-hidden="true"
+            className="text-ctrl-muted transition-transform group-open:rotate-180"
+          >
+            ▾
+          </span>
+        </summary>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <caption className="sr-only">
+              {t('control.accessibility.chartValues')}
+            </caption>
+            <thead>
+              <tr className="border-ctrl-hair border-b">
+                <th
+                  scope="col"
+                  className="text-ctrl-ink px-2 py-1.5 text-left font-semibold"
+                >
+                  {t('control.accessibility.chartValues')}
+                </th>
+                <th
+                  scope="col"
+                  className="text-ctrl-ink px-2 py-1.5 text-right font-semibold"
+                >
+                  {t('control.accessibility.responses')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {bins.map((bin) => (
+                <tr
+                  key={bin.from}
+                  className="border-ctrl-hair border-b last:border-b-0"
+                >
+                  <th
+                    scope="row"
+                    className="text-ctrl-ink px-2 py-1.5 text-left font-normal [overflow-wrap:anywhere]"
+                  >
+                    {binLabel(bin)}
+                  </th>
+                  <td className="text-ctrl-ink px-2 py-1.5 text-right tabular-nums">
+                    {bin.count}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </div>
   )
 }
@@ -123,9 +192,14 @@ function FreeTextList({
   return (
     <ul className="flex flex-col gap-1.5">
       {top.map((response) => (
-        <li key={response.value} className="text-ctrl-ink flex gap-2 text-sm">
-          <span className="min-w-0 flex-1 truncate">{response.value}</span>
-          <b className="tabular-nums">{response.count}</b>
+        <li
+          key={response.value}
+          className="text-ctrl-ink flex items-start gap-2 text-sm"
+        >
+          <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
+            {response.value}
+          </span>
+          <b className="shrink-0 tabular-nums">{response.count}</b>
         </li>
       ))}
     </ul>
@@ -228,10 +302,17 @@ function LiveEvaluationCard({
         </b>
         <ol className="mt-3 flex flex-col gap-1.5">
           {stack.instances.map((instance, ix) => (
-            <li key={instance.id} className="text-ctrl-ink flex gap-2 text-sm">
-              <span className="text-ctrl-muted font-semibold">{ix + 1}.</span>
-              <span className="min-w-0 flex-1 truncate">{instance.name}</span>
-              <b className="tabular-nums">{answerCount(instance)}</b>
+            <li
+              key={instance.id}
+              className="text-ctrl-ink flex items-start gap-2 text-sm"
+            >
+              <span className="text-ctrl-muted shrink-0 font-semibold">
+                {ix + 1}.
+              </span>
+              <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
+                {instance.name}
+              </span>
+              <b className="shrink-0 tabular-nums">{answerCount(instance)}</b>
             </li>
           ))}
         </ol>
@@ -246,7 +327,7 @@ function LiveEvaluationCard({
     <div className={twMerge(cardClass, 'p-4')} data-cy="live-evaluation">
       {/* many questions wrap below the title instead of overflowing */}
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
-        <b className="text-ctrl-ink flex-1 text-base whitespace-nowrap">
+        <b className="text-ctrl-ink min-w-0 flex-1 text-base leading-snug">
           {title}
         </b>
         {stack.instances.length > 1 && (
@@ -260,8 +341,11 @@ function LiveEvaluationCard({
                 aria-pressed={ix === index}
                 data-cy={`evaluation-question-${ix + 1}`}
                 className={twMerge(
-                  'border-ctrl-border text-ctrl-ink-2 h-9 w-9 rounded-md border bg-white text-sm font-bold',
-                  ix === index && 'border-uzh-blue bg-uzh-blue-20 text-uzh-blue'
+                  smallButtonClass,
+                  outlineButtonClass,
+                  'flex min-w-11 items-center justify-center rounded-md border tabular-nums',
+                  ix === index &&
+                    'border-ctrl-accent bg-ctrl-accent text-ctrl-surface hover:bg-ctrl-accent hover:text-ctrl-surface'
                 )}
               >
                 {ix + 1}
@@ -270,7 +354,7 @@ function LiveEvaluationCard({
           </div>
         )}
       </div>
-      <div className="text-ctrl-ink mb-3 text-[15px] font-semibold">
+      <div className="text-ctrl-ink mb-3 text-[0.9375rem] leading-snug font-semibold [overflow-wrap:anywhere]">
         {instance.name}
       </div>
       <InstanceChart instance={instance} />
