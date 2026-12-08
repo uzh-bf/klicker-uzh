@@ -6996,6 +6996,24 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     },
     accessibility: {
       signIn: 'Anmelden',
+      notFound: 'Diese Seite wurde nicht gefunden.',
+      notFoundHint:
+        'Kehre zur Kursübersicht zurück, um ein verfügbares Quiz auszuwählen.',
+      backHome: 'Zur Kursübersicht',
+      expired:
+        'Deine Sitzung ist abgelaufen. Melde dich erneut an, um fortzufahren.',
+      storageClearFailed:
+        'Der sichere Gerätespeicher konnte nicht geleert werden. Bitte versuche es erneut.',
+      handoffUnconfirmed:
+        'Die Anmeldung wurde beendet. Die Bereinigung des Anmeldeversuchs konnte nicht bestätigt werden.',
+      storageUnavailable:
+        'Der sichere Gerätespeicher ist nicht verfügbar. Bitte öffne die App erneut.',
+      signInFailed:
+        'Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.',
+      connectionFailed:
+        'Keine Verbindung. Prüfe deine Verbindung und versuche es erneut.',
+      retry: 'Erneut versuchen',
+      loading: 'Wird geladen…',
     },
   },
 }
