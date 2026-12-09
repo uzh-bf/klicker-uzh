@@ -11,6 +11,7 @@ import {
   ElementBlockStatus,
   ElementType,
   GetFeedbacksDocument,
+  GetLiveQuizEligibilityDocument,
   GetRunningLiveQuizDocument,
   SelfDocument,
   SetLiveQuizPinDocument,
@@ -35,6 +36,13 @@ import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import * as Yup from 'yup'
 import Layout from '../../components/Layout'
+import LiveQuizEligibilityCard from '../../components/liveQuiz/LiveQuizEligibilityCard'
+import {
+  isNotOnList,
+  needsPin,
+  shouldLoadRunningQuiz,
+  shouldPollPreCheck,
+} from '../../lib/liveQuizPreCheck'
 import LiveQuizQuestionColumn from '../../components/liveQuiz/LiveQuizQuestionColumn'
 import LiveQuizSidebarColumn from '../../components/liveQuiz/LiveQuizSidebarColumn'
 import LiveQuizSubscriber from '../../components/liveQuiz/LiveQuizSubscriber'
@@ -195,6 +203,43 @@ function Index({ id }: { id: string }) {
   const { data: selfData } = useQuery(SelfDocument, {
     variables: { liveQuizId: id },
   })
+  // pre-check of an assessment quiz that is not running (or that the
+  // participant may not join): only read when the quiz itself is unavailable
+  // a network failure counts as an error too, so it never triggers a reload
+  const errorMessages = error
+    ? error.graphQLErrors?.length
+      ? error.graphQLErrors.map((e) => e.message)
+      : [error.message]
+    : []
+  const {
+    data: eligibilityData,
+    startPolling,
+    stopPolling,
+  } = useQuery(GetLiveQuizEligibilityDocument, {
+    variables: { id },
+    skip: loading || !!data?.studentLiveQuiz || needsPin(errorMessages),
+  })
+  const eligibility = eligibilityData?.liveQuizEligibility
+
+  // only a shown pre-check keeps checking, so it notices the quiz start and
+  // a corrected list
+  const keepPolling =
+    !!eligibility && shouldPollPreCheck(eligibility.quizStatus)
+  useEffect(() => {
+    if (!keepPolling) return
+    startPolling(30_000)
+    return () => stopPolling()
+  }, [keepPolling, startPolling, stopPolling])
+
+  // the quiz started, or the participant was added while it runs: load it
+  const loadRunningQuiz = shouldLoadRunningQuiz({
+    status: eligibility?.status,
+    quizStatus: eligibility?.quizStatus,
+    errorMessages,
+  })
+  useEffect(() => {
+    if (loadRunningQuiz) router.reload()
+  }, [loadRunningQuiz, router])
 
   // if a block is active when the page is loaded or a new block is activated, switch to the corresponding block
   useEffect(() => {
@@ -374,6 +419,14 @@ function Index({ id }: { id: string }) {
     )
   }
 
+  if (!data?.studentLiveQuiz && eligibility) {
+    return (
+      <Layout>
+        <LiveQuizEligibilityCard eligibility={eligibility} />
+      </Layout>
+    )
+  }
+
   if (!data?.studentLiveQuiz) {
     return (
       <Layout>
@@ -385,7 +438,9 @@ function Index({ id }: { id: string }) {
             </H1>
           </div>
           <p className="my-4 max-w-96 text-gray-600">
-            {t('pwa.liveQuiz.noQuizDescription')}
+            {isNotOnList(errorMessages)
+              ? t('pwa.assessment.missingAssessmentCourseParticipation')
+              : t('pwa.liveQuiz.noQuizDescription')}
           </p>
           <Button onClick={() => router.reload()} className={{ root: 'h-8' }}>
             <Button.Icon icon={faArrowsRotate} />
@@ -576,6 +631,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   const apolloClient = initializeApollo()
 
   let liveQuiz = null
+  let pinRequired = false
   try {
     liveQuiz = await apolloClient.query({
       query: GetRunningLiveQuizDocument,
@@ -591,6 +647,10 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       },
     })
   } catch (e: any) {
+    pinRequired = needsPin(
+      e.graphQLErrors?.map((err: any) => err.message as string) ?? []
+    )
+
     // if the user is requesting an assessment quiz from the PWA domain, redirect them to the assessment domain
     if (
       e.graphQLErrors?.some(
@@ -647,23 +707,62 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    // if the user does not have a valid participation in the requested live quiz, redirect to the assessment home page with a warning toast
-    if (
-      e.graphQLErrors?.some(
-        (err: any) => err.message === 'MISSING_ASSESSMENT_COURSE_PARTICIPATION'
-      )
-    ) {
-      return {
-        redirect: {
-          destination: `${
-            process.env.APP_ORIGIN_ASSESSMENT_PWA ?? ''
-          }${ctx.locale ? `/${ctx.locale}` : ''}/?error=missing_assessment_course_participation`,
-          permanent: false,
+    // a participant who is not on the list sees the pre-check card, which
+    // names the addresses that were compared with the list
+    // ignore all other errors that might be thrown -> they will be handled in the component
+  }
+
+  // an assessment quiz that is not running, or that the participant may not
+  // join, answers with the pre-check instead
+  if (!liveQuiz?.data.studentLiveQuiz && !pinRequired) {
+    try {
+      const eligibility = await apolloClient.query({
+        query: GetLiveQuizEligibilityDocument,
+        variables: { id: ctx.params.id },
+        context: {
+          headers: {
+            authorization: ctx.req.cookies?.[
+              'next-auth.participant-session-token'
+            ]
+              ? `Bearer ${ctx.req.cookies?.['next-auth.participant-session-token'] ?? ''}`
+              : undefined,
+          },
         },
+      })
+      if (
+        eligibility.data.liveQuizEligibility &&
+        ctx.req.headers.host &&
+        !process.env.APP_ORIGIN_ASSESSMENT_PWA!.includes(ctx.req.headers.host)
+      ) {
+        return {
+          redirect: {
+            destination: `${
+              process.env.APP_ORIGIN_ASSESSMENT_PWA ?? ''
+            }${ctx.locale ? `/${ctx.locale}` : ''}/session/${ctx.params.id}`,
+            permanent: false,
+          },
+        }
+      }
+    } catch (e: any) {
+      if (
+        e.graphQLErrors?.some(
+          (err: any) => err.message === 'UNAUTHORIZED_ASSESSMENT'
+        )
+      ) {
+        return {
+          redirect: {
+            destination: `${
+              process.env.APP_ORIGIN_ASSESSMENT_PWA ?? ''
+            }${ctx.locale ? `/${ctx.locale}` : ''}/login?redirect_to=${encodeURIComponent(
+              ctx.req.url && ctx.req.url.startsWith('/')
+                ? ctx.req.url
+                : `/session/${ctx.params.id}`
+            )}`,
+            permanent: false,
+          },
+        }
       }
     }
-
-    // ignore all other errors that might be thrown -> they will be handled in the component
   }
 
   // if the fetch was successful, redirect based on the assessment boolean

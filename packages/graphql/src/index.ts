@@ -91,6 +91,7 @@ import {
 } from './services/notifications.js'
 import { handleUpdateWeeklyTimelineEntries } from './services/participants.js'
 import { handlePublishScheduledPracticeQuiz } from './services/practiceQuizzes.js'
+import { handleSecretVoteFinalisation } from './services/secretVotes.js'
 
 export const schema = builder.toSchema({
   schemaDirectives: {
@@ -116,6 +117,7 @@ export const handlers: HatchetHandlers = {
   handlePublishScheduledMicroLearning,
   handleStandardLiveQuizBlockClosureAggregation,
   handleAssessmentLiveQuizBlockClosureAggregation,
+  handleSecretVoteFinalisation,
   handleProcessCourseDuplication,
   handleSweepStaleCourseDuplications,
   handleProcessCourseDeletion,

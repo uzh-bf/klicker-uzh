@@ -420,6 +420,37 @@ export function prepareHatchetTasks({
       }
     ),
   })
+
+  // finalises a closed secret-vote block (ADR 0058); waits for outstanding
+  // ballots for at most the drain time after the close
+  const finaliseSecretVoteBlock = hatchet.task({
+    name: 'finalise-secret-vote-block',
+    retries: 3,
+    executionTimeout: '10m',
+    defaultPriority: Priority.HIGH,
+    fn: withTaskLogging(
+      'finalise-secret-vote-block',
+      async (
+        {
+          liveQuizId,
+          blockId,
+          execution,
+        }: {
+          liveQuizId: string
+          blockId: number
+          execution: number
+        } & LoggableHatchetInput,
+        executionContext
+      ) => {
+        const success = await handlers.handleSecretVoteFinalisation(
+          { liveQuizId, blockId, execution },
+          globalContext,
+          executionContext
+        )
+        return { success }
+      }
+    ),
+  })
   // #endregion
 
   // ! CRONJOBS
@@ -683,6 +714,7 @@ export function prepareHatchetTasks({
     endExpiredMicroLearning,
     aggregateLiveQuizBlockResultsStandard,
     aggregateLiveQuizBlockResultsAssessment,
+    finaliseSecretVoteBlock,
     ingestKBResource,
     deleteKBResource,
     buildKBGraph,

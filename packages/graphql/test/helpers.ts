@@ -59,6 +59,7 @@ import {
   handlePublishScheduledMicroLearning,
 } from '@/services/microLearning.js'
 import { handlePublishScheduledPracticeQuiz } from '@/services/practiceQuizzes.js'
+import { handleSecretVoteFinalisation } from '@/services/secretVotes.js'
 import type { ContextWithUser } from '../src/lib/context.js'
 import { createAnswerCollection } from '../src/services/resources.js'
 import { createCatalogCollection } from '../src/services/sharing.js'
@@ -311,6 +312,21 @@ export async function testInitialization(
       ) => {
         const success = await handleAssessmentLiveQuizBlockClosureAggregation(
           { liveQuizId, blockId },
+          hatchetCtx,
+          executionContext
+        )
+        return { success }
+      },
+    }),
+    finaliseSecretVoteBlock: hatchet.task({
+      name: 'finalise-secret-vote-block',
+      retries: 3,
+      fn: async (
+        input: { liveQuizId: string; blockId: number; execution: number },
+        executionContext
+      ) => {
+        const success = await handleSecretVoteFinalisation(
+          input,
           hatchetCtx,
           executionContext
         )

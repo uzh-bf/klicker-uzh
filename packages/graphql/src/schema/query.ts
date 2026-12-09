@@ -16,6 +16,7 @@ import * as ElementService from '../services/elements.js'
 import * as FeedbackService from '../services/feedbacks.js'
 import * as GroupService from '../services/groups.js'
 import * as KnowledgeService from '../services/knowledge.js'
+import * as LiveQuizEligibilityService from '../services/liveQuizEligibility.js'
 import * as LiveQuizService from '../services/liveQuizzes.js'
 import * as MicroLearningService from '../services/microLearning.js'
 import { getParticipantAccountDataUse } from '../services/participantAccountDataUse.js'
@@ -106,6 +107,7 @@ import {
   EvaluationDisplaySetting,
   Feedback,
   LiveQuiz,
+  LiveQuizEligibility,
   LiveQuizEmbeddingInfo,
   LiveQuizInfo,
   LiveQuizSummary,
@@ -840,6 +842,18 @@ export const Query = builder.queryType({
         args: { id: t.arg.string({ required: true }) },
         resolve: async (_, args, ctx) => {
           return await LiveQuizService.getRunningLiveQuiz(args, ctx)
+        },
+      }),
+
+      liveQuizEligibility: t.field({
+        nullable: true,
+        type: LiveQuizEligibility,
+        args: { id: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) => {
+          return await LiveQuizEligibilityService.getLiveQuizEligibility(
+            args,
+            ctx
+          )
         },
       }),
 

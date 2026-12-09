@@ -1,6 +1,12 @@
 import type { AddressInfo } from 'node:net'
 import { createLogger } from '@klicker-uzh/logging/node'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  SECRET_BALLOT_EVENT,
+  SECRET_BALLOT_RECEIPT,
+  secretVoteKeys,
+} from '@klicker-uzh/util'
+import { Redis } from 'ioredis'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createResponseServer,
   type ResponseServerDependencies,
@@ -299,6 +305,24 @@ describe('assessment response receipt', () => {
     })
     expect(deps.pushEvent).not.toHaveBeenCalled()
   })
+
+  it('rejects a secret-vote submission without the assessment Redis and never sends it down the assessment path', async () => {
+    const verifyToken = dependencies().verifyToken
+    const deps = dependencies({
+      verifyToken: vi.fn(async (token, secret, options) => {
+        const payload = await verifyToken(token, secret, options)
+        return token === CORRELATION_TOKEN
+          ? { ...payload, secret: true }
+          : payload
+      }),
+    })
+    const baseUrl = await startServer(deps)
+
+    const response = await submit(baseUrl)
+
+    expect(response.status).toBe(503)
+    expect(deps.pushEvent).not.toHaveBeenCalled()
+  })
 })
 
 describe('regular response transport', () => {
@@ -332,3 +356,240 @@ describe('regular response transport', () => {
     }
   })
 })
+
+// Runs against a real assessment Redis (CI provides one); ADR 0058
+describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
+  'secret-vote ballots',
+  () => {
+    const OTHER_PARTICIPANT_ID = '44444444-4444-4444-8444-444444444444'
+    const SECOND_SUBMISSION_ID = '55555555-5555-4555-8555-555555555555'
+    const redis = new Redis({
+      host: process.env.REDIS_ASSESSMENT_HOST,
+      port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6381),
+    })
+    const keys = secretVoteKeys({
+      liveQuizId: LIVE_QUIZ_ID,
+      instanceId: 7,
+      execution: 1,
+    })
+
+    afterEach(async () => {
+      await redis.del(
+        keys.meta,
+        keys.eligible,
+        keys.voted,
+        keys.accepted,
+        keys.closed,
+        keys.lock(PARTICIPANT_ID)
+      )
+    })
+
+    afterAll(async () => {
+      await redis.quit()
+    })
+
+    async function openRound(electorate = [PARTICIPANT_ID]) {
+      await redis.hset(keys.meta, 'choiceCount', 3)
+      await redis.zadd(keys.eligible, ...electorate.flatMap((id) => [0, id]))
+    }
+
+    function secretDependencies(
+      overrides: Partial<ResponseServerDependencies> = {}
+    ) {
+      const base = dependencies()
+      return dependencies({
+        secretVoteRedis: redis,
+        verifyToken: vi.fn(async (token, secret, options) => {
+          const payload = await base.verifyToken(token, secret, options)
+          return token === CORRELATION_TOKEN
+            ? { ...payload, secret: true }
+            : payload
+        }),
+        ...overrides,
+      })
+    }
+
+    async function vote(
+      baseUrl: string,
+      {
+        choices = [1] as unknown,
+        submissionId = SUBMISSION_ID,
+      }: { choices?: unknown; submissionId?: string } = {}
+    ) {
+      return fetch(`${baseUrl}/AddResponse`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `next-auth.participant-session-token=${PARTICIPANT_TOKEN}`,
+        },
+        body: JSON.stringify({
+          submissionId,
+          correlationKey: CORRELATION_TOKEN,
+          liveQuizId: LIVE_QUIZ_ID,
+          instanceId: 7,
+          response: { choices },
+        }),
+      })
+    }
+
+    it('accepts one ballot without identity and marks the voter', async () => {
+      await openRound()
+      const deps = secretDependencies()
+      const response = await vote(await startServer(deps))
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        status: 'response_submitted',
+        submissionId: SUBMISSION_ID,
+        responseTimestamp: Date.parse('2026-08-12T12:00:00.000Z'),
+        hatchetEventId: SECRET_BALLOT_RECEIPT,
+      })
+      expect(deps.pushEvent).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(deps.pushEvent).mock.calls[0]).toEqual([
+        SECRET_BALLOT_EVENT,
+        {
+          liveQuizId: LIVE_QUIZ_ID,
+          instanceId: 7,
+          blockExecution: 1,
+          choice: 1,
+          submissionId: SUBMISSION_ID,
+        },
+      ])
+      expect(await redis.zrange(keys.voted, 0, -1)).toEqual([PARTICIPANT_ID])
+      expect(await redis.get(keys.accepted)).toBe('1')
+      expect(await redis.exists(keys.lock(PARTICIPANT_ID))).toBe(0)
+      const serializedLogs = JSON.stringify(logRecords)
+      expect(serializedLogs).not.toContain(PARTICIPANT_ID)
+      expect(serializedLogs).not.toContain(SUBMISSION_ID)
+    })
+
+    it('answers a second vote with 208 and does not push it', async () => {
+      await openRound()
+      const deps = secretDependencies()
+      const baseUrl = await startServer(deps)
+      await vote(baseUrl)
+
+      const second = await vote(baseUrl, {
+        choices: [2],
+        submissionId: SECOND_SUBMISSION_ID,
+      })
+
+      expect(second.status).toBe(208)
+      expect(await second.json()).toEqual({
+        status: 'response_recorded_before',
+        submissionId: SECOND_SUBMISSION_ID,
+      })
+      expect(deps.pushEvent).toHaveBeenCalledTimes(1)
+      expect(await redis.get(keys.accepted)).toBe('1')
+    })
+
+    it.each([
+      ['an ineligible participant', [OTHER_PARTICIPANT_ID], false],
+      ['a closed round', [PARTICIPANT_ID], true],
+    ])('rejects %s with 401', async (_label, electorate, closed) => {
+      await openRound(electorate)
+      if (closed) await redis.set(keys.closed, '1')
+      const deps = secretDependencies()
+
+      const response = await vote(await startServer(deps))
+
+      expect(response.status).toBe(401)
+      expect(deps.pushEvent).not.toHaveBeenCalled()
+      expect(await redis.exists(keys.voted)).toBe(0)
+    })
+
+    it('rejects a round without Redis state with 401', async () => {
+      const deps = secretDependencies()
+      const response = await vote(await startServer(deps))
+      expect(response.status).toBe(401)
+      expect(deps.pushEvent).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [[3]],
+      [[0, 1]],
+      [[]],
+      [[1.5]],
+      [['1']],
+    ])('rejects the choice %j before transport', async (choices) => {
+      await openRound()
+      const deps = secretDependencies()
+      const response = await vote(await startServer(deps), { choices })
+      expect(response.status).toBe(400)
+      expect(deps.pushEvent).not.toHaveBeenCalled()
+      expect(await redis.exists(keys.lock(PARTICIPANT_ID))).toBe(0)
+    })
+
+    it('releases the voter after a failed push so the retry counts once', async () => {
+      await openRound()
+      const pushEvent = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('transport details'))
+        .mockResolvedValueOnce({ eventId: 'hatchet-event-1' })
+      const baseUrl = await startServer(secretDependencies({ pushEvent }))
+
+      const failed = await vote(baseUrl)
+      expect(failed.status).toBe(503)
+      expect(await failed.json()).toEqual({
+        error: 'submission_transport_unavailable',
+        submissionId: SUBMISSION_ID,
+      })
+      expect(await redis.exists(keys.voted)).toBe(0)
+
+      const retried = await vote(baseUrl)
+      expect(retried.status).toBe(200)
+      expect(pushEvent).toHaveBeenCalledTimes(2)
+      expect(await redis.zrange(keys.voted, 0, -1)).toEqual([PARTICIPANT_ID])
+      expect(await redis.get(keys.accepted)).toBe('1')
+      expect(JSON.stringify(logRecords)).not.toContain('transport details')
+    })
+
+    it('leaves no Redis state behind when the push outlasts the finalisation', async () => {
+      await openRound()
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const pushEvent = vi.fn(async () => {
+        await held
+        return { eventId: 'hatchet-event-1' }
+      })
+      const baseUrl = await startServer(secretDependencies({ pushEvent }))
+
+      const pending = vote(baseUrl)
+      await vi.waitFor(() => expect(pushEvent).toHaveBeenCalledTimes(1))
+      // the finalisation deletes the round's keys while the push is in flight
+      await redis.del(keys.meta, keys.eligible, keys.voted, keys.accepted)
+      release()
+
+      expect((await pending).status).toBe(200)
+      expect(await redis.exists(keys.voted, keys.accepted)).toBe(0)
+      expect(await redis.exists(keys.lock(PARTICIPANT_ID))).toBe(0)
+    })
+
+    it('lets only one of two concurrent submissions through', async () => {
+      await openRound()
+      let release!: () => void
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const pushEvent = vi.fn(async () => {
+        await held
+        return { eventId: 'hatchet-event-1' }
+      })
+      const baseUrl = await startServer(secretDependencies({ pushEvent }))
+
+      const first = vote(baseUrl)
+      await vi.waitFor(() => expect(pushEvent).toHaveBeenCalledTimes(1))
+      const second = await vote(baseUrl, {
+        submissionId: SECOND_SUBMISSION_ID,
+      })
+      release()
+
+      expect(second.status).toBe(503)
+      expect((await first).status).toBe(200)
+      expect(pushEvent).toHaveBeenCalledTimes(1)
+      expect(await redis.get(keys.accepted)).toBe('1')
+    })
+  }
+)
