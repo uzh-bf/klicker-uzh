@@ -72,13 +72,29 @@ the assessment Redis for each instance, before the block is published to
 participants. A failed write fails the activation. The roster is frozen for
 the duration of the block.
 
+**Voter groups.** Votes of a body that are restricted to a subgroup (only
+professors, one committee) use the same course list. A list entry
+(`ParticipantInvitation`) can carry labels, uploaded in an optional `labels`
+column of the list CSV, and a secret quiz can name one label
+(`LiveQuiz.secretVoteLabel`, set together with the flag). Its electorate is
+then the course participations whose accepted list entry carries that label;
+without a label it is the whole course. Activation rejects a label that no
+signed-in participant carries. Labels narrow only the roster that is frozen
+into Redis; voter mark, ballot and counting are unchanged, and a relabelled
+entry affects rounds opened afterwards. A re-upload replaces the labels of an
+existing entry, also of an accepted one. Course participants outside the label
+can still open the quiz and read the question; the response API rejects their
+ballot.
+
 **Pre-check.** Because the roster is frozen when a round opens, voters check
 their eligibility beforehand: the session link of an assessment live quiz
 answers before the quiz runs (`liveQuizEligibility`). After Edu-ID sign-in it
 tells the signed-in participant, and only them, whether they hold the course
 participation, naming the quiz only when they do. An ineligible participant
 sees the verified affiliation addresses that were compared with the list, so
-the organiser can add the right one. It never reveals the list, its size, or
+the organiser can add the right one. A participant on the list who lacks the
+label of a restricted vote is told that the vote is for another group, without
+the label being named. It never reveals the list, its size, or
 anything about other participants, and touches no ballot or voter mark.
 
 **Voter mark.** The assessment response API authenticates the participant
@@ -188,7 +204,11 @@ with the counts) stays in the audit trail, because it contains no ballot.
 - Removing a participant later must delete only eligibility. Participation
   rows and finalised results stay unchanged.
 - Small electorates leak by arithmetic (a unanimous result reveals every
-  vote). The software does not prevent this.
+  vote). The software does not prevent this. Label-restricted votes make small
+  electorates more likely.
+- A label change alters who may vote in later rounds without adding or
+  removing a course participation, so it emits no participant-eligibility
+  audit event.
 
 ## Open points
 

@@ -1,15 +1,20 @@
 // Marks an assessment live quiz as a secret vote (ADR 0058).
 //
-// Usage: tsx src/scripts/setSecretVote.ts <liveQuizId> [--apply]
+// Usage: tsx src/scripts/setSecretVote.ts <liveQuizId> [--label <label>] [--apply]
 //
 // Without --apply the script only reports whether the quiz qualifies. The
 // flag can only be set while the quiz is still a draft that never ran, so the
 // whole quiz runs under one storage rule.
+//
+// --label restricts the vote to the entries of the course's participant list
+// that carry this label; --label "" lifts the restriction again. Without
+// --label the restriction stays as it is (none for a new secret vote).
 
 import { prisma } from '@klicker-uzh/prisma'
 import * as DB from '@klicker-uzh/prisma/client'
+import { normalizeInvitationLabel } from '../services/participantInvitations.js'
 
-async function run(liveQuizId: string, apply: boolean) {
+async function run(liveQuizId: string, apply: boolean, labelArg?: string) {
   const quiz = await prisma.liveQuiz.findUnique({
     where: { id: liveQuizId },
     include: { blocks: { include: { elements: true } } },
@@ -35,8 +40,31 @@ async function run(liveQuizId: string, apply: boolean) {
     process.exitCode = 1
     return
   }
-  if (quiz.isSecretVote) {
-    console.log('The quiz is already a secret vote')
+
+  const label =
+    labelArg === undefined
+      ? quiz.secretVoteLabel
+      : normalizeInvitationLabel(labelArg) || null
+  if (label) {
+    const [onList, signedIn] = await Promise.all(
+      [undefined, DB.InvitationStatus.ACCEPTED].map((status) =>
+        prisma.participantInvitation.count({
+          where: { courseId: quiz.courseId!, labels: { has: label }, status },
+        })
+      )
+    )
+    if (onList === 0) {
+      console.error(`No entry of the participant list has the label "${label}"`)
+      process.exitCode = 1
+      return
+    }
+    console.log(
+      `Label "${label}": ${onList} list entries, ${signedIn} of them signed in`
+    )
+  }
+
+  if (quiz.isSecretVote && label === quiz.secretVoteLabel) {
+    console.log('The quiz is already a secret vote with this restriction')
     return
   }
   if (!apply) {
@@ -46,15 +74,30 @@ async function run(liveQuizId: string, apply: boolean) {
 
   await prisma.liveQuiz.update({
     where: { id: liveQuizId, status: DB.PublicationStatus.DRAFT },
-    data: { isSecretVote: true },
+    data: { isSecretVote: true, secretVoteLabel: label },
   })
-  console.log('The quiz is now a secret vote')
+  console.log(
+    label
+      ? `The quiz is now a secret vote for the label "${label}"`
+      : 'The quiz is now a secret vote for the whole course'
+  )
 }
 
-const [liveQuizId, flag] = process.argv.slice(2)
-if (!liveQuizId) {
-  console.error('Usage: setSecretVote.ts <liveQuizId> [--apply]')
+const args = process.argv.slice(2)
+const labelIndex = args.indexOf('--label')
+const labelArg = labelIndex === -1 ? undefined : args[labelIndex + 1]
+const [liveQuizId] = args
+if (
+  !liveQuizId ||
+  liveQuizId.startsWith('--') ||
+  (labelIndex !== -1 && (labelArg === undefined || labelArg === '--apply'))
+) {
+  console.error(
+    'Usage: setSecretVote.ts <liveQuizId> [--label <label>] [--apply]'
+  )
   process.exit(1)
 }
 
-await run(liveQuizId, flag === '--apply').finally(() => prisma.$disconnect())
+await run(liveQuizId, args.includes('--apply'), labelArg).finally(() =>
+  prisma.$disconnect()
+)

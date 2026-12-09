@@ -30,6 +30,7 @@ export const AssessmentParticipantInvitationInput = builder.inputType(
     fields: (t) => ({
       email: t.string({ required: true }),
       matriculationNumber: t.string({ required: false }),
+      labels: t.stringList({ required: false }),
     }),
   }
 )
@@ -44,6 +45,7 @@ export const AssessmentParticipantInvitation =
       matriculationNumber: t.exposeString('matriculationNumber', {
         nullable: true,
       }),
+      labels: t.exposeStringList('labels'),
       status: t.expose('status', {
         type: AssessmentParticipantInvitationStatus,
       }),

@@ -39,10 +39,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       status = DB.PublicationStatus.SCHEDULED,
       isAssessmentEnabled = true,
       enrolled = true,
+      secretVoteLabel = null,
+      listLabels,
     }: {
       status?: DB.PublicationStatus
       isAssessmentEnabled?: boolean
       enrolled?: boolean
+      secretVoteLabel?: string | null
+      // labels of the participant's accepted list entry; none without it
+      listLabels?: string[]
     } = {}) {
       const ownerId = randomUUID()
       const courseId = randomUUID()
@@ -81,6 +86,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
           status,
           isAssessmentEnabled,
           pinCode: isAssessmentEnabled ? 'ABC123' : null,
+          isSecretVote: secretVoteLabel !== null,
+          secretVoteLabel,
         },
       })
       await prisma.participant.create({
@@ -111,6 +118,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       if (enrolled) {
         await prisma.participation.create({
           data: { courseId, participantId, isActive: false },
+        })
+      }
+      if (listLabels) {
+        await prisma.participantInvitation.create({
+          data: {
+            courseId,
+            participantId,
+            email: 'synthetic.voter@df.uzh.ch',
+            status: DB.InvitationStatus.ACCEPTED,
+            labels: listLabels,
+          },
         })
       }
 
@@ -156,6 +174,35 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
         status: 'NOT_ELIGIBLE',
         displayName: null,
         quizStatus: null,
+        checkedEmails: ['synthetic.voter@df.uzh.ch'],
+      })
+    })
+
+    it('confirms a participant who carries the label of a restricted vote', async () => {
+      const { quizId, context } = await createFixture({
+        secretVoteLabel: 'committee',
+        listLabels: ['committee', 'professors'],
+      })
+
+      expect(
+        (await getLiveQuizEligibility({ id: quizId }, context()))?.status
+      ).toBe('ELIGIBLE')
+    })
+
+    it.each([
+      ['another label', ['professors']],
+      ['no label', []],
+      ['no list entry', undefined],
+    ])('tells a course participant with %s that a restricted vote is for another group', async (_label, listLabels) => {
+      const { quizId, context } = await createFixture({
+        secretVoteLabel: 'committee',
+        listLabels,
+      })
+
+      expect(await getLiveQuizEligibility({ id: quizId }, context())).toEqual({
+        status: 'NOT_IN_GROUP',
+        displayName: 'Synthetic faculty vote',
+        quizStatus: 'NOT_STARTED',
         checkedEmails: ['synthetic.voter@df.uzh.ch'],
       })
     })

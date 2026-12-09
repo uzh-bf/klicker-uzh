@@ -1898,6 +1898,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Es hat noch nicht begonnen. Bewahren Sie diesen Link auf und öffnen Sie ihn wieder, wenn es beginnt; diese Seite aktualisiert sich auch selbst.',
       eligibleEnded: 'Es ist bereits beendet.',
       eligibleRunning: 'Es läuft bereits; diese Seite öffnet es gleich.',
+      notInGroupTitle: 'Diese Abstimmung betrifft eine andere Gruppe',
+      notInGroupDescription:
+        'Sie stehen auf der Teilnehmendenliste, aber «{name}» ist auf eine Gruppe der Liste beschränkt, zu der Sie nicht gehören. Sie können daran nicht abstimmen.',
+      notInGroupNextSteps:
+        'Wenn Sie zu dieser Gruppe gehören sollten, wenden Sie sich an die Organisatorin oder den Organisator und laden Sie diese Seite neu, sobald die Liste korrigiert ist.',
       notEligibleTitle: 'Sie sind nicht auf der Liste',
       notEligibleDescription:
         'Dieses Konto steht nicht auf der Teilnehmendenliste für dieses Live-Quiz. Sie können damit nicht teilnehmen.',
@@ -2920,7 +2925,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationDownloadTemplate: 'CSV-Vorlage herunterladen',
       invitationCsvPrompt: 'CSV-Datei mit Teilnehmenden auswählen',
       invitationCsvHeaders:
-        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen).',
+        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen). Optional: labels, mehrere Labels in einer Zelle mit | getrennt.',
       invitationCsvReady:
         '{count, plural, one {# Zeile ist für den Import bereit} other {# Zeilen sind für den Import bereit}}',
       invitationSelectCsv: 'CSV-Datei auswählen',
@@ -2943,6 +2948,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationImportFailed:
         'Die Einladungen konnten nicht importiert werden. Bitte versuchen Sie es erneut.',
       invitationImportInvalidEmail: 'Ungültiges E-Mail-Format',
+      invitationImportInvalidLabel:
+        'Ungültiges Label (höchstens 50 Zeichen, ohne Komma, Semikolon oder |)',
       invitationImportSummary:
         'Verarbeitet: {total, plural, one {# Zeile} other {# Zeilen}}; {created} ausstehend, {accepted} angenommen, {duplicates} bereits vorhanden, {errors} Fehler.',
       invitationListTitle: 'Einladungen',
@@ -2952,6 +2959,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         '{count, plural, one {# Einladung} other {# Einladungen}}',
       invitationEmail: 'E-Mail',
       invitationMatriculationNumber: 'Matrikelnummer',
+      invitationLabels: 'Labels',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Eingeladen',
       invitationActions: 'Aktionen',
