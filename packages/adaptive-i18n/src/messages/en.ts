@@ -1546,6 +1546,14 @@ const messages = {
       levelColorsDescription:
         'Colors are only used to display results. Unset levels use the default palette (blue from light to dark, gray for an unprefixed lowest level). Colors can be changed at any time, also after the tree is used in a quiz.',
       levelColorPreview: 'Preview of the level colors in result views',
+      levelGroup: 'Abstract level',
+      levelGroupNone: 'none',
+      levelGroupsSuggest: 'Suggest abstract levels',
+      levelGroupsDescription:
+        'Abstract levels group consecutive levels, for example B1.1, B1.2 and B1.3 into B1. Results then also show the abstract level, and mastery can be shown for it. Leave a level empty if it belongs to no abstract level. Abstract levels can be changed at any time; quizzes use them from their next publication.',
+      levelGroupsNotContiguous:
+        'The levels of an abstract level must follow each other. Rename one of the groups or reorder the levels.',
+      levelGroupsTooLong: 'Abstract level names have at most 100 characters.',
       assignmentsAffectedTitle: 'Assignments will change',
       levelReorderWarning:
         'Reordering levels changes their difficulty anchors and can affect existing assignments. Continue?',

@@ -766,6 +766,7 @@ type AdaptivePracticeQuizLevel {
 type AdaptivePracticeQuizLevelBand {
   color: String
   endPosition: Float!
+  groupLabel: String
   hasElements: Boolean!
   label: String!
   order: Int!
@@ -2218,6 +2219,7 @@ input CompetenceTreeInput {
 
 type CompetenceTreeLevel {
   color: String
+  groupLabel: String
   id: Int!
   label: String!
   lowerBound: Float
@@ -2231,8 +2233,14 @@ input CompetenceTreeLevelColorInput {
   levelId: Int!
 }
 
+input CompetenceTreeLevelGroupInput {
+  groupLabel: String
+  levelId: Int!
+}
+
 input CompetenceTreeLevelInput {
   color: String
+  groupLabel: String
   key: String!
   label: String!
   order: Int!
@@ -2244,6 +2252,7 @@ input CompetenceTreeMetadataInput {
   description: String
   displayName: String!
   levelColors: [CompetenceTreeLevelColorInput!]
+  levelGroups: [CompetenceTreeLevelGroupInput!]
   name: String!
 }
 

@@ -12,8 +12,17 @@ import type {
 export function serializeLevelBands(
   levels: AdaptiveRuntimeLevel[],
   settings: AdaptiveRuntimeSettings,
-  colorsByLevelId: ReadonlyMap<number, string> = new Map()
+  colorsByLevelId: ReadonlyMap<number, string> = new Map(),
+  levelGroups: ReadonlyArray<{
+    label: string
+    levelIds: number[]
+  }> | null = null
 ) {
+  const groupByLevelId = new Map(
+    (levelGroups ?? []).flatMap(({ label, levelIds }) =>
+      levelIds.map((id) => [id, label] as const)
+    )
+  )
   return mapLevelsToTheta(
     levels,
     settings.thetaRange,
@@ -25,6 +34,10 @@ export function serializeLevelBands(
     // Legacy runtime level ids are the source competence tree level ids.
     color:
       colorsByLevelId.get(
+        levels.find((candidate) => candidate.order === level.order)?.id ?? -1
+      ) ?? null,
+    groupLabel:
+      groupByLevelId.get(
         levels.find((candidate) => candidate.order === level.order)?.id ?? -1
       ) ?? null,
     startPosition: normalizeThetaForChart(

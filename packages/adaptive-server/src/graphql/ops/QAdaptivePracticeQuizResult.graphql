@@ -22,6 +22,7 @@ query QAdaptivePracticeQuizResult($attemptId: String!) {
       startPosition
       endPosition
       color
+      groupLabel
       hasElements
     }
     classificationToleranceBands

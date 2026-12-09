@@ -207,6 +207,31 @@ the loaded runtime exposes it as `masteryFrom`. Dry runs store it with
 `masteryMark: true`; earlier runs without that flag shifted the bands instead
 and are still drawn that way.
 
+### Abstract levels (host only)
+
+`CompetenceTreeLevel.groupLabel` adds an optional second tier above the
+levels of a tree: B1.1, B1.2 and B1.3 can belong to the abstract level B1.
+There is no deeper nesting. The levels of one abstract level must follow each
+other in level order (`findAdaptiveLevelGroupIssue` in
+`@klicker-uzh/adaptive-contract`), and a level may belong to none. Abstract
+levels never reach the engine: estimates, routing, stopping, classification
+and the reported level are unchanged.
+
+- **Authoring.** The level editor has an "Abstract level" column and can
+  suggest the groups from main-level prefixes (`suggestAdaptiveLevelGroupLabels`).
+  Like colors, abstract levels stay editable when a quiz locks the tree
+  structure: the metadata save sends `levelGroups` for every level, and the
+  server validates the whole grouping (`COMPETENCE_TREE_LEVEL_GROUPS_INVALID`).
+  Tree duplication copies them.
+- **Publication.** An IRT_V1 publication freezes
+  `evidenceMinimumSnapshot.levelGroups` (`{ label, levelIds }`, tree level
+  ids), so later edits apply from the next publication. The key is absent for
+  a flat scale and in earlier publications.
+- **Presentation.** Result level bands carry `groupLabel`. The student level
+  track and the level palette (separators and lightness steps) use the
+  explicit groups and fall back to the label prefixes only when a scale has
+  none.
+
 ### Retake context (engine contract)
 
 Catalyst V1 routing `SEQUENTIAL_ROOTS_V7` adds an optional IRT_V1 decision

@@ -23,6 +23,7 @@ query QAdaptivePracticeQuizResultWithPlacementPilot($attemptId: String!) {
       startPosition
       endPosition
       color
+      groupLabel
       hasElements
     }
     classificationToleranceBands

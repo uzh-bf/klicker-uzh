@@ -263,6 +263,15 @@ async function prepareAdaptiveRuntime(
         publication.measurementVersion === DB.AdaptiveMeasurementVersion.IRT_V1
           ? (evidence.levelReachedFrom ?? 0)
           : 0,
+      /**
+       * Abstract levels frozen with the publication (IRT_V1 runtime level
+       * ids); null for a flat scale, IRT v2 and earlier publications.
+       */
+      levelGroups:
+        publication.measurementVersion ===
+          DB.AdaptiveMeasurementVersion.IRT_V1 && evidence.levelGroups?.length
+          ? evidence.levelGroups
+          : null,
       pool,
       publishedPool,
       poolById: new Map(pool.map((item) => [item.id, item])),

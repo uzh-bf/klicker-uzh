@@ -13,6 +13,8 @@ export interface CompetenceTreeLevelForm {
   order: number
   /** Lowercase `#rrggbb` override; null/undefined uses the default palette. */
   color?: string | null
+  /** Abstract level (B1 for B1.2); blank/null/undefined means none. */
+  groupLabel?: string | null
 }
 
 export interface CompetenceTreeNodeForm {
@@ -171,6 +173,7 @@ export function competenceTreeToForm(
         label: level.label,
         order: level.order,
         color: level.color ?? null,
+        groupLabel: level.groupLabel ?? null,
       }))
       .sort((a, b) => a.order - b.order),
     nodes: tree.nodes.map((node) => ({
@@ -256,6 +259,7 @@ export function competenceTreeFormToInput(
         label: level.label.trim(),
         order,
         color: level.color?.toLowerCase() || null,
+        groupLabel: level.groupLabel?.trim() || null,
       })),
     nodes: form.nodes.map((node) => ({
       key: node.key,
@@ -318,8 +322,9 @@ const SAVED_LEVEL_KEY = /^level:(\d+)$/
 
 /**
  * Input for the metadata save that is used while a practice quiz locks the
- * tree structure. Level colors are cosmetic, so they are included for every
- * saved level (null clears an override).
+ * tree structure. Level colors and abstract levels are presentation
+ * settings, so they are included for every saved level (null clears an
+ * override or removes the level from its abstract level).
  */
 export function competenceTreeFormToMetadataInput(
   form: CompetenceTreeForm
@@ -337,6 +342,17 @@ export function competenceTreeFormToMetadataInput(
             {
               levelId: Number(match[1]),
               color: level.color?.toLowerCase() || null,
+            },
+          ]
+        : []
+    }),
+    levelGroups: form.levels.flatMap((level) => {
+      const match = SAVED_LEVEL_KEY.exec(level.key)
+      return match
+        ? [
+            {
+              levelId: Number(match[1]),
+              groupLabel: level.groupLabel?.trim() || null,
             },
           ]
         : []

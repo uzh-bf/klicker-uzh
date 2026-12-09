@@ -48,11 +48,17 @@ export type AdaptiveRangeWidth = {
   mainLevelCount: number
 }
 
-/** Main-level key per prepared band (e.g. "B1" for "B1.3"). */
+/**
+ * Main-level key per prepared band (e.g. "B1" for "B1.3"): the quiz's
+ * abstract level when the scale has them, otherwise the label prefix.
+ */
 export function getAdaptiveMainLevelLabels(
-  bands: ReadonlyArray<{ label: string }>
+  bands: ReadonlyArray<{ label: string; groupLabel?: string | null }>
 ): string[] {
-  const specs = getAdaptiveLevelColorSpecs(bands.map((band) => band.label))
+  const specs = getAdaptiveLevelColorSpecs(
+    bands.map((band) => band.label),
+    bands.map((band) => band.groupLabel)
+  )
   return bands.map((band, index) => specs[index]?.group ?? band.label)
 }
 
@@ -224,11 +230,17 @@ export type AdaptiveMainLevelSegment = {
   endIndex: number
 }
 
-/** Consecutive bands merged by main level, for the simplified track. */
+/**
+ * Consecutive bands merged by main level (the abstract level when the scale
+ * has them, otherwise the label prefix), for the simplified track.
+ */
 export function getAdaptiveMainLevelSegments(
-  bands: ReadonlyArray<{ label: string }>
+  bands: ReadonlyArray<{ label: string; groupLabel?: string | null }>
 ): AdaptiveMainLevelSegment[] {
-  const specs = getAdaptiveLevelColorSpecs(bands.map((band) => band.label))
+  const specs = getAdaptiveLevelColorSpecs(
+    bands.map((band) => band.label),
+    bands.map((band) => band.groupLabel)
+  )
   const segments: AdaptiveMainLevelSegment[] = []
   for (const [index, band] of bands.entries()) {
     const group = specs[index]?.group ?? null

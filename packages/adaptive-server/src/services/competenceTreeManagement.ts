@@ -23,6 +23,7 @@ export type {
   DuplicateCompetenceTreeInput,
 } from './competenceTreeInput.js'
 export type { CompetenceTreeLevelColorInput } from './competenceTreeLevelColors.js'
+export type { CompetenceTreeLevelGroupInput } from './competenceTreeLevelGroups.js'
 export type {
   CompetenceTreeAssignmentView,
   CompetenceTreeCatalogArgs,

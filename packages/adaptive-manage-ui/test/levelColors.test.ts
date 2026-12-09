@@ -154,3 +154,51 @@ describe('competence tree level colors', () => {
     ).toContainEqual({ levelId: 11, color: '#abcdef' })
   })
 })
+
+describe('competence tree abstract levels', () => {
+  test('round-trip through form, tree input and locked metadata input', () => {
+    const form = savedTreeForm()
+    const grouped: CompetenceTreeForm = {
+      ...form,
+      levels: form.levels.map((level) => ({
+        ...level,
+        groupLabel: level.key === 'level:11' ? ' Basic ' : '',
+      })),
+    }
+    expect(
+      competenceTreeFormToInput(grouped).levels.map(({ key, groupLabel }) => ({
+        key,
+        groupLabel,
+      }))
+    ).toEqual([
+      { key: 'level:11', groupLabel: 'Basic' },
+      { key: 'level:12', groupLabel: null },
+    ])
+    expect(competenceTreeFormToMetadataInput(grouped).levelGroups).toEqual([
+      { levelId: 11, groupLabel: 'Basic' },
+      { levelId: 12, groupLabel: null },
+    ])
+  })
+
+  test('drive the group separators of the color preview', () => {
+    const form = createDefaultCompetenceTreeForm({
+      levels: ['Low', 'Medium', 'High'],
+      root: 'Root',
+      leaf: 'Leaf',
+    })
+    expect(getLevelColorRows(form.levels).map((row) => row.groupEnd)).toEqual([
+      false,
+      false,
+      false,
+    ])
+    const grouped = form.levels.map((level, index) => ({
+      ...level,
+      groupLabel: index < 2 ? 'Basic' : 'Expert',
+    }))
+    expect(getLevelColorRows(grouped).map((row) => row.groupEnd)).toEqual([
+      false,
+      true,
+      false,
+    ])
+  })
+})

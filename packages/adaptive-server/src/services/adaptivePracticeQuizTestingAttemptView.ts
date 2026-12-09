@@ -63,7 +63,8 @@ export function buildAttemptTestingHistory(
       : serializeLevelBands(
           runtime.algorithm.levels,
           settings,
-          competenceTreeLevelColorsById(runtime.tree.levels)
+          competenceTreeLevelColorsById(runtime.tree.levels),
+          runtime.levelGroups
         ).map((band) => ({
           ...band,
           // Marks bands beyond the measurable range, as on the result.
