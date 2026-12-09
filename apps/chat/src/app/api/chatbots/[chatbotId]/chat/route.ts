@@ -1007,9 +1007,16 @@ async function handlePOST(
   // this after automatic and explicit selection so later credit handling
   // cannot restore an advanced model for a guest with remaining credits.
   if (authMode === 'anonymous' && !selectedModelConfig.fallback) {
-    const guestFallback = getModelsForChatbot(chatbot).find(
-      (modelConfig) => modelConfig.fallback
-    )
+    // A fixed-model allow-list such as ['auto'] names no fallback model. Guests
+    // then use the base fallback, as a participant without credits does.
+    const baseFallbackModelId = getParticipantFallbackModelId()
+    const guestFallback =
+      getModelsForChatbot(chatbot).find(
+        (modelConfig) => modelConfig.fallback
+      ) ??
+      modelRegistry.find(
+        (modelConfig) => modelConfig.id === baseFallbackModelId
+      )
     if (!guestFallback) {
       return NextResponse.json(
         { error: 'No fallback model available for guest access' },
@@ -2958,6 +2965,24 @@ async function handlePOST(
             partialTextLength: partialContent.length,
             partialReasoningLength: partialReasoningContent.length,
           })
+          // Production record of a stopped answer (the event above is
+          // dev-only): a cut-off exam answer must be traceable in the pod log.
+          // Metadata only, never answer text.
+          console.warn('[chat] Answer stream aborted:', {
+            requestId,
+            assistantMessageId,
+            assessment,
+            cause: req.signal.aborted
+              ? 'client'
+              : assessment && Date.now() >= turnDeadlineMs
+                ? 'turn_deadline'
+                : 'unknown',
+            firstChunkReceived: hasLoggedFirstChunk,
+            elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
+            elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+            partialTextLength: partialContent.length,
+          })
 
           // The marker-only result still closes an aborted lifecycle when the
           // provider reports no reliable usage.
@@ -3065,7 +3090,8 @@ async function handlePOST(
           {
             traceName: LANGFUSE_CHAT_TRACE_NAME,
             sessionId: langfuseContext.sessionId,
-            tags: ['chat'],
+            // Exam turns share the project; the tag separates them.
+            tags: assessment ? ['chat', 'assessment'] : ['chat'],
             metadata: {
               requestId,
               chatbotId: langfuseContext.pseudonymousChatbotId,

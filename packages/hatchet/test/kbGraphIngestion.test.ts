@@ -1204,6 +1204,9 @@ describe('KB graph external reconciliation', () => {
     ])
     const client = createClient()
     vi.mocked(client.runs.get_status).mockResolvedValue('RUNNING')
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: null, startedAt: '2026-08-01T10:30:00.000Z' },
+    })
 
     await monitorActiveKBGraphBuilds({
       prisma: prisma as never,
@@ -1233,6 +1236,85 @@ describe('KB graph external reconciliation', () => {
       where: { id: KB_ID, activeGraphBuildId: BUILD_ID },
       data: { activeGraphBuildId: null },
     })
+  })
+
+  it.each([
+    {
+      name: 'a build still waiting in the provider queue',
+      status: 'QUEUED' as const,
+      startedAt: undefined,
+    },
+    {
+      name: 'a running build that started within the timeout',
+      status: 'RUNNING' as const,
+      startedAt: '2026-08-01T11:30:00.000Z',
+    },
+    {
+      name: 'a running build whose start cannot be read',
+      status: 'RUNNING' as const,
+      startedAt: undefined,
+    },
+  ])('does not time out $name', async ({ status, startedAt }) => {
+    const prisma = createMonitorPrisma([
+      {
+        id: BUILD_ID,
+        kbId: KB_ID,
+        externalOperationId: 'external-run-id',
+        externalStartedAt: new Date('2026-08-01T02:00:00.000Z'),
+      },
+    ])
+    const client = createClient()
+    vi.mocked(client.runs.get_status).mockResolvedValue(status)
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: null, startedAt },
+    })
+
+    await monitorActiveKBGraphBuilds({
+      prisma: prisma as never,
+      client,
+      env: externalEnv,
+      now: () => NOW,
+    })
+
+    expect(vi.mocked(client.runs.cancel)).not.toHaveBeenCalled()
+    expect(prisma.kBGraphBuild.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ errorCode: 'KB_GRAPH_TIMEOUT' }),
+      })
+    )
+  })
+
+  it('times out a build that waited past the queue allowance', async () => {
+    const prisma = createMonitorPrisma([
+      {
+        id: BUILD_ID,
+        kbId: KB_ID,
+        externalOperationId: 'external-run-id',
+        externalStartedAt: new Date('2026-07-31T10:00:00.000Z'),
+      },
+    ])
+    const client = createClient()
+    vi.mocked(client.runs.get_status).mockResolvedValue('QUEUED')
+
+    await monitorActiveKBGraphBuilds({
+      prisma: prisma as never,
+      client,
+      env: externalEnv,
+      now: () => NOW,
+    })
+
+    expect(vi.mocked(client.runs.cancel)).toHaveBeenCalledWith(
+      { ids: ['external-run-id'] },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+    expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: KBGraphBuildStatus.FAILED,
+          errorCode: 'KB_GRAPH_TIMEOUT',
+        }),
+      })
+    )
   })
 
   it.each([
