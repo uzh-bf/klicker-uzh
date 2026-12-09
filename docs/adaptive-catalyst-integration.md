@@ -261,8 +261,14 @@ IRT v2 requests reject the field.
 
 - **Configuration.** `PracticeQuizAdaptiveConfig.retakeStartFromPreviousResult`
   (default on), `retakeStartMaxAgeDays` (default 30, CHECK 1–365) and
-  `retakePreferNewQuestions` (default on). The authoring UI shows them next to
-  "Retake after (days)" for presets that allow retakes.
+  `retakePreferNewQuestions` (default on). The authoring UI shows them below
+  the "Allow repeats" switch while it is on.
+- **Allow repeats.** Adaptive quizzes have no retake interval. "Allow repeats"
+  on stores `LATEST_COMPLETED` with an immediate retake (`resetTimeDays` 0);
+  off stores `FIRST_COMPLETED`, which the runtime treats as one attempt
+  without a retake (`ADAPTIVE_RETAKE_FORBIDDEN`) and the student intro shows
+  as "One attempt". `pqac_preset_semantics_check` allows both policies for
+  IRT_V1 Diagnostic quizzes; IRT v2 and Placement keep their fixed policy.
 - **Publication.** An IRT_V1 publication freezes the three values; they are
   off when only the first attempt counts (`FIRST_COMPLETED`). Publications
   created before the columns existed default to off, so their attempts keep

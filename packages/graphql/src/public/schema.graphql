@@ -701,6 +701,7 @@ type AdaptivePracticeQuizConfig {
 }
 
 input AdaptivePracticeQuizConfigInput {
+  allowRetakes: Boolean
   classificationToleranceBands: Int
   classificationZ: Float
   competenceTreeId: String!

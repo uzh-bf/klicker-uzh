@@ -23,6 +23,14 @@ import MultiplierSelector from '../MultiplierSelector'
 import WizardNavigation from '../WizardNavigation'
 import type { PracticeQuizWizardStepProps } from './PracticeQuizWizard'
 
+// The design-system switch label is w-max, so long labels (especially in
+// German) run past the narrow adaptive settings card. Let the label container
+// shrink and wrap instead.
+const WRAPPING_SWITCH = {
+  root: '[&>div]:w-auto [&>div]:min-w-0',
+  element: 'shrink-0',
+}
+
 function PracticeQuizSettingsStep({
   editMode,
   formRef,
@@ -290,70 +298,70 @@ function PracticeQuizSettingsStep({
                         )}
                         data={{ cy: 'adaptive-show-timer' }}
                       />
-                      <FormikNumberField
-                        name="resetTimeDays"
-                        label={t(
-                          'manage.activityWizard.adaptive.settings.repetitionInterval'
-                        )}
-                        tooltip={t(
-                          'manage.activityWizard.adaptive.settings.repetitionIntervalHelp'
-                        )}
-                        className={{
-                          root: 'w-full',
-                          field: 'w-full',
-                          tooltip: 'z-20',
-                        }}
-                        required
-                        hideError={true}
-                        data={{ cy: 'adaptive-reset-time-days' }}
-                      />
                       {values.adaptiveConfig.preset !==
                         AdaptivePracticeQuizPreset.Placement && (
-                        <>
-                          <FormikSwitchField
-                            name="adaptiveConfig.retakeStartFromPreviousResult"
-                            label={t(
-                              'manage.activityWizard.adaptive.settings.retakeStartFromPreviousResult'
-                            )}
-                            tooltip={t(
-                              'manage.activityWizard.adaptive.settings.retakeStartFromPreviousResultHelp'
-                            )}
-                            className={{ element: 'shrink-0' }}
-                            data={{ cy: 'adaptive-retake-start-previous' }}
-                          />
-                          {values.adaptiveConfig
-                            .retakeStartFromPreviousResult && (
-                            <FormikNumberField
-                              name="adaptiveConfig.retakeStartMaxAgeDays"
+                        <FormikSwitchField
+                          name="adaptiveConfig.allowRetakes"
+                          label={t(
+                            'manage.activityWizard.adaptive.settings.allowRetakes'
+                          )}
+                          tooltip={t(
+                            'manage.activityWizard.adaptive.settings.allowRetakesHelp'
+                          )}
+                          className={WRAPPING_SWITCH}
+                          data={{ cy: 'adaptive-allow-retakes' }}
+                        />
+                      )}
+                      {values.adaptiveConfig.preset !==
+                        AdaptivePracticeQuizPreset.Placement &&
+                        values.adaptiveConfig.allowRetakes && (
+                          <>
+                            <FormikSwitchField
+                              name="adaptiveConfig.retakeStartFromPreviousResult"
                               label={t(
-                                'manage.activityWizard.adaptive.settings.retakeStartMaxAgeDays'
+                                'manage.activityWizard.adaptive.settings.retakeStartFromPreviousResult'
                               )}
                               tooltip={t(
-                                'manage.activityWizard.adaptive.settings.retakeStartMaxAgeDaysHelp'
+                                'manage.activityWizard.adaptive.settings.retakeStartFromPreviousResultHelp'
                               )}
-                              className={{
-                                root: 'w-full',
-                                field: 'w-full',
-                                tooltip: 'z-20',
-                              }}
-                              required
-                              hideError={true}
-                              data={{ cy: 'adaptive-retake-start-max-age' }}
+                              className={WRAPPING_SWITCH}
+                              data={{ cy: 'adaptive-retake-start-previous' }}
                             />
-                          )}
-                          <FormikSwitchField
-                            name="adaptiveConfig.retakePreferNewQuestions"
-                            label={t(
-                              'manage.activityWizard.adaptive.settings.retakePreferNewQuestions'
+                            {values.adaptiveConfig
+                              .retakeStartFromPreviousResult && (
+                              <FormikNumberField
+                                name="adaptiveConfig.retakeStartMaxAgeDays"
+                                label={t(
+                                  'manage.activityWizard.adaptive.settings.retakeStartMaxAgeDays'
+                                )}
+                                tooltip={t(
+                                  'manage.activityWizard.adaptive.settings.retakeStartMaxAgeDaysHelp'
+                                )}
+                                className={{
+                                  // Lets the long (German) label wrap; the
+                                  // input keeps its full width.
+                                  root: 'w-full [&_.min-w-max]:w-auto [&_.min-w-max]:min-w-0',
+                                  field: 'w-full',
+                                  tooltip: 'z-20',
+                                }}
+                                required
+                                hideError={true}
+                                data={{ cy: 'adaptive-retake-start-max-age' }}
+                              />
                             )}
-                            tooltip={t(
-                              'manage.activityWizard.adaptive.settings.retakePreferNewQuestionsHelp'
-                            )}
-                            className={{ element: 'shrink-0' }}
-                            data={{ cy: 'adaptive-retake-prefer-new' }}
-                          />
-                        </>
-                      )}
+                            <FormikSwitchField
+                              name="adaptiveConfig.retakePreferNewQuestions"
+                              label={t(
+                                'manage.activityWizard.adaptive.settings.retakePreferNewQuestions'
+                              )}
+                              tooltip={t(
+                                'manage.activityWizard.adaptive.settings.retakePreferNewQuestionsHelp'
+                              )}
+                              className={WRAPPING_SWITCH}
+                              data={{ cy: 'adaptive-retake-prefer-new' }}
+                            />
+                          </>
+                        )}
                       {/* IRT_V1 only: calibrated-scale quizzes keep their
                           randomized selection policy. */}
                       {!values.adaptiveConfig.scaleVersionId && (
@@ -365,12 +373,7 @@ function PracticeQuizSettingsStep({
                           tooltip={t(
                             'manage.activityWizard.adaptive.settings.randomizedRoutingHelp'
                           )}
-                          // The design-system label does not wrap (w-max);
-                          // let it shrink so the long label stays in the card.
-                          className={{
-                            root: '[&>div]:w-auto [&>div]:min-w-0',
-                            element: 'shrink-0',
-                          }}
+                          className={WRAPPING_SWITCH}
                           data={{ cy: 'adaptive-randomized-routing' }}
                         />
                       )}

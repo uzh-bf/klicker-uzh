@@ -468,9 +468,9 @@ const messages = {
           preset: 'Voreinstellung',
           totalQuestionCap: 'Maximale Fragenzahl',
           showTimer: 'Timer anzeigen',
-          repetitionInterval: 'Wiederholen nach (Tagen)',
-          repetitionIntervalHelp:
-            'Tage, die Studierende nach dem Abschluss warten, bevor sie das Quiz erneut lösen können; 0 erlaubt eine sofortige Wiederholung. Es zählt der letzte abgeschlossene Versuch.',
+          allowRetakes: 'Wiederholen erlauben',
+          allowRetakesHelp:
+            'Ein: Studierende können das Quiz direkt nach dem Abschluss erneut lösen; es zählt der letzte abgeschlossene Versuch. Aus: Jede Person löst das Quiz einmal.',
           retakeStartFromPreviousResult: 'Beim letzten Ergebnis starten',
           retakeStartFromPreviousResultHelp:
             'Eine Wiederholung beginnt mit Fragen nahe am letzten Ergebnis statt in der Mitte der Skala. Das neue Ergebnis wird nur aus den neuen Antworten berechnet.',
