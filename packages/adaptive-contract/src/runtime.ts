@@ -31,6 +31,12 @@ export type AdaptiveRuntimeSettings = {
    * SEQUENTIAL_ROOTS_V6). Absent or 0 is the exact rule; never sent as 0.
    */
   classificationToleranceBands?: number
+  /**
+   * IRT_V1 only: false switches off the engine's seeded routing choices
+   * (Catalyst SEQUENTIAL_ROOTS_V8). Absent means randomized; never sent as
+   * true.
+   */
+  randomizedRouting?: false
 }
 
 export type AdaptiveRuntimeLevel = LevelDefinition & {

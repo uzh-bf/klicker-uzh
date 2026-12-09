@@ -119,6 +119,7 @@ export function createAdaptivePracticeQuizSchema(
         retakeStartFromPreviousResult: t.boolean({ required: false }),
         retakeStartMaxAgeDays: t.int({ required: false }),
         retakePreferNewQuestions: t.boolean({ required: false }),
+        randomizedRouting: t.boolean({ required: false }),
         nodeOverrides: t.field({
           type: [AdaptivePracticeQuizNodeOverrideInput],
           required: false,
@@ -173,6 +174,7 @@ export function createAdaptivePracticeQuizSchema(
       ),
       retakeStartMaxAgeDays: t.exposeInt('retakeStartMaxAgeDays'),
       retakePreferNewQuestions: t.exposeBoolean('retakePreferNewQuestions'),
+      randomizedRouting: t.exposeBoolean('randomizedRouting'),
     }),
   })
 

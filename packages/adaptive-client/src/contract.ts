@@ -60,6 +60,9 @@ const v1Settings = settings
     classificationToleranceBands: z.number().int().min(0).max(5).optional(),
     // Catalyst levelReachedFrom; hosts omit it at 0 for older engines.
     levelReachedFrom: finite.min(0).max(0.95).optional(),
+    // Catalyst SEQUENTIAL_ROOTS_V8: only false is sent (randomness off);
+    // hosts omit it for the default so requests stay valid for older engines.
+    randomizedRouting: z.literal(false).optional(),
   })
   .strict()
 const v2Settings = settings

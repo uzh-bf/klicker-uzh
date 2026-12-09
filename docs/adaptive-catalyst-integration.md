@@ -247,6 +247,40 @@ host change. New quizzes default to the retake settings, so with an older
 engine the publication guard refuses to publish them until the settings are
 turned off.
 
+### Randomized routing (engine contract)
+
+Catalyst V1 routing `SEQUENTIAL_ROOTS_V8` adds an optional IRT_V1 setting
+`settings.randomizedRouting`. The engine accepts only `false`. Without the
+setting, routing uses the attempt's `routingSeed` for four choices: the order
+of the leaf blocks (`LEAF_ORDER_V1`), the leaf drawn in the precision phase
+(`LEAF_WEIGHTED_V1`), the sampled leaf blocks (`LEAF_SAMPLE_WEIGHTED_V1`) and
+the item within the top-information band (`ITEM_TIEBREAK_V1`). With `false`,
+leaf blocks follow tree order, the precision phase and sampled blocks take the
+highest-weight leaf (ties in tree order), and the item is the most informative
+one (ties by item id). Learners who give the same answers then receive the
+same questions. Estimates, stopping and classification are unchanged.
+
+- **Configuration.** `PracticeQuizAdaptiveConfig.randomizedRouting` (default
+  on). The CHECK `pqac_randomized_routing_irt_v1_check` keeps it on for IRT v2,
+  whose randomized selection is a versioned policy
+  (`ADAPTIVE_RANDOMIZED_ROUTING_UNSUPPORTED`). The placement pilot always
+  stays on. The authoring switch is "Vary questions between students" in the
+  quiz settings.
+- **Publication.** An IRT_V1 publication freezes `randomizedRouting: false` in
+  `evidenceMinimumSnapshot`. The key is absent when the setting is on, which
+  matches every earlier publication.
+- **Engine requests.** `v1EngineSettings` sends the field only as `false`, so
+  quizzes with the default keep the request shape of older engines. Dry runs
+  follow the publication's setting.
+- **Publication guard.** Publishing a quiz with the setting off first
+  validates a synthetic snapshot without and then with the field. An engine
+  that rejects only the field fails with
+  `ADAPTIVE_RANDOMIZED_ROUTING_ENGINE_UNSUPPORTED`.
+
+**Deploy order:** the host change can deploy first, because the default keeps
+the request unchanged. Switch randomness off only after the engine runs
+`SEQUENTIAL_ROOTS_V8`; the publication guard refuses it before then.
+
 ### Dry runs (engine contract)
 
 Catalyst `POST /adaptive/v1/dry-run` (IRT_V1) runs up to 200 simulated

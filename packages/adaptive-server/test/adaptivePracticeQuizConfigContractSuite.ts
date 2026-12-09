@@ -122,6 +122,10 @@ const adaptiveConfigFieldBehavior = {
     kind: 'runtime',
     consumer: 'retake item choice prefers unseen items',
   },
+  randomizedRouting: {
+    kind: 'runtime',
+    consumer: 'engine seeded routing choices (off: same answers, same items)',
+  },
   poolPublishedAt: {
     kind: 'audit',
     consumer: 'published-pool availability marker',
@@ -198,6 +202,7 @@ export function registerAdaptivePracticeQuizConfigContractTests() {
         'minQuestionsPerLeaf',
         'perLeafQuestionCap',
         'preset',
+        'randomizedRouting',
         'retakePreferNewQuestions',
         'retakeStartFromPreviousResult',
         'retakeStartMaxAgeDays',
@@ -215,6 +220,7 @@ export function registerAdaptivePracticeQuizConfigContractTests() {
         'elementOverrides',
         'nodeOverrides',
         'preset',
+        'randomizedRouting',
         'researchSettings',
         'retakePreferNewQuestions',
         'retakeStartFromPreviousResult',

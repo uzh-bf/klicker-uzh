@@ -6,6 +6,7 @@ import {
 import {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveLevelMappingRule,
+  AdaptiveMeasurementVersion,
   type AdaptivePracticeQuizConfigInput,
   AdaptivePracticeQuizPreset,
   PracticeQuizMode,
@@ -74,6 +75,7 @@ export function createAdaptivePracticeQuizDefaultConfig(): AdaptivePracticeQuizC
     retakeStartFromPreviousResult: defaults.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(defaults.retakeStartMaxAgeDays),
     retakePreferNewQuestions: defaults.retakePreferNewQuestions,
+    randomizedRouting: defaults.randomizedRouting,
     attemptSelectionPolicy: toAttemptSelectionPolicy(
       defaults.attemptSelectionPolicy
     ),
@@ -214,6 +216,11 @@ export function serializeAdaptivePracticeQuizConfig(
       defaults.retakeStartMaxAgeDays
     ),
     retakePreferNewQuestions: config.retakePreferNewQuestions,
+    // IRT_V1 only: calibrated-scale (IRT v2) quizzes keep their randomized
+    // selection policy.
+    randomizedRouting: config.scaleVersionId
+      ? undefined
+      : config.randomizedRouting,
     nodeOverrides: config.nodeOverrides.map((override) => ({
       nodeId: override.nodeId,
       enabled: override.enabled,
@@ -292,7 +299,13 @@ export function mapAdaptivePracticeQuizPreviewToForm(
 ): AdaptivePracticeQuizConfigFormValues {
   return {
     competenceTreeId: preview.config.competenceTreeId,
-    scaleVersionId: preview.config.scaleVersionId ?? undefined,
+    // The form reads a scale as "calibrated IRT v2". An IRT v1 quiz also has
+    // one once published (the legacy scale created for the publication),
+    // which would hide its v1 settings and resubmit it as a v2 quiz.
+    scaleVersionId:
+      preview.config.measurementVersion === AdaptiveMeasurementVersion.IrtV1
+        ? undefined
+        : (preview.config.scaleVersionId ?? undefined),
     preset: preview.config.preset,
     totalQuestionCap: String(preview.config.totalQuestionCap),
     timeLimitMinutes:
@@ -314,6 +327,7 @@ export function mapAdaptivePracticeQuizPreviewToForm(
     retakeStartFromPreviousResult: preview.config.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(preview.config.retakeStartMaxAgeDays),
     retakePreferNewQuestions: preview.config.retakePreferNewQuestions,
+    randomizedRouting: preview.config.randomizedRouting,
     attemptSelectionPolicy: preview.config.attemptSelectionPolicy,
     levelMappingRule: preview.config.levelMappingRule,
     topInformationRatio: String(preview.config.topInformationRatio),

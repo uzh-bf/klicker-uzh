@@ -70,6 +70,7 @@ export async function replaceAdaptivePracticeQuizConfig(
       retakeStartFromPreviousResult: settings.retakeStartFromPreviousResult,
       retakeStartMaxAgeDays: settings.retakeStartMaxAgeDays,
       retakePreferNewQuestions: settings.retakePreferNewQuestions,
+      randomizedRouting: settings.randomizedRouting,
     },
     select: { id: true },
   })

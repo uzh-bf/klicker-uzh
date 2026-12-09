@@ -107,6 +107,9 @@ declare global {
       // IRT_V1 "level reached from"; absent in publications written before it
       // existed (= 0, the plain bands).
       levelReachedFrom?: number
+      // IRT_V1 randomized routing (Catalyst SEQUENTIAL_ROOTS_V8). Stored only
+      // when switched off; absent means on, as in every earlier publication.
+      randomizedRouting?: false
       topInformationRatio: number
       levelMappingRule: 'NEAREST' | 'MASTERY'
       thetaMin: number

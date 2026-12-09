@@ -21,6 +21,7 @@ export type ResolvedPresetSettings = AdaptiveConfiguredSettings & {
   retakeStartFromPreviousResult: boolean
   retakeStartMaxAgeDays: number
   retakePreferNewQuestions: boolean
+  randomizedRouting: boolean
 }
 
 export function resolvePresetSettings(
@@ -119,6 +120,10 @@ export function resolvePresetSettings(
     retakeStartMaxAgeDays,
     retakePreferNewQuestions:
       input.retakePreferNewQuestions ?? defaults.retakePreferNewQuestions,
+    // The placement pilot keeps its versioned (randomized) v2 selection.
+    randomizedRouting: pilot
+      ? true
+      : (input.randomizedRouting ?? defaults.randomizedRouting),
   }
 }
 
@@ -163,6 +168,37 @@ export function assertClassificationToleranceSupported(
       'ADAPTIVE_CLASSIFICATION_TOLERANCE_UNSUPPORTED'
     )
   }
+}
+
+/**
+ * Switching randomized routing off is an IRT_V1 engine setting (Catalyst
+ * SEQUENTIAL_ROOTS_V8); IRT v2 keeps its versioned randomized selection.
+ */
+export function assertRandomizedRoutingSupported(
+  measurementVersion: DB.AdaptiveMeasurementVersion,
+  settings: Pick<ResolvedPresetSettings, 'randomizedRouting'>
+) {
+  if (
+    !settings.randomizedRouting &&
+    measurementVersion !== DB.AdaptiveMeasurementVersion.IRT_V1
+  ) {
+    throw configurationError(
+      'Switching off randomized question selection is only available for IRT v1 quizzes.',
+      'ADAPTIVE_RANDOMIZED_ROUTING_UNSUPPORTED'
+    )
+  }
+}
+
+/** IRT_V1-only settings that an IRT v2 configuration must not use. */
+export function assertMeasurementSettingsSupported(
+  measurementVersion: DB.AdaptiveMeasurementVersion,
+  settings: Pick<
+    ResolvedPresetSettings,
+    'classificationToleranceBands' | 'randomizedRouting'
+  >
+) {
+  assertClassificationToleranceSupported(measurementVersion, settings)
+  assertRandomizedRoutingSupported(measurementVersion, settings)
 }
 
 function configurationError(message: string, code: string): GraphQLError {

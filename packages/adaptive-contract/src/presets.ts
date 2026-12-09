@@ -76,6 +76,12 @@ export type AdaptivePresetDefaults = {
   retakeStartFromPreviousResult: boolean
   retakeStartMaxAgeDays: number
   retakePreferNewQuestions: boolean
+  /**
+   * IRT_V1 randomized routing (Catalyst SEQUENTIAL_ROOTS_V8). false sends
+   * `randomizedRouting: false`: no seeded choices, so the same answers give
+   * the same questions.
+   */
+  randomizedRouting: boolean
 }
 
 /**
@@ -109,6 +115,7 @@ const SHARED_PRESET_DEFAULTS = {
   retakeStartFromPreviousResult: true,
   retakeStartMaxAgeDays: ADAPTIVE_DEFAULT_RETAKE_START_MAX_AGE_DAYS,
   retakePreferNewQuestions: true,
+  randomizedRouting: true,
 } as const
 
 export const ADAPTIVE_PRESET_DEFAULTS = {

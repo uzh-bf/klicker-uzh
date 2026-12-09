@@ -1,4 +1,5 @@
 import {
+  AdaptiveMeasurementVersion,
   AdaptivePracticeQuizPreset,
   PracticeQuizMode,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -258,6 +259,7 @@ describe('switched-off competences in a stored quiz', () => {
         retakeStartFromPreviousResult: true,
         retakeStartMaxAgeDays: 30,
         retakePreferNewQuestions: true,
+        randomizedRouting: false,
         attemptSelectionPolicy: 'LATEST_COMPLETED',
         levelMappingRule: 'NEAREST',
         topInformationRatio: 0.8,
@@ -308,5 +310,72 @@ describe('scale on new quizzes while IRT v2 authoring is disabled', () => {
     expect(withoutUnauthorableScale(config, true).scaleVersionId).toBe(
       'stale-scale-id'
     )
+  })
+})
+
+describe('randomized routing', () => {
+  test('is on for new quizzes and sent as entered for IRT v1', () => {
+    const config = {
+      ...createAdaptivePracticeQuizDefaultConfig(),
+      competenceTreeId: 'tree-id',
+    }
+    expect(config.randomizedRouting).toBe(true)
+    expect(
+      serializeAdaptivePracticeQuizConfig({
+        ...config,
+        randomizedRouting: false,
+      })
+    ).toMatchObject({ randomizedRouting: false })
+  })
+
+  test('is never sent for calibrated-scale (IRT v2) quizzes', () => {
+    expect(
+      serializeAdaptivePracticeQuizConfig({
+        ...createAdaptivePracticeQuizDefaultConfig(),
+        competenceTreeId: 'tree-id',
+        scaleVersionId: 'scale-id',
+        randomizedRouting: false,
+      })?.randomizedRouting
+    ).toBeUndefined()
+  })
+})
+
+describe('published IRT v1 quizzes', () => {
+  test('load without their legacy scale, so v1 settings stay editable', () => {
+    const preview = {
+      config: {
+        competenceTreeId: 'tree-id',
+        scaleVersionId: 'legacy-scale-id',
+        measurementVersion: AdaptiveMeasurementVersion.IrtV1,
+        preset: AdaptivePracticeQuizPreset.Diagnostic,
+        totalQuestionCap: 20,
+        timeLimitSeconds: null,
+        perLeafQuestionCap: null,
+        minQuestionsPerLeaf: 2,
+        minItemsPerCoverageCell: 5,
+        classificationZ: 1.28,
+        classificationToleranceBands: 1,
+        levelReachedFrom: 0.7,
+        showTimer: true,
+        retakeStartFromPreviousResult: true,
+        retakeStartMaxAgeDays: 30,
+        retakePreferNewQuestions: true,
+        randomizedRouting: false,
+        attemptSelectionPolicy: 'LATEST_COMPLETED',
+        levelMappingRule: 'NEAREST',
+        topInformationRatio: 0.8,
+        defaultDiscrimination: 1.2,
+      },
+      nodes: [],
+      assignments: [],
+    } as unknown as Parameters<typeof mapAdaptivePracticeQuizPreviewToForm>[0]
+
+    const form = mapAdaptivePracticeQuizPreviewToForm(preview)
+    expect(form.scaleVersionId).toBeUndefined()
+    expect(serializeAdaptivePracticeQuizConfig(form)).toMatchObject({
+      scaleVersionId: undefined,
+      classificationToleranceBands: 1,
+      randomizedRouting: false,
+    })
   })
 })
