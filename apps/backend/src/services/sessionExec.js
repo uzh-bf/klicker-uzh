@@ -421,6 +421,9 @@ const addConfusionTS = async ({ sessionId, difficulty, speed }) => {
   return session
 }
 
+// AAI releases the mail attribute; list entries and logins are compared case-insensitively
+const normalizeAaiIdentifier = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value)
+
 const computeParticipantIdentifier = (authToken, namespace) => {
   if (typeof authToken === 'undefined' || typeof authToken.sub === 'undefined') {
     return null
@@ -431,7 +434,7 @@ const computeParticipantIdentifier = (authToken, namespace) => {
       return null
     }
 
-    return uuidv5(authToken.sub, namespace)
+    return uuidv5(normalizeAaiIdentifier(authToken.sub), namespace)
   }
 
   return authToken.sub
@@ -687,7 +690,10 @@ function verifyParticipantAuthentication({ auth, authenticationMode, id, partici
   }
 
   if (
-    (auth.aai && !participants.map((participant) => participant.username).includes(participantIdentifier)) ||
+    (auth.aai &&
+      !participants
+        .map((participant) => normalizeAaiIdentifier(participant.username))
+        .includes(normalizeAaiIdentifier(participantIdentifier))) ||
     (!auth.aai && !participants.map((participant) => participant.id).includes(participantIdentifier))
   ) {
     throw new UserInputError('SESSION_NOT_ACCESSIBLE', { id, authenticationMode })

@@ -435,7 +435,10 @@ const getFullResponseData = async ({ id }) => {
 }
 
 function enhanceSessionParticipants({ authenticationMode, sessionNamespace, sessionId, participants }) {
-  return participants.map(({ username }) => ({
+  return participants.map(({ username: rawUsername }) => {
+    const username =
+      authenticationMode === SESSION_AUTHENTICATION_MODE.AAI ? rawUsername.trim().toLowerCase() : rawUsername
+    return {
     _id: uuidv5(username, sessionNamespace),
     session: sessionId,
     username,
@@ -443,7 +446,8 @@ function enhanceSessionParticipants({ authenticationMode, sessionNamespace, sess
       authenticationMode === SESSION_AUTHENTICATION_MODE.AAI
         ? undefined
         : passwordGenerator.generate({ length: 14, uppercase: true, symbols: false, numbers: true }),
-  }))
+    }
+  })
 }
 
 /**
