@@ -524,6 +524,59 @@ describe('Assessment participant invitation management', () => {
     ).resolves.toMatchObject({ matriculationNumber: 'immutable-number' })
   })
 
+  it('replaces the labels of an accepted invitation only when labels are given', async () => {
+    const course = await createAssessmentCourse()
+    const participant = await prisma.participant.create({
+      data: {
+        username: `accepted-labels-${randomUUID()}`,
+        password: 'not-used',
+      },
+    })
+    const invitation = await prisma.participantInvitation.create({
+      data: {
+        courseId: course.id,
+        email: 'accepted-labels@example.org',
+        status: InvitationStatus.ACCEPTED,
+        participantId: participant.id,
+        acceptedAt: new Date(),
+        labels: ['committee'],
+      },
+    })
+    const upload = (labels?: string[]) =>
+      createAssessmentParticipantInvitations(
+        {
+          courseId: course.id,
+          invitations: [{ email: invitation.email, labels }],
+        },
+        lecturerCtx
+      )
+    const storedLabels = async () =>
+      (
+        await prisma.participantInvitation.findUnique({
+          where: { id: invitation.id },
+        })
+      )?.labels
+
+    expect(await upload()).toMatchObject({
+      results: [{ status: 'duplicate' }],
+    })
+    expect(await storedLabels()).toEqual(['committee'])
+
+    expect(await upload([' Professors ', 'board', 'BOARD'])).toMatchObject({
+      results: [{ status: 'duplicate_updated' }],
+    })
+    expect(await storedLabels()).toEqual(['board', 'professors'])
+
+    expect(await upload(['a|b'])).toMatchObject({
+      errors: 1,
+      results: [{ status: 'error', errorCode: 'invalid_label' }],
+    })
+    expect(await upload([])).toMatchObject({
+      results: [{ status: 'duplicate_updated' }],
+    })
+    expect(await storedLabels()).toEqual([])
+  })
+
   it('keeps concurrent auto-accept imports idempotent', async () => {
     const course = await createAssessmentCourse()
     const email = `concurrent-auto-accept-${randomUUID()}@example.org`

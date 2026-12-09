@@ -1,6 +1,7 @@
 import {
   faArrowsRotate,
   faCircleCheck,
+  faCircleInfo,
   faCircleXmark,
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -26,6 +27,9 @@ function LiveQuizEligibilityCard({
   const t = useTranslations()
   const router = useRouter()
   const isEligible = eligibility.status === LiveQuizEligibilityStatus.Eligible
+  // on the list, but this secret vote is for another group of the list
+  const isNotInGroup =
+    eligibility.status === LiveQuizEligibilityStatus.NotInGroup
 
   return (
     <div
@@ -33,20 +37,39 @@ function LiveQuizEligibilityCard({
       data-cy="live-quiz-eligibility"
     >
       <div
-        className={`flex flex-row items-center gap-4 ${isEligible ? 'text-green-700' : 'text-red-600'}`}
+        className={`flex flex-row items-center gap-4 ${isEligible ? 'text-green-700' : isNotInGroup ? 'text-slate-700' : 'text-red-600'}`}
       >
         <FontAwesomeIcon
-          icon={isEligible ? faCircleCheck : faCircleXmark}
+          icon={
+            isEligible
+              ? faCircleCheck
+              : isNotInGroup
+                ? faCircleInfo
+                : faCircleXmark
+          }
           size="3x"
         />
         <H1 className={{ root: 'mb-0' }}>
           {isEligible
             ? t('pwa.liveQuiz.eligibleTitle')
-            : t('pwa.liveQuiz.notEligibleTitle')}
+            : isNotInGroup
+              ? t('pwa.liveQuiz.notInGroupTitle')
+              : t('pwa.liveQuiz.notEligibleTitle')}
         </H1>
       </div>
 
-      {isEligible ? (
+      {isNotInGroup ? (
+        <>
+          <p className="text-gray-700" data-cy="live-quiz-eligibility-name">
+            {t('pwa.liveQuiz.notInGroupDescription', {
+              name: eligibility.displayName ?? '',
+            })}
+          </p>
+          <p className="text-gray-600">
+            {t('pwa.liveQuiz.notInGroupNextSteps')}
+          </p>
+        </>
+      ) : isEligible ? (
         <>
           <p className="text-gray-700" data-cy="live-quiz-eligibility-name">
             {t('pwa.liveQuiz.eligibleDescription', {

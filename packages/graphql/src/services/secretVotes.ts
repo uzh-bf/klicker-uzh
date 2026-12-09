@@ -16,8 +16,37 @@ import type { Redis } from 'ioredis'
 
 type SecretVoteQuiz = Pick<
   DB.LiveQuiz,
-  'id' | 'courseId' | 'isAssessmentEnabled' | 'isSecretVote'
+  'id' | 'courseId' | 'isAssessmentEnabled' | 'isSecretVote' | 'secretVoteLabel'
 >
+
+// Who may vote in a secret-vote quiz of the given course: every course
+// participation, or, when the quiz names a label, only the participations
+// whose accepted list entry carries that label. The electorate freeze and the
+// participant pre-check share this predicate.
+export function secretVoteElectorateFilter({
+  courseId,
+  secretVoteLabel,
+}: {
+  courseId: string
+  secretVoteLabel: string | null
+}): DB.Prisma.ParticipationWhereInput {
+  return {
+    courseId,
+    ...(secretVoteLabel
+      ? {
+          participant: {
+            invitations: {
+              some: {
+                courseId,
+                status: DB.InvitationStatus.ACCEPTED,
+                labels: { has: secretVoteLabel },
+              },
+            },
+          },
+        }
+      : {}),
+  }
+}
 
 // Validates that a block can run as a secret-vote round and freezes the
 // electorate and the choice counts in the assessment Redis. Runs before the
@@ -57,12 +86,20 @@ export async function prepareSecretVoteBlock({
     return 'SECRET_VOTE_REQUIRES_SINGLE_CHOICE'
   }
 
-  // the existing assessment access predicate: a participation in the course
+  // the existing assessment access predicate: a participation in the course,
+  // narrowed to the label of the quiz when it has one
   const participations = await prisma.participation.findMany({
-    where: { courseId: quiz.courseId },
+    where: secretVoteElectorateFilter({
+      courseId: quiz.courseId,
+      secretVoteLabel: quiz.secretVoteLabel,
+    }),
     select: { participantId: true },
   })
   const electorate = participations.map((p) => p.participantId)
+  // a label nobody carries is a typo or a missing list upload, not a vote
+  if (quiz.secretVoteLabel && electorate.length === 0) {
+    return 'SECRET_VOTE_LABEL_WITHOUT_VOTERS'
+  }
 
   for (const instance of instances) {
     const keys = secretVoteKeys({

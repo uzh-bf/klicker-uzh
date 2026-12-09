@@ -301,6 +301,7 @@ type AssessmentParticipantInvitation {
   email: String!
   id: Int!
   invitedAt: Date!
+  labels: [String!]!
   matriculationNumber: String
   status: AssessmentParticipantInvitationStatus!
 }
@@ -322,6 +323,7 @@ enum AssessmentParticipantInvitationImportStatus {
 
 input AssessmentParticipantInvitationInput {
   email: String!
+  labels: [String!]
   matriculationNumber: String
 }
 
@@ -2823,6 +2825,7 @@ enum LiveQuizEligibilityQuizStatus {
 enum LiveQuizEligibilityStatus {
   ELIGIBLE
   NOT_ELIGIBLE
+  NOT_IN_GROUP
 }
 
 type LiveQuizEmbeddingInfo {

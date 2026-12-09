@@ -13,6 +13,7 @@ query GetAssessmentParticipantInvitations(
       id
       email
       matriculationNumber
+      labels
       status
       invitedAt
       acceptedAt

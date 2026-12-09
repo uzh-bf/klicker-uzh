@@ -1871,6 +1871,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'It has not started yet. Keep this link and open it again when it starts; this page also updates by itself.',
       eligibleEnded: 'It has already ended.',
       eligibleRunning: 'It is running now; this page opens it in a moment.',
+      notInGroupTitle: 'This vote is for another group',
+      notInGroupDescription:
+        'You are on the participant list, but "{name}" is restricted to a group of the list that you are not part of. You cannot vote in it.',
+      notInGroupNextSteps:
+        'If you think you belong to this group, contact the organiser and reload this page once they have corrected the list.',
       notEligibleTitle: 'You are not on the list',
       notEligibleDescription:
         'This account is not on the participant list for this live quiz, so you cannot take part with it.',
@@ -2871,7 +2876,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationDownloadTemplate: 'Download CSV template',
       invitationCsvPrompt: 'Select a participant CSV file',
       invitationCsvHeaders:
-        'Required headers: email and matriculationNumber (comma or semicolon separated).',
+        'Required headers: email and matriculationNumber (comma or semicolon separated). Optional: labels, with several labels in one cell separated by |.',
       invitationCsvReady:
         '{count, plural, one {# row ready to import} other {# rows ready to import}}',
       invitationSelectCsv: 'Select CSV file',
@@ -2894,6 +2899,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationImportFailed:
         'The invitations could not be imported. Please try again.',
       invitationImportInvalidEmail: 'Invalid email format',
+      invitationImportInvalidLabel:
+        'Invalid label (at most 50 characters, without comma, semicolon or |)',
       invitationImportSummary:
         'Processed {total, plural, one {# row} other {# rows}}: {created} pending, {accepted} accepted, {duplicates} already present, {errors, plural, one {# error} other {# errors}}.',
       invitationListTitle: 'Invitations',
@@ -2903,6 +2910,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         '{count, plural, one {# invitation} other {# invitations}}',
       invitationEmail: 'Email',
       invitationMatriculationNumber: 'Matriculation number',
+      invitationLabels: 'Labels',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Invited',
       invitationActions: 'Actions',

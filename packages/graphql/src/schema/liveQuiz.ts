@@ -300,7 +300,7 @@ export const LiveQuizEmbeddingInfo = LiveQuizEmbeddingInfoRef.implement({
 // #region Live quiz eligibility pre-check
 export const LiveQuizEligibilityStatus = builder.enumType(
   'LiveQuizEligibilityStatus',
-  { values: ['ELIGIBLE', 'NOT_ELIGIBLE'] as const }
+  { values: ['ELIGIBLE', 'NOT_ELIGIBLE', 'NOT_IN_GROUP'] as const }
 )
 
 export const LiveQuizEligibilityQuizStatus = builder.enumType(

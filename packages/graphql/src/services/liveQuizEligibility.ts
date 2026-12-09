@@ -2,8 +2,12 @@ import * as DB from '@klicker-uzh/prisma/client'
 import { GraphQLError } from 'graphql'
 import type { Context } from '../lib/context.js'
 import { liveQuizCourseVisibilityFilter } from './activities.js'
+import { secretVoteElectorateFilter } from './secretVotes.js'
 
-export type LiveQuizEligibilityStatus = 'ELIGIBLE' | 'NOT_ELIGIBLE'
+export type LiveQuizEligibilityStatus =
+  | 'ELIGIBLE'
+  | 'NOT_ELIGIBLE'
+  | 'NOT_IN_GROUP'
 export type LiveQuizEligibilityQuizStatus = 'NOT_STARTED' | 'RUNNING' | 'ENDED'
 
 export interface ILiveQuizEligibility {
@@ -18,8 +22,10 @@ export interface ILiveQuizEligibility {
 // also before the quiz runs. It answers about nobody else and never reveals
 // the list or its size. An ineligible participant learns neither the quiz
 // name nor its state, only the verified addresses that were matched against
-// the list, so they can tell the organiser which one to add. Returns null for
-// unknown and non-assessment quizzes.
+// the list, so they can tell the organiser which one to add. A participant on
+// the list who lacks the label of a secret vote learns that this vote is not
+// for their group; the label itself is not revealed. Returns null for unknown
+// and non-assessment quizzes.
 export async function getLiveQuizEligibility(
   { id }: { id: string },
   ctx: Context
@@ -31,6 +37,8 @@ export async function getLiveQuizEligibility(
       status: true,
       courseId: true,
       isAssessmentEnabled: true,
+      isSecretVote: true,
+      secretVoteLabel: true,
     },
   })
   if (!quiz?.isAssessmentEnabled || !quiz.courseId) return null
@@ -78,8 +86,21 @@ export async function getLiveQuizEligibility(
     }
   }
 
+  const inGroup =
+    !quiz.isSecretVote ||
+    !quiz.secretVoteLabel ||
+    (await ctx.prisma.participation.count({
+      where: {
+        participantId,
+        ...secretVoteElectorateFilter({
+          courseId: quiz.courseId,
+          secretVoteLabel: quiz.secretVoteLabel,
+        }),
+      },
+    })) > 0
+
   return {
-    status: 'ELIGIBLE',
+    status: inGroup ? 'ELIGIBLE' : 'NOT_IN_GROUP',
     displayName: quiz.displayName,
     quizStatus:
       quiz.status === DB.PublicationStatus.PUBLISHED
