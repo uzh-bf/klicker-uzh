@@ -16,3 +16,6 @@ hive.json
 # Local outputs of one-off scripts (dry-run dumps and write receipts)
 src/scripts/_local/
 !invitations_dev.csv
+
+# Local ownership-transfer receipts (identifiers, never commit)
+.transfer-activity/
