@@ -1,6 +1,7 @@
 import type {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveLevelMappingRule,
+  AdaptiveMasteryTier,
   AdaptivePracticeQuizPreset,
   ElementOrderType,
   ElementType,
@@ -22,6 +23,8 @@ export type AdaptivePracticeQuizConfigFormValues = {
   minItemsPerCoverageCell: string
   classificationToleranceBands: string
   levelReachedFrom: string
+  /** Tier of the student mastery note; levelReachedFrom 0 switches it off. */
+  masteryTier: AdaptiveMasteryTier
   classificationZ: string
   showTimer: boolean
   retakeStartFromPreviousResult: boolean

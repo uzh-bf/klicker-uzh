@@ -5,27 +5,31 @@ import { twMerge } from 'tailwind-merge'
 
 const MAX_PERCENT = Math.round(MAX_ADAPTIVE_LEVEL_REACHED_FROM * 100)
 
-/** Whole percent 0–95 as typed, or null when it is not one. */
-export function parseLevelReachedFromPercent(text: string) {
+/** Whole percent from `min` to 95 as typed, or null when it is not one. */
+export function parseLevelReachedFromPercent(text: string, min = 0) {
   const trimmed = text.trim()
   if (!/^\d+$/.test(trimmed)) return null
   const percent = Number(trimmed)
-  return percent <= MAX_PERCENT ? percent : null
+  return percent >= min && percent <= MAX_PERCENT ? percent : null
 }
 
-// "Level reached from" as a whole percent of the level (0 = nearest level).
-// The value stays the stored share (0–0.95, as a string); while the field
-// holds something invalid, onChange gets null and an error shows.
+// Mastery mark ("mastered from") as a whole percent of the level. The value
+// stays the stored share (min–0.95, as a string); while the field holds
+// something invalid, onChange gets null and an error shows. With min 0
+// (dry runs), 0 means no indication.
 function LevelReachedFromInput({
   id,
   value,
   onChange,
+  min = 0,
   className,
   cy,
 }: {
   id: string
   value: string
   onChange: (share: string | null) => void
+  /** Smallest accepted percent; the quiz settings switch 0 off separately. */
+  min?: number
   className?: string
   cy?: string
 }) {
@@ -39,11 +43,11 @@ function LevelReachedFromInput({
     const share = Number(value)
     if (
       Number.isFinite(share) &&
-      parseLevelReachedFromPercent(text) !== Math.round(share * 100)
+      parseLevelReachedFromPercent(text, min) !== Math.round(share * 100)
     )
       setText(String(Math.round(share * 100)))
   }
-  const percent = parseLevelReachedFromPercent(text)
+  const percent = parseLevelReachedFromPercent(text, min)
   return (
     <div>
       <div className="flex items-center gap-2">
@@ -51,13 +55,13 @@ function LevelReachedFromInput({
           id={id}
           type="number"
           inputMode="numeric"
-          min={0}
+          min={min}
           max={MAX_PERCENT}
           step={5}
           value={text}
           onChange={(event) => {
             setText(event.target.value)
-            const next = parseLevelReachedFromPercent(event.target.value)
+            const next = parseLevelReachedFromPercent(event.target.value, min)
             onChange(next === null ? null : String(next / 100))
           }}
           aria-invalid={percent === null}
@@ -74,7 +78,7 @@ function LevelReachedFromInput({
       </div>
       {percent === null ? (
         <p className="mt-1 text-xs text-red-600">
-          {t('invalid', { max: MAX_PERCENT })}
+          {t('invalid', { min, max: MAX_PERCENT })}
         </p>
       ) : null}
     </div>

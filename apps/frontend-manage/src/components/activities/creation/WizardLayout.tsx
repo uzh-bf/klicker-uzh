@@ -1,6 +1,7 @@
 import type {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveLevelMappingRule,
+  AdaptiveMasteryTier,
   AdaptivePracticeQuizPreset,
   ElementOrderType,
   ElementType,
@@ -109,6 +110,7 @@ export interface PracticeQuizFormValues extends CommonFormValues {
     minItemsPerCoverageCell: string
     classificationToleranceBands: string
     levelReachedFrom: string
+    masteryTier: AdaptiveMasteryTier
     classificationZ: string
     showTimer: boolean
     retakeStartFromPreviousResult: boolean

@@ -646,6 +646,10 @@ function buildEvidenceMinimumSnapshot(
           classificationToleranceBands:
             prepared.config.classificationToleranceBands,
           levelReachedFrom: prepared.config.levelReachedFrom,
+          ...(prepared.config.masteryTier ===
+          DB.AdaptiveMasteryTier.ABSTRACT_LEVEL
+            ? { masteryTier: 'ABSTRACT_LEVEL' as const }
+            : {}),
           // Only when off, so publications with the default keep their
           // earlier snapshot shape.
           ...(prepared.config.randomizedRouting

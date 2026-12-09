@@ -15,6 +15,7 @@ fragment AdaptivePracticeQuizPreviewData on AdaptivePracticeQuizPreview {
     minItemsPerCoverageCell
     classificationToleranceBands
     levelReachedFrom
+    masteryTier
     classificationZ
     topInformationRatio
     defaultDiscrimination

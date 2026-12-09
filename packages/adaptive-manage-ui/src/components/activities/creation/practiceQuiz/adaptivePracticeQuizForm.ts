@@ -6,6 +6,7 @@ import {
 import {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveLevelMappingRule,
+  AdaptiveMasteryTier,
   AdaptiveMeasurementVersion,
   type AdaptivePracticeQuizConfigInput,
   AdaptivePracticeQuizPreset,
@@ -71,6 +72,9 @@ export function createAdaptivePracticeQuizDefaultConfig(): AdaptivePracticeQuizC
       ADAPTIVE_RECOMMENDED_CLASSIFICATION_TOLERANCE_BANDS
     ),
     levelReachedFrom: String(defaults.levelReachedFrom),
+    // The abstract level when the tree has abstract levels; the setup step
+    // falls back to each level for a tree without them.
+    masteryTier: AdaptiveMasteryTier.AbstractLevel,
     showTimer: defaults.showTimer,
     retakeStartFromPreviousResult: defaults.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(defaults.retakeStartMaxAgeDays),
@@ -208,6 +212,7 @@ export function serializeAdaptivePracticeQuizConfig(
     levelReachedFrom: config.scaleVersionId
       ? undefined
       : requiredNumber(config.levelReachedFrom, defaults.levelReachedFrom),
+    masteryTier: config.scaleVersionId ? undefined : config.masteryTier,
     showTimer: config.showTimer,
     // IRT_V1 retake settings; calibrated-scale (IRT v2) quizzes ignore them.
     retakeStartFromPreviousResult: config.retakeStartFromPreviousResult,
@@ -323,6 +328,7 @@ export function mapAdaptivePracticeQuizPreviewToForm(
     ),
     // Quizzes stored before the setting keep the nearest-level mapping.
     levelReachedFrom: String(preview.config.levelReachedFrom ?? 0),
+    masteryTier: preview.config.masteryTier,
     showTimer: preview.config.showTimer,
     retakeStartFromPreviousResult: preview.config.retakeStartFromPreviousResult,
     retakeStartMaxAgeDays: String(preview.config.retakeStartMaxAgeDays),

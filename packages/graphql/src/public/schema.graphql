@@ -563,6 +563,11 @@ enum AdaptiveLevelMappingRule {
   NEAREST
 }
 
+enum AdaptiveMasteryTier {
+  ABSTRACT_LEVEL
+  LEVEL
+}
+
 enum AdaptiveMeasurementVersion {
   IRT_V1
   IRT_V2_EAP_GRID_1
@@ -678,6 +683,7 @@ type AdaptivePracticeQuizConfig {
   defaultDiscrimination: Float!
   levelMappingRule: AdaptiveLevelMappingRule!
   levelReachedFrom: Float!
+  masteryTier: AdaptiveMasteryTier!
   measurementVersion: String!
   minItemsPerCoverageCell: Int!
   minQuestionsPerLeaf: Int!
@@ -700,6 +706,7 @@ input AdaptivePracticeQuizConfigInput {
   competenceTreeId: String!
   elementOverrides: [AdaptivePracticeQuizElementOverrideInput!]
   levelReachedFrom: Float
+  masteryTier: AdaptiveMasteryTier
   minItemsPerCoverageCell: Int
   minQuestionsPerLeaf: Int
   nodeOverrides: [AdaptivePracticeQuizNodeOverrideInput!]
@@ -962,6 +969,8 @@ input AdaptivePracticeQuizResponseInput {
 }
 
 type AdaptivePracticeQuizResult {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   answeredQuestions: Int!
   attemptId: String!
   classification: AdaptivePracticeQuizResultClassification!
@@ -979,6 +988,7 @@ type AdaptivePracticeQuizResult {
   mastered: Boolean
   masteryFrom: Float!
   nearBoundary: Boolean!
+  nextAbstractLevelLabel: String
   nextLevelLabel: String
   position: Float
   practiceQuizId: String!
@@ -998,6 +1008,8 @@ enum AdaptivePracticeQuizResultClassification {
 }
 
 type AdaptivePracticeQuizResultNode {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   children: [AdaptivePracticeQuizResultNode!]!
   classification: AdaptivePracticeQuizResultClassification!
   classificationProbability: Float
@@ -1011,6 +1023,7 @@ type AdaptivePracticeQuizResultNode {
   mastered: Boolean
   name: String!
   nearBoundary: Boolean!
+  nextAbstractLevelLabel: String
   nextLevelLabel: String
   order: Int!
   position: Float

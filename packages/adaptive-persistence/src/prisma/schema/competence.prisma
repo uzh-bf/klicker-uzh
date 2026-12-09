@@ -19,6 +19,13 @@ enum AdaptiveLevelMappingRule {
   MASTERY
 }
 
+/// Which tier the student mastery note describes: each level (B2.1) or its
+/// abstract level (B2). Presentation only.
+enum AdaptiveMasteryTier {
+  LEVEL
+  ABSTRACT_LEVEL
+}
+
 enum AdaptiveNodeKind {
   COMPETENCE
   SUBCOMPETENCE

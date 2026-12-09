@@ -32,6 +32,8 @@ export type AdaptivePracticeQuizConfigInput = {
   classificationZ?: number | null
   classificationToleranceBands?: number | null
   levelReachedFrom?: number | null
+  /** Tier of the student mastery note; LEVEL when omitted. */
+  masteryTier?: DB.AdaptiveMasteryTier | null
   showTimer?: boolean | null
   retakeStartFromPreviousResult?: boolean | null
   retakeStartMaxAgeDays?: number | null
@@ -58,6 +60,7 @@ export type AdaptivePracticeQuizConfigView = Pick<
   | 'classificationZ'
   | 'classificationToleranceBands'
   | 'levelReachedFrom'
+  | 'masteryTier'
   | 'topInformationRatio'
   | 'defaultDiscrimination'
   | 'levelMappingRule'

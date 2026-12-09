@@ -93,15 +93,24 @@ export type LevelMastery = {
   share: number
   /** At or above `masteryFrom` of the band; null when the indicator is off. */
   mastered: boolean | null
+  /**
+   * The same measure for the abstract level that holds the band (B1 for
+   * B1.2): its band runs from the start of its first level to the end of its
+   * last level. Null when the band belongs to no abstract level.
+   */
+  group: { label: string; share: number; mastered: boolean | null } | null
 }
 
 /**
  * Mastery indication on top of the reported level, for presentation only: a
  * level counts as mastered once the estimate reaches `masteryFrom` (0 < x < 1)
- * of its plain band (`mapLevelsToTheta` without "level reached from"). The
- * open outer bands are closed at the ends of `range`, where estimates are
- * clamped. 0 switches the indicator off. Never affects estimates, routing,
- * stopping or the reported level.
+ * of its plain band (`mapLevelsToTheta` without "level reached from"). With
+ * `groupLabelByOrder` (abstract levels by level order), the abstract level
+ * that holds the band is measured the same way over the combined band of its
+ * levels, so B1 counts as mastered from 70% of B1.1–B1.3. The open outer
+ * bands are closed at the ends of `range`, where estimates are clamped. 0
+ * switches the indicator off. Never affects estimates, routing, stopping or
+ * the reported level.
  */
 export function levelMasteryOf({
   theta,
@@ -109,29 +118,42 @@ export function levelMasteryOf({
   range = DEFAULT_THETA_RANGE,
   mappingRule = 'NEAREST',
   masteryFrom,
+  groupLabelByOrder,
 }: {
   theta: number
   levels: LevelDefinition[]
   range?: ThetaRange
   mappingRule?: LevelMappingRule
   masteryFrom: number
+  groupLabelByOrder?: ReadonlyMap<number, string>
 }): LevelMastery | null {
   if (!Number.isFinite(theta) || levels.length === 0) return null
   const bands = mapLevelsToTheta(levels, range, mappingRule)
   const band =
     bands.find(({ upperBound }) => theta < upperBound) ?? bands.at(-1)!
-  const lower = Number.isFinite(band.lowerBound) ? band.lowerBound : range.min
-  const upper = Number.isFinite(band.upperBound) ? band.upperBound : range.max
-  const share =
-    upper > lower
-      ? Math.min(Math.max((theta - lower) / (upper - lower), 0), 1)
-      : 1
+  const indicator = Number.isFinite(masteryFrom) && masteryFrom > 0
+  const measure = (from: MappedLevel, to: MappedLevel) => {
+    const lower = Number.isFinite(from.lowerBound) ? from.lowerBound : range.min
+    const upper = Number.isFinite(to.upperBound) ? to.upperBound : range.max
+    const share =
+      upper > lower
+        ? Math.min(Math.max((theta - lower) / (upper - lower), 0), 1)
+        : 1
+    return {
+      share,
+      mastered: indicator ? share >= masteryFrom - 1e-9 : null,
+    }
+  }
+  const groupLabel = groupLabelByOrder?.get(band.order)
+  const members = groupLabel
+    ? bands.filter(({ order }) => groupLabelByOrder!.get(order) === groupLabel)
+    : []
   return {
     order: band.order,
-    share,
-    mastered:
-      Number.isFinite(masteryFrom) && masteryFrom > 0
-        ? share >= masteryFrom - 1e-9
+    ...measure(band, band),
+    group:
+      groupLabel && members.length > 0
+        ? { label: groupLabel, ...measure(members[0]!, members.at(-1)!) }
         : null,
   }
 }

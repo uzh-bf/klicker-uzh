@@ -1,4 +1,5 @@
 import {
+  AdaptiveMasteryTier,
   AdaptiveMeasurementVersion,
   AdaptivePracticeQuizPreset,
   PracticeQuizMode,
@@ -377,5 +378,24 @@ describe('published IRT v1 quizzes', () => {
       classificationToleranceBands: 1,
       randomizedRouting: false,
     })
+  })
+})
+
+describe('mastery tier', () => {
+  test('defaults to abstract levels and is sent for IRT v1 only', () => {
+    const config = {
+      ...createAdaptivePracticeQuizDefaultConfig(),
+      competenceTreeId: 'tree-id',
+    }
+    expect(config.masteryTier).toBe(AdaptiveMasteryTier.AbstractLevel)
+    expect(serializeAdaptivePracticeQuizConfig(config)).toMatchObject({
+      masteryTier: AdaptiveMasteryTier.AbstractLevel,
+    })
+    expect(
+      serializeAdaptivePracticeQuizConfig({
+        ...config,
+        scaleVersionId: 'scale-id',
+      })?.masteryTier
+    ).toBeUndefined()
   })
 })

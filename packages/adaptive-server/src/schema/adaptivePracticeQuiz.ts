@@ -53,6 +53,9 @@ export function createAdaptivePracticeQuizSchema(
     'AdaptiveAttemptSelectionPolicy',
     { values: Object.values(DB.AdaptiveAttemptSelectionPolicy) }
   )
+  const AdaptiveMasteryTier = builder.enumType('AdaptiveMasteryTier', {
+    values: Object.values(DB.AdaptiveMasteryTier),
+  })
   const AdaptivePracticeQuizNodeOverrideInputRef =
     builder.inputRef<AdaptivePracticeQuizNodeOverrideInputType>(
       'AdaptivePracticeQuizNodeOverrideInput'
@@ -114,6 +117,7 @@ export function createAdaptivePracticeQuizSchema(
         minItemsPerCoverageCell: t.int({ required: false }),
         classificationToleranceBands: t.int({ required: false }),
         levelReachedFrom: t.float({ required: false }),
+        masteryTier: t.field({ type: AdaptiveMasteryTier, required: false }),
         classificationZ: t.float({ required: false }),
         showTimer: t.boolean({ required: false }),
         retakeStartFromPreviousResult: t.boolean({ required: false }),
@@ -162,6 +166,7 @@ export function createAdaptivePracticeQuizSchema(
       minItemsPerCoverageCell: t.exposeInt('minItemsPerCoverageCell'),
       classificationToleranceBands: t.exposeInt('classificationToleranceBands'),
       levelReachedFrom: t.exposeFloat('levelReachedFrom'),
+      masteryTier: t.expose('masteryTier', { type: AdaptiveMasteryTier }),
       classificationZ: t.exposeFloat('classificationZ'),
       topInformationRatio: t.exposeFloat('topInformationRatio'),
       defaultDiscrimination: t.exposeFloat('defaultDiscrimination'),

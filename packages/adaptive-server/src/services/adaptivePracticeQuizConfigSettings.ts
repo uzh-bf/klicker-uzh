@@ -13,6 +13,7 @@ export type ResolvedPresetSettings = AdaptiveConfiguredSettings & {
   minItemsPerCoverageCell: number
   classificationToleranceBands: number
   levelReachedFrom: number
+  masteryTier: DB.AdaptiveMasteryTier
   preset: DB.AdaptivePracticeQuizPreset
   attemptSelectionPolicy: DB.AdaptiveAttemptSelectionPolicy
   levelMappingRule: DB.AdaptiveLevelMappingRule
@@ -107,6 +108,10 @@ export function resolvePresetSettings(
     classificationZ: input.classificationZ ?? defaults.classificationZ,
     classificationToleranceBands,
     levelReachedFrom,
+    // The placement pilot shows no mastery note.
+    masteryTier: pilot
+      ? DB.AdaptiveMasteryTier.LEVEL
+      : (input.masteryTier ?? DB.AdaptiveMasteryTier.LEVEL),
     topInformationRatio: isResearch
       ? (research?.topInformationRatio ?? defaults.topInformationRatio)
       : defaults.topInformationRatio,

@@ -47,6 +47,9 @@ export type AdaptiveCompetenceProfileNode = {
   weightShare?: number | null
   mastered?: boolean | null
   nextLevelLabel?: string | null
+  abstractMastered?: boolean | null
+  abstractLevelLabel?: string | null
+  nextAbstractLevelLabel?: string | null
   children?: AdaptiveCompetenceProfileNode[] | null
 }
 
@@ -68,9 +71,13 @@ type ProfileEstimate = {
   coverageStatus?: string | null
   // Competences only: share in the overall level (0-1).
   weightShare?: number | null
-  // Mastery of the reported level (null: no indicator), see AdaptiveMasteryNote.
+  // Mastery of the reported level and of its abstract level (null: no
+  // indicator), see AdaptiveMasteryNote.
   mastered?: boolean | null
   nextLevelLabel?: string | null
+  abstractMastered?: boolean | null
+  abstractLevelLabel?: string | null
+  nextAbstractLevelLabel?: string | null
 }
 
 type LevelBands = Array<{
@@ -78,6 +85,8 @@ type LevelBands = Array<{
   order: number
   startPosition: number
   endPosition: number
+  /** Abstract level (B1 for B1.2); drives the main-level segments. */
+  groupLabel?: string | null
   /** Lecturer-chosen band color; null uses the default palette. */
   color?: string | null
   hasElements?: boolean | null
@@ -496,12 +505,14 @@ function ProfileRow({
         {!isPlacementPilot &&
           estimate.classification ===
             AdaptivePracticeQuizResultClassification.Classified &&
-          estimate.levelLabel &&
-          typeof estimate.mastered === 'boolean' && (
+          estimate.levelLabel && (
             <AdaptiveMasteryNote
               mastered={estimate.mastered}
               levelLabel={estimate.levelLabel}
               nextLevelLabel={estimate.nextLevelLabel}
+              abstractMastered={estimate.abstractMastered}
+              abstractLevelLabel={estimate.abstractLevelLabel}
+              nextAbstractLevelLabel={estimate.nextAbstractLevelLabel}
               className="mt-1"
             />
           )}

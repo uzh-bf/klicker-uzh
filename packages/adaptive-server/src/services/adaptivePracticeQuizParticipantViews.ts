@@ -130,6 +130,11 @@ export type AdaptiveStudentResultNode = {
   mastered: boolean | null
   // The level after the reported one ("ready for"), null at the top.
   nextLevelLabel: string | null
+  // Abstract level of the reported level (B1 for B1.2) and its mastery
+  // over the combined band of its levels; null without abstract levels.
+  abstractLevelLabel: string | null
+  abstractMastered: boolean | null
+  nextAbstractLevelLabel: string | null
   children: AdaptiveStudentResultNode[]
 }
 
@@ -158,6 +163,9 @@ export type AdaptiveStudentResult = {
   masteryFrom: number
   mastered: boolean | null
   nextLevelLabel: string | null
+  abstractLevelLabel: string | null
+  abstractMastered: boolean | null
+  nextAbstractLevelLabel: string | null
   trajectory: AdaptiveResultTrajectoryPoint[]
   competenceProfile: AdaptiveStudentResultNode[]
   // Debug-only answer history; null unless ADAPTIVE_QUIZ_SHOW_SOLUTIONS=true.
@@ -309,6 +317,8 @@ function serializeAdaptiveStudentResultCore(
         levelsById,
         settings,
         masteryFrom: runtime.masteryFrom,
+        levelGroups: runtime.levelGroups,
+        masteryTier: runtime.masteryTier,
       }),
     }
     return view.levelLabel !== null &&
