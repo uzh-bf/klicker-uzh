@@ -1,0 +1,8 @@
+query GetLiveQuizEligibility($id: String!) {
+  liveQuizEligibility(id: $id) {
+    status
+    displayName
+    quizStatus
+    checkedEmails
+  }
+}

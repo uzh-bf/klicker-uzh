@@ -1864,6 +1864,21 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       noQuizDescription:
         'There is currently no running live quiz available under this link. Please check your link or contact your instructor.',
       refreshPage: 'Refresh Page',
+      eligibleTitle: 'You are on the list',
+      eligibleDescription:
+        'You are on the participant list for "{name}" and can take part with this account.',
+      eligibleNotStarted:
+        'It has not started yet. Keep this link and open it again when it starts; this page also updates by itself.',
+      eligibleEnded: 'It has already ended.',
+      notEligibleTitle: 'You are not on the list',
+      notEligibleDescription:
+        'This account is not on the participant list for this live quiz, so you cannot take part with it.',
+      notEligibleCheckedEmails:
+        'Klicker compared these verified addresses from your Edu-ID with the list:',
+      notEligibleNextSteps:
+        'Send these addresses to the organiser and ask them to add one of them to the list. Reload this page once they have.',
+      notEligibleNoEmails:
+        'Your Edu-ID gave Klicker no verified institutional address to compare with the list. Link your university affiliation in your Edu-ID account, sign in again, and reload this page. If that does not help, contact the organiser.',
       pinRequired: 'A PIN is required to access this quiz.',
       enterPinTitle: 'Enter PIN Code',
       invalidPin: 'The provided PIN is invalid.',

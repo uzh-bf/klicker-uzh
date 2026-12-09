@@ -1891,6 +1891,21 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       noQuizDescription:
         'Unter diesem Link ist derzeit kein laufendes Live-Quiz verfügbar. Bitte überprüfen Sie Ihren Link oder wenden Sie sich an Ihren Dozierenden.',
       refreshPage: 'Seite aktualisieren',
+      eligibleTitle: 'Sie sind auf der Liste',
+      eligibleDescription:
+        'Sie stehen auf der Teilnehmendenliste für «{name}» und können mit diesem Konto teilnehmen.',
+      eligibleNotStarted:
+        'Es hat noch nicht begonnen. Bewahren Sie diesen Link auf und öffnen Sie ihn wieder, wenn es beginnt; diese Seite aktualisiert sich auch selbst.',
+      eligibleEnded: 'Es ist bereits beendet.',
+      notEligibleTitle: 'Sie sind nicht auf der Liste',
+      notEligibleDescription:
+        'Dieses Konto steht nicht auf der Teilnehmendenliste für dieses Live-Quiz. Sie können damit nicht teilnehmen.',
+      notEligibleCheckedEmails:
+        'Klicker hat diese bestätigten Adressen aus Ihrer Edu-ID mit der Liste verglichen:',
+      notEligibleNextSteps:
+        'Senden Sie diese Adressen an die Organisatorin oder den Organisator und bitten Sie, eine davon auf die Liste zu setzen. Laden Sie diese Seite danach neu.',
+      notEligibleNoEmails:
+        'Ihre Edu-ID hat Klicker keine bestätigte Hochschuladresse übermittelt, die mit der Liste verglichen werden könnte. Verknüpfen Sie Ihre Hochschulzugehörigkeit in Ihrem Edu-ID-Konto, melden Sie sich erneut an und laden Sie diese Seite neu. Wenn das nicht hilft, wenden Sie sich an die Organisatorin oder den Organisator.',
       pinRequired: 'Für den Zugriff auf dieses Quiz ist eine PIN erforderlich.',
       enterPinTitle: 'PIN-Code eingeben',
       invalidPin: 'Die eingegebene PIN ist ungültig.',

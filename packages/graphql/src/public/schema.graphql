@@ -2807,6 +2807,24 @@ enum LiveQuizAccessMode {
   RESTRICTED
 }
 
+type LiveQuizEligibility {
+  checkedEmails: [String!]!
+  displayName: String
+  quizStatus: LiveQuizEligibilityQuizStatus
+  status: LiveQuizEligibilityStatus!
+}
+
+enum LiveQuizEligibilityQuizStatus {
+  ENDED
+  NOT_STARTED
+  RUNNING
+}
+
+enum LiveQuizEligibilityStatus {
+  ELIGIBLE
+  NOT_ELIGIBLE
+}
+
 type LiveQuizEmbeddingInfo {
   hmac: String!
   id: ID!
@@ -3681,6 +3699,7 @@ type Query {
   groupActivityDetails(activityId: String!, groupId: String!): GroupActivityDetails
   groupActivityInstances(courseId: String!, groupId: String!): [GroupActivityInstance!]
   liveQuiz(id: String!): LiveQuiz
+  liveQuizEligibility(id: String!): LiveQuizEligibility
   liveQuizEvaluation(hmac: String, id: String!): ActivityEvaluation
   liveQuizEvaluationDisplay(hmac: String, id: String!): [EvaluationDisplaySetting!]
   liveQuizLeaderboard(hmac: String, quizId: String!): [LeaderboardEntry!]

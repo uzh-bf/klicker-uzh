@@ -130,6 +130,13 @@ failure caused by the audit line itself rather than this stack.
   a finalisation retry still removes leftover Redis state; the ballot worker
   discards ballots of another block execution. Suites: graphql lifecycle 23,
   response-api 36, ballot worker 7.
+- 2026-12-09: After the 9.12. v2 lock-outs the owner approved a self-service
+  pre-check: the session link of an assessment live quiz answers before the
+  quiz runs with "on the list" (quiz name) or "not on the list" (the verified
+  addresses that were compared). Query `liveQuizEligibility`, PWA card with
+  30-second polling that reloads once the quiz runs. Graphql eligibility tests
+  (8) pass; PWA type check passes; card checked in a browser against a
+  synthetic API (both states, English and German, desktop and phone width).
 - Open before a real vote: audit lifecycle event for the finalisation counts
   (would extend the audit contract, a pause trigger); a Manage toggle instead of
   the flag script; Hatchet, ingress and Redis-persistence retention around a

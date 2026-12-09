@@ -72,6 +72,15 @@ the assessment Redis for each instance, before the block is published to
 participants. A failed write fails the activation. The roster is frozen for
 the duration of the block.
 
+**Pre-check.** Because the roster is frozen when a round opens, voters check
+their eligibility beforehand: the session link of an assessment live quiz
+answers before the quiz runs (`liveQuizEligibility`). After Edu-ID sign-in it
+tells the signed-in participant, and only them, whether they hold the course
+participation, naming the quiz only when they do. An ineligible participant
+sees the verified affiliation addresses that were compared with the list, so
+the organiser can add the right one. It never reveals the list, its size, or
+anything about other participants, and touches no ballot or voter mark.
+
 **Voter mark.** The assessment response API authenticates the participant
 exactly as for assessments and validates the choice against the instance. It
 uses the assessment Redis (assessment deployment only). Per instance and block
