@@ -1897,6 +1897,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       eligibleNotStarted:
         'Es hat noch nicht begonnen. Bewahren Sie diesen Link auf und öffnen Sie ihn wieder, wenn es beginnt; diese Seite aktualisiert sich auch selbst.',
       eligibleEnded: 'Es ist bereits beendet.',
+      eligibleRunning: 'Es läuft bereits; diese Seite öffnet es gleich.',
       notEligibleTitle: 'Sie sind nicht auf der Liste',
       notEligibleDescription:
         'Dieses Konto steht nicht auf der Teilnehmendenliste für dieses Live-Quiz. Sie können damit nicht teilnehmen.',

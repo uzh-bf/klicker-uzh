@@ -13,7 +13,6 @@ import {
   GetFeedbacksDocument,
   GetLiveQuizEligibilityDocument,
   GetRunningLiveQuizDocument,
-  LiveQuizEligibilityQuizStatus,
   SelfDocument,
   SetLiveQuizPinDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -38,6 +37,12 @@ import { useEffect, useState } from 'react'
 import * as Yup from 'yup'
 import Layout from '../../components/Layout'
 import LiveQuizEligibilityCard from '../../components/liveQuiz/LiveQuizEligibilityCard'
+import {
+  isNotOnList,
+  needsPin,
+  shouldLoadRunningQuiz,
+  shouldPollPreCheck,
+} from '../../lib/liveQuizPreCheck'
 import LiveQuizQuestionColumn from '../../components/liveQuiz/LiveQuizQuestionColumn'
 import LiveQuizSidebarColumn from '../../components/liveQuiz/LiveQuizSidebarColumn'
 import LiveQuizSubscriber from '../../components/liveQuiz/LiveQuizSubscriber'
@@ -200,36 +205,41 @@ function Index({ id }: { id: string }) {
   })
   // pre-check of an assessment quiz that is not running (or that the
   // participant may not join): only read when the quiz itself is unavailable
-  const needsPin = !!error?.graphQLErrors?.some((e) =>
-    e.message.startsWith('LIVE_QUIZ_PIN_')
-  )
+  // a network failure counts as an error too, so it never triggers a reload
+  const errorMessages = error
+    ? error.graphQLErrors?.length
+      ? error.graphQLErrors.map((e) => e.message)
+      : [error.message]
+    : []
   const {
     data: eligibilityData,
     startPolling,
     stopPolling,
   } = useQuery(GetLiveQuizEligibilityDocument, {
     variables: { id },
-    skip: loading || !!data?.studentLiveQuiz || needsPin,
+    skip: loading || !!data?.studentLiveQuiz || needsPin(errorMessages),
   })
   const eligibility = eligibilityData?.liveQuizEligibility
 
   // only a shown pre-check keeps checking, so it notices the quiz start and
   // a corrected list
+  const keepPolling =
+    !!eligibility && shouldPollPreCheck(eligibility.quizStatus)
   useEffect(() => {
-    if (!eligibility) return
+    if (!keepPolling) return
     startPolling(30_000)
     return () => stopPolling()
-  }, [eligibility, startPolling, stopPolling])
+  }, [keepPolling, startPolling, stopPolling])
 
-  // the quiz started while the pre-check was open: load the quiz itself
+  // the quiz started, or the participant was added while it runs: load it
+  const loadRunningQuiz = shouldLoadRunningQuiz({
+    status: eligibility?.status,
+    quizStatus: eligibility?.quizStatus,
+    errorMessages,
+  })
   useEffect(() => {
-    if (
-      !error &&
-      eligibility?.quizStatus === LiveQuizEligibilityQuizStatus.Running
-    ) {
-      router.reload()
-    }
-  }, [error, eligibility?.quizStatus, router])
+    if (loadRunningQuiz) router.reload()
+  }, [loadRunningQuiz, router])
 
   // if a block is active when the page is loaded or a new block is activated, switch to the corresponding block
   useEffect(() => {
@@ -428,7 +438,9 @@ function Index({ id }: { id: string }) {
             </H1>
           </div>
           <p className="my-4 max-w-96 text-gray-600">
-            {t('pwa.liveQuiz.noQuizDescription')}
+            {isNotOnList(errorMessages)
+              ? t('pwa.assessment.missingAssessmentCourseParticipation')
+              : t('pwa.liveQuiz.noQuizDescription')}
           </p>
           <Button onClick={() => router.reload()} className={{ root: 'h-8' }}>
             <Button.Icon icon={faArrowsRotate} />
@@ -619,7 +631,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   const apolloClient = initializeApollo()
 
   let liveQuiz = null
-  let needsPin = false
+  let pinRequired = false
   try {
     liveQuiz = await apolloClient.query({
       query: GetRunningLiveQuizDocument,
@@ -635,8 +647,8 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       },
     })
   } catch (e: any) {
-    needsPin = !!e.graphQLErrors?.some((err: any) =>
-      err.message.startsWith('LIVE_QUIZ_PIN_')
+    pinRequired = needsPin(
+      e.graphQLErrors?.map((err: any) => err.message as string) ?? []
     )
 
     // if the user is requesting an assessment quiz from the PWA domain, redirect them to the assessment domain
@@ -702,7 +714,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
   // an assessment quiz that is not running, or that the participant may not
   // join, answers with the pre-check instead
-  if (!liveQuiz?.data.studentLiveQuiz && !needsPin) {
+  if (!liveQuiz?.data.studentLiveQuiz && !pinRequired) {
     try {
       const eligibility = await apolloClient.query({
         query: GetLiveQuizEligibilityDocument,

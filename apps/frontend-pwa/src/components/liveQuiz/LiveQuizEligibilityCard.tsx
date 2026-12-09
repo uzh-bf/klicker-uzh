@@ -56,7 +56,9 @@ function LiveQuizEligibilityCard({
           <p className="text-gray-600">
             {eligibility.quizStatus === LiveQuizEligibilityQuizStatus.Ended
               ? t('pwa.liveQuiz.eligibleEnded')
-              : t('pwa.liveQuiz.eligibleNotStarted')}
+              : eligibility.quizStatus === LiveQuizEligibilityQuizStatus.Running
+                ? t('pwa.liveQuiz.eligibleRunning')
+                : t('pwa.liveQuiz.eligibleNotStarted')}
           </p>
         </>
       ) : (

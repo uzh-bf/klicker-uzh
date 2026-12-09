@@ -1870,6 +1870,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       eligibleNotStarted:
         'It has not started yet. Keep this link and open it again when it starts; this page also updates by itself.',
       eligibleEnded: 'It has already ended.',
+      eligibleRunning: 'It is running now; this page opens it in a moment.',
       notEligibleTitle: 'You are not on the list',
       notEligibleDescription:
         'This account is not on the participant list for this live quiz, so you cannot take part with it.',
