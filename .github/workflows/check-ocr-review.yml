@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Run pinned OCR draft review
-        uses: uzh-bf/klicker-uzh/.github/actions/ocr-review@79779c494c27430cfb1081f8b672b840b89c6af8
+        uses: uzh-bf/klicker-uzh/.github/actions/ocr-review@5791e1a72efcbaed5727ae15425bf2e8601ae6b7
         with:
           cmd-api-key: ${{ secrets.CMD_API_KEY }}
           context7-api-key: ${{ secrets.CONTEXT7_API_KEY }}
