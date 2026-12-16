@@ -69,6 +69,12 @@ export type FinalizeChatTurnInput = {
   reasoningEffort: string | null
   reasoningContent: string | null
   rawCreditsUsed: number | null
+  /**
+   * Whether the turn spends the participant's chatbot credits. The free base
+   * fallback (GPT-6 Luna) does not; credits are reserved for other models.
+   * Defaults to true.
+   */
+  chargeParticipantCredits?: boolean
   now?: Date
 }
 
@@ -712,7 +718,11 @@ export async function finalizeChatTurn(
       }
     }
 
-    if (credits !== null && credits.greaterThan(0)) {
+    if (
+      input.chargeParticipantCredits !== false &&
+      credits !== null &&
+      credits.greaterThan(0)
+    ) {
       await CreditsService.decrementCreditsInTransaction(
         tx,
         input.participantId,

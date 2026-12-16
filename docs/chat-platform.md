@@ -795,8 +795,20 @@ with the completed message and account usage, so a failed debit rolls back the
 other two writes and a duplicate completion cannot debit twice. At zero
 participant credits, the route switches from any effective model to GPT-6
 Luna and clamps its effective usage class to `BASE` before enforcement; Luna is
-therefore charged only through its `BASE` account lane and the participant
-allowance. This fallback intentionally does not require the chatbot allow-list
+therefore charged only through its `BASE` account lane. Turns answered by the
+base fallback model do not spend participant credits (`finalizeChatTurn`
+receives `chargeParticipantCredits: false`), so credits are reserved for other
+models; the exam chat always charges its exam model.
+
+Because the base fallback has no credit limit, a fair-use throttle bounds it
+per participant (`apps/chat/src/services/fairUse.ts`). It counts the
+participant's persisted user messages across all chatbots in a rolling hour and
+day and answers a base-fallback turn above the limit with `429`,
+`CHAT_FAIR_USE_LIMIT_REACHED` and `retryAfterSeconds`. Counting in Postgres keeps
+the limit shared across pods without a Redis connection in the chat pod. Limits
+come from `chat.fairUse.hourlyTurns` and `chat.fairUse.dailyTurns`
+(`CHAT_FAIR_USE_HOURLY_TURNS`, `CHAT_FAIR_USE_DAILY_TURNS`); unset disables the
+window, which is the chart default. This fallback intentionally does not require the chatbot allow-list
 to contain Luna. New browser sessions start with Auto Mode. Saved unavailable selections use
 the server-provided automatic model; an explicitly selected available Luna is
 preserved. Local seeded chatbots offer Auto, GPT-6 Luna, and GPT-6 Sol. GPT-5.5 is retired
