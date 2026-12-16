@@ -3283,10 +3283,10 @@ type Mutation {
   setAiFeatures(costCenter: String, email: String!, enabled: Boolean!, tier: AiSubscriptionTier): Int
   setBetaEnrollment(enabled: Boolean!): BetaEnrollmentCapability!
   setChatAccountUsageBudgets(advancedBudgetCredits: Float!, baseBudgetCredits: Float!, ownerId: String!): ChatAccountUsageOverview
+  setEscapeRoomSessionPhase(groupActivityId: String!, phase: EscapeRoomSessionPhase!): EscapeRoomConfig
   setGeneratedElementDecision(input: SetGeneratedElementDecisionInput!): GeneratedElementDraft!
   setKbKnowledgeGraphEnabled(enabled: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
   setKbKnowledgeGraphImportedContent(included: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
-  setEscapeRoomSessionPhase(groupActivityId: String!, phase: EscapeRoomSessionPhase!): EscapeRoomConfig
   setLearningAnalyticsConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
   setLiveQuizPin(liveQuizId: String!, pin: String!): Boolean!
   setResearchConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
