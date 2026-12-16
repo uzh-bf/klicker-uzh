@@ -35,8 +35,8 @@ export function toCurrentChoicesFormat(response: ResponseInput): ResponseInput {
 }
 
 // correctness of a stored practice answer as computed when it was submitted:
-// flashcards by their self-rating, content and questions without a sample
-// solution as correct, ungradable answers as wrong
+// flashcards by their self-rating, content, QR scans and questions without a
+// sample solution as correct, ungradable answers as wrong
 export function storedAnswerCorrectness(
   elementData: ElementData,
   storedResponse: unknown
@@ -50,7 +50,12 @@ export function storedAnswerCorrectness(
     if (correctness === 'PARTIAL') return 0.5
     return 0
   }
-  if (elementData.type === DB.ElementType.CONTENT) return 1
+  if (
+    elementData.type === DB.ElementType.CONTENT ||
+    elementData.type === DB.ElementType.QR_SCAN
+  ) {
+    return 1
+  }
   if (!elementData.options.hasSampleSolution) return 1
 
   const response = toCurrentChoicesFormat(stored as ResponseInput)
