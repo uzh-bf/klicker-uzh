@@ -275,7 +275,7 @@ async function main() {
       capturedMessages.push(message)
       assertNoLeak(message)
       assertSmoke(
-        /unknown tool/i.test(message),
+        /unknown tool|tool \S+ not found/i.test(message),
         `expected an unknown-tool rejection, got: ${message}`
       )
       return 'draft proposal tool unknown to a read-only session'
@@ -307,6 +307,7 @@ async function main() {
 
   // 10. Valid token, malformed (non-UUID) course id: rejected at the MCP
   // parameter-schema layer, before the tool's own execute() ever runs.
+  // The server reports it as a tool error result, which the client throws.
   await report.check(
     'malformed course id rejected at schema validation',
     async () => {
@@ -321,7 +322,7 @@ async function main() {
       capturedMessages.push(message)
       assertNoLeak(message)
       assertSmoke(
-        /parameter validation failed|invalid uuid/i.test(message),
+        /input validation error|invalid uuid/i.test(message),
         `expected a schema validation error, got: ${message}`
       )
       return 'course_get rejected at schema validation'
