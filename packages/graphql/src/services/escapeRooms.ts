@@ -145,7 +145,11 @@ export async function getEscapeRoomHints(
         ? { liveQuizId: args.liveQuizId }
         : undefined,
     },
-    orderBy: [{ elementStack: { order: 'asc' } }, { order: 'asc' }],
+    orderBy: [
+      { elementStack: { order: 'asc' } },
+      { elementBlock: { order: 'asc' } },
+      { order: 'asc' },
+    ],
     select: { id: true, options: true },
   })
 
