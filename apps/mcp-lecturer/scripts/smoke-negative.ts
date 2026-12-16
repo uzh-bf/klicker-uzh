@@ -150,11 +150,10 @@ async function main() {
     )
   }
 
-  // FastMCP authenticates once, at `initialize`, and caches the session for
-  // the lifetime of the mcp-session-id; tools/call never re-checks the
-  // bearer token. So every unauthenticated/invalid token case below is
-  // expected to fail at `initialize`, surfaced by mcp-proxy as an HTTP 401
-  // with a JSON-RPC error body.
+  // The server authenticates every HTTP request, so an invalid token is
+  // already rejected at the first request this 2025-era client sends,
+  // `initialize`. Every unauthenticated/invalid token case below therefore
+  // expects that request to fail with HTTP 401.
   async function expectAuthRejectionAtInitialize(name: string, token: string) {
     await report.check(name, async () => {
       const client = new RawMcpClient({ token, url })
@@ -220,9 +219,9 @@ async function main() {
   )
 
   // 8. Read-only scope: a read tool succeeds, and the draft tools are not
-  // even advertised. fastmcp registers a tool for a session only when the
-  // session's scopes satisfy the policy's `rbacScope`, so a read-only session
-  // has no dispatch entry for drafting at all.
+  // even advertised. The server evaluates each tool's `canAccess` predicate
+  // per request against the token's scopes, so for a read-only token the
+  // draft tools are missing from `tools/list` and unknown when called.
   await report.check('read-only scope allows read tool', async () => {
     const token = await mintToken({ scope: READ_ONLY_SCOPE })
     const client = new RawMcpClient({ token, url })

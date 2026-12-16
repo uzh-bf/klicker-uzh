@@ -1,4 +1,4 @@
-import { requireScopes } from 'fastmcp/auth'
+import { requireScopes } from '@vitemcp/server'
 import type { LecturerMcpSession } from './auth.js'
 
 export const LECTURER_MCP_TOOL_NAMES = [
@@ -141,28 +141,29 @@ export const LECTURER_MCP_TOOL_POLICIES: Record<
 }
 
 /**
- * Builds the fastmcp registration fields a tool shares with its policy entry,
- * so `rbacScope` is the single place a tool's scope requirement is declared.
- * fastmcp evaluates `canAccess` when the session is created and only puts the
- * tools that pass into that session's dispatch table, so a read-only lecturer
- * token cannot call a drafting tool by name either.
+ * Builds the registration fields a tool shares with its policy entry, so
+ * `rbacScope` is the single place a tool's scope requirement is declared.
+ * The server evaluates `canAccess` on every request: a tool that fails it is
+ * left out of `tools/list` and answered as unknown when called by name, so a
+ * read-only lecturer token cannot call a drafting tool either.
  */
 export function toolDefinition(
   name: LecturerMcpToolName,
   title: string
 ): {
   annotations: McpToolAnnotations
-  canAccess: (auth: LecturerMcpSession) => boolean
+  canAccess: (auth: LecturerMcpSession | undefined) => boolean
   name: LecturerMcpToolName
 } {
+  const hasScopes = requireScopes<LecturerMcpSession>(
+    ...LECTURER_MCP_TOOL_POLICIES[name].rbacScope
+  )
   return {
     annotations: {
       ...LECTURER_MCP_TOOL_POLICIES[name].annotations,
       title,
     },
-    canAccess: requireScopes<LecturerMcpSession>(
-      ...LECTURER_MCP_TOOL_POLICIES[name].rbacScope
-    ),
+    canAccess: (auth) => auth !== undefined && hasScopes(auth),
     name,
   }
 }
