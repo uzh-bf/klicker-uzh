@@ -19,6 +19,7 @@ import {
 import {
   acquireEscapeRoomResponseSlot,
   completeEscapeRoomResponseEvent,
+  parseCookiesHeader,
   releaseEscapeRoomResponseSlot,
   trackEscapeRoomResponseEvent,
   verifyJWT,
@@ -39,15 +40,7 @@ async function getParticipantData(
   cookieHeader?: string
 ): Promise<JWTPayload | null> {
   if (!cookieHeader) return null
-  const parsedCookies = cookieHeader
-    .split(';')
-    .map((v) => v.split('='))
-    .reduce<Record<string, string>>((acc, v) => {
-      if (v.length >= 2) {
-        acc[decodeURIComponent(v[0]!.trim())] = decodeURIComponent(v[1]!.trim())
-      }
-      return acc
-    }, {})
+  const parsedCookies = parseCookiesHeader(cookieHeader)
 
   try {
     if (parsedCookies['participant_token'] !== undefined) {
