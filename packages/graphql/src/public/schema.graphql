@@ -3573,6 +3573,7 @@ type QrScanElement {
   content: String!
   createdAt: Date
   derivedAccess: Boolean
+  difficultyLevel: Int
   explanation: String
   id: Int!
   isArchived: Boolean
