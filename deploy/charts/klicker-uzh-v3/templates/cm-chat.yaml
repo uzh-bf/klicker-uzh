@@ -47,6 +47,12 @@ data:
   LANGFUSE_BASE_URL: {{ $chatTelemetry.baseUrl | quote }}
   {{- end }}
   CHAT_ACCOUNT_USAGE_ENFORCEMENT_ENABLED: {{ .Values.chat.accountUsageEnforcementEnabled | default false | quote }}
+  {{- with (.Values.chat.fairUse).hourlyTurns }}
+  CHAT_FAIR_USE_HOURLY_TURNS: {{ . | quote }}
+  {{- end }}
+  {{- with (.Values.chat.fairUse).dailyTurns }}
+  CHAT_FAIR_USE_DAILY_TURNS: {{ . | quote }}
+  {{- end }}
   DOC_QUERY_SCOPE_ISSUER: {{ .Values.chat.docQueryScope.issuer | quote }}
   DOC_QUERY_SCOPE_AUDIENCE: {{ .Values.chat.docQueryScope.audience | quote }}
   DOC_QUERY_SCOPE_KID: {{ .Values.chat.docQueryScope.keyId | quote }}

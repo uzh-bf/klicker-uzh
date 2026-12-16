@@ -850,6 +850,8 @@ export default {
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
       turnInProgress:
         'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
+      fairUseLimit:
+        'Du hast das Fair-Use-Limit für das kostenlose Modell erreicht. In etwa {minutes} Minuten kannst Du wieder Nachrichten senden.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:
