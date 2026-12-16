@@ -2478,6 +2478,10 @@ export async function POST(
           chatbotId,
           participantId,
           usageClass: selectedModelConfig.usageClass,
+          // The free base fallback does not spend participant credits; the
+          // exam chat always charges its exam model.
+          chargeParticipantCredits:
+            Boolean(assessment) || !selectedModelConfig.fallback,
           threadId: owningThread.id,
           assistantMessageId,
           lifecycleAttemptId,

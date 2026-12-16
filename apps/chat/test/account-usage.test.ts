@@ -173,3 +173,48 @@ describe('account usage finalization errors', () => {
     expect(mocks.transaction.chatMessage.findUnique).not.toHaveBeenCalled()
   })
 })
+
+describe('participant credits on finalization', () => {
+  function finalizeWith(chargeParticipantCredits?: boolean) {
+    mocks.withTransaction.mockImplementation(async (operation) =>
+      operation(mocks.transaction)
+    )
+    mocks.transaction.chatThread.findFirst.mockResolvedValue({ id: 'thread-1' })
+    mocks.transaction.chatMessage.updateMany.mockResolvedValue({ count: 1 })
+    mocks.transaction.chatAccountUsage.upsert.mockResolvedValue({})
+    mocks.getEffectiveChatAccountUsage.mockResolvedValue(null)
+    mocks.decrementCreditsInTransaction.mockClear()
+
+    return finalizeChatTurn({
+      ownerId: 'owner-1',
+      chatbotId: 'chatbot-1',
+      participantId: 'participant-1',
+      usageClass: 'BASE',
+      threadId: 'thread-1',
+      assistantMessageId: 'message-1',
+      lifecycleAttemptId: '00000000-0000-4000-8000-000000000002',
+      parentId: null,
+      content: [{ type: 'text', text: 'synthetic answer' }],
+      chatMode: 'tutor',
+      modelId: 'model-1',
+      reasoningEffort: null,
+      reasoningContent: null,
+      rawCreditsUsed: 0.25,
+      ...(chargeParticipantCredits === undefined
+        ? {}
+        : { chargeParticipantCredits }),
+      now: new Date('2026-08-15T12:00:00.000Z'),
+    })
+  }
+
+  test('spends participant credits by default', async () => {
+    await finalizeWith()
+    expect(mocks.decrementCreditsInTransaction).toHaveBeenCalledOnce()
+  })
+
+  test('leaves participant credits untouched for the free base fallback', async () => {
+    const result = await finalizeWith(false)
+    expect(result.outcome).toBe('completed')
+    expect(mocks.decrementCreditsInTransaction).not.toHaveBeenCalled()
+  })
+})
