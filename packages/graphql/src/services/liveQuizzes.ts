@@ -157,8 +157,7 @@ export async function splitActivityInstances(
   })
 
   // make sure that every element could be found and create a map for efficient access
-  const uniqueElements = new Set(dbElements.map((q) => q.id))
-  if (dbElements.length !== uniqueElements.size) {
+  if (dbElements.length !== new Set(requiredElementsIds).size) {
     throw new GraphQLError('Not all elements could be found')
   }
   const elementMap = dbElements.reduce<Record<number, DB.Element>>(
