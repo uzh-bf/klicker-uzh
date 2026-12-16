@@ -39,19 +39,14 @@ const RELEASE_ESCAPE_ROOM_CLAIM = `
 async function getParticipantData(
   cookieHeader?: string
 ): Promise<JWTPayload | null> {
-  if (!cookieHeader) return null
-  const parsedCookies = parseCookiesHeader(cookieHeader)
+  const token = parseCookiesHeader(cookieHeader)['participant_token'] ?? ''
 
+  // an absent or malformed token fails verification like a forged one
   try {
-    if (parsedCookies['participant_token'] !== undefined) {
-      const payload = await verifyJWT(
-        parsedCookies['participant_token'],
-        process.env.APP_SECRET as string
-      )
-      if (payload.role === 'PARTICIPANT') return payload
-    }
+    const payload = await verifyJWT(token, process.env.APP_SECRET as string)
+    if (payload.role === 'PARTICIPANT') return payload
   } catch (e) {
-    console.error('JWT verification failed in response-api:', e)
+    if (token) console.error('JWT verification failed in response-api:', e)
   }
   return null
 }
