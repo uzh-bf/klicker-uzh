@@ -109,6 +109,7 @@ export async function getEscapeRoomHints(
         ? { practiceQuizId: args.practiceQuizId }
         : { microLearningId: args.microLearningId! },
     },
+    orderBy: [{ elementStack: { order: 'asc' } }, { order: 'asc' }],
     select: { id: true, options: true },
   })
 
