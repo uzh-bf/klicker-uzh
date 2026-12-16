@@ -150,11 +150,10 @@ async function main() {
     )
   }
 
-  // FastMCP authenticates once, at `initialize`, and caches the session for
-  // the lifetime of the mcp-session-id; tools/call never re-checks the
-  // bearer token. So every unauthenticated/invalid token case below is
-  // expected to fail at `initialize`, surfaced by mcp-proxy as an HTTP 401
-  // with a JSON-RPC error body.
+  // The server authenticates every HTTP request, so an invalid token is
+  // already rejected at the first request this 2025-era client sends,
+  // `initialize`. Every unauthenticated/invalid token case below therefore
+  // expects that request to fail with HTTP 401.
   async function expectAuthRejectionAtInitialize(name: string, token: string) {
     await report.check(name, async () => {
       const client = new RawMcpClient({ token, url })
@@ -220,9 +219,9 @@ async function main() {
   )
 
   // 8. Read-only scope: a read tool succeeds, and the draft tools are not
-  // even advertised. fastmcp registers a tool for a session only when the
-  // session's scopes satisfy the policy's `rbacScope`, so a read-only session
-  // has no dispatch entry for drafting at all.
+  // even advertised. The server evaluates each tool's `canAccess` predicate
+  // per request against the token's scopes, so for a read-only token the
+  // draft tools are missing from `tools/list` and unknown when called.
   await report.check('read-only scope allows read tool', async () => {
     const token = await mintToken({ scope: READ_ONLY_SCOPE })
     const client = new RawMcpClient({ token, url })
@@ -276,7 +275,7 @@ async function main() {
       capturedMessages.push(message)
       assertNoLeak(message)
       assertSmoke(
-        /unknown tool/i.test(message),
+        /unknown tool|tool \S+ not found/i.test(message),
         `expected an unknown-tool rejection, got: ${message}`
       )
       return 'draft proposal tool unknown to a read-only session'
@@ -308,6 +307,7 @@ async function main() {
 
   // 10. Valid token, malformed (non-UUID) course id: rejected at the MCP
   // parameter-schema layer, before the tool's own execute() ever runs.
+  // The server reports it as a tool error result, which the client throws.
   await report.check(
     'malformed course id rejected at schema validation',
     async () => {
@@ -322,7 +322,7 @@ async function main() {
       capturedMessages.push(message)
       assertNoLeak(message)
       assertSmoke(
-        /parameter validation failed|invalid uuid/i.test(message),
+        /input validation error|invalid uuid/i.test(message),
         `expected a schema validation error, got: ${message}`
       )
       return 'course_get rejected at schema validation'

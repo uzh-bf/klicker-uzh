@@ -1,6 +1,5 @@
-import { FastMCP } from 'fastmcp'
+import { ViteMCP } from '@vitemcp/server'
 import { randomUUID } from 'node:crypto'
-import type { IncomingMessage } from 'node:http'
 import { z } from 'zod'
 import {
   bearerTokenFromHeaders,
@@ -68,12 +67,12 @@ async function signProposalToken(
 export function createLecturerMcpServer(
   settings: RuntimeSettings,
   service: LecturerReadService
-): FastMCP<LecturerMcpSession> {
-  const server = new FastMCP<LecturerMcpSession>({
-    // A nullish result is how fastmcp is told authentication failed; it then
-    // answers with 401 and a WWW-Authenticate header. Letting an error escape
-    // instead would leave the transport guessing a status from message text.
-    authenticate: async (request: IncomingMessage) => {
+): ViteMCP<LecturerMcpSession> {
+  const server = new ViteMCP<LecturerMcpSession>({
+    // A nullish result is how the server is told authentication failed; it
+    // then answers with 401 and a WWW-Authenticate header. Letting an error
+    // escape instead would be answered as a 500.
+    authenticate: async (request: Request) => {
       const token = bearerTokenFromHeaders(request.headers)
       if (!token) return null
 
@@ -104,7 +103,7 @@ export function createLecturerMcpServer(
     execute: (_args, context) =>
       runLecturerTool({
         execute: () => getLecturerCapabilities(settings),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_capabilities',
       }),
     parameters: z.object({}),
@@ -118,7 +117,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.listCourses(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_course_list',
       }),
     parameters: courseListSchema,
@@ -132,7 +131,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.getCourse(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_course_get',
       }),
     parameters: courseGetSchema,
@@ -149,7 +148,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.searchElements(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_element_search',
       }),
     parameters: elementSearchSchema,
@@ -163,7 +162,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.getElement(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_element_get',
       }),
     parameters: elementGetSchema,
@@ -180,7 +179,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.createQuestionDraft(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_question_draft',
       }),
     parameters: questionDraftSchema,
@@ -197,7 +196,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.createChoicesDraft(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_choices_draft',
       }),
     parameters: choicesDraftSchema,
@@ -214,7 +213,7 @@ export function createLecturerMcpServer(
     execute: (args, context) =>
       runLecturerTool({
         execute: (session) => service.createFeedbackDraft(args, session),
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_feedback_draft',
       }),
     parameters: feedbackDraftSchema,
@@ -237,7 +236,7 @@ export function createLecturerMcpServer(
             proposalToken: await signProposalToken(settings, session, proposal),
           }
         },
-        session: context.session,
+        session: context.auth,
         toolName: 'klicker_lecturer_element_create_draft_proposal',
       }),
     parameters: elementCreateDraftProposalSchema,
