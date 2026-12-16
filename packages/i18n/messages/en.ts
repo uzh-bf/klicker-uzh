@@ -828,6 +828,8 @@ export default {
         "I'm sorry, something went wrong while processing your request. Please try again.",
       turnInProgress:
         'The previous answer is still being finished. Wait a moment, then send your message again.',
+      fairUseLimit:
+        'You have reached the fair-use limit for the free model. You can send more messages in about {minutes} minutes.',
       connectionInterrupted:
         'Connection interrupted — response may be incomplete.',
       truncated:

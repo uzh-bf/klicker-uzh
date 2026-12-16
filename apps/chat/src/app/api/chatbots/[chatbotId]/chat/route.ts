@@ -145,6 +145,7 @@ import {
 } from '@/src/services/chatContext'
 import { CreditsService } from '@/src/services/credits'
 import { DisclaimersService } from '@/src/services/disclaimers'
+import { checkFairUse, fairUseLimitResponse } from '@/src/services/fairUse'
 import {
   formatElearningEvidencePolicy,
   formatElearningSnapshotContext,
@@ -1088,6 +1089,13 @@ export async function POST(
         return chatModelUnavailableResponse(selectedModelConfig.usageClass)
       }
     }
+  }
+
+  // The base fallback lane has no credit limit, so a fair-use throttle bounds
+  // it per participant. Credit-limited models are already bounded by credits.
+  if (!assessment && selectedModelConfig.fallback) {
+    const fairUse = await checkFairUse(participantId)
+    if (!fairUse.allowed) return fairUseLimitResponse(fairUse)
   }
 
   // Checked against the effective model, after any zero-credit fallback.
