@@ -223,6 +223,11 @@ chat:
   priorityClassName: production-workload
   accountUsageEnforcementEnabled: false
   lifecycleWritersEnabled: false
+  # Fair-use throttle for the free base lane (GPT-6 Luna and the zero-credit
+  # fallback): user turns per participant across all chatbots. Unset = off.
+  fairUse:
+    hourlyTurns: null
+    dailyTurns: null
   # Allows active requests (up to the 120s assessment turn deadline) and
   # pending trace exports time to drain on shutdown.
   terminationGracePeriodSeconds: 150
