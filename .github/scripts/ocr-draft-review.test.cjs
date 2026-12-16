@@ -19,6 +19,8 @@ const {
   MOAT_ADVISOR_MODEL,
   MOAT_FLASH_MODEL,
 } = require('./ocr-mistral-adapter.cjs')
+const reviewBinary =
+  process.env.OCR_TEST_DRAFT_BINARY || process.env.OCR_TEST_BINARY
 const RUNNER = path.join(__dirname, 'ocr-draft-review.cjs')
 
 test('draft coverage distinguishes selected files from completed work without exposing model fields', () => {
@@ -808,8 +810,8 @@ test('outline selection uses the selected group, line churn and stock path ident
   )
 })
 
-test('stock OCR consumes final plans and continues without truncated or empty guidance', {
-  skip: !process.env.OCR_TEST_BINARY,
+test('OCR consumes final plans and continues without truncated or empty guidance', {
+  skip: !reviewBinary,
   timeout: 60000,
 }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-plan-guidance-'))
@@ -870,7 +872,7 @@ test('stock OCR consumes final plans and continues without truncated or empty gu
       temp,
       from,
       head,
-      executable: process.env.OCR_TEST_BINARY,
+      executable: reviewBinary,
       apiKey: 'synthetic',
       write: (line) => logs.push(line),
       fetchImpl: async (_url, init) => {
@@ -1010,8 +1012,8 @@ function initFixtureGit(root) {
   return git
 }
 
-test('stock OCR retains draft evidence after an empty tool-call compression and consumes the next visible summary', {
-  skip: !process.env.OCR_TEST_BINARY,
+test('OCR retains draft evidence after an empty tool-call compression and consumes the next visible summary', {
+  skip: !reviewBinary,
   timeout: 60000,
 }, async (t) => {
   const root = fs.mkdtempSync(
@@ -1036,7 +1038,7 @@ test('stock OCR retains draft evidence after an empty tool-call compression and 
     temp: root,
     from,
     head: git('rev-parse', 'HEAD'),
-    executable: process.env.OCR_TEST_BINARY,
+    executable: reviewBinary,
     apiKey: 'synthetic',
     write: (line) => logs.push(line),
     fetchImpl: async (_url, init) => {
@@ -1299,7 +1301,7 @@ for (const divisor of [0, 1]) {
 }
 
 test('pinned OCR registers and invokes reviewer tools with trusted rules and complete accounting', {
-  skip: !process.env.OCR_TEST_BINARY,
+  skip: !reviewBinary,
   timeout: 60000,
 }, async (t) => {
   const directory = fs.mkdtempSync(
@@ -1368,7 +1370,7 @@ test('pinned OCR registers and invokes reviewer tools with trusted rules and com
     from: policy,
     head,
     policy,
-    executable: process.env.OCR_TEST_BINARY,
+    executable: reviewBinary,
     apiKey: 'synthetic-moat',
     advisorApiKey: 'synthetic-advisor',
     context7ApiKey: 'synthetic-docs',
@@ -1593,8 +1595,8 @@ test('paused drafts create an explicit unavailable outcome without credentials, 
   )
 })
 
-test('stock OCR stops upstream dispatch after 402 and preserves its incomplete result', {
-  skip: !process.env.OCR_TEST_BINARY,
+test('OCR stops upstream dispatch after 402 and preserves its incomplete result', {
+  skip: !reviewBinary,
   timeout: 60000,
 }, async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-stock-payment-'))
@@ -1624,7 +1626,7 @@ test('stock OCR stops upstream dispatch after 402 and preserves its incomplete r
     temp,
     from,
     head,
-    executable: process.env.OCR_TEST_BINARY,
+    executable: reviewBinary,
     apiKey: 'synthetic-provider',
     fetchImpl: async () => {
       calls++

@@ -115,6 +115,7 @@ import {
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
 import { readServedModelId } from '@/src/lib/server/servedModel'
+import { withSseKeepaliveResponse } from '@/src/lib/server/sseKeepalive'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
@@ -189,6 +190,11 @@ import { ThreadService } from '@/src/services/threads'
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
+
+// Exam answers run on a high-effort reasoning model and, with a whole cohort
+// writing at once, can take longer than a minute. The self-hosted server does
+// not enforce maxDuration, so the assessment turn deadline below is the bound.
+const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
 
 class MCPDiscoveryDeadlineError extends Error {
   constructor() {
@@ -995,9 +1001,16 @@ export async function POST(
   // this after automatic and explicit selection so later credit handling
   // cannot restore an advanced model for a guest with remaining credits.
   if (authMode === 'anonymous' && !selectedModelConfig.fallback) {
-    const guestFallback = getModelsForChatbot(chatbot).find(
-      (modelConfig) => modelConfig.fallback
-    )
+    // A fixed-model allow-list such as ['auto'] names no fallback model. Guests
+    // then use the base fallback, as a participant without credits does.
+    const baseFallbackModelId = getParticipantFallbackModelId()
+    const guestFallback =
+      getModelsForChatbot(chatbot).find(
+        (modelConfig) => modelConfig.fallback
+      ) ??
+      modelRegistry.find(
+        (modelConfig) => modelConfig.id === baseFallbackModelId
+      )
     if (!guestFallback) {
       return NextResponse.json(
         { error: 'No fallback model available for guest access' },
@@ -1349,7 +1362,10 @@ export async function POST(
   }
 
   // Taken before the claim, so preparation and streaming share one bound.
-  const turnDeadlineMs = Date.now() + maxDuration * 1000
+  const turnDeadlineSeconds = assessment
+    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    : maxDuration
+  const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
@@ -1368,9 +1384,9 @@ export async function POST(
                 chatMode: selectedMode,
                 modelId: selectedModelConfig.id,
               },
-              // The answer stream is aborted after maxDuration, so a turn
+              // The answer stream is aborted at the turn deadline, so a turn
               // cannot outlive it; the margin covers finalization.
-              inProgressBoundMs: (maxDuration + 30) * 1000,
+              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
             },
           }
         : {}),
@@ -2893,6 +2909,24 @@ export async function POST(
             partialTextLength: partialContent.length,
             partialReasoningLength: partialReasoningContent.length,
           })
+          // Production record of a stopped answer (the event above is
+          // dev-only): a cut-off exam answer must be traceable in the pod log.
+          // Metadata only, never answer text.
+          console.warn('[chat] Answer stream aborted:', {
+            requestId,
+            assistantMessageId,
+            assessment,
+            cause: req.signal.aborted
+              ? 'client'
+              : assessment && Date.now() >= turnDeadlineMs
+                ? 'turn_deadline'
+                : 'unknown',
+            firstChunkReceived: hasLoggedFirstChunk,
+            elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
+            elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+            partialTextLength: partialContent.length,
+          })
 
           // The marker-only result still closes an aborted lifecycle when the
           // provider reports no reliable usage.
@@ -2992,7 +3026,8 @@ export async function POST(
           {
             traceName: LANGFUSE_CHAT_TRACE_NAME,
             sessionId: langfuseContext.sessionId,
-            tags: ['chat'],
+            // Exam turns share the project; the tag separates them.
+            tags: assessment ? ['chat', 'assessment'] : ['chat'],
             metadata: {
               requestId,
               chatbotId: langfuseContext.pseudonymousChatbotId,
@@ -3043,7 +3078,7 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    return result.toUIMessageStreamResponse({
+    const response = result.toUIMessageStreamResponse({
       sendReasoning: showReasoning,
       consumeSseStream: consumeStream,
       onError: (error) => {
@@ -3104,6 +3139,9 @@ export async function POST(
         }
       },
     })
+    // Assessment answers can reason silently past the ingress idle timeout;
+    // SSE comments keep the connection open without changing the message.
+    return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
     await closeMcpTools()
     finishLangfuseTrace('error', { stage: 'request' })
