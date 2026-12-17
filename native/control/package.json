@@ -10,6 +10,7 @@
     "ios:run": "cap run ios"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "8.0.1",
     "@capacitor/core": "8.5.2",
     "@capacitor/ios": "8.5.2"
   },

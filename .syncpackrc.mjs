@@ -103,6 +103,13 @@ export default {
   ],
   versionGroups: [
     {
+      // The native Control shell uses Capacitor 8; the student PWA keeps its existing runtime.
+      label: 'Control native bridge has its own Capacitor version',
+      dependencies: ['@capacitor/core'],
+      packages: ['@klicker-uzh/frontend-control'],
+      isIgnored: true,
+    },
+    {
       // Rollup 4.59 fixes an arbitrary-file-write advisory. Keep the add-in
       // patched until the workspace-wide Rollup upgrade is handled separately.
       label: 'Office Add-in Rollup security floor can differ',

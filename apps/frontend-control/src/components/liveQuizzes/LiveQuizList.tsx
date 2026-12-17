@@ -2,7 +2,8 @@ import { PublicationStatus } from '@klicker-uzh/graphql/dist/ops'
 import { Button } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { useLocale, useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import ListRow from '../common/ListRow'
@@ -72,6 +73,7 @@ function QuizMeta({ quiz }: { quiz: ControlLiveQuiz }) {
 function LiveQuizList({ liveQuizzes }: LiveQuizListProps) {
   const t = useTranslations()
   const router = useRouter()
+  const locale = useLocale()
   const [startQuiz, setStartQuiz] = useState<StartableQuiz | null>(null)
 
   // running quizzes first, then the ones that can still be started
@@ -91,7 +93,14 @@ function LiveQuizList({ liveQuizzes }: LiveQuizListProps) {
           {quizzes.map((quiz) => {
             const running = quiz.status === PublicationStatus.Published
             const open = () =>
-              running ? router.push(`/session/${quiz.id}`) : setStartQuiz(quiz)
+              running
+                ? router.push(
+                    nativeRoute(
+                      `/session/${encodeURIComponent(quiz.id)}`,
+                      locale
+                    )
+                  )
+                : setStartQuiz(quiz)
 
             return (
               <ListRow

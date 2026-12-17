@@ -1,11 +1,13 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
+const bundled = process.env.CAP_STATIC_BUNDLE === 'true'
+
 const DEV_SERVER_URL = 'https://control.klicker.localhost'
 
-// The native shell loads the deployed controller instead of bundling it.
+// The legacy development shell loads the deployed controller without a bundle.
 // CAP_SERVER_URL overrides the target, e.g. https://control.klicker.uzh.ch.
 const serverUrl = process.env.CAP_SERVER_URL || DEV_SERVER_URL
-if (!process.env.CAP_SERVER_URL) {
+if (!bundled && !process.env.CAP_SERVER_URL) {
   console.warn(
     `CAP_SERVER_URL is not set; using the local dev host ${DEV_SERVER_URL}. Release builds must set CAP_SERVER_URL.`
   )
@@ -75,14 +77,31 @@ const allowNavigation = [
   ...extraHosts,
 ]
 
+const authOrigin =
+  process.env.CAP_NATIVE_DEVELOPMENT === 'true'
+    ? process.env.CAP_AUTH_ORIGIN || ''
+    : 'https://auth.klicker.uzh.ch'
+const parsedAuth = new URL(authOrigin)
+if (
+  parsedAuth.protocol !== 'https:' ||
+  parsedAuth.username ||
+  parsedAuth.password ||
+  parsedAuth.search ||
+  parsedAuth.hash ||
+  !['', '/'].includes(parsedAuth.pathname)
+) {
+  throw new Error('CAP_AUTH_ORIGIN must be an HTTPS origin')
+}
 const config: CapacitorConfig = {
   appId: 'ch.uzh.klicker.control',
   appName: 'KlickerUZH Control',
-  webDir: 'www',
-  server: {
-    url: serverUrl,
-    allowNavigation,
-  },
+  webDir: bundled ? '../../apps/frontend-control/.next-native' : 'www',
+  loggingBehavior: bundled ? 'none' : 'debug',
+  ...(bundled
+    ? { plugins: { ControlAuth: { authOrigin: parsedAuth.origin } } }
+    : {
+        server: { url: serverUrl, allowNavigation },
+      }),
 }
 
 export default config

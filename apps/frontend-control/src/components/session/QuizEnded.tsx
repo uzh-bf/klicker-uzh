@@ -2,7 +2,8 @@ import { faCheck } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Button } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
 import { largeButtonClass, primaryButtonClass } from '../common/styles'
 
 interface QuizEndedProps {
@@ -14,6 +15,7 @@ interface QuizEndedProps {
 function QuizEnded({ name, numOfBlocks, backHref }: QuizEndedProps) {
   const t = useTranslations()
   const router = useRouter()
+  const locale = useLocale()
 
   return (
     <div
@@ -30,7 +32,7 @@ function QuizEnded({ name, numOfBlocks, backHref }: QuizEndedProps) {
         {t('control.liveQuiz.endedSummary', { name, blocks: numOfBlocks })}
       </div>
       <Button
-        onClick={() => router.push(backHref)}
+        onClick={() => router.push(nativeRoute(backHref, locale))}
         className={{ root: `${largeButtonClass} ${primaryButtonClass} mt-6` }}
         data={{ cy: 'back-to-course' }}
       >
