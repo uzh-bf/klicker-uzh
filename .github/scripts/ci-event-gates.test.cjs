@@ -4,6 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const YAML = require('yaml')
+const { execFileSync } = require('node:child_process')
 
 const root = path.join(__dirname, '../..')
 
@@ -373,62 +374,35 @@ test('paid jobs and legacy required coverage reject stale preparation on rerun',
   }
 })
 
-test('draft OCR skips same-repository sync updates and preserves other admission', () => {
-  const gate = readWorkflow('check-ocr-review.yml').jobs['ocr-review'].if
-  const repository = 'synthetic/project'
-  const context = (action, ref, overrides = {}) => ({
-    repository,
-    event: {
+test('draft lifecycle events never dispatch the paid reference caller', () => {
+  const workflow = readWorkflow('check-ocr-review.yml')
+  for (const action of workflow.on.pull_request_target.types) {
+    const event = {
       action,
-      pull_request: {
-        draft: true,
-        user: { login: 'synthetic-bot' },
-        head: { ref, repo: { full_name: repository } },
-        ...overrides,
-      },
-    },
-  })
-
-  for (const ref of [
-    'sync/v3-into-v3-ai-0123456789',
-    'sync/v3-ai-into-v3-audit-0123456789',
-    'sync/v3-ai-into-v3-adaptive-learning-0123456789',
-  ]) {
-    assert.equal(evaluateGate(gate, context('synchronize', ref)), false)
-    for (const action of ['opened', 'reopened', 'converted_to_draft']) {
-      assert.equal(evaluateGate(gate, context(action, ref)), true)
+      pull_request: { draft: true, user: { login: 'author' } },
     }
-    assert.equal(
-      evaluateGate(
-        gate,
-        context('synchronize', ref, {
-          head: { ref, repo: { full_name: 'synthetic/fork' } },
-        })
-      ),
-      true
-    )
+    assert.equal(evaluateGate(workflow.jobs['ocr-review'].if, { event }), false)
   }
-  const ordinary = 'rs/synthetic-change'
-  assert.equal(evaluateGate(gate, context('synchronize', ordinary)), true)
-  assert.equal(
-    evaluateGate(gate, context('opened', ordinary, { draft: false })),
-    false
-  )
-  assert.equal(
-    evaluateGate(
-      gate,
-      context('opened', ordinary, { user: { login: 'dependabot[bot]' } })
-    ),
-    false
-  )
 })
 
 test('trusted review policy admits only lifecycle events and exact PR commands', () => {
   const workflow = readWorkflow('check-ocr-final-review.yml')
   const gate = workflow.jobs.trusted_policy.if
 
+  const cancel = workflow.concurrency['cancel-in-progress']
+  assert.equal(evaluateGate(cancel, { event_name: 'issue_comment' }), false)
+  assert.equal(
+    evaluateGate(cancel, { event_name: 'pull_request_target' }),
+    true
+  )
+
   const allowed = [
     { name: 'pull_request_target' },
+    ...['/review-draft', '/review-stack'].map((comment) => ({
+      name: 'issue_comment',
+      issuePullRequest: true,
+      comment,
+    })),
     {
       name: 'issue_comment',
       issuePullRequest: true,
@@ -635,10 +609,9 @@ const READY_FOR_REVIEW_LIFECYCLE_WORKFLOWS = new Map([
     'the ready boundary runs the envelope so it can validate the existing full proof of an unchanged head instead of rebuilding and retesting it',
   ],
   [
-    'check-ocr-final-review.yml',
-    'final review ownership transfers from the draft review at the ready boundary',
+    'check-ocr-review.yml',
+    'the release-qualified reference caller skips paid execution',
   ],
-  ['check-ocr-review.yml', 'owned code review re-runs at the ready boundary'],
   ['codeql-analysis.yml', 'owned code scanning re-runs at the ready boundary'],
   [
     'v3_sonarcloud.yml',
@@ -1435,6 +1408,46 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   }
 })
 
+test('draft qualification runs the whole draft suite with the binary it just built', (t) => {
+  const steps = readWorkflow('check.yml').jobs['check-suite'].steps
+  const qualify = steps.find((step) => step.run?.includes('qualify-draft'))
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-qualification-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+
+  const scripts = path.join(temp, '.github/scripts')
+  fs.mkdirSync(scripts, { recursive: true })
+  // Only the installed executable and suite are synthetic. Run the CI shell verbatim.
+  fs.writeFileSync(
+    path.join(scripts, 'install-patched-ocr.cjs'),
+    `
+    const fs = require('node:fs')
+    const path = require('node:path')
+    require('node:assert/strict').equal(process.argv[2], 'qualify-draft')
+    fs.mkdirSync(process.argv[3], { recursive: true })
+    fs.writeFileSync(path.join(process.argv[3], 'ocr'), 'built draft binary')
+  `
+  )
+  const suite = path.join(scripts, 'ocr-draft-review.test.cjs')
+  fs.writeFileSync(
+    suite,
+    `
+    require('node:test')('qualification witness', () => {
+      const fs = require('node:fs')
+      const assert = require('node:assert/strict')
+      assert.ok(!process.execArgv.some((arg) => /^--test-(name-pattern|skip-pattern|only|shard)(=|$)/.test(arg)))
+      assert.equal(process.env.OCR_REQUIRE_DRAFT_BINARY, '1')
+      assert.equal(fs.readFileSync(process.env.OCR_TEST_DRAFT_BINARY, 'utf8'), 'built draft binary')
+      fs.writeFileSync('suite-ran', '1')
+    })
+  `
+  )
+  execFileSync('bash', ['-eu', '-c', qualify.run], {
+    cwd: temp,
+    env: { PATH: process.env.PATH, RUNNER_TEMP: temp },
+  })
+  assert.ok(fs.existsSync(path.join(temp, 'suite-ran')))
+})
+
 test('trusted priority envelopes are exact acyclic derivatives and required wrappers reject missing results', () => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   generate(root)
@@ -1445,11 +1458,9 @@ test('trusted priority envelopes are exact acyclic derivatives and required wrap
     assert.equal(child.concurrency, undefined)
     assert.equal(child.jobs['priority-execution'], undefined)
     assert.equal(child.jobs['priority-status'], undefined)
-    assert.match(
+    assert.equal(
       caller.jobs['priority-execution'].uses,
-      new RegExp(
-        `^uzh-bf/klicker-uzh/\\.github/workflows/${file.replace('.yml', '-execution\\.yml')}@[a-f0-9]{40}$`
-      )
+      `uzh-bf/klicker-uzh/.github/workflows/${file.replace('.yml', '-execution.yml')}@v3`
     )
     const report = caller.jobs['priority-status']
     assert.match(report.if, /always\(\)/)
@@ -1514,44 +1525,44 @@ test('executor generation rejects missing or remapped admission outputs', () => 
   }
 })
 
-test('regenerated executors cannot hide stale or mutable published execution refs', (t) => {
+test('executor validation rejects a stale envelope and any reference other than v3', (t) => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-parity-'))
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
   const directory = path.join(fixture, '.github/workflows')
   fs.mkdirSync(directory, { recursive: true })
-  const pinned = new Map()
   for (const file of Object.keys(TERMINALS)) {
     for (const name of [file, file.replace('.yml', '-execution.yml')]) {
-      const source = fs.readFileSync(
+      fs.copyFileSync(
         path.join(root, '.github/workflows', name),
-        'utf8'
+        path.join(directory, name)
       )
-      fs.writeFileSync(path.join(directory, name), source)
-      if (name.endsWith('-execution.yml')) pinned.set(name, source)
     }
   }
-  const readPinned = (_root, _ref, file) => pinned.get(file)
-  assert.doesNotThrow(() => generate(fixture, false, readPinned))
+  assert.doesNotThrow(() => generate(fixture))
 
   const file = path.join(directory, 'test-unit.yml')
   const workflow = YAML.parse(fs.readFileSync(file, 'utf8'))
   workflow.jobs['test-unit-status'].steps.push({ run: 'exit 1' })
   fs.writeFileSync(file, YAML.stringify(workflow))
-  generate(fixture, true)
   assert.throws(
-    () => generate(fixture, false, readPinned),
-    /pinned priority workflow differs: test-unit.yml/
+    () => generate(fixture),
+    /priority workflow parity is stale: test-unit.yml/
   )
+  generate(fixture, true)
+  assert.doesNotThrow(() => generate(fixture))
 
-  workflow.jobs['priority-execution'].uses =
-    'uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@v3'
-  fs.writeFileSync(file, YAML.stringify(workflow))
-  generate(fixture, true)
-  assert.throws(
-    () => generate(fixture, false, readPinned),
-    /priority workflow requires an exact executor SHA: test-unit.yml/
-  )
+  // A commit pin stops resolving once its task branch is squash-merged and
+  // deleted, and another branch holds a different envelope.
+  for (const ref of ['a'.repeat(40), 'v3-ai', 'refs/heads/v3']) {
+    workflow.jobs['priority-execution'].uses =
+      `uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@${ref}`
+    fs.writeFileSync(file, YAML.stringify(workflow))
+    assert.throws(
+      () => generate(fixture),
+      /priority workflow requires its executor at v3: test-unit.yml/
+    )
+  }
 })
 
 test('every discovered priority compute consumer honors the canary duration and existing defaults', () => {

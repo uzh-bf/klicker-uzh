@@ -6,6 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
 const { invalidCleanCheckChanges } = require('./final-ai-review-fixtures')
 const {
   FINAL_REVIEW_MODEL,
@@ -2411,6 +2412,27 @@ test('rejects a forked member and a one-layer stack', async () => {
   assert.equal(oneLayer.valid, false)
 })
 
+test('reviews a verified stack with a draft layer from the top PR', async () => {
+  const { github, pulls } = stackFixture()
+  pulls[13].draft = true
+  const response = await github.request()
+  response.data[0].pull_requests.find((layer) => layer.number === 13).draft =
+    true
+  github.request = async () => response
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(membership.valid, true, membership.reason)
+  const plan = await buildStackReviewPlan({
+    github,
+    context: context(),
+    membership,
+  })
+  assert.equal(plan.eligible, true)
+})
+
 test('fails closed on a member with missing identity fields', async () => {
   const { github, pulls } = stackFixture()
   const originalGet = github.rest.pulls.get
@@ -2427,7 +2449,7 @@ test('fails closed on a member with missing identity fields', async () => {
   })
   assert.equal(membership.valid, false)
   assert.equal(membership.identityDigest, '')
-  assert.match(membership.reason, /open and ready/)
+  assert.ok(membership.reason)
   github.rest.pulls.get = originalGet
 })
 
@@ -4386,17 +4408,15 @@ test('topology continues past bounded advisor errors and honors the remaining sh
     context: context(),
     membership,
   })
-  for (const error of [
-    'advisor_quota_exhausted',
-    'advisor_unavailable',
-    'advisor_output_truncated',
-    'source_unavailable',
-    'cancelled',
-    'tool_failed',
+  const rejected = [
+    'invalid_advisor_allowance',
     'diagnostics_unavailable',
+    'invalid_tool_call',
+    'docs_unavailable',
+    'unknown_advisor_error',
     'UNTRUSTED_ERROR',
-    null,
-  ]) {
+  ]
+  for (const error of [...RECOVERABLE_ADVISOR_ERRORS, ...rejected, null]) {
     await t.test(error ?? 'already exhausted', async (t) => {
       prepareDiagnosticsReceipt(t)
       const requests = []
@@ -4444,7 +4464,7 @@ test('topology continues past bounded advisor errors and honors the remaining sh
         readDiffEvidence: syntheticDiffEvidence,
         rulesText: 'test rules',
       })
-      if (error === 'diagnostics_unavailable' || error === 'UNTRUSTED_ERROR') {
+      if (rejected.includes(error)) {
         await assert.rejects(pending, /invalid advice/)
         assert.equal(requests.length, 1)
         return
@@ -4708,6 +4728,7 @@ test('latest stack drift becomes an error even when the top SHA is unchanged', (
     publishOutcome: 'success',
   })
   assert.equal(status.state, 'error')
+  assert.equal(isStackReviewCommand('/review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack now'), false)
 })

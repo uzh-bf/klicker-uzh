@@ -11,6 +11,7 @@ const {
   workflowRunIdFromUrl,
   workflowRunUrl,
 } = require('./final-ai-review-shared')
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -44,7 +45,7 @@ const {
   resolveNativeStackMembership: resolveStackMembership,
 } = require('./native-stack.js')
 
-const STACK_REVIEW_COMMAND = '/final-review-stack'
+const STACK_REVIEW_COMMAND = '/review-stack'
 const {
   MOAT_URL,
   callMistral,
@@ -494,7 +495,7 @@ function parseStackCleanEvidence(body) {
 }
 
 function isStackReviewCommand(body) {
-  return body === STACK_REVIEW_COMMAND
+  return body === STACK_REVIEW_COMMAND || body === '/final-review-stack'
 }
 
 function safeRepositoryPath(value) {
@@ -514,7 +515,7 @@ function stackPlan(membership, context) {
       eligible: false,
       reason:
         membership?.reason ||
-        'a verified native stack with at least two ready layers is required',
+        'a verified native stack with at least two open layers is required',
     }
   }
   const top = membership.members.at(-1).pull
@@ -579,7 +580,6 @@ function canUseStackReviewBaseAdvance(membership, context) {
     !membership.members.every(
       ({ pull, record }, index) =>
         pull.state === 'open' &&
-        !pull.draft &&
         pull.base.repo?.full_name === repositoryName(context) &&
         pull.head.repo?.full_name === repositoryName(context) &&
         record.number === pull.number &&
@@ -1738,7 +1738,7 @@ async function initializeStackReview({ github, context, trustedSha }) {
     context,
     sha: topShas[0],
     state: 'pending',
-    description: `Manual ${FINAL_STACK_REVIEW_MODEL} stack review required for this verified stack`,
+    description: 'CommandCode stack review available via /review-stack',
   })
   return true
 }
@@ -2922,7 +2922,7 @@ function renderStackReview({
   }
   const sections = [
     `<!-- ${STACK_REVIEW_SCHEMA} ${encodeMetadata(metadata)} -->`,
-    `## Final AI stack review · ${FINAL_STACK_REVIEW_MODEL} (max reasoning)`,
+    `## CommandCode stack review · ${FINAL_STACK_REVIEW_MODEL} (max reasoning)`,
     '',
     effectiveReviewRanges.length <= 1
       ? `Reviewed verified stack ${manifest.stack_id} from \`${reviewStart.slice(0, 12)}\` to \`${headSha.slice(0, 12)}\`.`
@@ -3403,6 +3403,8 @@ async function callTopologyModel({
         }
         if (
           !Array.isArray(advice?.content) ||
+          (advice.isError !== undefined &&
+            typeof advice.isError !== 'boolean') ||
           advice.content.length !== 1 ||
           advice.content[0]?.type !== 'text' ||
           typeof advice.content[0].text !== 'string' ||
@@ -3412,21 +3414,7 @@ async function callTopologyModel({
         }
         if (
           advice.isError === true &&
-          ![
-            'invalid_source',
-            'invalid_range',
-            'source_unavailable',
-            'context_too_large',
-            'invalid_question',
-            'advisor_quota_exhausted',
-            'advisor_unavailable',
-            'advisor_output_truncated',
-            'invalid_advice',
-            'response_too_large',
-            'broker_unavailable',
-            'cancelled',
-            'tool_failed',
-          ].includes(advice.content[0].text)
+          !RECOVERABLE_ADVISOR_ERRORS.includes(advice.content[0].text)
         ) {
           throw new Error('Topology advisor returned invalid advice')
         }
@@ -3602,8 +3590,7 @@ function decideStackStatus({
 }) {
   if (!eligible || currentHead !== reviewedHead) {
     return {
-      description:
-        'Stack changed; run /final-review-stack for the current snapshot',
+      description: 'Stack changed; run /review-stack for the current snapshot',
       state: 'error',
     }
   }

@@ -150,7 +150,11 @@ export const DisclaimerModal = ({
               {t('chat.disclaimer.studentResponsibilityTitle')}
             </h3>
             <p className="text-sm">
-              {t('chat.disclaimer.studentResponsibilityText')}
+              {t(
+                assessment
+                  ? 'chat.disclaimer.studentResponsibilityTextAssessment'
+                  : 'chat.disclaimer.studentResponsibilityText'
+              )}
             </p>
           </div>
 

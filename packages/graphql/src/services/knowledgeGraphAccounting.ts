@@ -343,6 +343,18 @@ export async function settleKBGraphBuildCost(
     )
   }
 
+  // The provider run ended without emitting a terminal result. Nothing can be
+  // validated or metered, so this is recorded apart from a contract violation.
+  if (rawResult === null || rawResult === undefined) {
+    return markCostNeedsHumanReview(
+      prisma,
+      build,
+      'The KB graph provider run ended without a terminal result.',
+      'KB_GRAPH_RESULT_MISSING',
+      finishedAt
+    )
+  }
+
   const expectedResultId = `${build.id}:${build.externalOperationId}`
   const validation = validateKbGraphTerminalResult(rawResult, {
     buildId: build.id,

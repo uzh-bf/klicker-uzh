@@ -468,6 +468,8 @@ export default {
       studentResponsibilityTitle: 'Student Responsibility',
       studentResponsibilityText:
         'Chatbot answers may contain more or less information than what is required to pass the course and are therefore not exam relevant on their own (only the underlying course material is). While we aim to provide accurate information through the chatbot, we do not guarantee the correctness, completeness, or timeliness of the responses. Please verify important information against the official course materials and references.',
+      studentResponsibilityTextAssessment:
+        'While we aim to provide accurate information through the chatbot, we do not guarantee the correctness, completeness, or timeliness of the responses. Please verify important information against the official course materials and references.',
       dataProtectionTitle: 'Data Protection',
       dataProtectionText:
         'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. Conversations may be reviewed in anonymised form by the KlickerUZH team or your lecturers to improve chatbot quality and course content.',
@@ -677,6 +679,9 @@ export default {
       rateDown: 'Not a helpful answer',
       ratingError: 'Rating could not be saved.',
       stoppedNotice: 'You stopped this answer.',
+      interruptedNotice: 'This answer was interrupted before it finished.',
+      interruptedNoticeAssessment:
+        'This answer was interrupted before it finished. Send your message again to get a complete answer.',
       toolCallsGroupLabel:
         '{count, plural, one {1 tool call} other {{count} tool calls}}',
     },

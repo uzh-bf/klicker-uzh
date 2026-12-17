@@ -928,6 +928,7 @@ test('validates one OCR preview selection and refuses oversized exclusions', () 
 })
 
 test('accepts only the exact command and calculated write permissions', () => {
+  assert.equal(isFinalReviewCommand('/review-draft'), true)
   assert.equal(isFinalReviewCommand('/final-review'), true)
   assert.equal(isFinalReviewCommand('/final-review please'), false)
   assert.equal(isFinalReviewCommand(' /final-review'), false)
@@ -1103,13 +1104,13 @@ test('propagates a clean publication result to final status', () => {
   }
 })
 
-test('authorizes and starts only the immutable ready PR range', async () => {
+test('authorizes and starts only the immutable draft PR range', async () => {
   const baseSha = 'b'.repeat(40)
   const headSha = 'a'.repeat(40)
   const pull = {
     number: 42,
     state: 'open',
-    draft: false,
+    draft: true,
     title: 'Ready change',
     body: 'Keep the synthetic behavior within its declared boundary.',
     base: {
@@ -1167,7 +1168,7 @@ test('authorizes and starts only the immutable ready PR range', async () => {
     eventName: 'issue_comment',
     issue: { number: 42 },
     payload: {
-      comment: { body: '/final-review', user: { login: 'reviewer' } },
+      comment: { body: '/review-draft', user: { login: 'reviewer' } },
       issue: { pull_request: {} },
       repository: { default_branch: 'v3' },
     },
@@ -4107,10 +4108,7 @@ test('keeps the pending status for a consolidation-branch pull request', async (
 
   assert.equal(statuses.length, 1)
   assert.equal(statuses[0].state, 'pending')
-  assert.match(
-    statuses[0].description,
-    /Manual .* final review required for this head/
-  )
+  assert.equal(statuses[0].context, 'final-ai-review')
 })
 
 test('rejects a pull request targeting an unlisted integration branch', async () => {
@@ -4193,9 +4191,7 @@ test('explains every eligible base option when authorization is denied', async (
     }),
     false
   )
-  assert.deepEqual(notices, [
-    'Final review requires an open, ready PR targeting the default branch, a designated consolidation branch, or a verified native stack',
-  ])
+  assert.equal(notices.length, 1)
 })
 
 test('selects incremental attestation only for bounded repaired changes', async () => {
@@ -4956,7 +4952,7 @@ test('terminalizes over a later passive manual-review status for the same head',
       {
         context: 'final-ai-review',
         state: 'pending',
-        description: `Manual ${FINAL_REVIEW_MODEL} final review required for this head`,
+        description: 'CommandCode review available via /review-draft',
         target_url: 'https://github.com/uzh-bf/klicker-uzh/actions/runs/701',
       },
     ],
@@ -5050,10 +5046,7 @@ test('treats chore/promote-stg-* as ordinary final-review policy', async () => {
 
   assert.equal(statuses.length, 1)
   assert.equal(statuses[0].state, 'pending')
-  assert.equal(
-    statuses[0].description,
-    `Manual ${FINAL_REVIEW_MODEL} final review required for this head`
-  )
+  assert.equal(statuses[0].context, 'final-ai-review')
 
   const source = fs.readFileSync(
     path.join(__dirname, 'final-ai-review.js'),

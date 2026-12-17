@@ -94,6 +94,10 @@ test.describe('Knowledge base management workspace', () => {
 
       await page.getByTestId('choose-kb-resource-website').click()
       await expect(page.getByTestId('kb-url-title')).toBeFocused()
+      const noticeVersion = await page
+        .getByTestId('kb-material-confirmation')
+        .getAttribute('data-attestation-version')
+      expect(noticeVersion).toBeTruthy()
       await page.getByTestId('back-kb-add-resource').click()
       await expect(page.getByTestId('choose-kb-resource-website')).toBeFocused()
       await page.getByTestId('close-kb-add-resource-modal').click()
@@ -105,7 +109,11 @@ test.describe('Knowledge base management workspace', () => {
       let failNextKbMetricsRefresh = false
       let bulkIngestCalls = 0
       let replaceCalls = 0
+      const resourceUrl = `https://example.org/${resourceTitle.replaceAll(' ', '-')}`
       let syntheticFileVisible = false
+      let submittedUrl:
+        | { title: string; materialType: string; url: string }
+        | undefined
       let syntheticFileReplaced = false
       let syntheticFailureVisible = false
       let syntheticHistoryBatch:
@@ -360,6 +368,24 @@ test.describe('Knowledge base management workspace', () => {
           })
           return
         }
+        if (operationName === 'CreateKbUrlResource') {
+          // Keep the UI fixture independent of worker timing. The service tests
+          // cover URL persistence and queuing against PostgreSQL.
+          const { variables } = request.postDataJSON()
+          expect(variables).toMatchObject({
+            rightsConfirmed: true,
+            personalDataConfirmed: true,
+            transferAttestationVersion: noticeVersion,
+            title: resourceTitle,
+            url: resourceUrl,
+            materialType: 'ADMINISTRATIVE',
+          })
+          submittedUrl = variables
+          await route.fulfill({
+            json: { data: { createKbUrlResource: { id: 'synthetic-url' } } },
+          })
+          return
+        }
         if (operationName === 'RequestKbFileUpload') {
           await route.fulfill({
             status: 200,
@@ -515,6 +541,26 @@ test.describe('Knowledge base management workspace', () => {
               ),
             ]
             connection.totalCount += 2
+            if (submittedUrl) {
+              connection.items.push({
+                id: 'synthetic-url',
+                type: 'URL',
+                title: submittedUrl.title,
+                materialType: submittedUrl.materialType,
+                sourceUrl: submittedUrl.url,
+                originalFilename: null,
+                mimeType: null,
+                sizeBytes: null,
+                status: 'READY',
+                ingestedAt: new Date(0).toISOString(),
+                resourceVersion: 1,
+                activeResourceVersion: 1,
+                latestIngestionRun: null,
+                createdAt: new Date(0).toISOString(),
+                updatedAt: new Date(0).toISOString(),
+              })
+              connection.totalCount += 1
+            }
             connection.needsIngestionCount += 1
             if (syntheticFailureVisible) {
               connection.failedIngestionCount += 1
@@ -616,9 +662,7 @@ test.describe('Knowledge base management workspace', () => {
       await page.getByTestId('add-kb-resource').click()
       await page.getByTestId('choose-kb-resource-website').click()
       await page.getByTestId('kb-url-title').fill(resourceTitle)
-      await page
-        .getByTestId('kb-url')
-        .fill(`https://example.org/${resourceTitle.replaceAll(' ', '-')}`)
+      await page.getByTestId('kb-url').fill(resourceUrl)
       await selectOption(
         page,
         '[data-cy="kb-url-material-type"]',
@@ -656,8 +700,6 @@ test.describe('Knowledge base management workspace', () => {
       })
       await expect(resourceRow).toBeVisible()
       await expect(resourceRow).toContainText(/Administrative/)
-      // Adding a URL starts its ingestion right away, so the row has left
-      // the added state; how far the worker got is not fixed at this point.
       await expect(
         resourceRow.locator('[data-cy^="kb-resource-status-"]')
       ).not.toContainText(/Added|Hinzugefügt/)
@@ -973,18 +1015,6 @@ test.describe('Knowledge base management workspace', () => {
       importedSourceMode = 'data'
       if (detailPath) {
         await page.setViewportSize({ width: 1440, height: 900 })
-        await page.goto(`${manageUrl}${detailPath}`)
-        const resourceRow = page
-          .getByRole('table', { name: /Resources|Ressourcen/ })
-          .getByRole('row')
-          .filter({ hasText: resourceTitle })
-        if (await resourceRow.count()) {
-          await resourceRow.getByTestId(/kb-resource-actions-/).click()
-          await page.getByTestId(/delete-kb-resource-/).click()
-          await page.getByTestId('confirm-delete-kb-resource').click()
-          await expect(resourceRow).toHaveCount(0)
-        }
-
         await page.goto(`${manageUrl}/resources/knowledgeBases`)
         const knowledgeBaseRow = page.locator('li').filter({ hasText: kbName })
         if (await knowledgeBaseRow.count()) {

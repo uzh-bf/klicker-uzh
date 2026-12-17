@@ -2,6 +2,63 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [3.4.0-alpha.104](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.103...v3.4.0-alpha.104) (2026-12-07)
+
+
+### Bug Fixes
+
+* **chat:** tag exam traces and log aborted answers in production ([#7184](https://github.com/uzh-bf/klicker-uzh/issues/7184)) ([f59f845](https://github.com/uzh-bf/klicker-uzh/commit/f59f845e2a7a8b0771c405ca340fceb37ddbcf1a))
+* **hatchet:** count the graph build timeout from the run start ([#7175](https://github.com/uzh-bf/klicker-uzh/issues/7175)) ([1b3cffa](https://github.com/uzh-bf/klicker-uzh/commit/1b3cffa1c64a616a77ff9e7d850e283016367085))
+
+
+### Enhancements
+
+* **deploy:** lower the production GraphQL CPU request to 100m ([#7046](https://github.com/uzh-bf/klicker-uzh/issues/7046)) ([57d8210](https://github.com/uzh-bf/klicker-uzh/commit/57d8210f04f750925b160de874cca7903799876d))
+* **manage:** copy the LTI link for a published chatbot ([#7185](https://github.com/uzh-bf/klicker-uzh/issues/7185)) ([94b7cd1](https://github.com/uzh-bf/klicker-uzh/commit/94b7cd1119624edccb591a5f2c6f9bd27e25b5c0))
+
+## [3.4.0-alpha.103](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.102...v3.4.0-alpha.103) (2026-12-04)
+
+
+### Bug Fixes
+
+* **auth:** keep eduID sign-in working when an affiliation belongs to another account ([#7136](https://github.com/uzh-bf/klicker-uzh/issues/7136)) ([364c810](https://github.com/uzh-bf/klicker-uzh/commit/364c810725060efcff07210970c10651f216b650))
+* **backend:** skip an expired duplicate participant cookie ([#7093](https://github.com/uzh-bf/klicker-uzh/issues/7093)) ([0e34f08](https://github.com/uzh-bf/klicker-uzh/commit/0e34f0886b791b658f65fe590da07c8b8ccd1a71))
+* **chat:** keep escaped dollars from closing inline math ([#7092](https://github.com/uzh-bf/klicker-uzh/issues/7092)) ([51f7739](https://github.com/uzh-bf/klicker-uzh/commit/51f773981618ddef7ba918b71341764db33d47cf))
+* **chat:** show an interrupted answer as interrupted, not as stopped by the student ([#7166](https://github.com/uzh-bf/klicker-uzh/issues/7166)) ([a805dd1](https://github.com/uzh-bf/klicker-uzh/commit/a805dd186ed8e885cac9d8d4c2ca0fffcfd27597))
+* **chat:** translate concept map relations and keep tapped ones visible ([#7094](https://github.com/uzh-bf/klicker-uzh/issues/7094)) ([6c768c4](https://github.com/uzh-bf/klicker-uzh/commit/6c768c4f79c7e2bb377b86b6fb84421b3b299f96))
+* **ci:** keep full-clone history when classifying a push ([#7150](https://github.com/uzh-bf/klicker-uzh/issues/7150)) ([868d410](https://github.com/uzh-bf/klicker-uzh/commit/868d410a0f61566abf8a813c368dafbb27116da5))
+* **ci:** keep reusable workflow pins reachable after squash merges ([#7099](https://github.com/uzh-bf/klicker-uzh/issues/7099)) ([5ee9a11](https://github.com/uzh-bf/klicker-uzh/commit/5ee9a116e7e49a795b42cc85418b4dc2463a9eb9))
+* **git-hooks:** run script checks in the container and scope host contract tests ([#7095](https://github.com/uzh-bf/klicker-uzh/issues/7095)) ([15cb7f0](https://github.com/uzh-bf/klicker-uzh/commit/15cb7f0f1261540de99a1c2728dd48fb95116e44))
+* **kb-graph:** record a run without a terminal result as a missing result ([#7165](https://github.com/uzh-bf/klicker-uzh/issues/7165)) ([e4daef5](https://github.com/uzh-bf/klicker-uzh/commit/e4daef5d764f4755963f52342758fb7342da014a))
+* **ocr:** share recoverable advisor errors with the stack reviewer ([#7145](https://github.com/uzh-bf/klicker-uzh/issues/7145)) ([d732324](https://github.com/uzh-bf/klicker-uzh/commit/d7323246c2d94b80085c14d92269dfae4a840e81))
+* **ocr:** verify formatting and draft qualification before pinning ([#7106](https://github.com/uzh-bf/klicker-uzh/issues/7106)) ([6644fad](https://github.com/uzh-bf/klicker-uzh/commit/6644fad297736dba8410f2229aa5622498fad587))
+* **response-api:** return 500 when an assessment response cannot be enqueued ([#7128](https://github.com/uzh-bf/klicker-uzh/issues/7128)) ([d838ad0](https://github.com/uzh-bf/klicker-uzh/commit/d838ad0dcbec39d8a28912f5db6a1700945442ea))
+
+
+### Deployment
+
+* **prd:** promote alpha.102 and enable the exam chat ([#7126](https://github.com/uzh-bf/klicker-uzh/issues/7126)) ([73c5603](https://github.com/uzh-bf/klicker-uzh/commit/73c560379b5580b85d443f0731f19872f726dc95))
+
+
+### Build and CI
+
+* **ocr:** pin the qualified sync runtime ([e695023](https://github.com/uzh-bf/klicker-uzh/commit/e6950235b93f14565a9675810c0832793b49824c))
+* remove legacy [@claude](https://github.com/claude) mention workflow ([#7147](https://github.com/uzh-bf/klicker-uzh/issues/7147)) ([cec87bc](https://github.com/uzh-bf/klicker-uzh/commit/cec87bc4334e095e10d5aaeafe256336b879c943))
+
+
+### Enhancements
+
+* **ci:** call priority executors at v3 instead of pinned commits ([#7151](https://github.com/uzh-bf/klicker-uzh/issues/7151)) ([77566d6](https://github.com/uzh-bf/klicker-uzh/commit/77566d6c8bac61e9314e6d86667bc484a53a612a))
+* **ci:** route draft and stack reviews on demand ([#7152](https://github.com/uzh-bf/klicker-uzh/issues/7152)) ([d6b0ae9](https://github.com/uzh-bf/klicker-uzh/commit/d6b0ae9e05fcfddcedbe9cd4cf59342f1116241d))
+* **deploy:** use GPT-6.1 Terra for the production KG High tier ([#7129](https://github.com/uzh-bf/klicker-uzh/issues/7129)) ([89ff98d](https://github.com/uzh-bf/klicker-uzh/commit/89ff98d3065f0f19ada01318d14f0c9e2419872b))
+* **knowledge-graph:** match singular and plural concept names ([#7104](https://github.com/uzh-bf/klicker-uzh/issues/7104)) ([f18494e](https://github.com/uzh-bf/klicker-uzh/commit/f18494e66d3f713fbdb0ba04c52a8a2d843511b9))
+
+
+### Documentation
+
+* **ai:** document chatbot self-service, knowledge bases and AI element generation ([#7158](https://github.com/uzh-bf/klicker-uzh/issues/7158)) ([75d9427](https://github.com/uzh-bf/klicker-uzh/commit/75d94277b8bde8182517e747818205b080b017b6))
+* **chat:** park the sandboxed app artifacts roadmap with its probe results ([#7123](https://github.com/uzh-bf/klicker-uzh/issues/7123)) ([09ac491](https://github.com/uzh-bf/klicker-uzh/commit/09ac4914b8c7c3f3eab34693bdf7f3355f0ebd06))
+
 ## [3.4.0-alpha.102](https://github.com/uzh-bf/klicker-uzh/compare/v3.4.0-alpha.101...v3.4.0-alpha.102) (2026-12-01)
 
 
