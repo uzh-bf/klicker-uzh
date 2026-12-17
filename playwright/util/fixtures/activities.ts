@@ -156,7 +156,10 @@ export async function setDatetime(
     await expect(firstDay).not.toHaveAttribute('data-day', previousDay!)
   }
 
-  await calendar.locator(`[data-day="${targetDataDay}"]`).click()
+  // Activate the exact day button even if the popover moves after month navigation.
+  const day = calendar.locator(`button[data-day="${targetDataDay}"]`)
+  await expect(day).toBeEnabled()
+  await day.press('Enter')
   await expect(page.getByTestId(cyString)).toContainText(
     datetime.validation.match(/\d{1,2}\.\d{1,2}\.\d{4}/)![0]
   )
