@@ -21,7 +21,7 @@ function AppBar({ title, eyebrow, backHref, actions }: AppBarProps) {
 
   return (
     <div className="border-ctrl-hair bg-ctrl-bg sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)]">
-      <PageContainer className="flex items-center gap-3 py-2.5">
+      <PageContainer className="flex items-start gap-3 py-2.5">
         <Button
           onClick={() => router.push(nativeRoute(backHref, locale))}
           className={{ root: iconButtonClass }}
@@ -32,7 +32,9 @@ function AppBar({ title, eyebrow, backHref, actions }: AppBarProps) {
         </Button>
         <div className="min-w-0 flex-1">
           {eyebrow && <div className={eyebrowClass}>{eyebrow}</div>}
-          <h1 className="text-ctrl-ink truncate text-xl font-bold">{title}</h1>
+          <h1 className="text-ctrl-ink text-xl leading-tight font-bold [overflow-wrap:anywhere]">
+            {title}
+          </h1>
         </div>
         {actions}
       </PageContainer>

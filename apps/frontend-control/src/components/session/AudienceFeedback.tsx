@@ -8,7 +8,7 @@ import {
   ChangeLiveQuizSettingsDocument,
   type GetControlLiveQuizFeedbacksQuery,
 } from '@klicker-uzh/graphql/dist/ops'
-import { Button, Switch, toast } from '@uzh-bf/design-system'
+import { Button, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
@@ -28,6 +28,8 @@ interface AudienceFeedbackProps {
   data?: FeedbackData | null
   loading: boolean
   error?: Error
+  unavailable: boolean
+  runAction: (action: () => Promise<unknown>) => Promise<boolean>
   refetch: () => Promise<unknown>
 }
 
@@ -92,7 +94,7 @@ function FeedbackMeter({
       </div>
       <div
         aria-hidden
-        className="text-ctrl-muted mt-1 grid grid-cols-3 text-[11px] font-semibold"
+        className="text-ctrl-muted mt-1 grid grid-cols-3 text-[0.6875rem] font-semibold"
       >
         <span>{lowLabel}</span>
         <span className="text-center">{centerLabel}</span>
@@ -110,6 +112,8 @@ function AudienceFeedback({
   loading,
   error,
   refetch,
+  unavailable: commandsUnavailable,
+  runAction,
 }: AudienceFeedbackProps) {
   const t = useTranslations()
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -187,23 +191,21 @@ function AudienceFeedback({
     .join('. ')
 
   const updateConfusionFeedback = async (isEnabled: boolean) => {
+    if (commandsUnavailable || updatingConfusionFeedback) return
     setUpdatingConfusionFeedback(true)
     try {
-      const result = await changeSettings({
-        // send only the setting controlled here; omitted settings stay intact
-        variables: { id: quizId, isConfusionFeedbackEnabled: isEnabled },
+      const saved = await runAction(async () => {
+        // Send only the setting controlled here; omitted settings stay intact.
+        const result = await changeSettings({
+          variables: { id: quizId, isConfusionFeedbackEnabled: isEnabled },
+        })
+        if (!result.data?.changeLiveQuizSettings)
+          throw new Error('confusion feedback setting was not updated')
       })
-      if (!result.data?.changeLiveQuizSettings) {
-        throw new Error('confusion feedback setting was not updated')
+      if (saved) {
+        // Refresh failure does not undo the saved setting; polling can recover.
+        await refetch().catch(() => undefined)
       }
-      // Refresh failure does not undo the saved setting; polling can recover.
-      await refetch().catch(() => undefined)
-    } catch {
-      toast({
-        type: 'error',
-        message: t('control.liveQuiz.actionFailed'),
-        options: { duration: 5000 },
-      })
     } finally {
       setUpdatingConfusionFeedback(false)
     }
@@ -219,10 +221,10 @@ function AudienceFeedback({
           aria-label={accessibleSummary}
           data-cy="audience-feedback-summary"
           data-state={summaryState}
-          className="hover:bg-ctrl-bg focus-visible:ring-uzh-blue w-full rounded-md px-4 py-3 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+          className="hover:bg-ctrl-bg focus-visible:ring-ctrl-accent focus-visible:ring-offset-ctrl-surface w-full rounded-md px-4 py-3 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
         >
           <span className="flex items-center gap-2">
-            <span className="text-ctrl-ink flex-1 text-[15px] font-bold">
+            <span className="text-ctrl-ink flex-1 text-[0.9375rem] font-bold">
               {t('control.liveQuiz.audienceFeedbackTitle')}
             </span>
             {disabled && (
@@ -285,9 +287,9 @@ function AudienceFeedback({
             aria-live="polite"
             data-cy="audience-feedback-status"
             className={twMerge(
-              'mt-0.5 flex items-center gap-1.5 text-[13px]',
+              'mt-0.5 flex items-center gap-1.5 text-[0.8125rem]',
               refreshFailed || loadFailed || unavailable
-                ? 'text-uzh-red font-semibold'
+                ? 'text-ctrl-danger font-semibold'
                 : 'text-ctrl-muted'
             )}
           >
@@ -330,7 +332,7 @@ function AudienceFeedback({
               {t('control.liveQuiz.audienceFeedbackLoading')}
             </p>
           ) : loadFailed || unavailable ? (
-            <p role="alert" className="text-uzh-red text-sm font-semibold">
+            <p role="alert" className="text-ctrl-danger text-sm font-semibold">
               {t('control.liveQuiz.audienceFeedbackLoadError')}
             </p>
           ) : null}
@@ -338,7 +340,7 @@ function AudienceFeedback({
           {refreshFailed && (
             <p
               role="alert"
-              className="text-uzh-red flex items-start gap-2 text-sm font-semibold"
+              className="text-ctrl-danger flex items-start gap-2 text-sm font-semibold"
             >
               <FontAwesomeIcon
                 icon={faTriangleExclamation}
@@ -397,15 +399,33 @@ function AudienceFeedback({
           ) : null}
 
           <div className="border-ctrl-border border-t pt-4">
-            <Switch
-              checked={data?.isConfusionFeedbackEnabled ?? false}
-              disabled={!data || updatingConfusionFeedback}
-              onCheckedChange={(value) => void updateConfusionFeedback(value)}
-              label={t('control.liveQuiz.audienceFeedbackToggle')}
-              data={{ cy: 'audience-feedback-toggle' }}
-            />
+            <div className="flex min-h-11 items-center gap-3">
+              <label
+                htmlFor="audience-feedback-toggle"
+                className={twMerge(
+                  'text-ctrl-ink flex min-h-11 min-w-0 flex-1 cursor-pointer items-center py-2 text-[0.9375rem] font-bold',
+                  (!data || updatingConfusionFeedback) && 'cursor-not-allowed'
+                )}
+              >
+                {t('control.liveQuiz.audienceFeedbackToggle')}
+              </label>
+              <Switch
+                id="audience-feedback-toggle"
+                checked={data?.isConfusionFeedbackEnabled ?? false}
+                disabled={
+                  commandsUnavailable || !data || updatingConfusionFeedback
+                }
+                onCheckedChange={(value) => void updateConfusionFeedback(value)}
+                className={{
+                  root: 'min-h-11',
+                  element:
+                    'min-h-11 flex items-center focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+                }}
+                data={{ cy: 'audience-feedback-toggle' }}
+              />
+            </div>
             {data && (
-              <p className="text-ctrl-muted mt-1 text-[13px]">
+              <p className="text-ctrl-muted mt-1 text-[0.8125rem]">
                 {data.isConfusionFeedbackEnabled
                   ? t('control.liveQuiz.audienceFeedbackToggleOnHint')
                   : t('control.liveQuiz.audienceFeedbackToggleOffHint')}
