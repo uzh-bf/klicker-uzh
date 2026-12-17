@@ -42,3 +42,17 @@ The current Chat implementation delegates explanation drafts and repairs to its 
 On the direct route, the selected engine generates each draft. The API host validates drafts, requests bounded repairs and records reported usage. Engines advertise writer support on their authenticated v2 manifest. Qualify both the default engine and the Catalyst adapter, including ordinary chat when the writer is unavailable.
 
 Verify the writer through the real default engine with deterministic local providers, then exercise feedback attachment, opening and reopening an explanation, frame interaction and scroll position on both browser routes. Run signed LTI guest, eLearning and PWA launches with distinct application and API hostnames. Require an independent source review and full hosted checks on each published layer before the separate merge decision.
+
+## December integration and exam isolation
+
+The user approved resuming the existing stack on 2026-12-17. Main owns the three merges in order, starting from the published November revisions and integrating v3-ai at f227133884. Preserve the existing branches and normal merge history. Stop dependent publication on unexpected head movement, incomplete proof or an unresolved policy decision.
+
+1. Foundation integrates the target and keeps the v1 and v2 engine contracts. Run the existing conformance and lifecycle suites. No new test for a mechanical integration.
+2. Host integration carries the target's exam session, course filtering, model restrictions, single-thread locking and turn accounting into the shared modules. Keep the assessment deployment on Next. Refuse exam courses on the regular API before model or tool work and reject assessment configuration on the direct host, independently of engine choice. Extend the existing API app or auth suite for these refusals. Run existing assessment-mode, published-gate, thread, usage, served-model and guest fallback tests. Preserve known charges, unknown usage and trusted handoffs.
+3. Browser integration keeps the default-off switch, forces the exam browser to use Next even when the direct switch is enabled and preserves deliberate Stop versus interruption. Extend the existing Chat transport or assessment suite for selection. Reuse existing browser, history and three-engine qualification for regular sessions, scoped launches on separate hosts, attachments, tools and projections, retries, feedback and authenticated explanations. Verify exam-only session admission and linear conversations through the target tests, with no direct exam generation.
+
+Use deterministic fixtures and the existing Catalyst pin where the contract is unchanged. Require focused checks at each layer, independent integrated review, ordinary branch pushes, current hosted checks and applicable reviews. Preserve deployment and merge boundaries. Stop the owned runtime after verification. Record missing proof and allow one focused correction per verified failure without weakening checks.
+
+Verify both direct API admission refusals in the hosted unit suite. The shared test step runs the contract, default engine and direct host. Confirm the actual step ran for this revision. Preserve the trusted priority workflow reference.
+
+The foundation integration passed 81 contract, engine and API tests, builds and type checks. The original local runtime has two marked empty databases. Its preserving startup refused the missing schema. Browser and database verification remain pending.

@@ -8,6 +8,10 @@ import {
 } from '@klicker-uzh/chat-api/host/lib/server/apiGuards'
 import { extractBearerToken } from '@klicker-uzh/util/auth'
 import type { NextRequest } from 'next/server'
+import {
+  getAccountSessionConfig,
+  isAssessmentMode,
+} from '@/src/lib/assessmentMode'
 import { PWA_CHAT_EMBED_SESSION_COOKIE } from '@/src/lib/pwaEmbedAuth'
 
 export {
@@ -26,8 +30,18 @@ export {
 export function extractChatTransportTokens(
   req: NextRequest
 ): ChatTransportTokens {
+  if (isAssessmentMode()) {
+    // The exam chat accepts only the assessment account session: guest, embed
+    // and scoped-fallback transports are never read.
+    return {
+      participantToken: req.cookies.get(getAccountSessionConfig().cookieName)
+        ?.value,
+    }
+  }
+
   return {
-    participantToken: req.cookies.get('participant_token')?.value,
+    participantToken: req.cookies.get(getAccountSessionConfig().cookieName)
+      ?.value,
     chatGuestToken: req.cookies.get('chat_participant_token')?.value,
     pwaEmbedToken: req.cookies.get(PWA_CHAT_EMBED_SESSION_COOKIE)?.value,
     // The Authorization header carries a scoped token for the

@@ -42,6 +42,7 @@ import {
   AiSettingsModeSwitch,
   useAiSettingsMode,
 } from '../../../lib/hooks/useAiSettingsMode'
+import getLTIAccessLink from '../../courses/getLTIAccessLink'
 import ChatbotAuthoring, {
   getCustomModeFormValues,
   getStandardModeFormValues,
@@ -1879,28 +1880,50 @@ function ChatbotDetails({
           </p>
           {chatbot.status === ChatbotStatus.Published &&
           (chatbot.courses?.length ?? 0) > 0 ? (
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {chatbot.courses?.map((course) => (
-                <a
-                  key={`chatbot-course-${course.id}`}
-                  href={buildChatbotUrl(course.id)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary-100 flex items-center gap-1.5 text-sm hover:underline"
-                  data-cy="chatbot-participant-link"
-                >
-                  <span>
-                    {t('manage.resources.chatbotOpenForCourse', {
-                      course: course.name,
-                    })}
-                  </span>
-                  <FontAwesomeIcon
-                    icon={faExternalLinkAlt}
-                    className="h-3 w-3"
-                    aria-hidden="true"
-                  />
-                </a>
-              ))}
+            <div className="mt-1 flex flex-col items-start gap-1">
+              {chatbot.courses?.map((course) => {
+                const href = buildChatbotUrl(course.id)
+                const ltiAction = getLTIAccessLink({
+                  t,
+                  name: course.id,
+                  href,
+                })
+
+                return (
+                  <div
+                    key={course.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+                  >
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary-100 flex items-center gap-1.5 hover:underline"
+                      data-cy="chatbot-participant-link"
+                    >
+                      <span>
+                        {t('manage.resources.chatbotOpenForCourse', {
+                          course: course.name,
+                        })}
+                      </span>
+                      <FontAwesomeIcon
+                        icon={faExternalLinkAlt}
+                        className="h-3 w-3"
+                        aria-hidden="true"
+                      />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={ltiAction.onClick}
+                      aria-label={`${t('manage.course.copyLTIAccessLink')} (${course.name})`}
+                      className="hover:underline"
+                      data-cy={ltiAction.data.cy}
+                    >
+                      {ltiAction.label}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
           ) : null}
           {chatbot.description && (

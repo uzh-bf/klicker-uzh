@@ -419,7 +419,9 @@ export function useChatResponse(
                   message: t(
                     errorCode === 'CONTEXT_LIMIT_EXCEEDED'
                       ? 'chat.response.contextTooLarge'
-                      : 'chat.response.genericError'
+                      : errorCode === 'CHAT_TURN_IN_PROGRESS'
+                        ? 'chat.response.turnInProgress'
+                        : 'chat.response.genericError'
                   ),
                 },
               },
@@ -513,8 +515,10 @@ export function useChatResponse(
             buffer = lines.pop() || '' // keep incomplete line in buffer for next chunk
 
             for (const line of lines) {
-              if (!line.trim() || line.startsWith(':')) continue
+              if (!line.trim()) continue
               if (line === 'data: [DONE]') continue
+              // SSE comments (e.g. the server's `: keepalive`) carry no data
+              if (line.startsWith(':')) continue
 
               try {
                 // standard SSE format: "data: {json}" or raw JSON
@@ -921,13 +925,20 @@ export function useChatResponse(
         if (error instanceof Error && error.name === 'AbortError') {
           // request was cancelled by user — keep the turn: whatever streamed
           // plus a `chat-stopped` marker (mirrors what the server persists in
-          // its own onAbort path, so a reload shows the same stopped turn)
+          // its own onAbort path, so a reload shows the same stopped turn).
+          // Only this client knows the stop was deliberate: the server sees
+          // the same aborted request when the connection drops, so `by` is
+          // set here and never on the persisted marker.
           const stoppedAssistantMessage: ExtendedThreadMessageLike = {
             id: assistantMessageId,
             role: 'assistant',
             content: [
               ...orderedContentParts,
-              { type: 'data', name: 'chat-stopped', data: {} },
+              {
+                type: 'data',
+                name: 'chat-stopped',
+                data: { by: 'participant' },
+              },
             ],
             createdAt: new Date(),
             parentId: triggerMessage?.id || null,

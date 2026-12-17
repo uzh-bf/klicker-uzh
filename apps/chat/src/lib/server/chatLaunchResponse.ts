@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isAssessmentMode } from '../assessmentMode'
 import {
   CHAT_GUEST_SESSION_STORAGE_KEY,
   PWA_CHAT_EMBED_SESSION_STORAGE_KEY,
@@ -9,7 +10,8 @@ type LaunchTransport =
   | { kind: 'embed'; token: string }
 
 export function configuredChatApiOrigin(): URL | null {
-  if (process.env.CHAT_DIRECT_API_ENABLED !== 'true') return null
+  if (isAssessmentMode() || process.env.CHAT_DIRECT_API_ENABLED !== 'true')
+    return null
   const api = new URL(process.env.CHAT_PUBLIC_API_URL ?? '')
   if (
     !['https:', 'http:'].includes(api.protocol) ||

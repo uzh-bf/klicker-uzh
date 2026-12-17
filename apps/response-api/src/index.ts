@@ -338,6 +338,9 @@ async function handleAddAssessmentResponse(
         loggingError,
       })
     }
+
+    // the response was not enqueued, so report failure and let the client retry
+    return sendJson(req, res, 500, { error: 'submission_failure' })
   }
 
   return sendJson(req, res, 200, {

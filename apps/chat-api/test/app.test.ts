@@ -6,10 +6,12 @@ import {
 } from '@klicker-uzh/chat-engine-contract'
 import { prisma } from '@klicker-uzh/prisma'
 import { jsonSchema, tool } from 'ai'
+import { SignJWT } from 'jose'
 import { describe, expect, test, vi } from 'vitest'
 import { type ChatApiDependencies, createChatApiApp } from '../src/app.js'
 import { RequiredMCPUnavailableError } from '../src/host/lib/server/mcpRuntimePolicy.js'
 import { selectReplyContext } from '../src/policy/modelRegistry.js'
+import { authenticateParticipant } from '../src/runtime/auth.js'
 
 const chatbot = {
   id: 'chatbot-1',
@@ -692,6 +694,95 @@ const request = (data: unknown = body, origin = 'http://localhost') => ({
 })
 
 describe('current host admission and turn lifecycle', () => {
+  test('refuses to start a direct host in assessment mode', () => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
+    try {
+      const dependencies = baseDependencies(async () => engineSse([]))
+      expect(() => createChatApiApp(dependencies)).toThrow()
+      expect(dependencies.prepareTools).not.toHaveBeenCalled()
+      expect(dependencies.engine.chat).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('denies an exam course to a signed regular participant before dispatch', async () => {
+    const secret = crypto.randomUUID()
+    const issuer = 'https://api.example.invalid'
+    const token = await new SignJWT({ role: 'PARTICIPANT' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('participant-1')
+      .setIssuer(issuer)
+      .setExpirationTime('1h')
+      .sign(new TextEncoder().encode(secret))
+    vi.stubEnv('APP_SECRET', secret)
+    vi.stubEnv('APP_ORIGIN_API', issuer)
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'false')
+    const participant = vi
+      .spyOn(prisma.participant, 'findUnique')
+      .mockResolvedValue({
+        isActive: true,
+        accounts: [],
+      } as never)
+    const bot = vi.spyOn(prisma.chatbot, 'findUnique').mockResolvedValue(null)
+    try {
+      const dependencies = baseDependencies(async () => engineSse([]))
+      dependencies.authenticate = authenticateParticipant
+      const response = await createChatApiApp(dependencies).request(
+        '/api/chatbots/11111111-1111-4111-8111-111111111111/chat',
+        {
+          ...request(),
+          headers: {
+            origin: 'http://localhost',
+            cookie: 'participant_token=' + token,
+          },
+        }
+      )
+      expect(response.status).toBe(404)
+      expect(bot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            course: expect.objectContaining({ isAssessmentEnabled: false }),
+          }),
+        })
+      )
+      expect(dependencies.getChatbot).not.toHaveBeenCalled()
+      expect(dependencies.claimChatTurn).not.toHaveBeenCalled()
+      expect(dependencies.prepareTools).not.toHaveBeenCalled()
+      expect(dependencies.engine.chat).not.toHaveBeenCalled()
+    } finally {
+      bot.mockRestore()
+      participant.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('uses the base model for guests on a fixed auto chatbot with credits', async () => {
+    const dependencies = baseDependencies(async () => engineSse([]))
+    dependencies.authenticate = vi.fn(async () => ({
+      participantId: 'participant-1',
+      courseId: 'course-1',
+      authMode: 'anonymous' as const,
+    }))
+    dependencies.getChatbot = vi.fn(async () => ({
+      ...chatbot,
+      modelSelection: false,
+      allowedModelIds: ['auto'],
+    }))
+    dependencies.previewCredits = vi.fn(async () => ({ current: 1, total: 1 }))
+    const response = await createChatApiApp(dependencies).request(
+      '/api/chatbots/chatbot-1/chat',
+      request()
+    )
+    await response.text()
+    expect(dependencies.engine.chat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        generation: expect.objectContaining({ modelId: 'gpt-6-luna' }),
+      }),
+      expect.anything()
+    )
+  })
+
   test.each([
     { documentPages: ['synthetic-page'] },
     { handoffSource: 'synthetic-source' },
