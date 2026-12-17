@@ -354,6 +354,16 @@ resolve through the current `CHAT_PRIMARY_MODEL_ID`-aware runtime semantics,
 while a retired-only list falls back to Luna. Participant-choice empty lists
 display all active models and are made explicit only by a strict save.
 
+Exam-only models: `chat.assessmentOnlyModelIds` (env
+`CHAT_ASSESSMENT_ONLY_MODEL_IDS`) lists registry ids that only the exam chat
+(`CHAT_ASSESSMENT_MODE=true`) serves, so a tested exam model keeps its Azure
+deployment and quota to itself. The regular chat drops them from its registry
+at load time, and a regular chatbot that names only such a model falls back to
+Luna like a retired id. `auto` and the base fallback can never be reserved. The
+backend registry keeps every id, so lecturers can still configure exam
+chatbots; migration `20261201080000_chat_move_non_exam_bots_off_gpt61_sol`
+moved non-exam chatbots from GPT-6.1 Sol to GPT-6.2 Sol.
+
 Registry costs use Azure Global Standard short-context USD prices per one
 million input and output tokens, verified on 2026-08-24. The schema does not
 model cached-input, cache-write, or long-context rates. Auto uses the accepted
@@ -512,7 +522,13 @@ the target. It is read-only for account owners, and it does not expose
 internal funding or provider details.
 
 On staging and production, the deployed Klicker Auto option is the LiteLLM
-`auto-router-v2` endpoint.
+`auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
+and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
+separate `auto-v5` id into it. The registry no longer lists `auto-v5`, and
+`20261201220000_chat_reapply_auto_v5_into_auto` repeats that fold for policies
+saved before the entry was removed. The v5 tier map is recorded in the
+comment above `modelRegistry` in both values files. The tier map described
+below is the earlier v2 record.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -545,7 +561,7 @@ primary, so chatbots using automatic model selection use Auto by default.
 Chatbots with an explicit model selection can continue using that selection.
 Keep the `v3-ai` staging values aligned with this block when resolving merges:
 `CHAT_PRIMARY_MODEL_ID=auto`, the `auto` registry entry targets
-`klickeruzh/azure/auto-router-v2`, and that entry sets `usesResponsesApi: true`.
+`klickeruzh/azure/auto-router-v5`, and that entry sets `usesResponsesApi: true`.
 This repository controls those consumer values but does not prove that the
 external LiteLLM key or team is authorized for the deployment.
 Model registry capabilities separate the student-facing reasoning-effort
@@ -699,7 +715,7 @@ selection shows up. A rerun with the same output resumes.
    node apps/chat/scripts/run-model-matrix.mjs \
      --corpus apps/chat/evaluation/tutor-task-support/corpus.json \
      --output project/_local/matrix.jsonl --repeats 3 \
-     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto-v5
+     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto
    ```
 
 3. Score the capture with `evaluation/scripts/model-matrix-report.mjs` in
@@ -1352,15 +1368,19 @@ gets an equal share of the character headroom, so one document cannot take it
 all. Added passages from one provider source form a single trailing group, so
 the citation UI shows one card per added document.
 
-Retrieval seeds require complete normalized display-label phrases in the query;
+Retrieval seeds require complete normalized display-label phrases in the query,
+as written or in a singular or plural form that identifies exactly one concept;
 substring matches and inferred aliases are excluded. Up to four longest matching
 concepts are selected from at most 10,000 nodes. An overflow probe declines graph
 hints instead of searching a partial graph. The one-hop query similarly declines
 when more than 1,000 incident rows occur across the selected seeds. Both native
 queries retain 500ms execution budgets. These limits bound graph work but do not
 make this an indexed search. Queries over 100 tokens decline expansion; six-token
-phrases include internal stop words and late-query acronyms. Exact matching can
-miss inflections, aliases and translations, so these cases use ordinary RAG.
+phrases include internal stop words and late-query acronyms. Label matching
+also accepts a label with one regular German or English noun ending added or
+removed, including a plural umlaut. It can still miss irregular plurals, plurals
+of words with four or fewer letters, other inflections, aliases and
+translations, so these cases use ordinary RAG.
 Graph descriptions and LightRAG extraction references never become citations.
 Stale graphs and optional graph/expansion failures retain document-only results.
 Changed course access or KB bindings suppress both results because the original
@@ -1929,6 +1949,8 @@ Chat tracing uses the Langfuse JS/TS SDK v5 and OpenTelemetry 2 through `@langfu
 Tracing is a strict opt-in. It starts only when `CHAT_ENABLE_AI_TELEMETRY=true` and `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and an explicit self-hosted `LANGFUSE_BASE_URL` are all present. The Helm default is disabled; staging and production enable it, and each environment reads its Langfuse keys and base URL from `secret-chat` (use a separate Langfuse project per environment). `LANGFUSE_TRACING_ENVIRONMENT` and `LANGFUSE_RELEASE` label observations for filtering and regressions.
 
 The Helm chart requires an HTTPS URL when `chat.telemetry.baseUrl` is configured.
+
+The exam chat (`chatAssessment`) loads the same `config-chat` and `secret-chat`, so it traces into the same Langfuse project and environment as the regular chat. Its traces carry the additional `assessment` tag; filter on it to separate exam turns. A stopped or cut-off answer also writes one metadata-only `[chat] Answer stream aborted:` warning to the production pod log, with the cause (`client`, `turn_deadline` or `unknown`), whether a first chunk arrived, and the elapsed times.
 
 The trace contract is metadata-only: AI SDK input/output recording and media upload are disabled, image-description calls are explicitly untraced, and no participant `userId`, raw thread/message/chatbot ID, prompt, answer, tool argument/result, or image payload is exported. A deterministic pseudonymous session groups turns from one thread; the trace includes allowlisted model, routing, mode, reasoning, tool/attachment counts, lifecycle status, and response lengths. Export masking redacts Langfuse keys, bearer credentials, and data URLs as defense in depth. A privacy-preserving processor also replaces span status messages and removes exception-event attributes before Langfuse receives them; if that sanitization fails, the span is dropped. Export failures are fail-open and must never change the chat response. The batched processor owns delivery in the long-running chat process. Each traced route registers a [Next.js `after()` callback](https://nextjs.org/docs/app/api-reference/functions/after) that flushes the completed batch after the streamed response closes. The Chat image uses exec-form `CMD` so Next receives Kubernetes termination signals, and the pod allows a 90-second grace period for active requests and pending `after()` work. This does not guarantee that unbounded active requests finish before forced termination; live rollout must verify shutdown delivery.
 

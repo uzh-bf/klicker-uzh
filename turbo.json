@@ -1,6 +1,10 @@
 {
   "$schema": "https://turborepo.org/schema.json",
   "globalEnv": [
+    "CHAT_ASSESSMENT_MODE",
+    "CHAT_ASSESSMENT_ONLY_MODEL_IDS",
+    "CHAT_PUBLIC_PWA_URL",
+    "CHAT_PUBLIC_URL",
     "CHAT_COURSE_IMAGE_STORE_PATH",
     "CHAT_COURSE_IMAGE_VISION_ENABLED",
     "CHAT_MEDIA_WORKLOAD_IDENTITY_ENABLED",
