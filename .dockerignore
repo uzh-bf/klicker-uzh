@@ -20,6 +20,7 @@ deploy/preview/*
 !deploy/preview/bootstrap.mjs
 !deploy/preview/prepare-fixtures.mjs
 !deploy/preview/runtime.mjs
+!deploy/preview/railway-gateway.mjs
 !deploy/preview/configure-fixtures.mjs
 !deploy/preview/mcp-fixture.json
 !deploy/preview/mcp-documents.json

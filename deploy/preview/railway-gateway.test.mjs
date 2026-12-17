@@ -1,0 +1,449 @@
+import assert from 'node:assert/strict'
+import { createServer, request } from 'node:http'
+import { test } from 'node:test'
+
+import {
+  createGatewayServer,
+  isAllowedPreviewClient,
+  loadGatewayConfig,
+  ROUTES,
+} from './railway-gateway.mjs'
+
+const GENERATION = '0123456789abcdef01234567'
+const DOMAIN = `${GENERATION}.preview.example.test`
+const API_HOST = `api.${DOMAIN}`
+const MANAGE_HOST = `manage.${DOMAIN}`
+const NOW = Date.parse('2029-01-01T00:00:00.000Z')
+const EXPIRES_AT = '2030-01-01T00:00:00.000Z'
+
+function gatewayEnvironment(overrides = {}) {
+  return {
+    KLICKER_PREVIEW_GATEWAY_MODE: 'active',
+    KLICKER_PREVIEW_GENERATION: GENERATION,
+    KLICKER_PREVIEW_DOMAIN: DOMAIN,
+    KLICKER_PREVIEW_EXPIRES_AT: EXPIRES_AT,
+    PORT: '8080',
+    ...overrides,
+  }
+}
+
+function publicHeaders(host, overrides = {}) {
+  return {
+    Host: host,
+    'X-Real-IP': '130.60.12.34',
+    'X-Forwarded-Proto': 'https',
+    ...overrides,
+  }
+}
+
+async function listen(server) {
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+
+  const address = server.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('test server did not expose a TCP port')
+  }
+  return address.port
+}
+
+async function close(server) {
+  if (!server.listening) return
+
+  server.closeAllConnections?.()
+  await new Promise((resolve) => server.close(resolve))
+}
+
+function sendRequest(port, options = {}) {
+  const { method = 'GET', path = '/', headers = {}, body } = options
+
+  return new Promise((resolve, reject) => {
+    const outgoing = request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path,
+        headers,
+        agent: false,
+      },
+      (response) => {
+        const chunks = []
+        response.on('data', (chunk) => chunks.push(chunk))
+        response.on('end', () => {
+          resolve({
+            statusCode: response.statusCode,
+            headers: response.headers,
+            rawHeaders: response.rawHeaders,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        })
+      }
+    )
+
+    outgoing.on('error', reject)
+    outgoing.end(body)
+  })
+}
+
+async function startGateway(handler, options = {}) {
+  const upstream = createServer(handler)
+  const upstreamPort = await listen(upstream)
+  const config = options.config ?? loadGatewayConfig(gatewayEnvironment())
+  const gateway = createGatewayServer(config, {
+    now: options.now ?? (() => NOW),
+    upstreamFor: () => ({ hostname: '127.0.0.1', port: upstreamPort }),
+  })
+  const gatewayPort = await listen(gateway)
+
+  return {
+    config,
+    gateway,
+    gatewayPort,
+    upstream,
+    async stop() {
+      await close(gateway)
+      await close(upstream)
+    },
+  }
+}
+
+test('ROUTES contains the eleven public preview services', () => {
+  assert.deepEqual(ROUTES, {
+    azurite: 10000,
+    oidc: 8080,
+    api: 3000,
+    auth: 3000,
+    pwa: 3000,
+    chat: 3000,
+    manage: 3000,
+    control: 3000,
+    'response-api': 7078,
+    lti: 4000,
+    'olat-api': 3000,
+  })
+})
+
+test('configuration requires a generation-scoped domain and bounded values', () => {
+  const config = loadGatewayConfig(gatewayEnvironment())
+
+  assert.equal(config.mode, 'active')
+  assert.equal(config.generation, GENERATION)
+  assert.equal(config.domain, DOMAIN)
+  assert.equal(config.expiresAt, Date.parse(EXPIRES_AT))
+  assert.equal(config.port, 8080)
+  assert.equal(config.serviceHosts[API_HOST], 'api')
+  assert.equal(config.allowedOrigins.has(`https://${MANAGE_HOST}`), true)
+
+  const invalidCases = [
+    { KLICKER_PREVIEW_GATEWAY_MODE: 'disabled' },
+    { KLICKER_PREVIEW_GENERATION: GENERATION.toUpperCase() },
+    { KLICKER_PREVIEW_DOMAIN: `preview.example.test` },
+    { KLICKER_PREVIEW_EXPIRES_AT: '2030-02-30T00:00:00Z' },
+    { KLICKER_PREVIEW_EXPIRES_AT: '2030-01-01T00:00:00+00:00' },
+    { PORT: '0' },
+    { PORT: '65536' },
+  ]
+
+  for (const invalid of invalidCases) {
+    assert.throws(() => loadGatewayConfig(gatewayEnvironment(invalid)))
+  }
+})
+
+test('client addresses are limited to the configured UZH IPv4 ranges', () => {
+  const allowed = [
+    '130.60.0.0',
+    '130.60.255.255',
+    '89.206.64.0',
+    '89.206.127.255',
+  ]
+  const refused = [
+    '130.59.255.255',
+    '130.61.0.0',
+    '89.206.63.255',
+    '89.206.128.0',
+    '10.0.0.1',
+    '127.0.0.1',
+    '89.206.64.1, 89.206.64.2',
+    '::ffff:130.60.0.1',
+  ]
+
+  for (const address of allowed) {
+    assert.equal(isAllowedPreviewClient(address), true, address)
+  }
+  for (const address of refused) {
+    assert.equal(isAllowedPreviewClient(address), false, address)
+  }
+})
+
+test('active proxy preserves host and cookies while sanitizing edge headers', async () => {
+  let observed
+  const fixture = await startGateway((upstreamRequest, upstreamResponse) => {
+    const requestChunks = []
+    upstreamRequest.on('data', (chunk) => requestChunks.push(chunk))
+    upstreamRequest.on('end', () => {
+      observed = {
+        method: upstreamRequest.method,
+        url: upstreamRequest.url,
+        headers: upstreamRequest.headers,
+        body: Buffer.concat(requestChunks).toString('utf8'),
+      }
+      upstreamResponse.statusCode = 201
+      upstreamResponse.setHeader('Content-Type', 'application/json')
+      upstreamResponse.setHeader('Set-Cookie', [
+        'first=one; Path=/; HttpOnly',
+        'second=two; Path=/; SameSite=Lax',
+      ])
+      upstreamResponse.end('{"ok":true}')
+    })
+  })
+
+  try {
+    const response = await sendRequest(fixture.gatewayPort, {
+      method: 'POST',
+      path: '/graphql?operation=synthetic',
+      body: '{"query":"synthetic"}',
+      headers: publicHeaders(API_HOST, {
+        Authorization: 'Bearer synthetic-token',
+        Connection: 'keep-alive, X-Remove-Me',
+        Cookie: 'session=synthetic',
+        Forwarded: 'for=198.51.100.1;host=evil.example',
+        Origin: `https://${MANAGE_HOST}`,
+        'Proxy-Authorization': 'Basic synthetic',
+        Upgrade: 'websocket',
+        'X-Forwarded-For': '198.51.100.1',
+        'X-Forwarded-Host': 'evil.example',
+        'X-Remove-Me': 'remove',
+      }),
+    })
+
+    assert.equal(response.statusCode, 201)
+    assert.equal(response.body, '{"ok":true}')
+    assert.deepEqual(response.headers['set-cookie'], [
+      'first=one; Path=/; HttpOnly',
+      'second=two; Path=/; SameSite=Lax',
+    ])
+    assert.equal(observed.method, 'POST')
+    assert.equal(observed.url, '/graphql?operation=synthetic')
+    assert.equal(observed.body, '{"query":"synthetic"}')
+    assert.equal(observed.headers.host, API_HOST)
+    assert.equal(observed.headers.authorization, 'Bearer synthetic-token')
+    assert.equal(observed.headers.cookie, 'session=synthetic')
+    assert.equal(observed.headers.origin, `https://${MANAGE_HOST}`)
+    assert.equal(observed.headers['x-real-ip'], '130.60.12.34')
+    assert.equal(observed.headers['x-forwarded-for'], '130.60.12.34')
+    assert.equal(observed.headers['x-forwarded-host'], API_HOST)
+    assert.equal(observed.headers['x-forwarded-proto'], 'https')
+    assert.equal(observed.headers.forwarded, undefined)
+    assert.equal(observed.headers['proxy-authorization'], undefined)
+    assert.equal(observed.headers.upgrade, undefined)
+    assert.equal(observed.headers['x-remove-me'], undefined)
+  } finally {
+    await fixture.stop()
+  }
+})
+
+test('server-sent events stream before the upstream response ends', {
+  timeout: 3000,
+}, async () => {
+  let releaseResponse
+  const holdResponse = new Promise((resolve) => {
+    releaseResponse = resolve
+  })
+  const fixture = await startGateway(async (_request, response) => {
+    response.writeHead(200, {
+      'Cache-Control': 'no-cache',
+      'Content-Type': 'text/event-stream',
+    })
+    response.flushHeaders()
+    response.write('data: first\n\n')
+    await holdResponse
+    response.end('data: last\n\n')
+  })
+
+  try {
+    let firstChunkResolve
+    const firstChunk = new Promise((resolve) => {
+      firstChunkResolve = resolve
+    })
+    let finishedResolve
+    const finished = new Promise((resolve) => {
+      finishedResolve = resolve
+    })
+    const chunks = []
+    let released = false
+    const outgoing = request(
+      {
+        host: '127.0.0.1',
+        port: fixture.gatewayPort,
+        path: '/events',
+        headers: publicHeaders(API_HOST),
+        agent: false,
+      },
+      (response) => {
+        assert.equal(response.statusCode, 200)
+        assert.equal(response.headers['content-type'], 'text/event-stream')
+        response.on('data', (chunk) => {
+          chunks.push(chunk)
+          if (!released) {
+            released = true
+            firstChunkResolve(Buffer.concat(chunks).toString('utf8'))
+            releaseResponse()
+          }
+        })
+        response.on('end', finishedResolve)
+      }
+    )
+    outgoing.on('error', (error) => {
+      firstChunkResolve(Promise.reject(error))
+      finishedResolve()
+    })
+    outgoing.end()
+
+    assert.match(await firstChunk, /data: first\n\n/)
+    await finished
+    assert.equal(chunks.map(String).join(''), 'data: first\n\ndata: last\n\n')
+  } finally {
+    releaseResponse()
+    await fixture.stop()
+  }
+})
+
+test('canary mode exposes only the exact generation health check', async () => {
+  let upstreamCalls = 0
+  const config = loadGatewayConfig(
+    gatewayEnvironment({ KLICKER_PREVIEW_GATEWAY_MODE: 'canary' })
+  )
+  const fixture = await startGateway(
+    (_request, response) => {
+      upstreamCalls += 1
+      response.end('ready')
+    },
+    { config }
+  )
+  const canaryPath = `/healthz?previewAccessCheck=${GENERATION}`
+
+  try {
+    const allowed = await sendRequest(fixture.gatewayPort, {
+      path: canaryPath,
+      headers: publicHeaders(API_HOST),
+    })
+    const wrongMethod = await sendRequest(fixture.gatewayPort, {
+      method: 'POST',
+      path: canaryPath,
+      headers: publicHeaders(API_HOST),
+    })
+    const wrongQuery = await sendRequest(fixture.gatewayPort, {
+      path: `/healthz?previewAccessCheck=${'f'.repeat(24)}`,
+      headers: publicHeaders(API_HOST),
+    })
+    const wrongHost = await sendRequest(fixture.gatewayPort, {
+      path: canaryPath,
+      headers: publicHeaders(MANAGE_HOST),
+    })
+
+    assert.equal(allowed.statusCode, 200)
+    assert.equal(allowed.body, 'ready')
+    assert.equal(wrongMethod.statusCode, 403)
+    assert.equal(wrongQuery.statusCode, 403)
+    assert.equal(wrongHost.statusCode, 403)
+    assert.equal(upstreamCalls, 1)
+  } finally {
+    await fixture.stop()
+  }
+})
+
+test('edge, origin, host, path and expiry failures never reach upstream', async () => {
+  let upstreamCalls = 0
+  const fixture = await startGateway((_request, response) => {
+    upstreamCalls += 1
+    response.end('unexpected')
+  })
+
+  try {
+    const attempts = [
+      ['/', publicHeaders('constructor')],
+      [
+        '/',
+        {
+          Host: API_HOST,
+          'X-Forwarded-For': '130.60.12.34',
+          'X-Forwarded-Proto': 'https',
+        },
+      ],
+      ['/', publicHeaders(API_HOST, { 'X-Real-IP': '89.206.128.1' })],
+      ['/', publicHeaders(API_HOST, { 'X-Forwarded-Proto': 'http' })],
+      [
+        '/',
+        publicHeaders(API_HOST, {
+          Origin: 'https://attacker.example',
+        }),
+      ],
+      ['/', publicHeaders(`api.preview.example.test`)],
+      ['http://attacker.example/', publicHeaders(API_HOST)],
+      [
+        '/',
+        [
+          'Host',
+          API_HOST,
+          'X-Real-IP',
+          '130.60.1.1',
+          'X-Real-IP',
+          '130.60.1.2',
+          'X-Forwarded-Proto',
+          'https',
+        ],
+      ],
+      [
+        '/',
+        [
+          'Host',
+          API_HOST,
+          'X-Real-IP',
+          '130.60.1.1',
+          'X-Forwarded-Proto',
+          'https',
+          'X-Forwarded-Proto',
+          'https',
+        ],
+      ],
+    ]
+
+    for (const [path, headers] of attempts) {
+      const response = await sendRequest(fixture.gatewayPort, {
+        path,
+        headers,
+      })
+      assert.equal(response.statusCode, 403)
+    }
+    assert.equal(upstreamCalls, 0)
+  } finally {
+    await fixture.stop()
+  }
+
+  const expiredConfig = loadGatewayConfig(
+    gatewayEnvironment({ KLICKER_PREVIEW_EXPIRES_AT: '2029-01-01T00:00:00Z' })
+  )
+  const expired = await startGateway(
+    (_request, response) => {
+      upstreamCalls += 1
+      response.end('unexpected')
+    },
+    {
+      config: expiredConfig,
+      now: () => NOW,
+    }
+  )
+
+  try {
+    const response = await sendRequest(expired.gatewayPort, {
+      headers: publicHeaders(API_HOST),
+    })
+    assert.equal(response.statusCode, 403)
+    assert.equal(upstreamCalls, 0)
+  } finally {
+    await expired.stop()
+  }
+})

@@ -128,6 +128,7 @@ export async function prepareFixtures(output) {
     'deploy/preview/mcp-documents.json',
     'deploy/preview/bootstrap.mjs',
     'deploy/preview/runtime.mjs',
+    'deploy/preview/railway-gateway.mjs',
   ])
     files.add(relative)
   async function includeTree(directory) {

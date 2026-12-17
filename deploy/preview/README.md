@@ -184,3 +184,91 @@ actual image deployment with no provider build. The previous trial deadline does
 not authorize another paid generation. Record CI image waiting/build time
 separately from provisioning with available images. The source/contract tests do
 not provide those live timings.
+
+## Railway Hobby preview (offline)
+
+The Railway adapter prepares one isolated environment for the full profile.
+It does not enable deployment from this repository. Use the trusted installation
+of the adapter and manifest at the reviewed revision. The commands below only
+read local files and write JSON to stdout. Neither command needs a token.
+
+```sh
+# Synthetic example. Choose a fresh generation and a dedicated DNS zone
+# before producing images for an actual installation.
+revision=$(git rev-parse HEAD)
+generation=$(node -p "require('node:crypto').randomBytes(12).toString('hex')")
+zone=preview.example.org
+node deploy/preview/railway.mjs request "$revision" "$generation" "$zone"
+```
+
+The result is a resolve-only request for `resolve-images.mjs`. Five browser
+builds embed the preview origins. Changing the zone or generation changes those
+configurations. The resolver checks CI, raw scan evidence, registry manifests
+and the platform. Use its successful output directly. A saved JSON file is
+useful for offline inspection only and cannot establish provenance on its own.
+
+```sh
+node deploy/preview/railway.mjs render "$revision" "$generation" "$zone" \
+  "$APPROVED_UTC_CUTOFF" < "$RESOLVER_OUTPUT"
+```
+
+The result is an installation recipe, not a project-wide `railway.json`.
+Each image service has its own digest, [Railway deploy settings](https://docs.railway.com/config-as-code/reference)
+and variables. Jobs override the image start command, run once and have
+restart disabled. Dependencies must be healthy or have exited successfully
+before consumers start. The bootstrap initializes empty PostgreSQL, then the
+existing fixture job applies migrations and seeds synthetic data. The controller
+must stop on a partial initialization.
+
+### Installation contract
+
+`runRailwayPreview(controller, input)` in `railway-lifecycle.mjs` takes the
+same four inputs as `render`. The operator owns the following integration
+points. They must be installed and independently qualified before a live run.
+
+1. Use a dedicated preview project. Supply its ID and a scoped GraphQL transport
+   that rejects errors, including partial responses, and returns only the data
+   object. Resolve images through the trusted CI adapter with strict scans.
+   `reserveAndSchedule` must reject duplicate generations, enforce the operator's
+   authorization and budget, and persist a cleanup trigger outside the launcher
+   **before** [environment creation](https://docs.railway.com/integrations/api/manage-environments).
+   Create without cloning variables, routes or deployments. Bind the returned
+   environment ID durably. Reconcile an uncertain create or bind by inventory
+   and operation history before proceeding. Never retry creation or delete by name.
+2. `installPrivate` provisions each named service in that environment. Use a new
+   [dual-stack private network](https://docs.railway.com/networking/domains/working-with-domains)
+   with the exact service names, TLS PostgreSQL 17 and three TLS Redis services.
+   Require fresh databases, private IPv4 for MCP, an isolated Hatchet volume
+   at `/config` and no public domains or TCP proxies. Verify the serving AMD64
+   digest, jobs' exit and attempt counts, and service readiness. A Railway
+   deployment starting does not establish application readiness.
+3. Resolve each `{binding}` in memory for the named service only. Use fresh
+   generation-scoped 32-byte hex values for generated passwords, keys and
+   tokens. Supply separate database admin credentials only to the initialization
+   jobs. Derive the application URL from the restricted role, its generated
+   password, the private PostgreSQL hostname and `sslmode=require`. Read the
+   Hatchet token and base64 P-256 keys through the trusted installation from
+   `/config/authdisabled-token` and `/config/doc-scope/{private,public}.pem`.
+   Only Chat gets the signing key. Only LiteLLM gets the scoped upstream key.
+   No controller token belongs in a service.
+4. `verifyIsolation` must establish a private topology and a trusted edge that
+   overwrites client IP and protocol headers, with no direct untrusted path.
+   [Railway documents the headers](https://docs.railway.com/networking/public-networking/specs-and-limits)
+   but that alone cannot prove enforcement. `publishGateway` binds only the
+   gateway on its dedicated wildcard and verifies actual settings. No app gets
+   a Railway-generated domain. During the five-minute check, only the exact
+   generation-specific API health URL is served. `checkAccess` must return
+   fresh, paired observations from UZH and an independent phone on mobile data
+   with Wi-Fi and VPN off. The former must return 200 and the latter 401 or 403. Only then may the same gateway forward application traffic. Verify real
+   synthetic logins, quiz evaluation and persistent Chat separately.
+5. Enforce deadlines on every operation. The independent expiry worker invokes
+   `cleanupRailwayPreview(controller, generation)` three minutes before the
+   earlier of two hours or the authorized cutoff. An early failure records the
+   failure and invokes the same cleanup. Supply `lease` from durable storage and
+   `verifyAbsent` from independent resource, volume and route inventory.
+   Retain the reservation on uncertainty. A stopped gateway alone does not
+   terminate billable services.
+
+Run `node --test deploy/preview/railway*.test.mjs` on Node 24 with repository
+dependencies present. Tests exercise a loopback HTTP gateway and an in-memory
+installation. They neither contact Railway nor establish live access or billing.

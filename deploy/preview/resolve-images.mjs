@@ -1367,6 +1367,7 @@ export {
   REQUIRED_CONTEXTS,
   STAGING_CONTEXTS,
   serializeOutput,
+  validatePublicReceipt,
   TOKEN_NAME,
   WORKFLOW_PATH,
 }

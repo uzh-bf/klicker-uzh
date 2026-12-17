@@ -51,7 +51,7 @@ WORKDIR /tmp/fixtures
 USER fixtures
 
 RUN node /app/packages/prisma/node_modules/prisma/build/index.js --version \
- && node --input-type=module -e "await import('/app/deploy/preview/configure-fixtures.mjs'); await import('/app/apps/chat/scripts/local-mcp-auth.mjs')"
+ && node --input-type=module -e "await import('/app/deploy/preview/railway-gateway.mjs'); await import('/app/deploy/preview/configure-fixtures.mjs'); await import('/app/apps/chat/scripts/local-mcp-auth.mjs')"
 
 EXPOSE 1417
 
