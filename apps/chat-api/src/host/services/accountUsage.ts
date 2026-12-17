@@ -632,9 +632,12 @@ export async function finalizeChatTurn(
               id: input.assistantMessageId,
               threadId: input.threadId,
               role: 'assistant',
-              lifecycleStatus: failed
-                ? 'IN_PROGRESS'
-                : { in: ['IN_PROGRESS', 'FAILED'] },
+              // Exam streams can mark a partial answer FAILED before the
+              // same attempt reports its final content and charge.
+              lifecycleStatus:
+                failed && !input.keepFailedMarker
+                  ? 'IN_PROGRESS'
+                  : { in: ['IN_PROGRESS', 'FAILED'] },
               lifecycleAttemptId: input.lifecycleAttemptId,
             },
             data: messageData,

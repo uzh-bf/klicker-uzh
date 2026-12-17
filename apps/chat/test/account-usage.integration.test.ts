@@ -1318,6 +1318,14 @@ describePostgres('account usage PostgreSQL integration', () => {
       const [u1, a1, u2, a2] = Array.from({ length: 4 }, randomUUID)
       const first = await examClaim(threadId, u1, a1)
       const partial = [{ type: 'text', text: 'partial answer' }]
+      expect(first.lifecycleAttemptId).not.toBeNull()
+      await accountUsage.failChatTurn({
+        threadId,
+        assistantMessageId: a1,
+        lifecycleAttemptId: first.lifecycleAttemptId,
+        keepFailedMarker: true,
+        partialText: 'partial',
+      })
 
       const input = {
         ...turnInput(a1, { threadId, parentId: u1, content: partial }),
@@ -1326,7 +1334,10 @@ describePostgres('account usage PostgreSQL integration', () => {
         keepFailedMarker: true,
         outcome: 'failed' as const,
       }
-      await accountUsage.finalizeChatTurn(input)
+      expect(await accountUsage.finalizeChatTurn(input)).toMatchObject({
+        outcome: 'failed',
+        creditsUsed: 0.25,
+      })
       expect(await accountUsage.finalizeChatTurn(input)).toMatchObject({
         outcome: 'duplicate',
       })
@@ -1336,6 +1347,18 @@ describePostgres('account usage PostgreSQL integration', () => {
       })
       expect(row.lifecycleStatus).toBe('FAILED')
       expect(row.content).toEqual(partial)
+      expect(row.lifecycleAttemptId).toBeNull()
+      expect(row.creditsUsed?.toNumber()).toBe(0.25)
+      const usage = await prisma.chatAccountUsage.findUniqueOrThrow({
+        where: {
+          ownerId_usageClass_monthStart: {
+            ownerId: OWNER_ID,
+            usageClass: 'BASE',
+            monthStart: MONTH_START,
+          },
+        },
+      })
+      expect(usage.usedCredits.toNumber()).toBe(0.25)
 
       const next = await examClaim(threadId, u2, a2)
       expect(next).toMatchObject({
