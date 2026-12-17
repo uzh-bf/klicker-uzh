@@ -305,3 +305,13 @@ test('a shorter authorized cutoff cannot be extended by rendering or starting to
   assert.equal(Date.parse(plan.cleanupAt), cutoff - 180_000)
   assert.throws(() => railwayPlan(input, receipts, cutoff - 3599_999), /window/)
 })
+
+test('the preview cutoff must be a real UTC date', () => {
+  const receipts = resolution(railwayRequest(input))
+  const now = Date.parse('2026-03-03T11:00:00Z')
+  assert.throws(
+    () =>
+      railwayPlan({ ...input, cutoff: '2026-02-31T12:00:00Z' }, receipts, now),
+    /UTC cutoff/
+  )
+})

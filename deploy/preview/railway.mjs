@@ -460,13 +460,12 @@ export function railwayPlan(input, resolution, now = Date.now()) {
   const images = imagesFor(envelope, resolution)
   const { generation, revision, zone, cutoff } = input
   const domain = `${generation}.${zone}`
-  if (
-    typeof cutoff !== 'string' ||
-    !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(cutoff)
-  ) {
+  const end = typeof cutoff === 'string' ? Date.parse(cutoff) : NaN
+  const utc = Number.isFinite(end) ? new Date(end).toISOString() : ''
+  if (!utc || (cutoff !== utc && cutoff !== utc.replace('.000Z', 'Z'))) {
     throw new Error('Expected a UTC cutoff')
   }
-  const expires = Math.min(now + 2 * 60 * 60_000, Date.parse(cutoff))
+  const expires = Math.min(now + 2 * 60 * 60_000, end)
   if (!Number.isFinite(expires) || expires - now < 60 * 60_000)
     throw new Error('Insufficient preview window')
   const expiresAt = new Date(expires).toISOString()
