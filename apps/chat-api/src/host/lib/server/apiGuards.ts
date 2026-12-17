@@ -7,6 +7,11 @@ import {
 import { decodeJWT } from '@klicker-uzh/util'
 import { jwtVerify } from 'jose'
 import { z } from 'zod'
+import {
+  getAccountSessionConfig,
+  isAssessmentMode,
+  isAssessmentSessionPayload,
+} from '../assessmentMode.js'
 import { PWA_CHAT_EMBED_SESSION_SCOPE } from '../pwaEmbedAuth.js'
 import {
   type AuthMode,
@@ -72,6 +77,10 @@ export async function resolveParticipantIdentity(
   }: ChatTransportTokens,
   context?: ChatIdentityResolutionContext
 ): Promise<ParticipantIdentity | { response: Response }> {
+  if (isAssessmentMode()) {
+    return getParticipantIdFromToken(participantToken)
+  }
+
   if (chatGuestToken) {
     try {
       const payload = await verifyChatGuestToken(chatGuestToken)
@@ -212,7 +221,7 @@ export async function getParticipantIdFromToken(
   // the backend signs into it: signature, issuer, expiry (enforced by
   // `jwtVerify`) and the participant role. A token minted for another
   // audience, such as a lecturer session, is not a participant identity.
-  const issuer = process.env.APP_ORIGIN_API
+  const { issuer } = getAccountSessionConfig()
   if (!issuer) {
     return {
       response: Response.json(
@@ -233,7 +242,11 @@ export async function getParticipantIdFromToken(
         ? jwtPayload.payload.sub
         : null
 
-    if (!participantId || jwtPayload.payload.role !== UserRole.PARTICIPANT) {
+    if (
+      !participantId ||
+      jwtPayload.payload.role !== UserRole.PARTICIPANT ||
+      (isAssessmentMode() && !isAssessmentSessionPayload(jwtPayload.payload))
+    ) {
       return {
         response: Response.json(
           { error: 'Invalid authentication token' },
@@ -335,7 +348,15 @@ export async function getChatbotOr404<TSelect extends Prisma.ChatbotSelect>(
   const row = (await prisma.chatbot.findUnique({
     where: {
       id: parsedId.data,
-      course: { deletionRequestedAt: null },
+      // Assessment-enabled courses are served only by the exam chat, and the
+      // exam chat serves nothing else.
+      course: {
+        deletionRequestedAt: null,
+        isAssessmentEnabled: isAssessmentMode(),
+      },
+      // Exam students must accept the identified-export notice, which the
+      // chat shows only through an attached disclaimer.
+      ...(isAssessmentMode() ? { disclaimerId: { not: null } } : {}),
     },
     // `status` is always selected on top of the caller's projection so this one
     // guard can enforce publication for every participant route.

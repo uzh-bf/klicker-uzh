@@ -36,6 +36,7 @@ import {
   type PlatformMetadata,
   usageIsChargeable,
 } from './engine/stream.js'
+import { isAssessmentMode } from './host/lib/assessmentMode.js'
 import {
   buildHistoryAttachmentDto,
   IMAGE_ROW_FILTER,
@@ -379,6 +380,9 @@ export function createChatApiApp(
     browserAllowedOrigins?: ReadonlySet<string>
   } = {}
 ) {
+  if (isAssessmentMode()) {
+    throw new Error('Assessment chat requires the dedicated Next server')
+  }
   const providerAllowedOrigins =
     configuration.providerAllowedOrigins ??
     parseProviderAllowedOrigins(process.env.CHAT_PROVIDER_ALLOWED_ORIGINS)
@@ -600,15 +604,14 @@ export function createChatApiApp(
         .object({ title: z.string().max(200).nullable().optional() })
         .safeParse(await c.req.json())
       if (!parsed.success) return c.json({ error: 'Invalid thread' }, 400)
-      return c.json(
-        await ThreadService.createThread(
-          participant,
-          id,
-          parsed.data.title,
-          undefined,
-          identity.learnerBinding ? 'elearning' : undefined
-        )
+      const { thread } = await ThreadService.createThread(
+        participant,
+        id,
+        parsed.data.title,
+        undefined,
+        identity.learnerBinding ? 'elearning' : undefined
       )
+      return c.json(thread)
     })
   )
   app.delete(
@@ -996,9 +999,11 @@ export function createChatApiApp(
           )
         }
         if (auth.authMode === 'anonymous' && !model.fallback) {
-          const fallback = getModelsForChatbot(chatbot).find(
-            (candidate) => candidate.fallback
-          )
+          const baseId = getParticipantFallbackModelId()
+          const fallback =
+            getModelsForChatbot(chatbot).find(
+              (candidate) => candidate.fallback
+            ) ?? registry.find((candidate) => candidate.id === baseId)
           if (!fallback)
             return c.json({ code: 'CHAT_MODEL_UNAVAILABLE_BASE' }, 503)
           model = fallback

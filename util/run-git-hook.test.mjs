@@ -10,6 +10,7 @@ import {
   assertHostDependencies,
   checkTasks,
   cleanGitEnvironment,
+  installHooks,
   loadPrettier,
   runHook,
 } from './run-git-hook.mjs'
@@ -314,6 +315,21 @@ test('host dependencies reject ancestor resolution and accept checkout-local ins
   assert.doesNotThrow(() => assertHostDependencies(installed.root))
 })
 
+test('hook installation fails loudly when Git would skip the hooks', (t) => {
+  const f = fixture(t)
+  fs.symlinkSync(
+    path.join(fixtureBin, 'husky'),
+    path.join(f.root, 'node_modules/husky')
+  )
+  assert.throws(
+    () => installHooks(f.root, { ...f.env, HUSKY: '0' }),
+    /pre-commit, pre-push missing/
+  )
+  installHooks(f.root, f.env)
+  for (const hook of ['pre-commit', 'pre-push'])
+    fs.accessSync(path.join(f.root, '.husky/_', hook), fs.constants.X_OK)
+})
+
 test('Prettier resolution rejects an ancestor package', (t) => {
   const f = fixture(t)
   const checkout = path.join(f.root, 'nested/checkout')
@@ -321,6 +337,40 @@ test('Prettier resolution rejects an ancestor package', (t) => {
 
   assert.throws(() => loadPrettier(checkout), /checkout-local prettier/)
   assert.doesNotThrow(() => loadPrettier(f.root))
+})
+
+function scriptCheckFixture(t) {
+  const f = fixture(t)
+  commitFixtureFile(
+    f,
+    'package.json',
+    JSON.stringify({
+      scripts: {
+        'check:all': 'run-p --npm-path pnpm check:script check:git-hooks',
+        'check:script': 'node ./util/synthetic-check.mjs',
+        'check:git-hooks': 'node --test ./util/synthetic-hook.test.mjs',
+      },
+    }),
+    'synthetic script checks'
+  )
+  return f
+}
+
+test('application commits run script checks in the container without host tooling', async (t) => {
+  const f = scriptCheckFixture(t)
+  stageFixtureFile(f, 'apps/sample/notes.txt', 'synthetic\n')
+  await runHook('check', f.root, f.env)
+  assert.deepEqual(
+    f.calls().map((call) => call.args),
+    [['exec', f.root, '--', 'pnpm', 'run', 'check:script']]
+  )
+})
+
+test('tooling commits keep host contract checks and their host tooling', async (t) => {
+  const f = scriptCheckFixture(t)
+  stageFixtureFile(f, 'util/synthetic-check.mjs', '\n')
+  await assert.rejects(runHook('check', f.root, f.env), /checkout-local yaml/)
+  assert.deepEqual(f.calls(), [])
 })
 
 test('propagates failed check status', async (t) => {

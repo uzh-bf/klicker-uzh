@@ -404,7 +404,10 @@ export async function getChatbot(
   chatbotId: string
 ): Promise<ChatbotRecord | null> {
   return prisma.chatbot.findUnique({
-    where: { id: chatbotId },
+    where: {
+      id: chatbotId,
+      course: { isAssessmentEnabled: false, deletionRequestedAt: null },
+    },
     select: {
       id: true,
       courseId: true,

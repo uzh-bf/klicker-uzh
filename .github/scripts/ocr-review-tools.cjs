@@ -14,6 +14,29 @@ const {
 const { MOAT_ADVISOR_MODEL } = require('./ocr-mistral-adapter.cjs')
 
 const ADVISOR_MAX_ATTEMPTS = 8
+// Only these advisor errors may be returned to the model to continue a review.
+const RECOVERABLE_ADVISOR_ERRORS = Object.freeze([
+  'invalid_source',
+  'invalid_range',
+  'source_unavailable',
+  'context_too_large',
+  'invalid_question',
+  'advisor_quota_exhausted',
+  'advisor_unavailable',
+  'advisor_output_truncated',
+  'invalid_advice',
+  'response_too_large',
+  'broker_unavailable',
+  'cancelled',
+  'tool_failed',
+])
+// An invalid persisted allowance must reach the caller as a terminal error.
+function isBrokerAdvisorError(code) {
+  return (
+    code === 'invalid_advisor_allowance' ||
+    RECOVERABLE_ADVISOR_ERRORS.includes(code)
+  )
+}
 const ALLOWANCE_SCHEMA = 'ocr-advisor-allowance/v1'
 
 const RANGE_SCHEMA = {
@@ -404,12 +427,13 @@ async function readBody(stream, limit, controller) {
 function validateAdvice(payload, context) {
   const choice = payload?.choices?.[0]
   const calls = choice?.message?.tool_calls
-  function invalid(reason) {
-    return Object.assign(failure('invalid_advice'), {
+  function invalid(reason, code = 'invalid_advice') {
+    return Object.assign(failure(code), {
       diagnosticReason: reason,
     })
   }
-  if (choice?.finish_reason === 'length') throw invalid('length')
+  if (choice?.finish_reason === 'length')
+    throw invalid('length', 'advisor_output_truncated')
   if (choice?.finish_reason !== 'tool_calls')
     throw invalid('invalid_finish_reason')
   if (calls?.length !== 1) throw invalid('invalid_tool_call_count')
@@ -1155,20 +1179,11 @@ async function startReviewTools(options = {}) {
       emit()
     }
   }
-  const safeCodes = new Set([
+  const otherToolErrors = new Set([
     'invalid_source',
     'invalid_range',
     'source_unavailable',
     'context_too_large',
-    'invalid_question',
-    'advisor_quota_exhausted',
-    'invalid_advisor_allowance',
-    'invalid_advisor',
-    'invalid_tool_names',
-    'invalid_signal',
-    'invalid_deadline',
-    'advisor_unavailable',
-    'invalid_advice',
     'cancelled',
     'response_too_large',
     'unknown_tool',
@@ -1267,8 +1282,14 @@ async function startReviewTools(options = {}) {
         emit()
         result = { content: [{ type: 'text', text }] }
       } catch (error) {
-        const code = safeCodes.has(error.code) ? error.code : 'tool_failed'
-        result = { isError: true, content: [{ type: 'text', text: code }] }
+        const advisorCall =
+          rpc.params?.name === 'ask_review_advisor' &&
+          toolNames.includes('ask_review_advisor')
+        const code = error?.code
+        const known = advisorCall
+          ? isBrokerAdvisorError(code)
+          : otherToolErrors.has(code)
+        result = contentResult(known ? code : 'tool_failed', true)
       }
     } else
       return send(response, 200, {
@@ -1624,32 +1645,13 @@ async function startFocusedAdvisor(options = {}) {
     if (diagnosticsFailure)
       return contentResult('diagnostics_unavailable', true)
     seenToolCallIds.add(toolcall.id)
+    let result
     try {
       await ensureReady()
-      const result = await brokerRpc('tools/call', {
+      result = await brokerRpc('tools/call', {
         name: 'ask_review_advisor',
         arguments: input,
       })
-      if (diagnosticsFailure)
-        return contentResult('diagnostics_unavailable', true)
-      if (
-        !keys(result, ['content', 'isError']) ||
-        !Array.isArray(result.content) ||
-        result.content.length !== 1 ||
-        !keys(result.content[0], ['type', 'text']) ||
-        result.content[0].type !== 'text' ||
-        typeof result.content[0].text !== 'string' ||
-        Buffer.byteLength(result.content[0].text) > 16384 ||
-        (result.isError !== undefined && typeof result.isError !== 'boolean')
-      )
-        return contentResult('broker_unavailable', true)
-      if (result.isError) {
-        const code = /^[a-z][a-z0-9_]{0,63}$/.test(result.content[0].text)
-          ? result.content[0].text
-          : 'tool_failed'
-        return contentResult(code, true)
-      }
-      return contentResult(result.content[0].text)
     } catch (error) {
       if (error?.code === 'cancelled') {
         try {
@@ -1661,6 +1663,22 @@ async function startFocusedAdvisor(options = {}) {
         true
       )
     }
+    if (diagnosticsFailure)
+      return contentResult('diagnostics_unavailable', true)
+    if (
+      !keys(result, ['content', 'isError']) ||
+      !Array.isArray(result.content) ||
+      result.content.length !== 1 ||
+      !keys(result.content[0], ['type', 'text']) ||
+      result.content[0].type !== 'text' ||
+      typeof result.content[0].text !== 'string' ||
+      Buffer.byteLength(result.content[0].text) > 16384 ||
+      (result.isError !== undefined && typeof result.isError !== 'boolean')
+    )
+      return contentResult('broker_unavailable', true)
+    if (result.isError && !isBrokerAdvisorError(result.content[0].text))
+      throw failure('invalid_advisor_result')
+    return contentResult(result.content[0].text, result.isError)
   }
   async function close() {
     if (closing) return closing
@@ -1691,6 +1709,7 @@ async function startFocusedAdvisor(options = {}) {
 }
 
 module.exports = {
+  RECOVERABLE_ADVISOR_ERRORS,
   ADVISOR_MAX_ATTEMPTS,
   advisorTool,
   createAdvisorAllowance,

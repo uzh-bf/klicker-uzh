@@ -75,6 +75,11 @@ data:
   {{- if and .Values.chat.automaticModels .Values.chat.automaticModels.fallbackId }}
   CHAT_FALLBACK_MODEL_ID: {{ .Values.chat.automaticModels.fallbackId | quote }}
   {{- end }}
+  {{- /* Reserved for exam chatbots: the regular chat drops these registry
+  ids, while the exam chat, which loads this ConfigMap too, keeps them. */}}
+  {{- with .Values.chat.assessmentOnlyModelIds }}
+  CHAT_ASSESSMENT_ONLY_MODEL_IDS: {{ join "," . | quote }}
+  {{- end }}
   {{- if .Values.chat.tutorPromptVersion }}
   CHAT_TUTOR_PROMPT_VERSION: {{ .Values.chat.tutorPromptVersion | quote }}
   {{- end }}

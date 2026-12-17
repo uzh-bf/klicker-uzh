@@ -48,6 +48,7 @@ function fixture() {
       ...success,
       steps: [
         'Test Prisma disposable guard',
+        'Test chat engines and direct API',
         'Test chat app',
         'Test frontend PWA',
         'Test grading package',
