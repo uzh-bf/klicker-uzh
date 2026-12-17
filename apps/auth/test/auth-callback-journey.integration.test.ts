@@ -552,6 +552,13 @@ describe('participant callback journeys against the real NextAuth handler', () =
           event.errorCategory === 'notification'
       )
     ).toBe(true)
+    const acceptedRequest = emitted.find(
+      (event) => event.outcome === 'pending_invitations_found'
+    )?.requestId
+    expect(
+      emitted.find((event) => event.outcome === 'notification_failed')
+        ?.requestId
+    ).toBe(acceptedRequest)
     expect(
       emitted.every((event) =>
         /^na-[a-f0-9]{12}$/.test(String(event.requestId))

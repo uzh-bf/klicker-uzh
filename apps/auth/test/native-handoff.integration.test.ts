@@ -471,6 +471,12 @@ describe('native browser broker', () => {
     vi.unstubAllEnvs()
   })
 
+  test('a missing transaction cannot set a browser binding cookie', async () => {
+    const page = await invokeBroker(random(), { method: 'GET' })
+    expect(page.headers['set-cookie']).toBeUndefined()
+    expect(page.props.failed).toBe(true)
+  })
+
   async function lecturerCookie() {
     return encode({
       token: { ...evidence(), email: 'lecturer@example.invalid' },

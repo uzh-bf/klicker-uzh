@@ -184,6 +184,7 @@
   --color-ctrl-muted: #666666;
   --color-ctrl-faint: #707070;
   --color-ctrl-accent: #0028a5;
+  --color-ctrl-primary-fill: #0028a5;
   --color-ctrl-danger-fill: #b84d1c;
   --color-ctrl-danger-fill-hover: #993e16;
   --color-ctrl-danger: #b84d1c;
@@ -410,6 +411,7 @@
     --color-ctrl-info: #90d8e5;
     --color-ctrl-info-bg: #173b44;
     --color-ctrl-accent: #afc1ff;
+    --color-ctrl-primary-fill: #526dce;
     --color-ctrl-danger: #f4a17d;
     --background: #19191f;
     --foreground: #f4f4f5;

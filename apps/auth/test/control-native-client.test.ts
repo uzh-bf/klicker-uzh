@@ -110,6 +110,74 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+test('native authentication works without newer AbortSignal helpers', async () => {
+  vi.stubGlobal('AbortSignal', class {})
+  const issued = syntheticSession()
+  let state = ''
+  native.authenticate.mockImplementation(async () => ({
+    url: `ch.uzh.klicker.control:/auth/callback?state=${state}&code=${'h'.repeat(43)}`,
+  }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit) => {
+      const action = url.split('/').at(-1)!
+      if (action === 'start') {
+        state = JSON.parse(String(init.body)).state
+        return Response.json({
+          transaction: 'i'.repeat(43),
+          authorization_url: `https://auth.example.invalid/native/complete?transaction=${'i'.repeat(43)}`,
+        })
+      }
+      return Response.json(issued)
+    })
+  )
+
+  const client = await importClient()
+  try {
+    await expect(client.loginNativeSession()).resolves.toBeUndefined()
+    expect(client.nativeAccessToken()).toBe(issued.access_token)
+  } finally {
+    await client.clearNativeSession().catch(() => {})
+  }
+})
+
+test('native authentication timeout aborts and releases its timer', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('AbortSignal', class {})
+  let startSignal: AbortSignal | undefined
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init: RequestInit) => {
+      const action = url.split('/').at(-1)!
+      if (action === 'cancel')
+        return Promise.resolve(new Response(null, { status: 204 }))
+      startSignal = init.signal as AbortSignal
+      return new Promise<Response>((_resolve, reject) => {
+        startSignal?.addEventListener(
+          'abort',
+          () => reject(new Error('timeout')),
+          {
+            once: true,
+          }
+        )
+      })
+    })
+  )
+
+  const client = await importClient()
+  const login = client.loginNativeSession()
+  const rejected = expect(login).rejects.toThrow('AUTH_FAILED')
+  try {
+    await vi.waitFor(() => expect(startSignal).toBeDefined())
+    await vi.advanceTimersByTimeAsync(10_000)
+    await rejected
+    expect(startSignal?.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    await client.clearNativeSession().catch(() => {})
+  }
+})
+
 test.each([
   true,
   false,

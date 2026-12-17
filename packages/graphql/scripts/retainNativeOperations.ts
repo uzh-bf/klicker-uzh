@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
@@ -110,7 +119,7 @@ function releaseFile(metadata: ReleaseMetadata) {
   return `control-${metadata.version}-${metadata.build}.json`
 }
 
-function readIndex(directory: string): IndexEntry[] {
+function readIndex(directory: string, recoveringFile?: string): IndexEntry[] {
   const index = object(readJson(join(directory, 'index.json')))
   keys(index, ['releases'])
   if (!Array.isArray(index.releases)) throw new Error('Invalid release index')
@@ -148,7 +157,8 @@ function readIndex(directory: string): IndexEntry[] {
   for (const file of readdirSync(directory)) {
     if (
       file !== 'index.json' &&
-      (!files.has(file) || !lstatSync(join(directory, file)).isFile())
+      ((!files.has(file) && file !== recoveringFile) ||
+        !lstatSync(join(directory, file)).isFile())
     ) {
       throw new Error(`Unindexed or invalid retained operation file: ${file}`)
     }
@@ -231,9 +241,6 @@ export function captureNativeOperations(
 ) {
   const file = releaseFile(metadata)
   const directory = join(packageRoot, 'retained-operations')
-  const entries = readIndex(directory)
-  if (entries.some((entry) => entry.file === file))
-    throw new Error('Release already captured')
   const client = operationMap(
     readJson(join(packageRoot, 'src/public/client.json'))
   )
@@ -253,24 +260,45 @@ export function captureNativeOperations(
   validatePair(client, server, schema)
   const manifest = {
     schemaVersion: 1,
-    ...metadata,
+    sourceRevision: metadata.sourceRevision,
+    version: metadata.version,
+    build: metadata.build,
     bundleId,
     assetTreeSha256: assetTreeDigest(assetsDirectory),
     operationSetSha256: operationSetDigest(client, server),
     client,
     server,
   }
-  writeFileSync(
-    join(directory, file),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-    { flag: 'wx' }
-  )
-  entries.push({ file, uploadedAt: null, expiresAt: null })
-  writeFileSync(
-    join(directory, 'index.json'),
-    `${JSON.stringify({ releases: entries }, null, 2)}\n`
-  )
-  return file
+  // Stage beside the release directory so readers never see partial JSON.
+  // Exclusive creation serializes the index read and replacement across builds.
+  const staging = join(packageRoot, '.native-capture')
+  mkdirSync(staging)
+  try {
+    const entries = readIndex(directory, file)
+    if (entries.some((entry) => entry.file === file))
+      throw new Error('Release already captured')
+    entries.push({ file, uploadedAt: null, expiresAt: null })
+    const index = join(staging, 'index.json')
+    writeFileSync(index, `${JSON.stringify({ releases: entries }, null, 2)}\n`)
+    const contents = `${JSON.stringify(manifest, null, 2)}\n`
+    const staged = join(staging, file)
+    writeFileSync(staged, contents)
+    const destination = join(directory, file)
+    try {
+      linkSync(staged, destination)
+    } catch (error) {
+      // A previous capture may have stopped after publishing this exact file.
+      if (
+        (error as NodeJS.ErrnoException).code !== 'EEXIST' ||
+        readFileSync(destination, 'utf8') !== contents
+      )
+        throw error
+    }
+    renameSync(index, join(directory, 'index.json'))
+    return file
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
 }
 
 if (

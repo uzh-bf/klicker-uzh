@@ -74,6 +74,7 @@ function LeinwandCard({
     { refetchQueries: [GetLiveQuizEvaluationDisplayDocument] }
   )
   const refreshProjection = useCallback(async () => {
+    setProjectionState('pending')
     try {
       const [displayResult, evaluationResult] = await Promise.all([
         refetchDisplay(),
@@ -185,6 +186,20 @@ function LeinwandCard({
     !!evaluationError ||
     !!displayError ||
     projectionState === 'failed'
+  let projectionStatus = t('control.accessibility.saved')
+  let projectionStatusClass = 'text-ctrl-good'
+  let projectionStatusDotClass = 'bg-ctrl-good'
+  if (projectionUnavailable) {
+    projectionStatus = t('control.accessibility.unavailable')
+    projectionStatusClass = 'text-ctrl-danger'
+    projectionStatusDotClass = 'bg-ctrl-danger'
+  } else if (!projectionSaved) {
+    projectionStatus = saving
+      ? t('control.accessibility.saving')
+      : t('control.accessibility.loading')
+    projectionStatusClass = 'text-ctrl-muted'
+    projectionStatusDotClass = 'bg-ctrl-faint'
+  }
 
   const save = async (changes: {
     chartType?: ChartType
@@ -233,23 +248,17 @@ function LeinwandCard({
         <span
           className={twMerge(
             'flex items-center gap-1.5 text-[0.8125rem] font-semibold',
-            projectionSaved
-              ? 'text-ctrl-good'
-              : projectionUnavailable
-                ? 'text-ctrl-danger'
-                : 'text-ctrl-muted'
+            projectionStatusClass
           )}
           aria-live="polite"
         >
           <span
             className={twMerge(
               'h-[0.4375rem] w-[0.4375rem] rounded-full',
-              projectionSaved ? 'bg-ctrl-good' : 'bg-ctrl-faint'
+              projectionStatusDotClass
             )}
           />
-          {projectionSaved
-            ? t('control.accessibility.saved')
-            : t('control.accessibility.unavailable')}
+          {projectionStatus}
         </span>
       </div>
       {projectionUnavailable && (

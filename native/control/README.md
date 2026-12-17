@@ -68,6 +68,13 @@ file. After upload, set the index's `uploadedAt` and `expiresAt` UTC timestamps
 together from App Store Connect; keep both null until both are known. A file remains loaded regardless of dates;
 retirement requires explicit reviewed removal after its support window.
 
+Capture serializes writers with `packages/graphql/.native-capture`. If a process
+stops abruptly, first confirm that no capture is running, then move the leftover
+staging directory outside the checkout for inspection. Repeat capture with the
+same source revision, assets, version and build. If an unindexed manifest was
+published, capture completes the index only for a byte-identical manifest.
+Investigate any mismatch against the archived build before proceeding.
+
 The capture includes the complete generated client operation map and matching
 server documents, excluding historical-only documents. It records source/build
 identity and digests of the operation pairs and asset tree. Operation digests use

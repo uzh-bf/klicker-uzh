@@ -132,7 +132,7 @@ function safeRelease(value: string | undefined): string | undefined {
 
 export function authEvent(
   event: string,
-  requestId: AuthCorrelationId | string | undefined,
+  requestId: AuthCorrelationId | undefined,
   fields: AuthEventFields = {}
 ) {
   const safeEvent = category(event, 'event')

@@ -139,14 +139,15 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({
     const cookieName = `__Host-control-native-${transaction}`
     let browser = req.cookies[cookieName]
     if (req.method === 'GET') {
-      if (!browser) {
-        browser = randomBytes(32).toString('base64url')
+      const existingBrowser = browser
+      browser ||= randomBytes(32).toString('base64url')
+      await service.bind(transaction, browser)
+      if (!existingBrowser) {
         res.setHeader(
           'Set-Cookie',
           `${cookieName}=${browser}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=300`
         )
       }
-      await service.bind(transaction, browser)
       const evidence = await nativeBrowserEvidence(req)
       if (!evidence) {
         const login = `${locale === 'de' ? '/de' : ''}/?nativeTransaction=${encodeURIComponent(transaction)}`

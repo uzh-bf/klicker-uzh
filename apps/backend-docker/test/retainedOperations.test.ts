@@ -217,9 +217,38 @@ test('captures current client operations and refuses to overwrite a release', ()
       version: '1.2.3',
       build: '17',
     }
+    const lock = join(packageRoot, '.native-capture')
+    mkdirSync(lock)
+    assert.throws(
+      () => captureNativeOperations(packageRoot, metadata, assetsDirectory),
+      { code: 'EEXIST' }
+    )
+    rmSync(lock, { recursive: true })
     const file = captureNativeOperations(packageRoot, metadata, assetsDirectory)
     const manifest = readManifest(retainedDirectory, file)
 
+    // Simulate interruption after publishing the manifest but before indexing it.
+    writeFileSync(join(retainedDirectory, 'index.json'), '{"releases":[]}')
+    assert.throws(() =>
+      captureNativeOperations(
+        packageRoot,
+        { ...metadata, sourceRevision: 'd'.repeat(40) },
+        assetsDirectory
+      )
+    )
+    assert.deepEqual(readManifest(retainedDirectory, file), manifest)
+    assert.equal(
+      captureNativeOperations(
+        packageRoot,
+        {
+          version: metadata.version,
+          build: metadata.build,
+          sourceRevision: metadata.sourceRevision,
+        },
+        assetsDirectory
+      ),
+      file
+    )
     assert.equal(file, 'control-1.2.3-17.json')
     assert.equal(manifest.schemaVersion, 1)
     assert.equal(manifest.sourceRevision, metadata.sourceRevision)

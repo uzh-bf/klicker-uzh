@@ -12,7 +12,7 @@ export const iconButtonClass =
   'min-h-11 min-w-11 shrink-0 rounded-md border-ctrl-border bg-ctrl-surface p-2.5 text-ctrl-ink hover:bg-ctrl-bg focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none'
 
 export const primaryButtonClass =
-  'border-uzh-blue bg-uzh-blue text-white hover:border-ctrl-blue-hover hover:bg-ctrl-blue-hover hover:text-white focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none'
+  'border-ctrl-primary-fill bg-ctrl-primary-fill text-white hover:border-ctrl-blue-hover hover:bg-ctrl-blue-hover hover:text-white focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none'
 
 export const dangerButtonClass =
   'border-ctrl-danger-fill bg-ctrl-danger-fill text-white hover:border-ctrl-danger-fill-hover hover:bg-ctrl-danger-fill-hover hover:text-white focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none'
