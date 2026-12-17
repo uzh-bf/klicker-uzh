@@ -13,14 +13,18 @@ import { useParams, useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
+import {
+  ParticipantDataUseGate,
+  ParticipantDataUseSettings,
+} from '@/src/components/ParticipantDataUse'
+import { authedFetch } from '@/src/lib/client/authedFetch'
+import type { ChatDataUseState } from '@/src/lib/dataUse'
 import { RuntimeProvider } from '../app/RuntimeProvider'
 import { useChatGuestTokenBootstrap } from '../hooks/useChatGuestTokenBootstrap'
 import { useEmbedded } from '../hooks/useEmbedded'
 import { useEmbeddedChatContext } from '../hooks/useEmbeddedChatContext'
 import { usePwaEmbedTokenBootstrap } from '../hooks/usePwaEmbedTokenBootstrap'
-import { authedFetch } from '../lib/client/authedFetch'
 import type { ChatModeOptions } from '../lib/config/modes'
-import type { ChatDataUseState } from '../lib/dataUse'
 import { getKlickerChatContextLabel } from '../services/chatContext'
 import { useChatContextStore } from '../stores/chatContextStore'
 import { useChatStore } from '../stores/chatStore'
@@ -33,10 +37,6 @@ import { HandoffPrefill } from './handoff-prefill'
 import { ChatGraphModeSwitch } from './knowledge-graph/ChatGraphModeSwitch'
 import { ModeSwitcher } from './mode-switcher'
 import { OpenInNewTabButton } from './open-in-new-tab-button'
-import {
-  ParticipantDataUseGate,
-  ParticipantDataUseSettings,
-} from './ParticipantDataUse'
 import { Thread } from './thread'
 import { toolbarIconButtonClassName } from './ui/toolbar-icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'

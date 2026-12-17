@@ -17,8 +17,8 @@ import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { authedFetch } from '../lib/client/authedFetch'
-import type { ChatDataUseState } from '../lib/dataUse'
+import { authedFetch } from '@/src/lib/client/authedFetch'
+import type { ChatDataUseState } from '@/src/lib/dataUse'
 
 const choicesDataCy = {
   researchYes: 'chat-data-use-research-true',

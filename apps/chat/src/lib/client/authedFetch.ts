@@ -1,11 +1,11 @@
 'use client'
 
 import { createAuthedFetch } from '@klicker-uzh/util/client-auth'
-import { CHAT_GUEST_SESSION_STORAGE_KEY } from '../../hooks/useChatGuestTokenBootstrap'
 import {
   PARTICIPANT_DATA_USE_COMPLETION_REQUIRED,
   PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED,
-} from '../dataUse'
+} from '@/src/lib/dataUse'
+import { CHAT_GUEST_SESSION_STORAGE_KEY } from '../../hooks/useChatGuestTokenBootstrap'
 import { PWA_CHAT_EMBED_SESSION_STORAGE_KEY } from '../pwaEmbedAuth'
 
 /**
