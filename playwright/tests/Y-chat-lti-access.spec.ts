@@ -248,6 +248,54 @@ test.describe('LTI chatbot launch identity resolution', () => {
     expect(submissions).toBe(2)
   })
 
+  test('onboarding shows choices saved in another window before continuing', async ({
+    page,
+  }, testInfo) => {
+    await setLtiProbeCookie(page)
+    await launchChatbot(page, { sub: LTI_SUB_GUEST })
+    await expect(page.locator('form a[href$="/privacy_policy"]')).toBeVisible()
+    const acknowledge = page.getByTestId('chat-data-use-acknowledged')
+    const submit = page.getByTestId('chat-data-use-submit')
+    await page.getByTestId('chat-data-use-analytics-true').check()
+    await acknowledge.check()
+
+    const endpoint = `${chatUrl()}/api/chatbots/${CHATBOT_ID}/data-use`
+    const concurrent = await page.request.post(endpoint, {
+      data: {
+        expectedRevision: 0,
+        disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+        researchConsent: false,
+        learningAnalyticsConsent: false,
+        acknowledged: true,
+      },
+    })
+    expect(concurrent.ok()).toBe(true)
+    await submit.click()
+    await expect(
+      page.getByTestId('chat-data-use-changed-elsewhere')
+    ).toBeVisible()
+    await expect(acknowledge).not.toBeChecked()
+    await expect(submit).toBeDisabled()
+    await expect(
+      page.getByTestId('chat-data-use-analytics-false')
+    ).toBeChecked()
+    await page.getByTestId('chat-data-use-research-toggle').click()
+    await expect(page.getByTestId('chat-data-use-research-false')).toBeChecked()
+    await page.screenshot({
+      path: testInfo.outputPath('chat-conflict.png'),
+      fullPage: true,
+    })
+    await acknowledge.check()
+    await submit.click()
+    await expect(submit).toBeHidden()
+    const saved = await page.request.get(endpoint)
+    expect((await saved.json()).state).toMatchObject({
+      researchConsent: false,
+      learningAnalyticsConsent: false,
+      dataUseRevision: 1,
+    })
+  })
+
   test('onboarding can recover after a revision conflict and a failed reload', async ({
     page,
   }) => {
