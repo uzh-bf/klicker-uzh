@@ -89,25 +89,45 @@ const validSource = (value: unknown) => {
   )
 }
 
+function requestSignal(ms: number, external?: AbortSignal) {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  const timer = setTimeout(abort, ms)
+
+  if (external?.aborted) abort()
+  else external?.addEventListener('abort', abort, { once: true })
+
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer)
+      external?.removeEventListener('abort', abort)
+    },
+  }
+}
+
 async function request<Result = unknown>(
   action: string,
   body: unknown,
   signal?: AbortSignal
 ): Promise<Result | null> {
-  const response = await fetch(`${authOrigin()}/api/native/${action}`, {
-    method: 'POST',
-    credentials: 'omit',
-    cache: 'no-store',
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
-      : AbortSignal.timeout(10000),
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) throw new Error('AUTH_FAILED')
-  return response.status === 204 ? null : ((await response.json()) as Result)
+  const requestAbort = requestSignal(10000, signal)
+  try {
+    const response = await fetch(`${authOrigin()}/api/native/${action}`, {
+      method: 'POST',
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: requestAbort.signal,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw new Error('AUTH_FAILED')
+    return response.status === 204 ? null : ((await response.json()) as Result)
+  } finally {
+    requestAbort.done()
+  }
 }
 function nativeSession(value: unknown, now = Date.now()): StoredSession | null {
   if (!isRecord(value)) return null

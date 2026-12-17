@@ -8,7 +8,7 @@ import {
 } from '@klicker-uzh/util'
 import type { Request, RequestHandler, Response } from 'express'
 
-const CONTROL_GRAPHQL_PATH = '/api/graphql'
+export const CONTROL_GRAPHQL_PATH = '/api/graphql'
 const ALLOWED_METHODS = 'GET,POST,OPTIONS'
 const ALLOWED_HEADERS = 'content-type,authorization,x-graphql-yoga-csrf'
 

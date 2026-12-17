@@ -333,7 +333,8 @@ function getParticipantConfig({
 
         try {
           const participant = await createOrLinkParticipant(
-            profile as ExtendedProfile
+            profile as ExtendedProfile,
+            requestId
           )
 
           if (!participant) {
@@ -644,13 +645,15 @@ function getLecturerConfig({
             // upsert affiliations for existing user
             await createUserAffiliations(
               user.id,
-              profileData.swissEduIDLinkedAffiliationUniqueID
+              profileData.swissEduIDLinkedAffiliationUniqueID,
+              requestId
             )
 
             if (user.firstLogin) {
               await sendTeamsNotifications(
                 'eduId/signUp',
-                `User ${user.shortname} with email ${user.email} logged in for the first time.`
+                `User ${user.shortname} with email ${user.email} logged in for the first time.`,
+                requestId
               )
             }
           }
@@ -718,7 +721,8 @@ function getLecturerConfig({
             try {
               await createUserAffiliations(
                 userData.id,
-                profileData.swissEduIDLinkedAffiliationUniqueID
+                profileData.swissEduIDLinkedAffiliationUniqueID,
+                requestId
               )
             } catch (error) {
               authEvent('auth.account_handling', requestId, {

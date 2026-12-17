@@ -8,17 +8,13 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useCallback, useEffect } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { nativeRoute } from '../lib/nativeRoute'
-import Header from './layout/Header'
-import MobileMenuBar from './layout/MobileMenuBar'
 import PageContainer from './layout/PageContainer'
 
 interface LayoutProps {
   title: string
   children: React.ReactNode
   className?: string
-  // redesigned screens pass their own sticky header; this replaces the dark
-  // title bar and the mobile menu bar of the original layout
-  header?: React.ReactNode
+  header: React.ReactNode
 }
 
 function Layout({ title, children, className, header }: LayoutProps) {
@@ -105,41 +101,19 @@ function Layout({ title, children, className, header }: LayoutProps) {
     </Head>
   )
 
-  if (header) {
-    return (
-      <div className="bg-ctrl-bg flex h-full w-full flex-col font-sans">
-        {head}
-        <div className="flex-1 overflow-y-auto">
-          {header}
-          <PageContainer
-            className={twMerge(
-              'animate-ctrl-screen-in relative pt-4 pb-6',
-              className
-            )}
-          >
-            {children}
-          </PageContainer>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="flex h-full w-full flex-col">
+    <div className="bg-ctrl-bg flex h-full w-full flex-col font-sans">
       {head}
-
-      <div className={twMerge('overflow-y-none h-full', className)}>
-        <div className="fixed top-0 z-10 w-full">
-          <Header title={title} />
-        </div>
-
-        <div className="mb-12 mt-11 flex h-[calc(100%-5.75rem)] flex-col overflow-y-auto p-4 md:mb-0 md:h-[calc(100%-2.75rem)]">
+      <div className="flex-1 overflow-y-auto">
+        {header}
+        <PageContainer
+          className={twMerge(
+            'animate-ctrl-screen-in relative pt-4 pb-6',
+            className
+          )}
+        >
           {children}
-        </div>
-
-        <div className="fixed bottom-0 h-12 w-full md:hidden">
-          <MobileMenuBar />
-        </div>
+        </PageContainer>
       </div>
     </div>
   )
