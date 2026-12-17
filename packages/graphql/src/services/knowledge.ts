@@ -2238,7 +2238,6 @@ export async function confirmKbFileReplacement(
   ctx: ContextWithUser
 ) {
   await assertManageAiEnabled(ctx)
-  await assertKbIngestionEnabled(ctx)
   const validated = validateKbFile({
     fileName: originalFilename,
     contentType: mimeType,
@@ -2275,6 +2274,9 @@ export async function confirmKbFileReplacement(
     })
     return confirmedReplacement
   }
+
+  // Only a new replacement starts ingestion. A retry above reads the stored result.
+  await assertKbIngestionEnabled(ctx)
 
   const ticket = await ctx.prisma.kBUploadTicket.findFirst({
     where: {

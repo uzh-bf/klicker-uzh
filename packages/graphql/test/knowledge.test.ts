@@ -2992,17 +2992,11 @@ describe('Integration tests for knowledge base CRUD', () => {
     expect(deleteBlobIfExists).toHaveBeenCalledOnce()
     expect(requestedBlobName).toBe(originalTicket.blobName)
 
+    // Recover a lost response even if new ingestion has since been disabled.
     await expect(
       confirmKbFileReplacement(
-        {
-          kbId: created.id,
-          resourceId: resource.id,
-          blobName: replacementTicket.blobName,
-          originalFilename: 'updated.pdf',
-          mimeType: 'application/pdf',
-          sizeBytes: 2048,
-        },
-        userOneCtx
+        args,
+        withDeniedFeatureFlag(userOneCtx, 'ai-beta')
       )
     ).resolves.toMatchObject({
       id: resource.id,
@@ -4448,7 +4442,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           {
             kbId: kb.id,
             resourceId: existingResource.id,
-            blobName: 'blocked.pdf',
+            blobName: `${randomUUID()}.pdf`,
             originalFilename: 'blocked.pdf',
             mimeType: 'application/pdf',
             sizeBytes: 1024,
