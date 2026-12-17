@@ -138,8 +138,11 @@ export function ParticipantDataUseGate({
                 ? reloaded.learningAnalyticsConsent
                 : undefined
             )
-            setConflict(false)
+            // Keep the gate mounted even when the other session completed it.
+            // Refreshing now would open chat before the participant sees the change.
+            setConflict(true)
             setFailed(false)
+            return
           } else {
             // The stored revision is still unknown, so report the stale page
             // instead of a system error. A retry with the old revision is
@@ -192,6 +195,14 @@ export function ParticipantDataUseGate({
           <H3 className={{ root: 'mb-0 border-b' }}>
             {t('pwa.createAccount.signup.dataUseTitle')}
           </H3>
+          {conflict && !failed && (
+            <UserNotification
+              type="warning"
+              data={{ cy: 'chat-data-use-changed-elsewhere' }}
+            >
+              {t('chat.dataUse.settingsChangedElsewhere')}
+            </UserNotification>
+          )}
           <ParticipantDataUseChoices
             isAssessment={assessment}
             disabled={saving}
