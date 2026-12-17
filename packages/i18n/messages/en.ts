@@ -6845,6 +6845,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       language: 'Language',
       quizUnavailable: 'This quiz is unavailable or is no longer running.',
       saved: 'Saved',
+      saving: 'Saving…',
       unavailable: 'Unavailable',
       responses: 'Responses',
       chartValues: 'Chart values',

@@ -7010,6 +7010,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       language: 'Sprache',
       quizUnavailable: 'Dieses Quiz ist nicht verfügbar oder läuft nicht mehr.',
       saved: 'Gespeichert',
+      saving: 'Wird gespeichert…',
       unavailable: 'Nicht verfügbar',
       responses: 'Antworten',
       chartValues: 'Diagrammwerte',

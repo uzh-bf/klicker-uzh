@@ -2,6 +2,7 @@ import { Button } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
 import { useLocale, useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
+import { primaryButtonClass } from '../components/common/styles'
 import { nativeRoute } from '../lib/nativeRoute'
 import {
   cancelNativeLogin,
@@ -55,7 +56,9 @@ function Login() {
         )}
         <Button
           primary
-          className={{ root: 'min-h-11 h-auto whitespace-normal py-3' }}
+          className={{
+            root: `${primaryButtonClass} min-h-11 h-auto whitespace-normal py-3`,
+          }}
           loading={busy}
           disabled={!isNativeControl() || busy}
           onClick={async () => {

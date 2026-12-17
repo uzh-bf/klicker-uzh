@@ -292,6 +292,8 @@
         ".next/**",
         "!.next/cache/**",
         "!.next/dev/**",
+        ".next-native/**",
+        "!.next-native/cache/**",
         "build/**",
         "out/**"
       ]
