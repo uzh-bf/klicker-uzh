@@ -266,6 +266,7 @@ test('alias or selector presence keeps retained clauses until absence is proved'
     addPackage(root, 'apps/valid')
     const options = { environment: {}, workingDirectory: root }
     const clean = generateDependencyMounts(root, options)
+    assert.deepEqual(clean.compose, createDependencyCompose(['apps/valid']))
     for (const key of [
       'KLICKER_REDIS_EXEC_VOLUME',
       'KLICKER_REDIS_ASSESSMENT_VOLUME',
@@ -313,6 +314,7 @@ test('dotenv metadata in all invocation locations conservatively retains aliases
     addPackage(root, 'apps/valid')
     const options = { environment: {}, workingDirectory: invocationRoot }
     const clean = generateDependencyMounts(root, options)
+    assert.deepEqual(clean.compose, createDependencyCompose(['apps/valid']))
     for (const location of [
       join(root, '.env'),
       join(root, '.devcontainer', '.env'),

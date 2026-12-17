@@ -161,7 +161,8 @@ function SignInOutButton() {
         disabled={!tosChecked}
         data={{ cy: 'delegated-login-button' }}
         onClick={() =>
-          signIn('delegation', {
+          // Open the credentials form. Selecting the provider directly submits credentials.
+          signIn(undefined, {
             callbackUrl,
           })
         }

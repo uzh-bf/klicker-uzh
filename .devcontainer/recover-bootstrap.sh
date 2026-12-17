@@ -48,7 +48,9 @@ HATCHET_LOG_LEVEL=INFO"
 
 verify_databases() {
   local require_empty=false
-  if [ "${1:-}" = '--require-empty' ]; then
+  if [ "$#" -ne 0 ]; then
+    [ "$#" -eq 1 ] && [ "$1" = '--require-empty' ] ||
+      die 'Unsupported database verification arguments.'
     require_empty=true
   fi
   require_file "$ROOT/packages/prisma/package.json" \

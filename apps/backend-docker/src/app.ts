@@ -15,7 +15,10 @@ import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import { createYoga } from 'graphql-yoga'
-import { createControlNativeAuth } from './controlNativeAuth.js'
+import {
+  CONTROL_GRAPHQL_PATH,
+  createControlNativeAuth,
+} from './controlNativeAuth.js'
 import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
 
@@ -223,14 +226,14 @@ function prepareApp({
     logging: true,
     cors: false,
     maskedErrors: !process.env.DEBUG,
-    graphqlEndpoint: '/api/graphql',
+    graphqlEndpoint: CONTROL_GRAPHQL_PATH,
   })
 
   app.use('/healthz', function (req, res) {
     res.send('OK')
   })
 
-  app.use('/api/graphql', yogaApp as any)
+  app.use(CONTROL_GRAPHQL_PATH, yogaApp as any)
 
   return { app, yogaApp }
 }
