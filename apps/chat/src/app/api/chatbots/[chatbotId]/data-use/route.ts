@@ -14,7 +14,6 @@ import {
   loadChatDataUseState,
   withChatbotAuth,
 } from '@/src/lib/server/apiGuards'
-
 import { getChatBaseUrl } from '@/src/lib/server/publicUrls'
 
 export const maxDuration = 60
