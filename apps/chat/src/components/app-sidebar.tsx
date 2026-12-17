@@ -16,6 +16,8 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import type * as React from 'react'
+import { twMerge } from 'tailwind-merge'
+import { ParticipantDataUseSettings } from '@/src/components/ParticipantDataUse'
 import { useChatStore } from '@/src/stores/chatStore'
 import { useSettingsStore } from '@/src/stores/settingsStore'
 import { useChatUi } from './chat-ui-context'
@@ -23,9 +25,8 @@ import { CreditsFooter } from './credits-footer'
 import { ModeSwitcher } from './mode-switcher'
 import { SettingsPanel } from './settings-panel'
 import { ThreadList } from './thread-list'
-import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
-import { twMerge } from 'tailwind-merge'
 import { toolbarIconButtonClassName } from './ui/toolbar-icon-button'
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const t = useTranslations()
@@ -64,12 +65,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               {authMode === 'anonymous' && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span className="ml-2 inline-flex shrink-0 items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
-                      Guest
+                    <span
+                      tabIndex={0}
+                      data-cy="chat-guest-account"
+                      className="ml-2 inline-flex shrink-0 items-center rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700"
+                    >
+                      {t('chat.sidebar.guestLabel')}
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent>
-                    Signed in via LTI. Chats stay separate from any account.
+                  <TooltipContent className="max-w-xs">
+                    {t('chat.sidebar.guestAccountHint')}
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -123,6 +128,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
       <SidebarRail aria-label={t('chat.sidebar.toggleSidebar')} />
       <SidebarFooter className="p-0">
+        <ParticipantDataUseSettings chatbotId={chatbotId} />
         <SettingsPanel />
         <CreditsFooter />
         {compact ? (

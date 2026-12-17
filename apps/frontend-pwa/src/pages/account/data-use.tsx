@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client'
 import Layout from '@components/Layout'
-import ParticipantDataDisclosure from '@components/participant/ParticipantDataDisclosure'
 import {
   CompleteParticipantDataUseDocument,
   GetParticipantAccountDataUseDocument,
@@ -8,6 +7,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import ParticipantDataDisclosure from '@klicker-uzh/shared-components/src/participant/ParticipantDataDisclosure'
 import ParticipantDataUseChoices from '@klicker-uzh/shared-components/src/participant/ParticipantDataUseChoices'
 import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '@klicker-uzh/util/participant-account-data-use'
 import { isDataUseConflict } from '@lib/participantDataUseConflicts'
