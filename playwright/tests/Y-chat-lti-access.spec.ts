@@ -198,10 +198,17 @@ test.describe('LTI chatbot launch identity resolution', () => {
     page,
   }) => {
     await launchChatbot(page, { sub: LTI_SUB_GUEST })
-    await expect(page.getByTestId('chat-data-use-submit')).toBeVisible()
-    await page.setContent(
-      `<iframe title="Chat" src="${chatUrl()}/${CHATBOT_ID}?embed=true"></iframe>`
+    await expect(page.locator('form a[href$="/privacy_policy"]')).toBeVisible()
+    // Navigate away from the hydrating chat document before hosting the frame.
+    // Keep the same tab and origin so the scoped launch session survives.
+    const hostUrl = `${chatUrl()}/test-embed-host`
+    await page.route(hostUrl, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<iframe title="Chat" src="/${CHATBOT_ID}?embed=true"></iframe>`,
+      })
     )
+    await page.goto(hostUrl)
     const frame = page.frameLocator('iframe[title="Chat"]')
     const submit = frame.getByTestId('chat-data-use-submit')
     const acknowledge = frame.getByTestId('chat-data-use-acknowledged')
@@ -219,6 +226,7 @@ test.describe('LTI chatbot launch identity resolution', () => {
         await route.continue()
       }
     })
+    await expect(frame.locator('form a[href$="/privacy_policy"]')).toBeVisible()
     await analytics.check()
     await acknowledge.check()
     const reloaded = page.waitForEvent(
