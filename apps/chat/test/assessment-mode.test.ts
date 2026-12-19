@@ -1,3 +1,4 @@
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { SignJWT } from 'jose'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -22,8 +23,8 @@ import {
   getParticipantId,
   withChatbotAuth,
 } from '../src/lib/server/apiGuards'
-import { mintParticipantMcpJwt } from '../src/lib/server/mcpAuthMint'
 import { signChatGuestToken } from '../src/lib/server/ltiGuest'
+import { mintParticipantMcpJwt } from '../src/lib/server/mcpAuthMint'
 import { signPwaEmbedSessionToken } from '../src/lib/server/pwaEmbed'
 import { proxy } from '../src/proxy'
 
@@ -32,6 +33,20 @@ const AUTH_ISSUER = 'https://auth.test'
 const API_ISSUER = 'https://api.test'
 const CHATBOT_ID = '8f9c2e1d-4b7a-4c3e-9f5d-1a2b3c4d5e6f'
 const ASSESSMENT_COOKIE = 'next-auth.participant-session-token'
+const MODES = [
+  {
+    name: 'assessment',
+    assessment: 'true',
+    cookie: COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION,
+    issuer: AUTH_ISSUER,
+  },
+  {
+    name: 'regular',
+    assessment: 'false',
+    cookie: COOKIE_NAMES.PARTICIPANT_TOKEN,
+    issuer: API_ISSUER,
+  },
+] as const
 
 async function sign({
   issuer,
@@ -192,6 +207,57 @@ describe('assessment mode identity resolution', () => {
       CHATBOT_ID
     )
     expect(result).toHaveProperty('response')
+  })
+})
+
+describe('namespaced account session cookies', () => {
+  test.each(
+    MODES
+  )('$name mode reads its cookie inside the preview namespace', async ({
+    assessment,
+    cookie,
+    issuer,
+  }) => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', assessment)
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'preview')
+    const token = await sign({ issuer })
+    const previewCookie = cookieName(cookie, 'preview')
+
+    const accepted = await getParticipantId(
+      request('/api', { [previewCookie]: token })
+    )
+    expect(accepted).toEqual({
+      participantId: 'participant-1',
+      authMode: 'account',
+    })
+    const passed = await proxy(
+      request(`/${CHATBOT_ID}`, { [previewCookie]: token })
+    )
+    expect(passed.status).toBe(200)
+
+    const rawCookie = await getParticipantId(
+      request('/api', { [cookie]: token })
+    )
+    expect(rawCookie).toHaveProperty('response')
+  })
+
+  test.each(
+    MODES
+  )('$name mode keeps its raw cookie name without a namespace', async ({
+    assessment,
+    cookie,
+    issuer,
+  }) => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', assessment)
+    const token = await sign({ issuer })
+
+    const accepted = await getParticipantId(
+      request('/api', { [cookie]: token })
+    )
+    expect(accepted).toEqual({
+      participantId: 'participant-1',
+      authMode: 'account',
+    })
   })
 })
 
