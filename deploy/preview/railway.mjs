@@ -365,6 +365,7 @@ function serviceVariables(domain, generation) {
   })
   add(['chat'], {
     KLICKER_PREVIEW_SCOPE_PRIVATE_KEY: secret('scope-private-key'),
+    APP_CHAT_GUEST_SECRET: secret('chat-guest-secret'),
     OPENAI_BASE_URL: 'http://litellm.railway.internal:4000/v1',
     OPENAI_API_KEY: secret('litellm-key'),
     CHAT_PRIMARY_MODEL_ID: 'auto',

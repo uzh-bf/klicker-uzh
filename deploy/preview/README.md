@@ -223,8 +223,10 @@ must stop on a partial initialization.
 ### Installation contract
 
 `runRailwayPreview(controller, input)` in `railway-lifecycle.mjs` takes the
-same four inputs as `render`. The operator owns the following integration
-points. They must be installed and independently qualified before a live run.
+same four inputs as `render`. The private operator calls
+`installRailwayPreview(operator, input)` from `railway-installer.mjs`. The
+adapter implements the lifecycle and sends environment-scoped GraphQL
+operations. The following requirements apply to the trusted installation.
 
 1. Use a dedicated preview project. Supply its ID and a scoped GraphQL transport
    that rejects errors, including partial responses, and returns only the data
@@ -268,6 +270,43 @@ points. They must be installed and independently qualified before a live run.
    `verifyAbsent` from independent resource, volume and route inventory.
    Retain the reservation on uncertainty. A stopped gateway alone does not
    terminate billable services.
+
+### Connecting the trusted operator
+
+Run only from a reviewed, installed revision outside candidate control.
+The package exports functions and has no automatic deployment trigger.
+
+- The launcher supplies `projectId`, a private absolute `directory` on persistent
+  local disk, `graphql` from `railwayTransport(workspaceToken)`, `githubToken`
+  and `controlRef`. The project must already have exactly one service definition
+  per recipe name plus `gateway`. No inherited deployment, domain, TCP proxy,
+  shared application secrets or automatic deploy triggers are permitted.
+  `authorize(input, projectId)` checks the reviewed source, generation, owned
+  zone, authorized window, budget and exclusive use before any allocation.
+- `installStore(lease, spec)` supplies approved private TLS templates and
+  attests freshness, host, database, major version and readiness. `readBinding`
+  returns the requested installation output for that lease. The adapter generates
+  per-run application credentials and derives the restricted database URL.
+  `observe(lease, deployment)` verifies the exact deployment, platform, digest,
+  health or job exit, and the gateway mode and expiry. `verifyEdge` establishes
+  edge trust before publication. `checkAccess` owns the two independent client
+  observations. `verifyAbsent` checks independent provider and DNS inventory.
+  These account-specific operations must enforce bounded deadlines and must
+  never log secrets. A missing capability blocks installation.
+- Independently supervise a one-shot program that calls
+  `runExpiryWorker({directory, projectId, graphql, verifyAbsent})` every 30
+  seconds on the same persistent host. Run one instance at a time. This worker
+  needs no application or GitHub secrets. Report any exception, `retained` or
+  `unbound` entry to the operator. Keep the worker running through confirmed
+  absence. The worker records successful checks in SQLite. A check older than
+  60 seconds blocks new reservations. A lost create response keeps the project
+  reserved for manual reconciliation. Preserve the database and its journal
+  across restarts. Never reset it to unblock another attempt.
+
+These are installation instructions only. No timer or provider credentials are
+installed by this package. The trusted operator must verify image support,
+private storage, edge headers, wildcard routing, browser login and actual
+cleanup in a separately approved run.
 
 Run `node --test deploy/preview/railway*.test.mjs` on Node 24 with repository
 dependencies present. Tests exercise a loopback HTTP gateway and an in-memory

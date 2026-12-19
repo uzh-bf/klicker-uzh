@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { validateDispatchInputs } from '../../.github/scripts/preview-image-plan.cjs'
 import { railwayPlan, railwayRequest } from './railway.mjs'
 import { loadGatewayConfig } from './railway-gateway.mjs'
+import {
+  createRailwayController,
+  railwayTransport,
+  runExpiryWorker,
+} from './railway-installer.mjs'
 import {
   cleanupRailwayPreview,
   runRailwayPreview,
@@ -314,4 +322,253 @@ test('the preview cutoff must be a real UTC date', () => {
       railwayPlan({ ...input, cutoff: '2026-02-31T12:00:00Z' }, receipts, now),
     /UTC cutoff/
   )
+})
+async function simulate(operator) {
+  const controller = await createRailwayController(operator, input)
+  try {
+    return await runRailwayPreview(
+      { ...controller, resolve: resolution },
+      input
+    )
+  } finally {
+    controller.close()
+  }
+}
+
+function fakeOperator(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'klicker-install-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const plan = railwayPlan(input, resolution(railwayRequest(input)))
+  const names = [...Object.keys(plan.services), 'gateway']
+  const instances = new Map()
+  const events = []
+  let environments = []
+  let gateway
+  let seq = 0
+  const projectId = 'preview-project'
+  const observe = (_, request) => ({
+    ...request,
+    deploymentId: request.id,
+    private: true,
+    ready: true,
+    exitCode: 0,
+    attempts: 1,
+    platform: 'linux/amd64',
+    ...gateway,
+  })
+  const operator = {
+    directory,
+    projectId,
+    authorize: () => true,
+    verifyAbsent: () => environments.length === 0,
+    async graphql(query, args) {
+      const op = query.split(' ')[1].split('(')[0]
+      const payload = args.input ?? args
+      const name = args.serviceId ?? payload.serviceId
+      const instance = instances.get(name)
+      switch (op) {
+        case 'owner':
+        case 'catalog':
+          return {
+            project: {
+              id: projectId,
+              isPublic: false,
+              services: {
+                edges: names.map((name) => ({ node: { id: name, name } })),
+                pageInfo: { hasNextPage: false },
+              },
+            },
+          }
+        case 'environments':
+          return {
+            environments: {
+              edges: environments.map((node) => ({ node })),
+              pageInfo: { hasNextPage: false },
+            },
+          }
+        case 'environmentCreate': {
+          events.push('created')
+          const node = { id: 'new', name: payload.name }
+          environments = [node]
+          for (const name of names)
+            instances.set(name, {
+              environmentId: node.id,
+              serviceId: name,
+              serviceName: name,
+              domains: { customDomains: [], serviceDomains: [] },
+            })
+          return { environmentCreate: node }
+        }
+        case 'inspect':
+          return { serviceInstance: instance, tcpProxies: [] }
+        case 'mount':
+          return { volumeCreate: { id: 'volume' } }
+        case 'variables': {
+          assert.equal(payload.environmentId, 'new')
+          assert.equal(payload.skipDeploys, true)
+          const vars = payload.variables
+          assert.equal('UPSTREAM_OPENAI_API_KEY' in vars, name === 'litellm')
+          assert.equal('APP_CHAT_GUEST_SECRET' in vars, name === 'chat')
+          assert.equal(
+            'KLICKER_PREVIEW_BOOTSTRAP_DATABASE_URL' in vars,
+            name === 'db-bootstrap'
+          )
+          assert.ok(Object.values(vars).every((v) => typeof v === 'string'))
+          if (name === 'gateway') {
+            gateway = {
+              mode: vars.KLICKER_PREVIEW_GATEWAY_MODE,
+              expiresAt: vars.KLICKER_PREVIEW_EXPIRES_AT,
+            }
+            events.push(gateway.mode)
+          }
+          return { variableCollectionUpsert: true }
+        }
+        case 'settings':
+          Object.assign(instance, payload)
+          return { serviceInstanceUpdate: true }
+        case 'deploy': {
+          const id = String(++seq)
+          instance.latestDeployment = { id }
+          if (plan.services[name]?.kind === 'job') events.push(name)
+          return { serviceInstanceDeployV2: id }
+        }
+        case 'publish': {
+          const route = {
+            domain: payload.domain,
+            targetPort: payload.targetPort,
+          }
+          instance.domains.customDomains = [route]
+          return { customDomainCreate: route }
+        }
+        case 'environmentDelete':
+          assert.equal(args.id, 'new')
+          events.push('deleted')
+          environments = []
+          return { environmentDelete: true }
+        default:
+          throw new Error('Unexpected operation')
+      }
+    },
+    observe,
+    verifyEdge: () => true,
+    installStore: (_, spec) => ({
+      ...spec,
+      private: true,
+      fresh: true,
+      ready: true,
+    }),
+    checkAccess: (_, request) => {
+      events.push('access')
+      const observedAt = new Date().toISOString()
+      return {
+        allowed: { request, client: 'uzh', status: 200, observedAt },
+        outside: {
+          request,
+          client: 'independent-mobile',
+          status: 401,
+          observedAt,
+          replyId: 'test',
+        },
+      }
+    },
+    readBinding: (_, key) => 'test-' + key,
+  }
+  return { operator, events }
+}
+
+test('installed controller waits for a separate worker and hands it the bound environment', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse(input.cutoff) - 3 * 3600_000,
+  })
+  const { operator, events } = fakeOperator(t)
+  const start = () => simulate(operator)
+  await assert.rejects(start(), /expiry not armed/)
+  assert.deepEqual(events, [])
+  await runExpiryWorker(operator)
+  const lease = await start()
+  assert.deepEqual(events, [
+    'created',
+    'db-bootstrap',
+    'hatchet-init',
+    'fixtures',
+    'canary',
+    'access',
+    'active',
+  ])
+  assert.equal(lease.environmentId, 'new')
+  t.mock.timers.tick(117 * 60_000)
+  assert.deepEqual((await runExpiryWorker(operator)).cleaned, [
+    input.generation,
+  ])
+  assert.equal(events.at(-1), 'deleted')
+  await assert.rejects(start(), /expiry not armed/)
+})
+
+test('unexpected public route aborts before delivering any runtime binding', async (t) => {
+  const { operator, events } = fakeOperator(t)
+  const transport = operator.graphql
+  operator.graphql = async (...args) => {
+    const result = await transport(...args)
+    if (result.serviceInstance) result.tcpProxies = [{ id: 'unexpected' }]
+    return result
+  }
+  await runExpiryWorker(operator)
+  await assert.rejects(simulate(operator), /unexpected ingress/)
+  assert.deepEqual(events, ['created', 'deleted'])
+  assert.deepEqual((await runExpiryWorker(operator)).cleaned, [])
+})
+
+test('transport suppresses partial responses and sensitive provider errors', async () => {
+  const graphql = railwayTransport('test', async () => ({
+    ok: true,
+    json: async () => ({
+      data: { id: 'partial' },
+      errors: [{ message: 'sensitive' }],
+    }),
+  }))
+  await assert.rejects(graphql('query', {}), {
+    message: 'Railway operation unconfirmed',
+  })
+})
+test('a lost create response leaves a durable hold and never deletes by name', async (t) => {
+  const { operator, events } = fakeOperator(t)
+  const transport = operator.graphql
+  operator.graphql = async (...args) => {
+    const result = await transport(...args)
+    if (result.environmentCreate) throw new Error('response lost')
+    return result
+  }
+  await runExpiryWorker(operator)
+  await assert.rejects(simulate(operator), /response lost/)
+  assert.deepEqual((await runExpiryWorker(operator)).unbound, [
+    input.generation,
+  ])
+  assert.deepEqual(events, ['created'])
+})
+
+test('a service settings change cannot trigger a second bootstrap deployment', async (t) => {
+  const { operator, events } = fakeOperator(t)
+  const transport = operator.graphql
+  let changed = false
+  operator.graphql = async (query, args) => {
+    const result = await transport(query, args)
+    if (args.serviceId === 'db-bootstrap') {
+      if (result.serviceInstanceUpdate) changed = true
+      if (changed && result.serviceInstance) {
+        return {
+          ...result,
+          serviceInstance: {
+            ...result.serviceInstance,
+            latestDeployment: { id: 'auto' },
+          },
+        }
+      }
+    }
+    return result
+  }
+  await runExpiryWorker(operator)
+  await assert.rejects(simulate(operator), /private startup/)
+  assert.ok(!events.includes('db-bootstrap'))
+  assert.equal(events.at(-1), 'deleted')
 })

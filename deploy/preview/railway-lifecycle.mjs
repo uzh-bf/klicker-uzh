@@ -35,7 +35,8 @@ export async function cleanupRailwayPreview(controller, generation) {
   const lease = await controller.lease(generation)
   const name = `klicker-${generation}`
   requireProof(
-    lease?.projectId === controller.projectId &&
+    !lease?.absent &&
+      lease?.projectId === controller.projectId &&
       lease?.generation === generation &&
       lease?.name === name &&
       lease?.environmentId &&
@@ -103,7 +104,7 @@ export async function runRailwayPreview(controller, input) {
   // This atomic, exclusive reservation must survive the caller disappearing
   // between the create mutation and persistence of the returned environment ID.
   requireProof(
-    (await controller.reserveAndSchedule(identity)) === true,
+    (await controller.reserveAndSchedule(identity, plan)) === true,
     'expiry not armed'
   )
   try {
@@ -216,7 +217,15 @@ export async function runRailwayPreview(controller, input) {
     return lease
   } catch (failure) {
     await controller.recordFailure(identity)
-    await cleanupRailwayPreview(controller, generation)
+    const bound = await controller.lease(generation)
+    if (bound?.environmentId && !bound.absent) {
+      await cleanupRailwayPreview(controller, generation)
+      if (controller.markAbsent)
+        requireProof(
+          (await controller.markAbsent(bound)) === true,
+          'absence journal'
+        )
+    }
     throw failure
   }
 }
