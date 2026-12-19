@@ -250,6 +250,70 @@ describe('KB graph external dispatch', () => {
     ).resolves.toEqual(result)
   })
 
+  it('reads the terminal task output when the run output belongs to another task', async () => {
+    const client = createClient()
+    const result = { contract_version: 'klicker-kb-graph/v1' }
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: { artifacts: [] } },
+      tasks: [
+        { displayName: 'persist-graph-artifacts', output: { artifacts: [] } },
+        {
+          displayName: 'summarize-kg-run',
+          actionId: 'course-kg-ingestion:summarize-kg-run',
+          output: result,
+        },
+      ],
+    })
+
+    await expect(
+      getKBGraphTerminalResult('external-run-id', client)
+    ).resolves.toEqual(result)
+  })
+
+  it('reads the failure result instead of the cancelled summary of a failed run', async () => {
+    const client = createClient()
+    const result = { contract_version: 'klicker-kb-graph/v1', status: 'FAILED' }
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: {} },
+      tasks: [
+        {
+          displayName: 'summarize-kg-run-1',
+          actionId: 'course-kg-ingestion:summarize-kg-run',
+          output: [],
+        },
+        {
+          displayName: 'emit-klicker-terminal-result-on-failure-1',
+          actionId:
+            'course-kg-ingestion:emit-klicker-terminal-result-on-failure',
+          output: result,
+        },
+      ],
+    })
+
+    await expect(
+      getKBGraphTerminalResult('external-run-id', client)
+    ).resolves.toEqual(result)
+  })
+
+  it('reports a missing result when a failed run never ran its failure handler', async () => {
+    const client = createClient()
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: { artifacts: [] } },
+      tasks: [
+        { displayName: 'persist-graph-artifacts', output: { artifacts: [] } },
+        {
+          displayName: 'summarize-kg-run-1',
+          actionId: 'course-kg-ingestion:summarize-kg-run',
+          output: [],
+        },
+      ],
+    })
+
+    await expect(
+      getKBGraphTerminalResult('external-run-id', client)
+    ).resolves.toBeNull()
+  })
+
   it('allows an unconfigured worker but rejects a partial graph integration', () => {
     expect(() => validateKBGraphWorkerConfig({})).not.toThrow()
     // The out-of-repo worker secret alone must not arm the gate: doing so would
@@ -1140,6 +1204,9 @@ describe('KB graph external reconciliation', () => {
     ])
     const client = createClient()
     vi.mocked(client.runs.get_status).mockResolvedValue('RUNNING')
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: null, startedAt: '2026-08-01T10:30:00.000Z' },
+    })
 
     await monitorActiveKBGraphBuilds({
       prisma: prisma as never,
@@ -1169,6 +1236,85 @@ describe('KB graph external reconciliation', () => {
       where: { id: KB_ID, activeGraphBuildId: BUILD_ID },
       data: { activeGraphBuildId: null },
     })
+  })
+
+  it.each([
+    {
+      name: 'a build still waiting in the provider queue',
+      status: 'QUEUED' as const,
+      startedAt: undefined,
+    },
+    {
+      name: 'a running build that started within the timeout',
+      status: 'RUNNING' as const,
+      startedAt: '2026-08-01T11:30:00.000Z',
+    },
+    {
+      name: 'a running build whose start cannot be read',
+      status: 'RUNNING' as const,
+      startedAt: undefined,
+    },
+  ])('does not time out $name', async ({ status, startedAt }) => {
+    const prisma = createMonitorPrisma([
+      {
+        id: BUILD_ID,
+        kbId: KB_ID,
+        externalOperationId: 'external-run-id',
+        externalStartedAt: new Date('2026-08-01T02:00:00.000Z'),
+      },
+    ])
+    const client = createClient()
+    vi.mocked(client.runs.get_status).mockResolvedValue(status)
+    vi.mocked(client.runs.get).mockResolvedValue({
+      run: { output: null, startedAt },
+    })
+
+    await monitorActiveKBGraphBuilds({
+      prisma: prisma as never,
+      client,
+      env: externalEnv,
+      now: () => NOW,
+    })
+
+    expect(vi.mocked(client.runs.cancel)).not.toHaveBeenCalled()
+    expect(prisma.kBGraphBuild.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ errorCode: 'KB_GRAPH_TIMEOUT' }),
+      })
+    )
+  })
+
+  it('times out a build that waited past the queue allowance', async () => {
+    const prisma = createMonitorPrisma([
+      {
+        id: BUILD_ID,
+        kbId: KB_ID,
+        externalOperationId: 'external-run-id',
+        externalStartedAt: new Date('2026-07-31T10:00:00.000Z'),
+      },
+    ])
+    const client = createClient()
+    vi.mocked(client.runs.get_status).mockResolvedValue('QUEUED')
+
+    await monitorActiveKBGraphBuilds({
+      prisma: prisma as never,
+      client,
+      env: externalEnv,
+      now: () => NOW,
+    })
+
+    expect(vi.mocked(client.runs.cancel)).toHaveBeenCalledWith(
+      { ids: ['external-run-id'] },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    )
+    expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: KBGraphBuildStatus.FAILED,
+          errorCode: 'KB_GRAPH_TIMEOUT',
+        }),
+      })
+    )
   })
 
   it.each([

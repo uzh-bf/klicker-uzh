@@ -23,6 +23,7 @@ import {
 } from 'ai'
 import { after, type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   appendTextToModelContent,
   buildDocumentPageSummaryRow,
@@ -57,13 +58,25 @@ import {
 } from '@/src/lib/server/chatModelRegistry'
 import { buildChatTurnRequest } from '@/src/lib/server/chatTurnRequest'
 import { withModelCitationIndices } from '@/src/lib/server/citationInstructions'
+import { readCourseImagePreview } from '@/src/lib/server/courseImagePreviewStore'
+import { courseImageStoreConfigured } from '@/src/lib/server/courseImageStore'
+import {
+  canRegisterCourseImageTool,
+  withCourseImageTool,
+} from '@/src/lib/server/courseImageTools'
+import {
+  courseImageVisionEnabled,
+  createCourseImageVision,
+} from '@/src/lib/server/courseImageVision'
 import {
   getCustomModeTurnSettings,
   isParticipantReasoningVisible,
+  isSafeDocQueryBinding,
   resolveEffectiveChatModeOptions,
   resolveEffectiveMCPConfigurations,
   resolveRequestedChatMode,
 } from '@/src/lib/server/effectiveChatModes'
+import { isChatbotInteractiveExplanationsEnabled } from '@/src/lib/server/featureFlags'
 import { trailingStepMessage } from '@/src/lib/server/feedbackEvidence'
 import { ensureImagePreviewBase64 } from '@/src/lib/server/imagePreview'
 import {
@@ -86,7 +99,9 @@ import { getOpenAIProviderOptions } from '@/src/lib/server/openaiProviderOptions
 import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
 import {
   buildAbortedAssistantContent,
+  hasMeaningfulAssistantContent,
   mapAssistantStepContent,
+  withEmptyResponseError,
 } from '@/src/lib/server/persistedAssistantContent'
 import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
 import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
@@ -99,12 +114,19 @@ import {
   loadResponseExampleRuntimeSkill,
   RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
 } from '@/src/lib/server/responseExampleRuntime'
+import { readServedModelId } from '@/src/lib/server/servedModel'
+import { withSseKeepaliveResponse } from '@/src/lib/server/sseKeepalive'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import {
   collectStepToolDiagnostics,
   hashSnippet,
   summarizeToolDiagnostics,
 } from '@/src/lib/server/toolDiagnostics'
+import {
+  readVideoFrame,
+  videoFrameStoreConfigured,
+} from '@/src/lib/server/videoFrameStore'
+import { withVideoFrameTool } from '@/src/lib/server/videoFrameTools'
 import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
 import {
   CHAT_TURN_ALREADY_COMPLETED_CODE,
@@ -148,11 +170,82 @@ import {
   STUDENT_PRACTICE_QUIZ_TOOL_NAME,
   toPracticeCandidateId,
 } from '@/src/services/studentPracticeMcp'
+import {
+  createShowExplanationTool,
+  type ExplanationWriter,
+  explanationAttemptsLeft,
+  explanationWriterReasoningEffort,
+  resolveExplanationWriterConfig,
+  shouldOfferExplanationTool,
+} from '@/src/services/explainerService'
+import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import {
+  createShowFeedbackTool,
+  feedbackAttemptsLeft,
+  isFeedbackToolEnabled,
+} from '@/src/services/feedbackTool'
 import { ThreadService } from '@/src/services/threads'
 
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
+
+// Exam answers run on a high-effort reasoning model and, with a whole cohort
+// writing at once, can take longer than a minute. The self-hosted server does
+// not enforce maxDuration, so the assessment turn deadline below is the bound.
+const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
+
+class MCPDiscoveryDeadlineError extends Error {
+  constructor() {
+    super('MCP discovery exceeded the turn deadline')
+    this.name = 'MCPDiscoveryDeadlineError'
+  }
+}
+
+/**
+ * Rejects with MCPDiscoveryDeadlineError once the turn deadline passes. A
+ * discovery that resolves after the deadline closes its clients, because the
+ * request no longer owns them.
+ */
+function boundMCPDiscoveryByDeadline(
+  discovery: Promise<MCPToolsHandle>,
+  deadlineMs: number
+): Promise<MCPToolsHandle> {
+  return new Promise((resolve, reject) => {
+    let expired = false
+    const timer = setTimeout(
+      () => {
+        expired = true
+        reject(new MCPDiscoveryDeadlineError())
+      },
+      Math.max(0, deadlineMs - Date.now())
+    )
+    discovery.then(
+      (handle) => {
+        clearTimeout(timer)
+        // Timers can fire late, so also check the clock before accepting.
+        if (!expired && Date.now() < deadlineMs) return resolve(handle)
+        if (!expired) {
+          expired = true
+          reject(new MCPDiscoveryDeadlineError())
+        }
+        Promise.resolve()
+          .then(() => handle.close())
+          .catch((closeError: unknown) =>
+            console.warn(
+              'Failed to close MCP tools discovered after the turn deadline',
+              closeError
+            )
+          )
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        if (!expired) reject(error)
+      }
+    )
+  })
+}
 
 type IncomingImageAttachment = {
   imageBase64: string
@@ -164,6 +257,16 @@ type ChatRouteModelMessage = {
   content:
     | string
     | Array<{ type: 'text'; text: string } | { type: 'image'; image: string }>
+}
+
+function inProgressTurnResponse() {
+  return NextResponse.json(
+    {
+      error: 'The previous answer is still running',
+      code: 'CHAT_TURN_IN_PROGRESS',
+    },
+    { status: 409 }
+  )
 }
 
 function completedTurnResponse() {
@@ -574,7 +677,7 @@ export async function POST(
     ),
     threadId: z.string().min(1).nullable().optional(),
     selectedModel: z.string().min(1),
-    selectedMode: z.string().optional().default('tutor'),
+    selectedMode: z.string().optional(),
     reasoningEffort: z.string().min(1).optional().default('none'),
     answerStyle: answerStyleSchema,
     answerTone: answerToneSchema,
@@ -613,8 +716,10 @@ export async function POST(
     console.error('Invalid request body:', { requestId, error: e })
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }
+  // Assessment turns replace the client's history with the stored one after
+  // the claim, so this binding is reassigned.
+  let { messages } = parsed
   const {
-    messages,
     threadId,
     selectedMode: requestedMode,
     reasoningEffort: requestedReasoningEffort,
@@ -629,6 +734,29 @@ export async function POST(
     documentPages,
     chatContext: rawChatContext,
   } = parsed
+
+  const assessment = isAssessmentMode()
+  // Exam rules, enforced here because the UI only hides the controls: one
+  // linear conversation, no edits or regenerated answers, no attachments. The
+  // parent of every turn is set by the server.
+  if (
+    assessment &&
+    (allowRegeneration || sourceMessageId || messages.at(-1)?.role !== 'user')
+  ) {
+    return NextResponse.json(
+      {
+        error: 'Editing and regenerating are disabled',
+        code: 'CHAT_TURN_NOT_ALLOWED',
+      },
+      { status: 409 }
+    )
+  }
+  if (assessment && (images.length > 0 || documentPages.length > 0)) {
+    return NextResponse.json(
+      { error: 'Attachments are disabled', code: 'ATTACHMENTS_DISABLED' },
+      { status: 400 }
+    )
+  }
 
   const sanitizedChatContext = sanitizeKlickerChatContextV2(rawChatContext)
   if (rawChatContext != null && !sanitizedChatContext) {
@@ -782,9 +910,13 @@ export async function POST(
     { customModeConfig: chatbot.customModeConfig }
   )
   const selectedMode = resolveRequestedChatMode(modeOptions, requestedMode)
-  if (!Object.hasOwn(modeOptions, selectedMode)) {
+  if (!selectedMode || !Object.hasOwn(modeOptions, selectedMode)) {
     return NextResponse.json(
-      { error: `Unsupported chat mode: ${requestedMode}` },
+      {
+        error: requestedMode
+          ? `Unsupported chat mode: ${requestedMode}`
+          : 'No chat mode is available',
+      },
       { status: 400 }
     )
   }
@@ -869,9 +1001,16 @@ export async function POST(
   // this after automatic and explicit selection so later credit handling
   // cannot restore an advanced model for a guest with remaining credits.
   if (authMode === 'anonymous' && !selectedModelConfig.fallback) {
-    const guestFallback = getModelsForChatbot(chatbot).find(
-      (modelConfig) => modelConfig.fallback
-    )
+    // A fixed-model allow-list such as ['auto'] names no fallback model. Guests
+    // then use the base fallback, as a participant without credits does.
+    const baseFallbackModelId = getParticipantFallbackModelId()
+    const guestFallback =
+      getModelsForChatbot(chatbot).find(
+        (modelConfig) => modelConfig.fallback
+      ) ??
+      modelRegistry.find(
+        (modelConfig) => modelConfig.id === baseFallbackModelId
+      )
     if (!guestFallback) {
       return NextResponse.json(
         { error: 'No fallback model available for guest access' },
@@ -882,7 +1021,10 @@ export async function POST(
     selectedModelConfig = guestFallback
   }
 
-  if (!selectedModelConfig.fallback) {
+  // The exam chat keeps every turn on the exam model. Credits are still
+  // charged, but running out never switches a student to another model mid-exam;
+  // the chatbot's budget is sized before the exam instead.
+  if (!assessment && !selectedModelConfig.fallback) {
     const creditPreview = await CreditsService.previewUserCredits(
       participantId,
       chatbotId
@@ -930,7 +1072,7 @@ export async function POST(
     }
   }
 
-  if (!selectedModelConfig.fallback) {
+  if (!assessment && !selectedModelConfig.fallback) {
     const userCredits = await CreditsService.getUserCredits(
       participantId,
       chatbotId
@@ -968,6 +1110,9 @@ export async function POST(
   const selectedMCPConfigurations = resolveEffectiveMCPConfigurations(
     chatbot.mcpConfigurations ?? [],
     selectedMode
+  )
+  const configuredQuizzerRetrieval = selectedMCPConfigurations.some(
+    isSafeDocQueryBinding
   )
 
   let scopedKbIds: string[] | undefined
@@ -1021,7 +1166,7 @@ export async function POST(
         assistantMessageId
       )
       if (!currentThreadId) {
-        const newThread = await ThreadService.createThread(
+        const { thread: newThread, created } = await ThreadService.createThread(
           participantId,
           chatbotId,
           null,
@@ -1032,7 +1177,9 @@ export async function POST(
           })
         )
         currentThreadId = newThread.id
-        createdThreadId = newThread.id
+        // The exam conversation is the student's only thread and a record of
+        // the exam, so no error path discards it.
+        if (created && !isAssessmentMode()) createdThreadId = newThread.id
       }
     } catch (error) {
       console.error('Failed to resolve or create thread:', {
@@ -1214,6 +1361,11 @@ export async function POST(
     }
   }
 
+  // Taken before the claim, so preparation and streaming share one bound.
+  const turnDeadlineSeconds = assessment
+    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    : maxDuration
+  const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
@@ -1223,6 +1375,21 @@ export async function POST(
       assistantMessageId,
       parentId: userMessageId,
       ...(allowRegeneration ? { allowRegeneration: true } : {}),
+      ...(assessment && lastMessage?.role === 'user'
+        ? {
+            assessmentTurn: {
+              userMessage: {
+                id: lastMessage.id,
+                content: lastMessage.content,
+                chatMode: selectedMode,
+                modelId: selectedModelConfig.id,
+              },
+              // The answer stream is aborted at the turn deadline, so a turn
+              // cannot outlive it; the margin covers finalization.
+              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
+            },
+          }
+        : {}),
     })
   } catch (error) {
     if (error instanceof ChatTurnConflictError) {
@@ -1238,23 +1405,46 @@ export async function POST(
   }
   if (turnClaim.outcome === 'in_progress') {
     await discardCreatedThread('claim.in_progress')
-    return completedTurnResponse()
+    return assessment ? inProgressTurnResponse() : completedTurnResponse()
   }
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
+  if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string) => {
-    try {
-      await failChatTurn({
+  const failAssistantClaim = async (
+    phase: string,
+    partialText?: string,
+    servedModelId?: string | null
+  ) => {
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
+        // The export marks a broken exam answer as incomplete and keeps the
+        // text the student already saw.
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
+        ...(servedModelId ? { servedModelId } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch (error) {
       console.error('Failed to mark assistant lifecycle attempt as failed:', {
         requestId,
         phase,
         error,
       })
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch (retryError) {
+        console.error('Failed to mark assistant lifecycle attempt as failed:', {
+          requestId,
+          phase: `${phase}.without_text`,
+          error: retryError,
+        })
+      }
     }
   }
 
@@ -1324,7 +1514,7 @@ export async function POST(
 
     let mcpTools: ToolSet = {}
     try {
-      mcpToolsHandle = await getAggregatedMCPTools(mcpServersWithConfigs, {
+      const mcpDiscovery = getAggregatedMCPTools(mcpServersWithConfigs, {
         chatbotId,
         participantId,
         authMode,
@@ -1333,8 +1523,24 @@ export async function POST(
         knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
         courseId: chatbot.courseId,
       })
+      // An exam turn shares one deadline across preparation and streaming;
+      // otherwise slow discovery keeps the claim IN_PROGRESS past the bound
+      // after which a resend treats it as abandoned.
+      mcpToolsHandle = await (assessment
+        ? boundMCPDiscoveryByDeadline(mcpDiscovery, turnDeadlineMs)
+        : mcpDiscovery)
       mcpTools = mcpToolsHandle.tools
     } catch (error) {
+      if (error instanceof MCPDiscoveryDeadlineError) {
+        await failOrDiscardUnstartedClaim('mcp.deadline')
+        return NextResponse.json(
+          {
+            error: 'Required MCP tool unavailable',
+            code: REQUIRED_MCP_UNAVAILABLE_CODE,
+          },
+          { status: 503 }
+        )
+      }
       if (!(error instanceof RequiredMCPUnavailableError)) throw error
       // Only plain unavailability may be softened for an eLearning-origin
       // question; a scope or isolation violation stays fail-closed here.
@@ -1356,6 +1562,10 @@ export async function POST(
         'eLearning thread answering without required retrieval tools',
         { requestId, chatbotId, selectedMode }
       )
+    }
+
+    if (scopedKbIds?.length && videoFrameStoreConfigured()) {
+      mcpTools = withVideoFrameTool(mcpTools, scopedKbIds, readVideoFrame)
     }
 
     let responseExampleSummary = ''
@@ -1484,20 +1694,97 @@ export async function POST(
       })
     }
 
-    const chatTools: Record<string, any> = {
+    // Prototype: interactive explanations validated by the Catalyst explainer
+    // service. Without the service the chat continues in text.
+    const explanationTools: Record<string, any> = {}
+    // Set once the turn's model options are known, before the model runs.
+    let explanationWriter: ExplanationWriter | null = null
+    let explanationWriterCost = 0
+    let explanationWriterRate = selectedModelConfig.cost
+    if (
+      await shouldOfferExplanationTool({
+        chatMode: selectedMode,
+        chatbotSettingEnabled: chatbot.interactiveExplanationsEnabled,
+        isOwnerFlagEnabled: () =>
+          isChatbotInteractiveExplanationsEnabled(chatbot.ownerId),
+      })
+    ) {
+      try {
+        explanationTools[SHOW_EXPLANATION_TOOL_NAME] =
+          await createShowExplanationTool({
+            getWriter: () => explanationWriter,
+            onUsage: ({ inputTokens, outputTokens }) => {
+              explanationWriterCost += calcCost(
+                explanationWriterRate,
+                inputTokens,
+                outputTokens
+              )
+            },
+          })
+      } catch (error) {
+        console.warn('Explainer service unavailable; tool not offered', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    const explanationToolActive = SHOW_EXPLANATION_TOOL_NAME in explanationTools
+
+    // Prototype: structured feedback cards. Quotes are checked against the
+    // learner's own messages in this request. Exam chats never offer them.
+    const feedbackTools: Record<string, any> = {}
+    if (!assessment && isFeedbackToolEnabled(selectedMode)) {
+      feedbackTools[SHOW_FEEDBACK_TOOL_NAME] = createShowFeedbackTool({
+        learnerMessages: messages
+          .filter((message) => message.role === 'user')
+          .map((message) => message.content),
+      })
+    }
+    const feedbackToolActive = SHOW_FEEDBACK_TOOL_NAME in feedbackTools
+
+    let chatTools: Record<string, any> = {
       ...(mcpTools || {}),
       ...responseExampleTools,
       ...studentPracticeTools,
     }
+    const imageDecisionEnabled =
+      courseImageStoreConfigured() &&
+      canRegisterCourseImageTool(chatTools, scopedKbIds ?? [])
+    const imageVisionEnabled =
+      imageDecisionEnabled &&
+      courseImageVisionEnabled(selectedModelConfig.supportsImageAttachments)
+    const courseImageVision = imageVisionEnabled
+      ? createCourseImageVision({
+          kbIds: scopedKbIds ?? [],
+          readImage: (image) =>
+            readCourseImagePreview(image, scopedKbIds ?? []),
+        })
+      : undefined
+    if (imageDecisionEnabled) {
+      chatTools = withCourseImageTool(
+        chatTools,
+        scopedKbIds ?? [],
+        (image) => readCourseImagePreview(image, scopedKbIds ?? []),
+        imageVisionEnabled,
+        courseImageVision?.hasPixelInput
+      )
+    }
     const toolNames = Object.keys(chatTools)
     // The calculator is added after the system prompt inputs are fixed, so
     // course grounding and citation rules still see only course tools.
-    const modelTools = withCalculatorTool(selectedMode, chatTools)
+    const modelTools = {
+      ...withCalculatorTool(selectedMode, chatTools),
+      ...explanationTools,
+      ...feedbackTools,
+    }
     const docQueryToolName = toolNames.find(isDocQueryToolName)
     const quizzerDocQueryToolName =
       selectedMode === 'quizzer' ? docQueryToolName : undefined
 
-    if (selectedMode === 'quizzer' && !quizzerDocQueryToolName) {
+    if (
+      selectedMode === 'quizzer' &&
+      configuredQuizzerRetrieval &&
+      !quizzerDocQueryToolName
+    ) {
       if (!isElearningThread) {
         await failOrDiscardUnstartedClaim('mcp.quizzer')
         return NextResponse.json(
@@ -1529,6 +1816,8 @@ export async function POST(
         answerStyle: appliedAnswerStyle,
         answerTone: appliedAnswerTone,
         customModeConfig: chatbot.customModeConfig,
+        ...(isElearningThread ? { isElearningOrigin: true } : {}),
+        ...(imageVisionEnabled ? { courseImageVision: true } : {}),
       }
     )
     const chatContextPrompt = formatKlickerChatContextForPrompt(chatContext)
@@ -1645,6 +1934,32 @@ export async function POST(
       threadId: owningThread.id,
       routingSource: routing.source,
     })
+
+    if (explanationToolActive) {
+      // A chatbot's own endpoint may not serve the writer model.
+      const writerConfig =
+        routing.source === 'default'
+          ? resolveExplanationWriterConfig(modelRegistry, selectedModelConfig)
+          : selectedModelConfig
+      const writerEffort = explanationWriterReasoningEffort(writerConfig)
+      explanationWriterRate = writerConfig.cost
+      explanationWriter = {
+        modelId: writerConfig.id,
+        model: getChatModel(chatbot, writerConfig).model,
+        providerOptions: {
+          openai: {
+            ...openAIProviderOptions,
+            ...(writerConfig.usesResponsesApi && {
+              store: getOpenAIResponsesStore(),
+            }),
+            ...(writerEffort && {
+              forceReasoning: true,
+              reasoningEffort: writerEffort,
+            }),
+          },
+        },
+      }
+    }
 
     const resolvedImages = await Promise.all(
       normalizedImages.map((image) => ensureImagePreviewBase64(image))
@@ -1840,6 +2155,7 @@ export async function POST(
       answerTone: appliedAnswerTone,
       maxOutputTokens: maxOutputTokens ?? null,
       toolCount: toolNames.length,
+      courseImageVisionEnabled: imageVisionEnabled,
       toolNames,
       practiceCandidateCount,
       hasResponseExampleSkill: Boolean(
@@ -2073,7 +2389,7 @@ export async function POST(
           phase: 'persist.userMessage',
           error,
         })
-        if (isElearningThread) {
+        if (isElearningThread || assessment) {
           // Contextual generation requires durable question persistence; a
           // failed save returns a recoverable error without an answer. The
           // client retry reuses the original question identity, so the claim
@@ -2085,7 +2401,9 @@ export async function POST(
           return NextResponse.json(
             {
               error: 'Unable to persist the question context',
-              code: 'ELEARNING_CONTEXT_PERSIST_FAILED',
+              code: isElearningThread
+                ? 'ELEARNING_CONTEXT_PERSIST_FAILED'
+                : 'CHAT_QUESTION_PERSIST_FAILED',
             },
             { status: 503 }
           )
@@ -2129,17 +2447,22 @@ export async function POST(
     let sawAbort = false
     let sawFinish = false
     let finalEmitted = false
+    // The gateway may answer with another model than requested (a fallback,
+    // or the tier an Auto router picked); keep what it reported last.
+    let servedModelId: string | null = null
 
     const finalizeAssistantLifecycle = async ({
       content,
       reasoningContent,
       rawCreditsUsed,
       phase,
+      emptyResponse = false,
     }: {
       content: ReturnType<typeof mapAssistantStepContent>
       reasoningContent: string | null
       rawCreditsUsed: number | null
       phase: 'complete' | 'abort'
+      emptyResponse?: boolean
     }) => {
       try {
         await finalizeChatTurn({
@@ -2151,9 +2474,20 @@ export async function POST(
           assistantMessageId,
           lifecycleAttemptId,
           parentId: userMessageId,
+          ...(assessment ? { keepFailedMarker: true } : {}),
+          // Exam answers that hit a stream error, the turn deadline or ended
+          // without any visible answer are kept as failed, with what was
+          // generated, so the record shows them.
+          ...(assessment &&
+          (firstError ||
+            emptyResponse ||
+            (phase === 'abort' && Date.now() >= turnDeadlineMs))
+            ? { failed: true }
+            : {}),
           content: content as Prisma.InputJsonValue,
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
+          servedModelId,
           reasoningEffort: appliedReasoningEffort,
           reasoningContent,
           rawCreditsUsed,
@@ -2167,7 +2501,13 @@ export async function POST(
             error,
           }
         )
-        await failAssistantClaim(`finalize.${phase}`)
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
@@ -2238,6 +2578,12 @@ export async function POST(
       history: modelMessages as ModelMessage[],
     })
 
+    // Each feedback attempt is a step; three attempts plus retrieval and the
+    // closing text need more than the usual five. An explanation call is one
+    // step, because its writer repairs drafts inside the tool. One more step
+    // is added for the text-only answer, so it never takes a tool call's slot.
+    const maxSteps = (explanationToolActive || feedbackToolActive ? 7 : 5) + 1
+
     const startStream = () => {
       providerStreamStarted = true
       return streamText({
@@ -2298,35 +2644,64 @@ export async function POST(
           steps,
           initialMessages,
           responseMessages,
-        }) => ({
-          // Standard platform modes retrieve first, so the answer is grounded
-          // before it is written. Custom modes keep the retrieval tool offered
-          // but choose for themselves, so attaching a knowledge base never
-          // forces a retrieval call ahead of the persona's own answer.
-          ...(docQueryToolName &&
-          Object.hasOwn(DEFAULT_PROMPT, selectedMode) &&
-          stepNumber === 0
-            ? {
-                toolChoice: {
-                  type: 'tool' as const,
-                  toolName: docQueryToolName,
-                },
-              }
-            : {}),
-          messages: [
-            ...initialMessages,
-            ...(docQueryToolName && stepNumber > 0
-              ? withModelCitationIndices(responseMessages, steps)
-              : responseMessages),
-            stepReminder,
-          ],
-        }),
-        stopWhen: isStepCount(5),
+        }) => {
+          const prepared = {
+            // The last allowed step must write the answer. Without this, a turn
+            // that spends every step on tool calls ends with no text at all.
+            ...(stepNumber === maxSteps - 1
+              ? { toolChoice: 'none' as const }
+              : {}),
+            // Standard platform modes retrieve first, so the answer is grounded
+            // before it is written. Custom modes keep the retrieval tool offered
+            // but choose for themselves, so attaching a knowledge base never
+            // forces a retrieval call ahead of the persona's own answer.
+            ...(docQueryToolName &&
+            Object.hasOwn(DEFAULT_PROMPT, selectedMode) &&
+            stepNumber === 0
+              ? {
+                  toolChoice: {
+                    type: 'tool' as const,
+                    toolName: docQueryToolName,
+                  },
+                }
+              : {}),
+            ...((explanationToolActive && !explanationAttemptsLeft(steps)) ||
+            (feedbackToolActive && !feedbackAttemptsLeft(steps))
+              ? {
+                  activeTools: Object.keys(modelTools).filter(
+                    (name) =>
+                      !(
+                        (name === SHOW_EXPLANATION_TOOL_NAME &&
+                          !explanationAttemptsLeft(steps)) ||
+                        (name === SHOW_FEEDBACK_TOOL_NAME &&
+                          !feedbackAttemptsLeft(steps))
+                      )
+                  ),
+                }
+              : {}),
+            messages: [
+              ...initialMessages,
+              ...(docQueryToolName && stepNumber > 0
+                ? withModelCitationIndices(responseMessages, steps)
+                : responseMessages),
+              stepReminder,
+            ],
+          }
+          // Keep the off path synchronous and unchanged. Preview bytes exist
+          // only in model input, never in persisted steps or streamed tool data.
+          return courseImageVision
+            ? courseImageVision
+                .prepareMessages(prepared.messages, steps)
+                .then(({ messages }) => ({ ...prepared, messages }))
+            : prepared
+        },
+        stopWhen: isStepCount(maxSteps),
         // A provider's canned, unbilled refusal is replaced with a neutral
         // platform line, so no mode shows it and a persona keeps its role.
         experimental_transform: providerRefusalTransform(
           providerRefusalDeflection(
             turnSettings.replyLanguage ?? null,
+            lastMessage?.role === 'user' ? lastMessage.content : null,
             req.cookies.get('NEXT_LOCALE')?.value
           ),
           (finish) =>
@@ -2338,7 +2713,15 @@ export async function POST(
         ),
         instructions: turnRequest.instructions,
 
-        abortSignal: req.signal,
+        // The self-hosted server does not enforce maxDuration. In assessment
+        // mode the claim treats an older in-progress answer as abandoned, so
+        // the stream must stop by then and finalize as a stopped answer.
+        abortSignal: assessment
+          ? AbortSignal.any([
+              req.signal,
+              AbortSignal.timeout(Math.max(0, turnDeadlineMs - Date.now())),
+            ])
+          : req.signal,
 
         onChunk: ({ chunk }) => {
           if (!hasLoggedFirstChunk) {
@@ -2397,7 +2780,9 @@ export async function POST(
                 selectedModelConfig.cost,
                 result.usage.inputTokens || 0,
                 result.usage.outputTokens || 0
-              ) + imageDescriptionCost
+              ) +
+              imageDescriptionCost +
+              explanationWriterCost
             : null
           const { rawCreditsUsed, creditsUsed } = normalizeCredits(
             computedRawCreditsUsed,
@@ -2441,15 +2826,19 @@ export async function POST(
             hadAbort: sawAbort,
           })
 
+          servedModelId = readServedModelId(result) ?? servedModelId
+          const completedContent = mapAssistantStepContent(result.steps)
+          const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
           await finalizeAssistantLifecycle({
-            content: mapAssistantStepContent(result.steps),
+            content: withEmptyResponseError(completedContent),
             reasoningContent: finishedReasoningContent,
             rawCreditsUsed,
             phase: 'complete',
+            emptyResponse,
           })
 
           if (!firstError) {
-            emitFinalOnce('success', {
+            emitFinalOnce(emptyResponse ? 'error' : 'success', {
               elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
               usage: result.usage
                 ? {
@@ -2460,7 +2849,7 @@ export async function POST(
                 : null,
               stepsCount: result.steps?.length ?? 0,
             })
-            finishLangfuseTrace('success', {
+            finishLangfuseTrace(emptyResponse ? 'error' : 'success', {
               responseLength: partialContent.length,
               reasoningLength: partialReasoningContent.length,
               stepsCount: result.steps?.length ?? 0,
@@ -2488,13 +2877,20 @@ export async function POST(
               }
             }
 
-            if (hasUsage) {
-              rawCreditsUsed = totalCost + imageDescriptionCost
+            // Writer drafts are charged even when the turn stopped before
+            // finishing a step of its own.
+            if (hasUsage || explanationWriterCost > 0) {
+              rawCreditsUsed =
+                totalCost + imageDescriptionCost + explanationWriterCost
             }
           }
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
             normalizeCredits(rawCreditsUsed, 'abort')
 
+          if (Array.isArray(steps?.steps)) {
+            servedModelId =
+              readServedModelId(steps.steps.at(-1)) ?? servedModelId
+          }
           const abortedAssistantContent = buildAbortedAssistantContent(
             Array.isArray(steps?.steps) ? steps.steps : undefined,
             currentStepContent
@@ -2512,6 +2908,24 @@ export async function POST(
             creditsUsed,
             partialTextLength: partialContent.length,
             partialReasoningLength: partialReasoningContent.length,
+          })
+          // Production record of a stopped answer (the event above is
+          // dev-only): a cut-off exam answer must be traceable in the pod log.
+          // Metadata only, never answer text.
+          console.warn('[chat] Answer stream aborted:', {
+            requestId,
+            assistantMessageId,
+            assessment,
+            cause: req.signal.aborted
+              ? 'client'
+              : assessment && Date.now() >= turnDeadlineMs
+                ? 'turn_deadline'
+                : 'unknown',
+            firstChunkReceived: hasLoggedFirstChunk,
+            elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
+            elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+            partialTextLength: partialContent.length,
           })
 
           // The marker-only result still closes an aborted lifecycle when the
@@ -2536,6 +2950,7 @@ export async function POST(
 
         onStepEnd: async (step) => {
           currentStepContent = []
+          servedModelId = readServedModelId(step) ?? servedModelId
           const diagnostics = collectStepToolDiagnostics(step)
           const { toolCallsCount, toolCallNames } =
             summarizeToolDiagnostics(diagnostics)
@@ -2595,7 +3010,11 @@ export async function POST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
-          await failAssistantClaim('stream.error')
+          await failAssistantClaim(
+            'stream.error',
+            partialContent,
+            servedModelId
+          )
         },
       })
     }
@@ -2607,7 +3026,8 @@ export async function POST(
           {
             traceName: LANGFUSE_CHAT_TRACE_NAME,
             sessionId: langfuseContext.sessionId,
-            tags: ['chat'],
+            // Exam turns share the project; the tag separates them.
+            tags: assessment ? ['chat', 'assessment'] : ['chat'],
             metadata: {
               requestId,
               chatbotId: langfuseContext.pseudonymousChatbotId,
@@ -2658,7 +3078,7 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    return result.toUIMessageStreamResponse({
+    const response = result.toUIMessageStreamResponse({
       sendReasoning: showReasoning,
       consumeSseStream: consumeStream,
       onError: (error) => {
@@ -2673,7 +3093,11 @@ export async function POST(
           retryable: classification.retryable,
           suggestedAction: classification.suggestedAction,
         })
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
         finishLangfuseTrace('error', {
           errorClassification: classification.classification,
         })
@@ -2696,7 +3120,9 @@ export async function POST(
               selectedModelConfig.cost,
               part.totalUsage.inputTokens || 0,
               part.totalUsage.outputTokens || 0
-            ) + imageDescriptionCost
+            ) +
+            imageDescriptionCost +
+            explanationWriterCost
           : null
         const { creditsUsed } = normalizeCredits(
           computedRawCreditsUsed,
@@ -2713,6 +3139,9 @@ export async function POST(
         }
       },
     })
+    // Assessment answers can reason silently past the ingress idle timeout;
+    // SSE comments keep the connection open without changing the message.
+    return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
     await closeMcpTools()
     finishLangfuseTrace('error', { stage: 'request' })

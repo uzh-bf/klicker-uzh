@@ -5,6 +5,10 @@ import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { Assistant } from '../../components/assistant'
 import { ChatRecoveryCard } from '../../components/chat-recovery-card'
+import {
+  getAccountSessionConfig,
+  isAssessmentMode,
+} from '../../lib/assessmentMode'
 import { CHAT_SCOPED_TOKEN_HEADER } from '../../lib/pwaEmbedAuth'
 import {
   authorizeIdentityForChatbot,
@@ -12,6 +16,7 @@ import {
   resolveParticipantIdentity,
 } from '../../lib/server/apiGuards'
 import { resolveEffectiveChatModeOptions } from '../../lib/server/effectiveChatModes'
+import { getPwaBaseUrl } from '../../lib/server/publicUrls'
 
 interface ChatLayoutProps {
   children: React.ReactNode
@@ -25,9 +30,7 @@ interface ChatLayoutProps {
 // not-found response.
 async function renderAccessDenied() {
   const t = await getTranslations()
-  const pwaBaseUrl = process.env.NEXT_PUBLIC_PWA_URL
-    ? process.env.NEXT_PUBLIC_PWA_URL.replace(/\/$/, '')
-    : 'https://pwa.klicker.uzh.ch'
+  const pwaBaseUrl = getPwaBaseUrl()
 
   return (
     <ChatRecoveryCard
@@ -55,11 +58,10 @@ export default async function ChatLayout({
   const { chatbotId } = await params
 
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()])
+  const accountSessionCookieName = getAccountSessionConfig().cookieName
   const identityResult = await resolveParticipantIdentity(
     {
-      participantToken: cookieStore.get(
-        cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN)
-      )?.value,
+      participantToken: cookieStore.get(accountSessionCookieName)?.value,
       chatGuestToken: cookieStore.get(
         cookieName(COOKIE_NAMES.CHAT_PARTICIPANT_TOKEN)
       )?.value,
@@ -129,6 +131,8 @@ export default async function ChatLayout({
         }}
         initialModeOptions={initialModeOptions}
         knowledgeGraphVisible={chatbot.knowledgeGraphVisible}
+        pwaUrl={getPwaBaseUrl()}
+        assessment={isAssessmentMode()}
       />
       {children}
     </>

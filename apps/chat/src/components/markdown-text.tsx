@@ -38,13 +38,16 @@ import {
   parseConceptHref,
   remarkConceptLinks,
 } from '../lib/markdown/remarkConceptLinks'
+import { remarkCourseImages } from '../lib/markdown/remarkCourseImages'
 import {
   escapeNonMathDollars,
   hideIncompleteMath,
   inspectStreamingMath,
+  protectEscapedDollars,
 } from '../lib/markdown/streamingMath'
 import { cn } from '../lib/utils/ui'
 import { CitationChip } from './citation-chip'
+import { InlineCourseImage } from './course-images-section'
 import { useConceptMentions } from './knowledge-graph/ChatGraphConcepts'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
@@ -57,6 +60,7 @@ const remarkPlugins: RemarkPlugins = [
   remarkGfm,
   remarkMath,
   remarkCitationMarkers,
+  remarkCourseImages,
 ]
 const rehypePlugins: NonNullable<
   ComponentProps<typeof MarkdownTextPrimitive>['rehypePlugins']
@@ -125,7 +129,11 @@ const MarkdownTextImpl = () => {
   const { hasMathOpener } = inspectStreamingMath(text)
   const preprocess = useCallback(
     (input: string) =>
-      normalizeCustomMathTags(isRunning ? hideIncompleteMath(input) : input),
+      normalizeCustomMathTags(
+        isRunning
+          ? hideIncompleteMath(input).replace(/\[course-image:[a-f0-9]*$/, '')
+          : input
+      ),
     [isRunning]
   )
 
@@ -193,6 +201,14 @@ const useCopyToClipboard = ({
 }
 
 const defaultComponents = memoizeMarkdownComponents({
+  div: ({
+    'data-course-image': assetId,
+    ...props
+  }: ComponentProps<'div'> & { 'data-course-image'?: string }) => {
+    if (typeof assetId === 'string')
+      return <InlineCourseImage assetId={assetId} />
+    return <div {...props} />
+  },
   // Shift Markdown headings down one level because the chatbot shell owns the
   // page's h1. The smaller scale keeps answer structure readable without
   // making a chat bubble look like a document title page.
@@ -395,12 +411,12 @@ export function normalizeCustomMathTags(input: string): string {
       // Convert [/inline]...[/inline] to $...$
       .replace(
         /\[\/inline\]([\s\S]*?)\[\/inline\]/g,
-        (_, content) => `$${content.trim()}$`
+        (_, content) => `$${protectEscapedDollars(content.trim())}$`
       )
       // Convert \( ... \) to $...$ (inline math) - handles both single and double backslashes
       .replace(
         /\\{1,2}\(([\s\S]*?)\\{1,2}\)/g,
-        (_, content) => `$${content.trim()}$`
+        (_, content) => `$${protectEscapedDollars(content.trim())}$`
       )
       // Convert \[ ... \] to $$...$$ (block math) - handles both single and double backslashes
       .replace(

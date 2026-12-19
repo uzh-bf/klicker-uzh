@@ -90,7 +90,7 @@ function readYaml(relativePath) {
 function templateImageSources() {
   return fs
     .readdirSync(path.join(CHART_DIR, 'templates'))
-    .filter((name) => name.endsWith('.yaml'))
+    .filter((name) => name.endsWith('.yaml') || name.endsWith('.tpl'))
     .flatMap((name) =>
       fs
         .readFileSync(path.join(CHART_DIR, 'templates', name), 'utf8')
@@ -467,7 +467,7 @@ test('all first-party chart images prefer the optional global tag', () => {
   assert.equal(values.global.imageTag, '')
 
   const imageSources = templateImageSources()
-  assert.equal(imageSources.length, 18)
+  assert.equal(imageSources.length, 19)
   for (const { name, line } of imageSources) {
     assert.match(
       line,

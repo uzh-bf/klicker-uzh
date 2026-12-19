@@ -60,6 +60,9 @@ the needed app roots, optional services, and managed processes while keeping
 Postgres and Hatchet as the boot-critical base.
 The lecturer MCP server (`apps/mcp-lecturer`, port 7081) and the student MCP server (`apps/mcp-student`, port 7080) start automatically with the rest of the stack (`package.json:dev:container`); both have no external route, and `apps/chat` reaches them in-container.
 
+Before starting either checkout kind, install the devrouter version required by
+[`.devrouter.yml`](../.devrouter.yml) and run `devrouter setup --yes` once.
+
 1. **Start and prove the checkout:**
    ```bash
    devrouter ensure .
@@ -68,7 +71,7 @@ The lecturer MCP server (`apps/mcp-lecturer`, port 7081) and the student MCP ser
 2. **Accessing the apps:**
    - **Mode 1 (Primary checkout):** Stable routes such as `https://manage.klicker.localhost` plus the fixed localhost application ports; the database listens on an ephemeral loopback port or `db.klicker.localhost:5432` through the router. Lecturer login is `lecturer`/`abcd`.
    - **Mode 2 (linked checkout):** Routes linked-worktree traffic over HTTPS at `https://manage.klicker.<workspace>.localhost`. Requires:
-     1. Install devrouter ≥ 0.5.1 and run `devrouter setup --yes` once. Version 0.0.42 does not enforce post-create lifecycle ordering for managed adapters, 0.0.44 serializes shared TLS refresh, 0.0.45 assigns collision-safe identities to parallel DevPod and Devsy worktrees, 0.0.46 queues parallel provider transitions fairly with visible wait progress and fail-closed detached-state recovery, 0.0.52 adds explicit `ensure --repair` for a retained degraded runtime, and 0.0.53-0.0.55 add synchronous adapter dependency preparation and correct retained-runtime configuration and mount comparison.
+     1. Complete the host prerequisite above before starting the linked checkout.
      2. From an existing linked worktree, start and prove the environment with:
         ```bash
         devrouter ensure .
@@ -202,16 +205,24 @@ dependencies are installed. By default, the dispatcher uses `devrouter exec` for
 checkout; start that runtime explicitly before committing or pushing. Hooks
 never start services or disable pnpm dependency validation.
 
-Host contract tests also need the root tooling dependencies in this checkout;
-an ancestor checkout's installation does not count. Install them explicitly:
+In container mode, plain `node`/`bash` checks run in the container too. Only
+the host contract tests listed in `HOST_CHECK_TASKS` stay on the host, and a
+commit runs them only when it stages a root-level file or a path under
+`.devcontainer/`, `.github/`, `.husky/`, `packages/next-config/`, `playwright/` or `util/`; CI runs
+them on every change. Those commits need the root tooling dependencies in this
+checkout; an ancestor checkout's installation does not count. Install them
+explicitly:
 `pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts`.
+`--ignore-scripts` also skips husky, and Git silently runs no hooks when the
+worktree's `.husky/_` is missing, so install them once per worktree with
+`node util/run-git-hook.mjs install`. It fails when the hooks are still absent.
 This partial host install does not change the default container routing.
 `KLICKER_GIT_HOOK_RUNTIME=container` explicitly retains that routing.
 `KLICKER_GIT_HOOK_RUNTIME=host` explicitly selects a complete native installation.
 Hooks never install dependencies automatically.
 
-Secret scanning, identity checks, staged-file discovery and host contract tests
-stay on the host. Container formatting reuses the staged-format rules with
+Secret scanning, identity checks, staged-file discovery and the listed host
+contract tests stay on the host. Container formatting reuses the staged-format rules with
 literal filenames and refuses partially staged files; fully stage or unstage
 those files first. It does not stash, rewrite files or modify the index.
 Independent checks do not inherit Git's hook environment, preventing temporary
@@ -280,14 +291,13 @@ into other documents.
 
 ### Klicker chatbot evaluation
 
-Run the external evaluation framework from the main repository with:
-
-```bash
-git submodule update --init --checkout evaluation/framework
-pnpm run eval:klicker -- --mode eval --qa-file /path/to/synthetic-qa.json --limit 1
-```
-
-The wrapper's restricted secret mapping, model defaults, runtime requirements,
-and proof boundaries are documented in the
-[evaluation README](../evaluation/README.md). Eval mode judges an existing QA
-artifact; it does not test Klicker's authenticated chat target.
+The evaluation launcher, LiteLLM judge, metrics, ground truth and judge context
+live in the `klicker-uzh-catalyst` repository under `evaluation/` (run
+`pnpm run eval:klicker` there). Everything that runs Klicker chat code stays in
+`apps/chat/`: the local evaluation target, trajectory driver and runner,
+numeric reference, budget ledger, spend guard and context renderer in
+`scripts/`, and the synthetic trajectory corpora in `evaluation/`. The catalyst
+launcher loads the target from a klicker-uzh checkout set by
+`KLICKER_REPO_ROOT`.
+Eval mode judges an existing QA artifact; it does not test Klicker's
+authenticated chat target.

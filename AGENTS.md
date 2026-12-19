@@ -17,7 +17,7 @@
 - GitHub stacked PRs are enabled for this repository. Always use `$stacked-change` and `$gh-stack` for larger features: substantial cross-layer or multi-concern work, changes with distinct reviewer audiences or runtime models, and existing large branches that need decomposition. Keep an ordinary single PR for small, cohesive changes only.
 - `v3-ai` is a long-lived consolidation branch that combines AI feature work for deployment to environments such as staging. Treat PRs targeting `v3-ai` as ordinary PRs into that branch. Never stack them with the separate eventual promotion PR from `v3-ai` into `v3`; that promotion can remain open or draft for an extended period.
 - This is a KlickerUZH repository capability, not a GitHub-wide assumption. Verify native stack support before using the workflow in another repository.
-- Final AI review is standing-authorized for all KlickerUZH PRs. Once exact-head CI and ordinary feedback are settled, agents may post `/final-review` for an unstacked PR or ordinary stack layer, and `/final-review-stack` only on the top PR of a verified native stack, without asking again. This approval covers sending the public PR diff to the workflow's configured Mistral model and the resulting usage cost; it does not authorize merging, approving, force-pushing, or exposing uncommitted or private data.
+- Use CommandCode on demand for a coherent draft (`/review-draft`) or the combined range of a verified native stack (`/review-stack` on its top PR). The existing aliases are `/final-review` and `/final-review-stack`. These commands are authorized for public Klicker PR diffs. Request Greptile on a stable PR after focused checks. Reserve hosted Claude Code Review for a consequential merge candidate once CI passes and earlier findings are settled. Batch corrections and identify the material change before requesting another review. See [AI review routing](docs/ci-and-deployment.md#ai-review-routing) for tiers, compatibility contexts and steward handoff.
 
 ## Release preparation
 
@@ -28,6 +28,19 @@ substitute. For an alpha release, run `pnpm run release:alpha` (preview with
 version-target list. During PR preparation, pass `--skip.tag` and create the tag
 only at the approved merged release commit. Tag publication and production
 activation remain separately authorized actions.
+
+Run the matching dry-run script first and show the user the version it
+proposes and its release type (alpha, beta, rc, patch, minor or major). Run
+the real script only after the user confirms that version. Do not override the
+computed version with `--release-as` unless the user asks for it. The
+changelog comes only from the conventional commits; never write or edit its
+entries by hand.
+
+Merge a production release PR, push a release tag or activate a release in
+production only when the user explicitly says so for that step. Approving a
+release plan authorizes preparing its PRs, not merging them. Production
+releases happen outside business hours: before 07:00 or after 18:00 Europe/Zurich
+time. During business hours, prepare the PRs and wait.
 
 ## Commands
 
@@ -177,6 +190,10 @@ Clone-and-run via a self-contained devcontainer — no Infisical/Doppler, no Edu
 devrouter ensure .
 ```
 
+New empty disposable databases require the explicit one-shot initialization
+contract in [.devcontainer/README.md](.devcontainer/README.md#fresh-disposable-database-initialization).
+Automatic startup verifies an existing schema and preserves its contents.
+
 The same command starts and proves primary and linked checkouts. Use `devrouter exec . -- <command...>` for one-shot commands or the exact DevPod ID printed by `ensure` for an interactive shell.
 
 The dev servers auto-start in the background (`devrouter exec . -- tail -f /tmp/dev.log`; first compile takes ~1min). Host-side `devrouter ensure` owns lifecycle reconciliation and delivers its matching process helper to the exact validated container. The default `standard` profile runs ordinary apps and workers without the deterministic MCP fixture; explicit `full` selects every capability. `devrouter ensure . --profile <name>[,<name>]` selects exact app/service/process unions (e.g. `chat`, `ai`, `mcp`, `chat,ai,mcp` - see `.devcontainer/README.md`). Analytics, Office add-in, and docs remain outside this stack.
@@ -244,7 +261,7 @@ card. Reload the thread and require the tool result, answer, and source to
 remain visible. Use the direct `GPT-6 Luna` option only when isolating the
 router from the model/tool integration.
 
-**Routing:** [devrouter](https://github.com/rschlaefli/devrouter) ≥ 0.5.1 fronts the stack over the shared `devnet` network. Version 0.0.42 does not enforce post-create lifecycle ordering for managed adapters, 0.0.44 serializes shared TLS refresh, 0.0.45 assigns collision-safe identities to parallel DevPod and Devsy worktrees, 0.0.46 queues parallel provider transitions fairly with visible wait progress and fail-closed detached-state recovery, 0.0.52 adds explicit `ensure --repair` for a retained degraded runtime, 0.0.53-0.0.55 add synchronous adapter dependency preparation and correct retained-runtime configuration and mount comparison, 0.2.0 reads the `worktrees` cleanup declarations in `.devrouter.yml`, 0.3.0 removes Docker leftovers of deleted worktrees (see devrouter's [worktree cleanup guide](https://github.com/rschlaefli/devrouter/blob/main/docs/WORKTREE_CLEANUP.md)), 0.4.0 adds `devrouter env`, which the host Playwright launcher uses to find the workspace and its loopback database port, and 0.5.0 adds opt-in idle stop with `devrouter workspace pin` for database-only sessions (see `.devcontainer/README.md`). One-time host setup must happen **before** the container starts:
+**Routing:** [devrouter](https://github.com/rschlaefli/devrouter) ≥ 0.6.3 fronts the stack over the shared `devnet` network. Version 0.0.42 does not enforce post-create lifecycle ordering for managed adapters, 0.0.44 serializes shared TLS refresh, 0.0.45 assigns collision-safe identities to parallel DevPod and Devsy worktrees, 0.0.46 queues parallel provider transitions fairly with visible wait progress and fail-closed detached-state recovery, 0.0.52 adds explicit `ensure --repair` for a retained degraded runtime, 0.0.53-0.0.55 add synchronous adapter dependency preparation and correct retained-runtime configuration and mount comparison, 0.2.0 reads the `worktrees` cleanup declarations in `.devrouter.yml`, 0.3.0 removes Docker leftovers of deleted worktrees (see devrouter's [worktree cleanup guide](https://github.com/rschlaefli/devrouter/blob/main/docs/WORKTREE_CLEANUP.md)), 0.4.0 adds `devrouter env`, which the host Playwright launcher uses to find the workspace and its loopback database port, 0.5.0 adds opt-in idle stop with `devrouter workspace pin` for database-only sessions (see `.devcontainer/README.md`), and 0.6.3 accepts the `freshBootstrap` declaration for empty disposable databases. One-time host setup must happen **before** the container starts:
 
 ```bash
 devrouter setup --yes # Traefik + devnet + mkcert CA
@@ -314,9 +331,9 @@ Traefik reverse proxy serves the apps on `*.klicker.com` domains (needs `/etc/ho
 
 ## Pre-commit / Pre-push
 
-- **pre-commit** (husky): a staged `gitleaks` secret scan (skipped with a notice when the binary isn't installed; CI enforces it), then `pnpm run check:all` (typecheck + format:check via lint-staged + lint + syncpack)
+- **pre-commit** (husky): a staged `gitleaks` secret scan (skipped with a notice when the binary isn't installed; CI enforces it), then `pnpm run check:all` (typecheck + whole-tree format:check + lint + syncpack)
 - **pre-push**: runs `pnpm run build`
-- lint-staged: Biome on staged code files, Prettier on staged Markdown/YAML and `playwright/` specs
+- `pnpm run check:format` retains the staged-only lint-staged check: Biome on staged code files, Prettier on staged Markdown/YAML and `playwright/` specs. See [Playwright](playwright/README.md#local-run) for dependency-free launcher help and version inspection.
 
 ## Important Notes
 
