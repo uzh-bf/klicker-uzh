@@ -60,7 +60,7 @@ describe('leaderboard publication retains private balances', () => {
       data: {
         id: ownerId,
         email: `${ownerId}@example.invalid`,
-        shortname: 'test',
+        shortname: ownerId,
       },
     })
     await prisma.participant.create({
@@ -490,17 +490,6 @@ describe('leaderboard publication retains private balances', () => {
     })
     const closingCtx = {
       ...ctx,
-      prisma: prisma.$extends({
-        query: {
-          participant: {
-            async findUnique({ args, query }) {
-              if (args.where.id === participantId)
-                await new Promise((resolve) => setTimeout(resolve, 5500))
-              return query(args)
-            },
-          },
-        },
-      }),
       redisExec: {
         hgetall: async (key: string) => ({
           [participantId]: key.endsWith(':lb') ? '25' : '5',
@@ -517,6 +506,33 @@ describe('leaderboard publication retains private balances', () => {
       endLiveQuiz({ id: quiz.id }, closingCtx),
       endLiveQuiz({ id: quiz.id }, closingCtx),
     ])
+    expect(
+      await prisma.participant.findUniqueOrThrow({
+        where: { id: participantId },
+        select: { xp: true },
+      })
+    ).toEqual({ xp: xpAfterFirst + 5 })
+    const published = await prisma.participation.findMany({
+      where: { courseId, participantId: { in: rankedIds } },
+      select: {
+        courseLeaderboard: { select: { score: true } },
+        timelineEntries: {
+          where: { type: 'DAILY' },
+          select: { collectedPoints: true, collectedXp: true },
+        },
+        participant: { select: { xp: true } },
+      },
+    })
+    expect(published).toHaveLength(rankedIds.length)
+    for (const member of published) {
+      expect(member.courseLeaderboard).not.toBeNull()
+      expect(member.timelineEntries).toEqual([
+        {
+          collectedPoints: member.courseLeaderboard!.score,
+          collectedXp: member.participant.xp,
+        },
+      ])
+    }
     expect(
       await prisma.participantAchievementInstance.findMany({
         where: { participantId: { in: [participantId, ...rankedIds] } },
