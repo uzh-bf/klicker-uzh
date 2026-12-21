@@ -14,11 +14,9 @@ def get_active_weeks(
     eligibility = ensure_analytics_eligibility(db, eligibility)
     course_id = course["id"]
 
-    eligible_participant_ids = set(eligibility.participant_ids)
+    choices = eligibility.choice_at_by_participant
     participations = [
-        participation
-        for participation in course["participations"]
-        if participation["participantId"] in eligible_participant_ids
+        participation for participation in course["participations"] if str(participation["participantId"]) in choices
     ]
 
     if not participations:
@@ -35,6 +33,7 @@ def get_active_weeks(
                 "type": "WEEKLY",
                 "courseId": course_id,
                 "participantId": participant_id,
+                "sourceChoiceAt": choices[str(participant_id)],
             },
         )
 

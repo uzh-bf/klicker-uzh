@@ -332,6 +332,29 @@ def _writer_calls(db, eligibility):
 
 
 class PublicationFencingTests(unittest.TestCase):
+    def test_period_recomputation_replaces_previous_totals_and_choice(self):
+        for period in ("DAILY", "WEEKLY", "MONTHLY", "COURSE"):
+            transaction = _Transaction(0, _validation_rows(), [])
+            transaction.participantanalytics = Mock()
+            db = SimpleNamespace(tx=lambda **kwargs: _TransactionContext(transaction))
+            save_participant_analytics(db, _participant_analytics_frame(), CHOICE_AT, period, _eligibility())
+            data = transaction.participantanalytics.upsert.call_args.kwargs["data"]
+            self.assertEqual(data["create"]["sourceChoiceAt"], CHOICE_AT)
+            self.assertEqual(data["update"]["sourceChoiceAt"], CHOICE_AT)
+            self.assertEqual(data["update"]["totalPoints"], 1)
+
+    def test_summary_reuse_requires_the_exact_current_choice(self):
+        rows = [
+            {"participantId": PARTICIPANT_ID, "sourceChoiceAt": source, "totalPoints": points}
+            for source, points in [(None, 9), (CHOICE_AT - timedelta(milliseconds=1), 7), (CHOICE_AT, 3)]
+        ]
+        rows.append({"participantId": "ineligible", "sourceChoiceAt": CHOICE_AT, "totalPoints": 5})
+        frame = pd.DataFrame(rows)
+        current = eligibility_module.filter_current_participant_analytics(frame, _eligibility())
+        self.assertEqual(current["totalPoints"].tolist(), [3])
+        legacy = frame.drop(columns="sourceChoiceAt")
+        self.assertTrue(eligibility_module.filter_current_participant_analytics(legacy, _eligibility()).empty)
+
     def test_recomputing_a_period_replaces_all_participant_totals(self):
         for period in ("DAILY", "WEEKLY", "MONTHLY"):
             transaction = _Transaction(0, _validation_rows(), [])

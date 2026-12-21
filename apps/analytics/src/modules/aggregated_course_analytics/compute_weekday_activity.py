@@ -4,7 +4,7 @@ import statistics
 from ..analytics_eligibility import (
     AnalyticsEligibilityContext,
     ensure_analytics_eligibility,
-    filter_dataframe_by_participants,
+    filter_current_participant_analytics,
     publish_analytics,
 )
 
@@ -48,7 +48,7 @@ def compute_weekday_activity(
         },
     )
     df_daily = pd.DataFrame([daily.dict() for daily in daily_analytics])
-    df_daily = filter_dataframe_by_participants(df_daily, eligibility)
+    df_daily = filter_current_participant_analytics(df_daily, eligibility)
 
     if df_daily.empty:
         return retire_weekdays()

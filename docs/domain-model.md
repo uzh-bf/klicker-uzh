@@ -50,6 +50,13 @@ correctness counters that cross the choice boundary cannot establish exact
 first and last correctness for the eligible interval. Those computations stop
 until the missing attempt-level information is available.
 
+Daily, weekly, monthly and course summaries record the effective choice
+timestamp in `ParticipantAnalytics.sourceChoiceAt`. Aggregate and activity
+computations reuse a summary only if this timestamp matches the participant’s
+current eligible choice. An older interval or a missing timestamp excludes
+the row, even if the participant later opts in on the same day. Recomputing
+the period replaces its totals and source timestamp together.
+
 The privacy policy also makes Learning Analytics voluntary at course
 level, but no course-level activation setting exists in this schema yet;
 `Course.areAnalyticsValid` records only whether previously computed data are

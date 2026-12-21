@@ -255,6 +255,16 @@ def filter_dataframe_by_eligibility(
     return dataframe.loc[choices.notna() & created_at.notna() & (created_at >= choices)].copy()
 
 
+def filter_current_participant_analytics(dataframe: Any, eligibility: AnalyticsEligibilityContext) -> Any:
+    """Exclude summaries with missing provenance or a previous choice, even on the same day."""
+    if dataframe.empty or "participantId" not in dataframe or "sourceChoiceAt" not in dataframe:
+        return dataframe.iloc[0:0]
+
+    choices = pd.to_datetime(dataframe["participantId"].astype(str).map(eligibility.choice_at_by_participant), utc=True)
+    sources = pd.to_datetime(dataframe["sourceChoiceAt"], utc=True, errors="coerce")
+    return dataframe.loc[choices.notna() & (choices == sources)].copy()
+
+
 def filter_dataframe_by_participants(
     dataframe: Any,
     eligibility: AnalyticsEligibilityContext,

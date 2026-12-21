@@ -15,6 +15,9 @@ def compute_participant_activity(
     eligibility: AnalyticsEligibilityContext | None = None,
 ):
     eligibility = ensure_analytics_eligibility(db, eligibility)
+    choices = eligibility.choice_at_by_participant
+    if not df_activity.empty:
+        df_activity = df_activity.loc[df_activity["participantId"].astype(str).isin(choices)].copy()
     if df_activity.empty:
         return df_activity
 
@@ -32,6 +35,7 @@ def compute_participant_activity(
                 "type": "DAILY",
                 "courseId": course_id,
                 "participantId": participant_id,
+                "sourceChoiceAt": choices[str(participant_id)],
             },
         )
 

@@ -29,89 +29,46 @@ def save_participant_analytics(
     computedAt = datetime.now().strftime("%Y-%m-%d") + "T00:00:00.000Z"
     course_ids = tuple(dict.fromkeys(str(course_id) for course_id in df_analytics["courseId"].dropna()))
 
-    def write(transaction):
-        # Create daily / weekly / monthly analytics entries for all participants
-        if analytics_type in ["DAILY", "WEEKLY", "MONTHLY"]:
-            for _, row in df_analytics.iterrows():
-                transaction.participantanalytics.upsert(
-                    where={
-                        "type_courseId_participantId_timestamp": {
-                            "type": analytics_type,
-                            "courseId": row["courseId"],
-                            "participantId": row["participantId"],
-                            "timestamp": timestamp,
-                        }
-                    },
-                    data={
-                        "create": {
-                            "type": analytics_type,
-                            "timestamp": timestamp,
-                            "computedAt": computedAt,
-                            "trialsCount": row["trialsCount"],
-                            "responseCount": row["responseCount"],
-                            "totalScore": row["totalScore"],
-                            "totalPoints": row["totalPoints"],
-                            "totalXp": row["totalXp"],
-                            "meanCorrectCount": row["meanCorrectCount"],
-                            "meanPartialCorrectCount": row["meanPartialCount"],
-                            "meanWrongCount": row["meanWrongCount"],
-                            "participant": {"connect": {"id": row["participantId"]}},
-                            "course": {"connect": {"id": row["courseId"]}},
-                        },
-                        "update": {},
-                    },
-                )
+    choices = eligibility.choice_at_by_participant
+    period = "1970-01-01T00:00:00.000Z" if analytics_type == "COURSE" else timestamp
 
-        # Create or update course-wide analytics entries (should be unique for participant / course combination)
-        elif analytics_type == "COURSE":
-            timestamp_const = "1970-01-01T00:00:00.000Z"
-            for _, row in df_analytics.iterrows():
-                transaction.participantanalytics.upsert(
-                    where={
-                        "type_courseId_participantId_timestamp": {
-                            "type": analytics_type,
-                            "courseId": row["courseId"],
-                            "participantId": row["participantId"],
-                            "timestamp": timestamp_const,
-                        }
+    def write(transaction):
+        for _, row in df_analytics.iterrows():
+            totals = {
+                "computedAt": computedAt,
+                "sourceChoiceAt": choices[str(row["participantId"])],
+                "trialsCount": row["trialsCount"],
+                "responseCount": row["responseCount"],
+                "totalScore": row["totalScore"],
+                "totalPoints": row["totalPoints"],
+                "totalXp": row["totalXp"],
+                "meanCorrectCount": row["meanCorrectCount"],
+                "meanPartialCorrectCount": row["meanPartialCount"],
+                "meanWrongCount": row["meanWrongCount"],
+            }
+            if analytics_type == "COURSE":
+                for field in ("firstCorrectCount", "firstWrongCount", "lastCorrectCount", "lastWrongCount"):
+                    totals[field] = row[field]
+
+            transaction.participantanalytics.upsert(
+                where={
+                    "type_courseId_participantId_timestamp": {
+                        "type": analytics_type,
+                        "courseId": row["courseId"],
+                        "participantId": row["participantId"],
+                        "timestamp": period,
+                    }
+                },
+                data={
+                    "create": {
+                        **totals,
+                        "type": analytics_type,
+                        "timestamp": period,
+                        "participant": {"connect": {"id": row["participantId"]}},
+                        "course": {"connect": {"id": row["courseId"]}},
                     },
-                    data={
-                        "create": {
-                            "type": "COURSE",
-                            "timestamp": timestamp_const,
-                            "computedAt": computedAt,
-                            "trialsCount": row["trialsCount"],
-                            "responseCount": row["responseCount"],
-                            "totalScore": row["totalScore"],
-                            "totalPoints": row["totalPoints"],
-                            "totalXp": row["totalXp"],
-                            "meanCorrectCount": row["meanCorrectCount"],
-                            "meanPartialCorrectCount": row["meanPartialCount"],
-                            "meanWrongCount": row["meanWrongCount"],
-                            "firstCorrectCount": row["firstCorrectCount"],
-                            "firstWrongCount": row["firstWrongCount"],
-                            "lastCorrectCount": row["lastCorrectCount"],
-                            "lastWrongCount": row["lastWrongCount"],
-                            "participant": {"connect": {"id": row["participantId"]}},
-                            "course": {"connect": {"id": row["courseId"]}},
-                        },
-                        "update": {
-                            "timestamp": timestamp_const,
-                            "computedAt": computedAt,
-                            "trialsCount": row["trialsCount"],
-                            "responseCount": row["responseCount"],
-                            "totalScore": row["totalScore"],
-                            "totalPoints": row["totalPoints"],
-                            "totalXp": row["totalXp"],
-                            "meanCorrectCount": row["meanCorrectCount"],
-                            "meanPartialCorrectCount": row["meanPartialCount"],
-                            "meanWrongCount": row["meanWrongCount"],
-                            "firstCorrectCount": row["firstCorrectCount"],
-                            "firstWrongCount": row["firstWrongCount"],
-                            "lastCorrectCount": row["lastCorrectCount"],
-                            "lastWrongCount": row["lastWrongCount"],
-                        },
-                    },
-                )
+                    "update": totals,
+                },
+            )
 
     publish_analytics(db, eligibility, course_ids, write)

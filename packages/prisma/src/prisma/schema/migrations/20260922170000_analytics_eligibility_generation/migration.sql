@@ -1,3 +1,6 @@
+-- AlterTable
+ALTER TABLE "ParticipantAnalytics" ADD COLUMN     "sourceChoiceAt" TIMESTAMP(3);
+
 -- CreateTable
 CREATE TABLE "AnalyticsEligibilityGeneration" (
     "id" INTEGER NOT NULL,
