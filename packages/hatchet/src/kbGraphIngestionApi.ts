@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import {
   BlobSASPermissions,
   BlobServiceClient,
@@ -6,12 +7,11 @@ import {
   StorageSharedKeyCredential,
 } from '@azure/storage-blob'
 import { HatchetClient } from '@hatchet-dev/typescript-sdk'
-import { isIP } from 'node:net'
 import { getKnowledgeGraphConfig } from '@klicker-uzh/knowledge-graph'
 import {
+  type KBGraphBuildSource,
   KBGraphQualityTier,
   KBResourceType,
-  type KBGraphBuildSource,
 } from '@klicker-uzh/prisma/client'
 import { getBlobStorageAccountUrl } from '@klicker-uzh/util'
 import { parsePositiveIntegerEnv } from './env.js'
@@ -110,7 +110,7 @@ export type ExternalKBGraphClient = {
       runId: string,
       options?: ExternalKBGraphRequestOptions
     ) => Promise<{
-      run: { output: unknown }
+      run: { output: unknown; startedAt?: string }
       tasks?: Array<{ displayName: string; actionId?: string; output: unknown }>
     }>
     get_status: (
@@ -419,7 +419,18 @@ export async function getKBGraphTerminalResult(
           task.actionId?.endsWith(`:${name}`)
       )
   )
-  return terminalTask ? terminalTask.output : details.run.output
+  if (terminalTask) {
+    return terminalTask.output
+  }
+  // Hatchet can end a run without running its failure handler, for example when
+  // a step times out waiting for a worker. No task emitted a terminal result
+  // then, and the run-level output is some other task's payload. Report that as
+  // a missing result instead of handing unrelated output to contract validation.
+  const runOutput = details.run.output
+  return hasResultOutput(runOutput) &&
+    'contract_version' in (runOutput as object)
+    ? runOutput
+    : null
 }
 
 export function getKBGraphSourceUrl(

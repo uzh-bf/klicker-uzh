@@ -16,13 +16,13 @@ function getLTIAccessLink({
   return {
     id: `copy-lti-link-${name}`,
     label: (
-      <div className="text-primary-100 flex cursor-pointer flex-row items-center gap-1">
+      <span className="text-primary-100 flex cursor-pointer flex-row items-center gap-1">
         <FontAwesomeIcon icon={faLink} size="sm" className="w-4" />
-        <div>
+        <span>
           {t('manage.course.copyLTIAccessLink')}
-          {typeof label == 'string' && ` (${label})`}
-        </div>
-      </div>
+          {typeof label === 'string' && ` (${label})`}
+        </span>
+      </span>
     ),
     onClick: async () => {
       try {

@@ -18,6 +18,9 @@ export default {
       unavailable: 'Dieses Kursbild ist derzeit nicht verfügbar.',
       retry: 'Bild erneut laden',
     },
+    workspace: {
+      toolbar: 'Bedienelemente des Bereichs',
+    },
     graphPanel: {
       missingEndpoint: 'Unbekannter Begriff',
       aiGenerated: 'KI-generiert',
@@ -33,6 +36,8 @@ export default {
       resize: 'Grösse des Wissensgraphen ändern',
       resizeHint:
         'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      enlarge: 'Graph neben dem Chat vergrössern',
+      shrink: 'Graph wieder schmal anzeigen',
       ask: 'Dazu eine Frage stellen',
       showConcept: 'Begriff im Wissensgraph anzeigen',
       nodePrompt: 'Hilf mir, den Begriff «{topic}» zu verstehen.',
@@ -54,6 +59,112 @@ export default {
       unsourcedRelation:
         'Für diese Beziehung ist keine belegende Quelle erfasst.',
       inferredRelationLegend: 'Gestrichelt: abgeleitet oder ohne Quelle',
+      relationTypes: {
+        prerequisite_of: 'Voraussetzung für',
+        part_of: 'Teil von',
+        example_of: 'Beispiel für',
+        applies_to: 'Gilt für',
+        is_a: 'Ist ein(e)',
+        has_formula: 'Hat Formel',
+        has_variable: 'Hat Variable',
+        decision_rule: 'Entscheidungsregel für',
+        advantage_of: 'Vorteil von',
+        disadvantage_of: 'Nachteil von',
+        contrasts_with: 'Im Gegensatz zu',
+        synonym_of: 'Synonym für',
+        related: 'Verwandt mit',
+      },
+      relationStatuses: {
+        source: 'In der Quelle genannt',
+        inferred: 'Abgeleitet',
+        extracted: 'Gemeinsam in der Quelle erwähnt',
+      },
+      viewer: {
+        explorerAriaLabel: 'Wissensgraph-Explorer',
+        searchAriaLabel: 'Im Wissensgraph suchen',
+        searchLabel: 'Begriffe suchen',
+        searchPlaceholder: 'Begriffe suchen…',
+        searching: 'Suche läuft…',
+        search: 'Suchen',
+        truncatedNotice:
+          'Diese Ansicht zeigt nur einen Teil des Wissensgraphen. Suchen Sie nach einem Begriff, um ihn in den Mittelpunkt zu stellen.',
+        viewLimitNotice:
+          'Diese Ansicht ist auf eine Auswahl von Begriffen beschränkt. Suchen Sie nach einem Begriff, um ihn in den Mittelpunkt zu stellen.',
+        suggestionsAriaLabel: 'Begriffsvorschläge',
+        noSuggestions: 'Keine passenden Begriffe.',
+        suggestionsUnavailable:
+          'Vorschläge sind vorübergehend nicht verfügbar.',
+        backToOverview: 'Zurück zur Übersicht',
+        retry: 'Erneut versuchen',
+        canvasAriaLabel:
+          'Interaktiver Wissensgraph. Nutzen Sie die Begriffs- und Beziehungslisten unten für die Navigation mit der Tastatur.',
+        zoomInAriaLabel: 'In den Wissensgraph hineinzoomen',
+        zoomIn: 'Vergrössern',
+        zoomOutAriaLabel: 'Aus dem Wissensgraph herauszoomen',
+        zoomOut: 'Verkleinern',
+        fitView: 'Ansicht einpassen',
+        resetLayout: 'Anordnung zurücksetzen',
+        legendAriaLabel: 'Legende der Begriffstypen',
+        conceptTypes: 'Begriffstypen',
+        shapeCircle: 'Kreis',
+        shapeDiamond: 'Raute',
+        shapeRoundedSquare: 'abgerundetes Quadrat',
+        shapeHexagon: 'Sechseck',
+        shapeTriangle: 'Dreieck',
+        shapePentagon: 'Fünfeck',
+        shapeStar: 'Stern',
+        shapeOctagon: 'Achteck',
+        loading: 'Wissensgraph wird geladen…',
+        searchFirstPrompt:
+          'Suchen Sie nach einem Begriff, um den Wissensgraph zu erkunden.',
+        unavailableTitle: 'Wissensgraph nicht verfügbar',
+        notReadyTitle: 'Wissensgraph noch nicht bereit',
+        checkAgain: 'Erneut prüfen',
+        searchResults: 'Suchergebnisse',
+        showAsList: 'Als Liste anzeigen',
+        loadedConcepts: 'Geladene Begriffe ({count})',
+        noConceptsLoaded: 'Keine Begriffe geladen.',
+        loadedRelationships: 'Geladene Beziehungen ({count})',
+        noRelationshipsLoaded: 'Keine Beziehungen geladen.',
+        selectRelationship:
+          'Beziehung von {source} zu {target} auswählen: {label}',
+        selectSymmetricRelationship:
+          'Beziehung zwischen {source} und {target} auswählen: {label}',
+        searchUnavailable:
+          'Die Suche ist vorübergehend nicht verfügbar. Versuchen Sie es erneut.',
+        connectionsUnavailable:
+          'Verbindungen sind vorübergehend nicht verfügbar. Versuchen Sie es erneut.',
+        graphUnavailable: 'Der Wissensgraph ist vorübergehend nicht verfügbar.',
+        searchResultsLoadedAnnouncement:
+          '{count, plural, one {# Suchergebnis geladen.} other {# Suchergebnisse geladen.}}',
+        conceptsLoadedAnnouncement:
+          '{count, plural, one {# Begriff geladen.} other {# Begriffe geladen.}}',
+        selectedConceptAnnouncement: '{label} ausgewählt.',
+        selectedRelationshipAnnouncement: 'Beziehung ausgewählt.',
+        detailsClosedAnnouncement: 'Details geschlossen.',
+        notAvailableYet:
+          'Der Wissensgraph ist noch nicht verfügbar. Bitte versuchen Sie es später erneut oder wenden Sie sich an Ihre Dozentin oder Ihren Dozenten.',
+      },
+      details: {
+        detailsFallback: 'Details',
+        ariaLabel: 'Details zum Wissensgraph',
+        relationship: 'Beziehung',
+        concept: 'Begriff',
+        closeAriaLabel: 'Details schliessen',
+        type: 'Typ',
+        connections: 'Verbindungen',
+        summary: 'Zusammenfassung',
+        content: 'Inhalt',
+        sources: 'Quellen',
+        loadingConnections: 'Verbindungen werden geladen…',
+        expandConnections: 'Verbindungen erweitern',
+        from: 'Von',
+        to: 'Zu',
+        concepts: 'Begriffe',
+        evidence: 'Belege',
+        pages: '{count, plural, one {Seite {pages}} other {Seiten {pages}}}',
+        properties: 'Eigenschaften',
+      },
       edgePrompt:
         'Erkläre die Beziehung «{relationship}» zwischen «{source}» und «{target}».',
     },
@@ -290,7 +401,7 @@ export default {
       modelUnavailable: 'Für diesen Chatbot ist kein Modell verfügbar.',
       toolLimitsTitle: 'Vorschau-Limits',
       toolLimitsNotice:
-        'Die Vorschau unterstützt nur Dokumentabfragen. Anhänge und andere Tools sind nicht verfügbar.',
+        'Die Vorschau unterstützt Dokumentabfragen und Feedbackkarten. Anhänge und andere Tools sind nicht verfügbar.',
       loginTitle: 'Anmeldung für Dozierende erforderlich',
       loginMessage:
         'Melde Dich in KlickerUZH Manage mit dem Konto an, dem dieser Chatbot gehört, um die Vorschau zu öffnen.',
@@ -368,9 +479,13 @@ export default {
       studentResponsibilityTitle: 'Verantwortung der Studierenden',
       studentResponsibilityText:
         'Antworten des Chatbots können mehr oder weniger Informationen enthalten, als zum Bestehen des Kurses erforderlich sind, und sind daher für sich genommen nicht prüfungsrelevant (nur das zugrunde liegende Kursmaterial ist es). Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
+      studentResponsibilityTextAssessment:
+        'Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
       dataProtectionTitle: 'Datenschutz',
       dataProtectionText:
         'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. Unterhaltungen können in anonymisierter Form vom KlickerUZH-Team oder Deinen Dozierenden überprüft werden, um die Qualität des Chatbots und die Kursinhalte zu verbessern.',
+      dataProtectionTextAssessment:
+        'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. In diesem Assessment werden Deine Unterhaltungen zusammen mit Deiner Identität gespeichert. Berechtigte Dozierende und Assessment-Mitarbeitende erhalten sie zur Bewertung, Prüfungseinsicht und Nachbearbeitung. Andere Teilnehmende sehen sie nicht.',
       consentText:
         'Durch die Nutzung des Chatbots erkennst Du diese Bedingungen an und akzeptierst sie. Bei Feedback oder Bedenken wende Dich bitte an Deine Dozierenden.',
       decline: 'Ablehnen',
@@ -455,6 +570,21 @@ export default {
         openLarge: 'Gross öffnen',
         close: 'Schliessen',
         loading: 'Wird geladen...',
+        openInPanel: 'Neben dem Chat öffnen',
+        closePanel: 'Erklärungsbereich schliessen',
+        shownInPanel: 'wird neben dem Chat angezeigt',
+        aiDraft: 'KI-generierter Entwurf',
+        previous: 'Vorherige Erklärung',
+        next: 'Nächste Erklärung',
+        position: '{current} von {total}',
+        reload: 'Erklärung neu starten',
+        enlarge: 'Erklärung neben dem Chat vergrössern',
+        shrink: 'Erklärung schmaler anzeigen',
+        fullscreen: 'Erklärung im Vollbild anzeigen',
+        restore: 'Chat wieder neben der Erklärung anzeigen',
+        resize: 'Grösse der Erklärung ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
       },
       feedback: {
         preparing: 'Feedback wird vorbereitet...',
@@ -471,6 +601,30 @@ export default {
           partial: 'teilweise erfüllt',
           missing: 'fehlt',
         },
+        rollup: '{met} von {total} erfüllt',
+        notes: 'Allgemeine Hinweise',
+        viewLabel: 'Darstellung des Feedbacks',
+        viewAnnotated: 'In deinem Text',
+        viewList: 'Als Liste',
+        textGap: 'Hier ist ein Teil deines Textes ausgelassen',
+        markLabel: 'Hinweise zu: {text}',
+        comments: 'Hinweise',
+        closeComment: 'Hinweis schliessen',
+        previousComment: 'Vorheriger Hinweis',
+        nextComment: 'Nächster Hinweis',
+        position: '{current} von {total}',
+        improvementNumber: 'Punkt {number}',
+        openInPanel: 'Neben dem Chat öffnen',
+        close: 'Schliessen',
+        shownInPanel: 'Feedback wird neben dem Chat angezeigt',
+        closePanel: 'Feedback-Bereich schliessen',
+        enlarge: 'Feedback neben dem Chat vergrössern',
+        shrink: 'Feedback schmaler anzeigen',
+        fullscreen: 'Feedback im Vollbild anzeigen',
+        restore: 'Chat wieder neben dem Feedback anzeigen',
+        resize: 'Grösse des Feedbacks ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
       },
       learningContext: {
         refreshUnavailable:
@@ -542,6 +696,10 @@ export default {
       rateDown: 'Keine hilfreiche Antwort',
       ratingError: 'Bewertung konnte nicht gespeichert werden.',
       stoppedNotice: 'Du hast diese Antwort gestoppt.',
+      interruptedNotice:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war.',
+      interruptedNoticeAssessment:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war. Sende Deine Nachricht erneut, um eine vollständige Antwort zu erhalten.',
       toolCallsGroupLabel:
         '{count, plural, one {1 Tool-Aufruf} other {{count} Tool-Aufrufe}}',
     },
@@ -680,6 +838,9 @@ export default {
         'Du musst ein KlickerUZH-Konto erstellen oder Dich anmelden, bevor Du auf diesen Chatbot zugreifen kannst.',
       redirectNotice: 'Nach der Anmeldung kehrst Du zu diesem Chatbot zurück.',
       loginButton: 'Zur KlickerUZH-Anmeldung',
+      assessmentMessage:
+        'Melde Dich mit Deiner Edu-ID in der Prüfungs-App an und öffne danach den Chatbot-Link erneut.',
+      assessmentLoginButton: 'Zur Prüfungsanmeldung',
     },
     response: {
       errorLabel: 'Fehler',
@@ -687,6 +848,8 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      turnInProgress:
+        'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:
@@ -5511,8 +5674,6 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotSummaryModesNone: 'Kein Lernmodus ist aktiv.',
       chatbotSummaryModesExtras:
         '{framing, select, set {Es gibt eine Rahmung} other {Es gibt keine Rahmung}} und {custom, plural, =0 {keine eigenen Modi} one {einen eigenen Modus} other {# eigene Modi}}.',
-      chatbotSummaryModesQuizzerNeedsKb:
-        'Quizzer braucht eine Wissensdatenbank, deshalb sehen Studierende ihn noch nicht.',
       chatbotSummaryModelFixed: 'Studierende nutzen {model}.',
       chatbotSummaryModelFixedReasoning:
         'Studierende nutzen {model} mit dem Reasoning-Level {effort}.',
@@ -5609,7 +5770,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Wählen Sie die verfügbaren Standardmodi für Teilnehmende',
       chatbotSetupModesTitle: 'Lernmodi',
       chatbotSetupModesDescriptionLong:
-        'Wählen Sie die Standardmodi für Teilnehmende. Der Schreibcoach gibt Feedback zu Texten. Der Quizzer benötigt Zugriff auf Kursmaterialien.',
+        'Wählen Sie die Lernmodi für die Teilnehmenden aus. Sie können auch ausschliesslich eigene Modi anbieten.',
       chatbotModeWritingCoach: 'Schreibcoach',
       chatbotModeWritingCoachDescription:
         'Gibt konkretes Schreibfeedback und Strategien zur Überarbeitung. Die Teilnehmenden schreiben jede Überarbeitung selbst.',
@@ -5623,9 +5784,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotModeQuizzerDescription:
         'Übt nacheinander klausurähnliche Fragen aus dem Kurs mit formativen Rückmeldungen.',
       chatbotModeInvariant:
-        'Tutor, Erklärer oder Schreibcoach muss aktiviert bleiben.',
+        'Aktivieren Sie vor der Veröffentlichung mindestens einen Standardmodus oder fügen Sie einen eigenen Modus hinzu.',
       chatbotModeQuizzerCapabilityNote:
-        'Der Quizzer kann weiterhin ausgeblendet sein, wenn die Fähigkeit für Kursmaterialien nicht verfügbar ist.',
+        'Mit einer Wissensdatenbank übt der Quizzer anhand der Kursmaterialien. Ohne Wissensdatenbank können Studierende ein Kursthema oder einen Text zum Üben angeben.',
       chatbotModeEnabled: 'Aktiviert',
       chatbotModeDisabled: 'Deaktiviert',
       chatbotCustomModesTitle: 'Eigene Modi',
