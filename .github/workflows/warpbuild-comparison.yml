@@ -1,0 +1,333 @@
+name: Compare Playwright runner performance
+
+on:
+  push:
+    branches: [rs/warpbuild-comparison]
+    paths: [.github/workflows/warpbuild-comparison.yml]
+
+permissions:
+  contents: read
+
+# A single, short-lived admission binds the cell to the preceding branch tip.
+env:
+  ADMISSION: disabled
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'uzh-bf/klicker-uzh' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/rs/warpbuild-comparison' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PREVIOUS: ${{ github.event.before }}
+    outputs:
+      source: ${{ steps.plan.outputs.source }}
+      tree: ${{ steps.plan.outputs.tree }}
+      build: ${{ steps.plan.outputs.build }}
+      shard: ${{ steps.plan.outputs.shard }}
+      checkout: ${{ steps.plan.outputs.checkout }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      suite: ${{ steps.plan.outputs.suite }}
+      platform: ${{ steps.plan.outputs.platform }}
+      warm: ${{ steps.plan.outputs.warm }}
+      storage: ${{ steps.plan.outputs.storage }}
+      probe: ${{ steps.plan.outputs.probe }}
+      timeout: ${{ steps.plan.outputs.timeout }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: env.ADMISSION != 'disabled'
+        with:
+          persist-credentials: false
+
+      - name: Validate admission before selecting a runner
+        id: request
+        if: env.ADMISSION != 'disabled'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { route } = require('./.github/scripts/warpbuild-comparison.cjs')
+          const { source } = route(process.env, Math.floor(Date.now() / 1000))
+          require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, 'source=' + source + '\n')
+          NODE
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: env.ADMISSION != 'disabled'
+        with:
+          ref: ${{ steps.request.outputs.source }}
+          path: .candidate
+          persist-credentials: false
+
+      - name: Verify source and full test partition
+        id: plan
+        if: env.ADMISSION != 'disabled'
+        run: node .github/scripts/warpbuild-comparison.cjs prepare
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: env.ADMISSION != 'disabled'
+        with:
+          name: playwright-execution-plan
+          path: playwright-execution-plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: prepare
+    if: github.run_attempt == 1 && needs.prepare.outputs.probe == 'false'
+    runs-on: ${{ fromJSON(needs.prepare.outputs.build) }}
+    timeout-minutes: ${{ fromJSON(needs.prepare.outputs.timeout) }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+      options: ${{ needs.prepare.outputs.storage == 'true' && '--volume /home/runner/pwc-46e38970-build:/trial' || '' }}
+    env:
+      SOURCE: ${{ needs.prepare.outputs.source }}
+      WARM: ${{ needs.prepare.outputs.warm }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+
+      - name: Verify build inputs
+        shell: bash
+        env:
+          EXPECTED_PLATFORM: ${{ needs.prepare.outputs.platform }}
+          EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_PLATFORM"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$SOURCE"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+
+      - name: Check storage before the build
+        if: needs.prepare.outputs.storage == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mountpoint -q /trial
+          if [[ "$WARM" == true ]]; then
+            read -r prior run < /trial/receipt
+            test "$prior" = "3e912f968e99a69634e6f7b36f5954c26e78e01c"
+            test "$run" != "$GITHUB_RUN_ID"
+            test -n "$(find /trial/store -type f -print -quit)"
+            test -n "$(find /trial/turbo -type f -print -quit)"
+            du -sk /trial/store /trial/turbo
+          else
+            test ! -e /trial/receipt
+            test ! -e /trial/store
+            test ! -e /trial/turbo
+          fi
+          echo "PNPM_CONFIG_STORE_DIR=/trial/store" >> "$GITHUB_ENV"
+          echo "TURBO_CACHE_DIR=/trial/turbo" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/playwright-build
+        with:
+          route: ${{ needs.prepare.outputs.suite }}
+          mode: full
+          cache-enabled: 'false'
+
+      - name: Verify the cache paths written by this build
+        if: needs.prepare.outputs.storage == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$STORE_PATH" == /trial/store/* || "$STORE_PATH" == /trial/store ]]
+          test -n "$(find /trial/store -type f -print -quit)"
+          test -n "$(find /trial/turbo -type f -print -quit)"
+          du -sk /trial/store /trial/turbo
+          printf '%s %s\n' "$SOURCE" "$GITHUB_RUN_ID" > /trial/receipt
+
+      - name: Require actual build evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s playwright-next-builds.tar
+          test -s packages/graphql/dist/client.json
+          node <<'NODE'
+          const t = require('./playwright-build-telemetry.json')
+          if (!t.cacheContract || t.conclusion !== 'success' || t.mode !== 'full' ||
+              !(t.turboTasksTotal > 0) || t.turboTasksTotal !== t.turboTasksSuccessful ||
+              t.turboCachedTotal !== t.turboTasksTotal || !Number.isInteger(t.turboTasksCached) ||
+              t.turboTasksCached < 0 || t.turboTasksCached > t.turboTasksTotal) {
+            throw new Error('Incomplete Turbo counters')
+          }
+          NODE
+
+  shards:
+    needs: [prepare, build]
+    if: github.run_attempt == 1 && needs.prepare.outputs.probe == 'false'
+    runs-on: ${{ fromJSON(needs.prepare.outputs.shard) }}
+    timeout-minutes: ${{ fromJSON(needs.prepare.outputs.timeout) }}
+    env:
+      SOURCE: ${{ needs.prepare.outputs.source }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
+      volumes:
+        - hatchet_lite_config_${{ github.run_id }}_${{ github.run_attempt }}_${{ matrix.shardIndex }}:/config
+    services:
+      postgres:
+        image: postgres:15@sha256:c99dd5066e988cd61a72ffe962da08e277eecaba000bbdda0bdaf9f63b56c174
+        env:
+          POSTGRES_USER: klicker-prod
+          POSTGRES_PASSWORD: klicker #ggignore: fixed local test-service credential
+          POSTGRES_DB: klicker-prod
+        options: >-
+          --health-cmd "pg_isready -U klicker-prod -d klicker-prod"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      postgres_hatchet:
+        image: postgres:15@sha256:c99dd5066e988cd61a72ffe962da08e277eecaba000bbdda0bdaf9f63b56c174
+        env:
+          POSTGRES_USER: hatchet
+          POSTGRES_PASSWORD: hatchet
+          POSTGRES_DB: hatchet
+        options: >-
+          --health-cmd "pg_isready -U hatchet -d hatchet"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 10
+          --health-start-period 30s
+      redis_cache:
+        image: redis:7@sha256:44960b3100c48159a66d28c18b0588c193492e25f7551d60e51dd464fc3eca5b
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis_exec:
+        image: redis:7@sha256:44960b3100c48159a66d28c18b0588c193492e25f7551d60e51dd464fc3eca5b
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      redis_assessment_exec:
+        image: redis:7@sha256:44960b3100c48159a66d28c18b0588c193492e25f7551d60e51dd464fc3eca5b
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      # SMTP sink for the one-time login link test; the image ships no shell
+      # or HTTP client, so it carries no health check and the test polls.
+      mailhog:
+        image: ${{ needs.prepare.outputs.suite == 'hosted' && 'mailhog/mailhog:v1.0.1@sha256:8d76a3d4ffa32a3661311944007a415332c4bb855657f4f6c57996405c009bea' || '' }}
+      hatchet:
+        image: ghcr.io/hatchet-dev/hatchet/hatchet-lite-dev:v0.101.0@sha256:7dfc696a6f2e45f510002ac395f110f404e2207fb867b4e8d4412ae31ceb1ee5
+        env:
+          DATABASE_URL: 'postgresql://hatchet:hatchet@postgres_hatchet:5432/hatchet?sslmode=disable'
+          SERVER_AUTH_COOKIE_DOMAIN: hatchet
+          SERVER_AUTH_COOKIE_INSECURE: 't'
+          SERVER_GRPC_BIND_ADDRESS: '0.0.0.0'
+          SERVER_GRPC_INSECURE: 't'
+          SERVER_GRPC_BROADCAST_ADDRESS: hatchet:7077
+          SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: hatchet:7077
+          SERVER_GRPC_PORT: '7077'
+          SERVER_URL: http://hatchet:8888
+          SERVER_AUTH_SET_EMAIL_VERIFIED: 't'
+          SERVER_DEFAULT_ENGINE_VERSION: 'V1'
+          SERVER_LOGGER_LEVEL: debug
+          SERVER_LOGGER_FORMAT: console
+        options: >-
+          --health-cmd "curl -f http://localhost:8888/healthz"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 10
+          --health-start-period 30s
+        volumes:
+          - hatchet_lite_config_${{ github.run_id }}_${{ github.run_attempt }}_${{ matrix.shardIndex }}:/config
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+
+      - name: Verify shard inputs
+        shell: bash
+        env:
+          EXPECTED_PLATFORM: ${{ needs.prepare.outputs.platform }}
+          EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_PLATFORM"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$SOURCE"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+
+      - uses: ./.github/actions/playwright-shard
+        with:
+          route: ${{ needs.prepare.outputs.suite }}
+          mode: full
+          shard-index: ${{ matrix.shardIndex }}
+          shard-total: ${{ matrix.shardTotal }}
+          cache-enabled: 'false'
+          workers: '1'
+
+      - name: Check result evidence
+        shell: bash
+        run: test -s playwright/test-results/junit.xml
+
+      - name: Preserve test identities and outcomes
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+        run: |
+          node .ci-control/.github/scripts/warpbuild-comparison.cjs shard
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: comparison-${{ matrix.shardIndex }}
+          path: comparison.json
+          if-no-files-found: error
+          retention-days: 1
+
+  checkout:
+    needs: prepare
+    if: github.run_attempt == 1 && needs.prepare.outputs.probe == 'true'
+    runs-on: ${{ fromJSON(needs.prepare.outputs.checkout) }}
+    env:
+      SOURCE: ${{ needs.prepare.outputs.source }}
+      EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
+    timeout-minutes: 5
+    steps:
+      - uses: WarpBuilds/checkout@a3062ec03a910831816519d37eb18d699be408a9
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+          restore-file-times: true
+      - name: Check file identities and timestamps
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          dir="/home/runner/pwc-46e38970-checkout"
+          mountpoint -q "$dir"
+          node - "$dir" <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const crypto = require('node:crypto')
+          const path = process.argv[2] + '/times.json'
+          const inspect = file => ({
+            hash: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
+            mtime: fs.statSync(file).mtimeMs,
+          })
+          const current = { source: process.env.SOURCE, run: process.env.GITHUB_RUN_ID,
+            unchanged: inspect('README.md'), changed: inspect('pnpm-lock.yaml') }
+          if (current.source === '3e912f968e99a69634e6f7b36f5954c26e78e01c') {
+            fs.writeFileSync(path, JSON.stringify(current), {flag: 'wx'})
+          } else {
+            const previous = JSON.parse(fs.readFileSync(path))
+            assert.equal(previous.source, '3e912f968e99a69634e6f7b36f5954c26e78e01c')
+            assert.notEqual(previous.run, current.run)
+            assert.deepEqual(current.unchanged, previous.unchanged)
+            assert.notEqual(current.changed.hash, previous.changed.hash)
+            assert.notEqual(current.changed.mtime, previous.changed.mtime)
+            console.log('Unchanged mtime preserved and changed mtime refreshed')
+          }
+          NODE
