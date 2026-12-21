@@ -34,6 +34,7 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       warm: ${{ steps.plan.outputs.warm }}
       storage: ${{ steps.plan.outputs.storage }}
+      lane: ${{ steps.plan.outputs.lane }}
       probe: ${{ steps.plan.outputs.probe }}
       timeout: ${{ steps.plan.outputs.timeout }}
     steps:
@@ -84,6 +85,7 @@ jobs:
     env:
       SOURCE: ${{ needs.prepare.outputs.source }}
       WARM: ${{ needs.prepare.outputs.warm }}
+      LANE: ${{ needs.prepare.outputs.lane }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -107,6 +109,12 @@ jobs:
         run: |
           set -euo pipefail
           mountpoint -q /trial
+          # Docker also binds a plain host directory if the Drive is missing.
+          if [[ "$LANE" == drive ]]; then
+            trial_device=$(stat -c %d /trial)
+            work_device=$(stat -c %d "$GITHUB_WORKSPACE")
+            test "$trial_device" != "$work_device"
+          fi
           if [[ "$WARM" == true ]]; then
             read -r prior run < /trial/receipt
             test "$prior" = "3e912f968e99a69634e6f7b36f5954c26e78e01c"
