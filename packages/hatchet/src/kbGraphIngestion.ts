@@ -63,10 +63,18 @@ const KB_GRAPH_DISPATCH_CLAIM_GRACE_MS = 15 * 60 * 1000
 // build keeps its failure code as the record of why nothing was charged.
 const KB_GRAPH_COST_HOLD_RELEASE_MS = 24 * 60 * 60 * 1000
 
-// Terminal results that arrived but could not become metered spend. The dispatch
-// sweep owns the ambiguous-dispatch hold, and a result parked after cleanup
-// belongs to the build that already replaced it, so neither code is listed here.
+// The graph provider admits one build at a time and queues the rest, so a build
+// can wait for hours before it starts. The graph timeout therefore counts from
+// the provider's start of the run, and only this allowance on top of it bounds
+// a build that never leaves the queue or whose start cannot be read.
+const KB_GRAPH_QUEUE_ALLOWANCE_MS = 24 * 60 * 60 * 1000
+
+// Terminal results that arrived but could not become metered spend, and runs
+// that ended without one. The dispatch sweep owns the ambiguous-dispatch hold,
+// and a result parked after cleanup belongs to the build that already replaced
+// it, so neither code is listed here.
 export const KB_GRAPH_UNMETERED_RESULT_CODES = [
+  'KB_GRAPH_RESULT_MISSING',
   'KB_GRAPH_RESULT_CONTRACT_INVALID',
   'KB_GRAPH_RESULT_IDENTITY_INVALID',
   'KB_GRAPH_RESULT_METERING_MISSING',
@@ -191,6 +199,19 @@ function isActiveBuildStatus(status: KBGraphBuildStatus) {
     status === KBGraphBuildStatus.QUEUED ||
     status === KBGraphBuildStatus.PROCESSING
   )
+}
+
+async function lockKBGraphBuildReservation(
+  prisma: Prisma.TransactionClient,
+  kbId: string,
+  quotaId: string | null
+) {
+  // Settlement and failure compensation share a KB and semester quota even
+  // when they concern different builds. Lock both before changing a build.
+  await prisma.$queryRaw`SELECT "id" FROM "public"."KB" WHERE "id" = CAST(${kbId} AS UUID) FOR UPDATE`
+  if (quotaId) {
+    await prisma.$queryRaw`SELECT "id" FROM "public"."KBGraphQuota" WHERE "id" = CAST(${quotaId} AS UUID) FOR UPDATE`
+  }
 }
 
 async function releaseKBGraphReservationInTransaction(
@@ -536,6 +557,7 @@ async function failKBGraphBuildBeforeDispatch(
         externalOperationId: true,
         dispatchClaimedAt: true,
         costStatus: true,
+        quotaId: true,
         status: true,
         kb: {
           select: { deletedAt: true, activeGraphBuildId: true },
@@ -555,6 +577,7 @@ async function failKBGraphBuildBeforeDispatch(
       return
     }
 
+    await lockKBGraphBuildReservation(tx, kbId, current.quotaId)
     const failed = await tx.kBGraphBuild.updateMany({
       where: {
         id: buildId,
@@ -768,6 +791,12 @@ export async function resolveAmbiguousKBGraphDispatch(
   }
 
   await dependencies.prisma.$transaction(async (tx) => {
+    const reservation = await tx.kBGraphBuild.findUnique({
+      where: { id: build.id },
+      select: { quotaId: true },
+    })
+    if (!reservation) return
+    await lockKBGraphBuildReservation(tx, build.kbId, reservation.quotaId)
     const failed = await tx.kBGraphBuild.updateMany({
       where: {
         id: build.id,
@@ -1149,6 +1178,7 @@ async function finishKBGraphBuild({
   finishedAt: Date
 }) {
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "public"."KB" WHERE "id" = CAST(${build.kbId} AS UUID) FOR UPDATE`
     const updated = await tx.kBGraphBuild.updateMany({
       where: {
         id: build.id,
@@ -1270,6 +1300,28 @@ async function monitorTimedOutKBGraphBuilds(
       )
     }
   })
+}
+
+// Reads when the provider started the run. Returns null when the start is not
+// known yet or cannot be read, so the caller skips the run timeout for this
+// sweep instead of measuring from the dispatch time.
+async function getExternalKBGraphRunStartedAt(
+  client: ExternalKBGraphClient,
+  runId: string,
+  providerOperationTimeoutMs: number
+): Promise<Date | null> {
+  try {
+    const details = await withProviderTimeout(
+      (signal) => client.runs.get(runId, { signal }),
+      providerOperationTimeoutMs
+    )
+    const startedAt = details.run.startedAt
+      ? new Date(details.run.startedAt)
+      : null
+    return startedAt && !Number.isNaN(startedAt.getTime()) ? startedAt : null
+  } catch {
+    return null
+  }
 }
 
 export async function monitorActiveKBGraphBuilds(
@@ -1399,10 +1451,21 @@ export async function monitorActiveKBGraphBuilds(
         return
       }
 
-      if (
+      const runStartedAt =
+        externalStatus === 'RUNNING'
+          ? await getExternalKBGraphRunStartedAt(
+              client,
+              externalOperationId,
+              providerOperationTimeoutMs
+            )
+          : null
+      const exceededRunTimeout =
+        runStartedAt !== null &&
+        observedAt.getTime() - runStartedAt.getTime() > timeoutMilliseconds
+      const exceededQueueAllowance =
         observedAt.getTime() - build.externalStartedAt.getTime() >
-        timeoutMilliseconds
-      ) {
+        timeoutMilliseconds + KB_GRAPH_QUEUE_ALLOWANCE_MS
+      if (exceededRunTimeout || exceededQueueAllowance) {
         await withProviderTimeout(
           (signal) =>
             cancelExternalKBGraphRunBestEffort({
@@ -1572,10 +1635,12 @@ export async function markKBGraphBuildDispatchFailed(
         kbId: true,
         dispatchClaimedAt: true,
         costStatus: true,
+        quotaId: true,
       },
     })
     if (!build) return
 
+    await lockKBGraphBuildReservation(tx, build.kbId, build.quotaId)
     const failed = await tx.kBGraphBuild.updateMany({
       where: {
         id: build.id,

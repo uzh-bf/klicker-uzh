@@ -205,6 +205,9 @@ class AnalyticsEligibilityTests(unittest.TestCase):
         self.assertEqual(len([event for event in database.transactions[0].events if event[0] == "validate"]), 1)
         for changed_rows in (
             rows[:1],
+            # Cleanup can finish after a participant opts back in, admitting a
+            # previously pending participant without another choice change.
+            [*rows, {"participantId": "returning", "choiceAt": CHOICE_AT}],
             [rows[0], {"participantId": PARTICIPANT_ID, "choiceAt": CHOICE_AT + timedelta(seconds=1)}],
         ):
             with self.subTest(rows=changed_rows):

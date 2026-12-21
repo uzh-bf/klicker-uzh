@@ -90,7 +90,7 @@ errors, which can contain credentials. For retained volumes, follow the
 | Auth adapter against shared Prisma client                                         | disposable local PostgreSQL through the guarded Auth round-trip                                         | `pnpm --filter @klicker-uzh/auth test:prisma-adapter`                                                               |
 | Auth routing, cookies and API handlers                                            | Vitest unit and handler integration projects; no database or real identity provider                     | `pnpm --filter @klicker-uzh/auth test:run`                                                                          |
 | Compiled auth proxy and server-rendered recovery                                  | Vitest built-app integration project; requires an auth production build                                 | `pnpm --filter @klicker-uzh/auth test:built`                                                                        |
-| UI / user flows                                                                   | Playwright e2e                                                                                          | `pnpm playwright:host -- <args>` from the host; see routing below                                                   |
+| UI / user flows                                                                   | Playwright e2e                                                                                          | `node util/run-playwright-host.mjs <args>` from the host; see routing below                                         |
 | Office Add-in URL validation                                                      | Node's built-in test runner — safe without services                                                     | `pnpm --filter @klicker-uzh/office-addin test`                                                                      |
 
 For server-paginated manage lists, browser coverage must exercise finite page
@@ -150,15 +150,13 @@ model key. It is a local regression gate, not evidence that a real upstream
 first turn works in staging.
 
 For the local Klicker target evaluation adapter, run
-
-    bash util/test-klicker-eval-wrapper.sh
-
-before any credentialed run. Start the exact worktree with the developer
+`apps/chat/test/klicker-evaluation-target.test.mjs` here and the launcher's
+`evaluation/tests/test-klicker-eval-wrapper.sh` in `klicker-uzh-catalyst` before any
+credentialed run. Start the exact worktree with the developer
 Foundry values mapped to `UPSTREAM_OPENAI_API_KEY` and
 `UPSTREAM_OPENAI_BASE_URL` by the approved secret manager. The repository
 wrapper does not require a personal operator or fetch secrets itself. Native
-Infisical and CI examples are documented in
-[`evaluation/README.md`](../evaluation/README.md).
+Infisical examples are documented in `klicker-uzh-catalyst`'s `evaluation/README.md`.
 
 The VPN must be active. If the worktree runtime already exists with different
 upstream values, stop that exact checkout and run the command again; ensure
@@ -166,7 +164,7 @@ does not replace environment values in an existing service container. The
 target adapter reads only namespaced local API/Chat origins and seeded
 participant credentials from the invoking shell, then removes those variables
 from the evaluator child. The wrapper pins a loopback Chat Completions target,
-one in-flight request, direct gpt-5.6-luna, and cleanup on every exit.
+one in-flight request, direct gpt-6-luna, and cleanup on every exit.
 
 The local KB_doc_query canary is a transport check for authentication, thread
 and message persistence, mode handling, and expected-tool evidence. It is not
@@ -206,10 +204,16 @@ The Office Add-in has a separate host boundary. Its pure URL contract runs under
 **Playwright is the sole e2e test suite.** All e2e specs live under `playwright/`.
 
 Local Playwright has a strict host/container boundary. The canonical command is
-`pnpm playwright:host -- <args>` from a host shell. It reconciles the exact
+`node util/run-playwright-host.mjs <args>` from a host shell. It reconciles the exact
 devrouter workspace, maps every browser origin, discovers the workspace's
 random loopback PostgreSQL port, and runs Playwright with host dependencies and
-browser binaries. Package scripts route to the same launcher, while
+browser binaries. The `pnpm playwright:host` package script calls the same
+launcher, but pnpm's `verifyDepsBeforeRun: error` check stops it before the
+launcher runs whenever the host install is missing or stale. That is the normal
+state of a devcontainer checkout. The launcher prints the stack mode before the
+browser phase: Next dev servers by default or CI production test builds with
+`--ci-runtime`, the runtime profile, and the database port. `--print-env` prints the workspace,
+app URLs, and database host without running tests. Package scripts route to the same launcher, while
 `playwright.config.ts` rejects direct local commands and every local container
 before global setup can reset data. The devcontainer also sets a non-directory
 browser path so browser installation fails there. GitHub Actions is explicitly
@@ -232,11 +236,30 @@ the acceptance default. Keep one worker for a shared runtime because per-spec
 cleanup resets shared fixed identities; parallel shards need separate complete
 worktree runtimes, including Redis and Hatchet.
 
+To reproduce a CI result locally, add `--ci-runtime` before the Playwright
+arguments. The launcher resolves the same Devrouter runtime plan as a CI shard
+and writes it to `.devcontainer/.runtime/playwright-ci-plan.json`. While that
+file exists, the devcontainer runs the plan's `build:test` and then CI's
+`start:playwright:ci` instead of the dev servers. The apps keep the
+workspace's routed HTTPS origins through `KLICKER_TEST_ROUTED_DOMAIN` in
+`util/_with_local_test_origins.sh`. That script also blanks the Matomo
+variables, so no test build, in CI or locally, reports synthetic page views to
+the production analytics sites in `.env.production`. Each `--ci-runtime` run
+rebuilds through Turbo's cache, so an unchanged tree restarts quickly.
+
+Without the flag, the launcher removes the plan and writes
+`.devcontainer/.runtime/playwright-dev-test`. The devcontainer then runs the
+dev servers through their `dev:test` scripts, which load the backend's
+synthetic feature flag fixture and test controller as CI's `start:test` does.
+The remaining difference from CI is the dev server build. A plain
+`devrouter ensure .` keeps whichever mode the last launcher run selected;
+delete both marker files to return to ordinary development.
+
 Specs click `data-cy` attributes ([Frontend Conventions](./frontend-conventions.md)). Specs are letter-prefixed for run order (`A-login-workflow` … `Z-credential-verification`).
 
 |               | Playwright (`playwright/`)                            |
 | ------------- | ----------------------------------------------------- |
-| Local command | `pnpm playwright:host -- <args>`                      |
+| Local command | `node util/run-playwright-host.mjs <args>`            |
 | Infisical env | `dev-playwright`                                      |
 | Seed          | own `seedDatabase()` in `global-setup.ts`             |
 | CI            | official Playwright container, 8-way shard, ready PRs |
@@ -267,13 +290,13 @@ provider-level acceptance check. The same harness proves the managed-process
 liveness guard: a process that dies inside the grace interval fails startup
 before any readiness probe, and a survivor advances into the readiness pass.
 
-- The local Chat model simulation includes LiteLLM's `auto-router` and
-  the GPT-5.6 Luna/Sol target aliases. Start it with
+- The local Chat model simulation includes LiteLLM's `auto-router` (v1) and
+  `auto-router-v2`, plus the GPT-6 Luna/Sol target aliases with GPT-5.6 fallbacks. Start it with
   `devrouter ensure . --profile chat,ai`; add `mcp` for the seeded synthetic
   tool path. Then verify the
   LiteLLM liveness endpoint, direct embedding/model probes, expected Auto V2
   routing decisions in LiteLLM logs, and the chat credits response before
-  browser testing the `Auto Mode`/`GPT-5.6 Luna` picker. A real
+  browser testing the `Auto Mode`/`GPT-6 Luna`/`GPT-6 Sol` picker. A real
   `UPSTREAM_OPENAI_API_KEY` is required for these calls; service health alone is
   not classification or answer-stream evidence.
 - Tests that **publish, schedule, or end activities** need the Hatchet **general worker** running on top of the test stack — otherwise mutations fail with `workflow not found`. Use `live-quiz`, `manage,live-quiz`, or `full`; the worker needs `DATABASE_URL` pointed at the test DB ([Async & Workers](./async-and-workers.md)).
@@ -286,7 +309,7 @@ before any readiness probe, and a survivor advances into the readiness pass.
 - The Manage lecturer assistant is covered in `playwright/tests/Y-manage-assistant.spec.ts`. The suite covers the non-modal page interaction contract, compact modal isolation and focus restoration, cross-origin Escape and focus restoration, persistent context and change announcements, short mobile viewports, desktop-only size persistence, viewport-clamped size presets, breakpoint transitions that preserve the conversation, readiness loading state, retained resizing, in-session reset without iframe reload, trusted proposal revisions, complete correctness/feedback review, localized draft confirmation and parent-owned editor navigation, and proposal clearance above the composer. Its route-error cases prove that 401 and 429 responses render only the generic `chat-assistant-message-error` UI, do not leak the raw status/body or stack details into the transcript, and leave the composer able to complete a retry.
 - GrowthBook-backed AI availability is covered in `playwright/tests/Y-ai-beta-availability.spec.ts`. The suite injects the authenticated capability query, verifies that an enabled-to-temporarily-unavailable transition keeps the AI entry visible but disabled with recovery guidance, confirms the direct Generate route remains a stable retryable state, and proves recovery without a full reload. Its explicit-denial case verifies that the AI entry remains hidden and the direct route stays unavailable. This is presentation evidence; backend authorization remains covered by the GraphQL and Chat contract tests.
 - Ordinary Playwright runs and CI shards stay Chromium-only. Set `PLAYWRIGHT_RELEASE_MATRIX=true` to make the named `firefox` and `webkit` projects available for targeted release checks. Those projects must pass against production builds before release; a development-server result or browser-startup failure is environment evidence, not product compatibility evidence.
-- `evaluation/manage-assistant` keeps the matching E7 readiness contract. Each case declares `assistant_text` or `transport_ui`: model-mediated faults must prove the expected zero-tool or `FORBIDDEN` tool-output condition and require a non-empty assistant message before the judge runs; assistant text, reasoning, tool outputs, route bodies, and the `Retry-After` header are all scanned for internal-detail leaks with payload-redacted diagnostics. Route-level 401/429 faults must match the exact public JSON/status/header contract. The 429 case exhausts a fresh dummy subject with invalid request bodies that return before model invocation, then captures the real limiter response. Run the deterministic contract suite with `cd evaluation/manage-assistant && uv run pytest -m offline -q`; live judged evidence remains a separate paid release gate.
+- `apps/chat/evaluation/manage-assistant` keeps the matching E7 readiness contract. Each case declares `assistant_text` or `transport_ui`: model-mediated faults must prove the expected zero-tool or `FORBIDDEN` tool-output condition and require a non-empty assistant message before the judge runs; assistant text, reasoning, tool outputs, route bodies, and the `Retry-After` header are all scanned for internal-detail leaks with payload-redacted diagnostics. Route-level 401/429 faults must match the exact public JSON/status/header contract. The 429 case exhausts a fresh dummy subject with invalid request bodies that return before model invocation, then captures the real limiter response. Run the deterministic contract suite with `cd apps/chat/evaluation/manage-assistant && uv run pytest -m offline -q`; live judged evidence remains a separate paid release gate.
 - Markdown video integration is covered on genuine Manage element-editor and mobile PWA live-quiz surfaces in `playwright/tests/0-video-embed.spec.ts`. The spec verifies immediate YouTube/Kaltura iframes, ordinary-link behavior, the absence of horizontal overflow, and a rendered player ratio of 16:9 within tolerance on both surfaces.
 
 ## Lecturer MCP smoke tests
@@ -382,7 +405,7 @@ trusted planner assigns candidate-only specs to `full`. The runtime adapter
 resolves a union containing `full` through the explicit `playwright` Devrouter
 profile, which includes every CI-supported application but excludes local-only
 MCP, LiteLLM, and MailHog resources.
-CI installs `@devrouter/cli` version `0.1.2` through
+CI installs `@devrouter/cli` version `0.5.1` through
 `.github/scripts/install-devrouter.sh` in a job-local tool prefix, with install
 scripts disabled. The shard action uses the trusted control checkout's installer
 and passes its absolute executable path to the runtime adapter, including for
@@ -451,7 +474,28 @@ Root typecheck includes the Playwright compiler surface through its package `che
 
 Check-only configs must state their no-output role with `noEmit`. When they extend a declaration-emitting config, `noEmit` alone does not disable declaration portability analysis: GraphQL and Prisma therefore also set `declaration: false` and `declarationMap: false`. Incremental checks use `tsconfig.check.tsbuildinfo` rather than overwriting the emitting compiler's state. The full compiler-role matrix lives in [Getting Started](./getting-started.md#toolchain-verified-2026-07-07).
 
-For framework upgrades, run both bundler paths: `pnpm run build:test` must exercise Turbopack in all five Next apps, while `pnpm run build` must exercise production Turbopack for auth/chat and production Webpack for control/manage/PWA. All five Next builds use their canonical `tsconfig.json`; the three PWA apps reserve `tsconfig.check.json` for raw package checks that must exclude stale development validators. Inspect `.next/standalone` for all five apps and the service worker, Workbox, and custom worker outputs for control/manage/PWA. Treat configuration inspection as **config-derived**; call the artifacts verified only when the command, date, and tested SHA are recorded.
+For framework upgrades, `pnpm run build:test` delegates to each Next app's canonical production build with `NODE_ENV=production`: Turbopack for auth/chat and Webpack for control/manage/PWA. `start:test` serves the resulting standalone server, not a development server or a test-mode Next build. All five Next builds use their canonical `tsconfig.json`; the three PWA apps reserve `tsconfig.check.json` for raw package checks that must exclude stale development validators. Inspect `.next/standalone` for all five apps and the service worker, Workbox, and custom worker outputs for control/manage/PWA. Treat configuration inspection as **config-derived**; call the artifacts verified only when the command, date, and tested SHA are recorded.
+
+### Playwright production frontend artifacts
+
+`util/playwright-next-runtime.mjs` packages each standalone server, `.next/static`,
+and generated public assets into `.next/playwright-runtime.tar`. The existing
+trusted CI archive carries this file even though it excludes `.next/standalone`.
+Each shard extracts it into a fresh temporary directory, verifies its app, build
+command and build ID, and starts `server.js` with `NODE_ENV=production`. Missing
+or inconsistent artifacts fail startup; there is no development fallback. The
+receipt in the build and startup logs identifies the artifact actually served.
+
+The scoped `KLICKER_PLAYWRIGHT_FIXTURES=1` setting enables only local image
+optimization and the existing synthetic GrowthBook proxy. It does not disable
+PWA plugins, service workers, production optimizations, or standalone output.
+Backend test mode still owns synthetic feature flags, coverage instrumentation,
+and arbitrary GraphQL operations used by the harness. CI frontend parity does
+not imply that these backend fixtures or the deployed image digest are identical
+to production. Local `playwright:host` uses the development runtime for fast
+iteration, and `--ci-runtime` serves the CI production test builds when a local
+run must match CI; required CI and explicit production browser checks provide
+acceptance.
 
 ## Local recovery regression checks
 

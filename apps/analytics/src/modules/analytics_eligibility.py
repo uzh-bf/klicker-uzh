@@ -254,9 +254,10 @@ def _validate_participants(
         if current is not None:
             current_choices[current[0]] = current[1]
 
-    for participant in eligibility.participants:
-        if current_choices.get(participant.participant_id) != participant.learning_analytics_choice_at:
-            raise AnalyticsEligibilityChanged("Participant eligibility or choice changed during computation")
+    # Completing a pending withdrawal can admit an opted-back-in participant
+    # without updating the choice generation.
+    if current_choices != eligibility.choice_at_by_participant:
+        raise AnalyticsEligibilityChanged("Participant eligibility or choice changed during computation")
 
 
 def validate_analytics_eligibility(

@@ -35,6 +35,41 @@ const hpaEnvironment = {
   ],
 }
 
+const burstEnvironment = {
+  name: 'burst',
+  namespace: 'klicker-burst',
+  values: null,
+  overrides: ['frontendPWA.burst.enabled=true'],
+}
+
+const fullname = 'klicker-klicker-uzh-v2'
+const pwaDeploymentName = `${fullname}-frontend-pwa`
+const pwaBurstDeploymentName = `${fullname}-frontend-pwa-burst`
+const tierLabel = 'klicker.uzh.ch/tier'
+const componentLabel = 'app.kubernetes.io/component'
+
+const spotTolerations = [
+  { key: 'asyncspot', value: 'reserved' },
+  { key: 'kubernetes.azure.com/scalesetpriority', value: 'spot' },
+]
+
+// Deployments whose replicas a scaler owns, per render environment. Each entry
+// mirrors an exact `/spec/replicas` ignoreDifferences entry that the Argo CD
+// Application for that render must carry; the infrastructure repository owns
+// those Applications. The live stg and prd Applications carry the PWA burst
+// entry.
+const expectedArgoReplicaExceptions = {
+  base: [],
+  stg: [pwaBurstDeploymentName],
+  prd: [pwaBurstDeploymentName],
+  hpa: [
+    `${fullname}-backend-graphql`,
+    `${fullname}-frontend-manage`,
+    pwaDeploymentName,
+  ],
+  burst: [pwaBurstDeploymentName],
+}
+
 function renderChart({ namespace, values, overrides = [] }) {
   const args = ['template', 'klicker', chartPath, '--namespace', namespace]
 
@@ -213,6 +248,173 @@ function assertHpaSchema(resources, source) {
   )
 }
 
+function assertArgoReplicaExceptions(resources, source) {
+  const scaledDeployments = resources
+    .filter(({ kind }) =>
+      ['HorizontalPodAutoscaler', 'ScaledObject'].includes(kind)
+    )
+    .map((scaler) => scalerTargetKey(scaler, source).split('/')[1])
+    .sort()
+
+  assert.deepEqual(
+    scaledDeployments,
+    expectedArgoReplicaExceptions[source],
+    `${source}: scaler targets must match the expected Argo replica exceptions`
+  )
+}
+
+function hasSpotToleration(podSpec, { key, value }) {
+  return (podSpec?.tolerations ?? []).some(
+    (toleration) =>
+      toleration.key === key &&
+      toleration.operator === 'Equal' &&
+      toleration.value === value &&
+      toleration.effect === 'NoSchedule'
+  )
+}
+
+function selectorMatches(selector, labels) {
+  const matchLabels = Object.entries(selector?.matchLabels ?? {}).every(
+    ([key, value]) => labels?.[key] === value
+  )
+  const matchExpressions = (selector?.matchExpressions ?? []).every(
+    ({ key, operator, values = [] }) => {
+      const present = Object.hasOwn(labels ?? {}, key)
+      switch (operator) {
+        case 'In':
+          return present && values.includes(labels[key])
+        case 'NotIn':
+          return !present || !values.includes(labels[key])
+        case 'Exists':
+          return present
+        case 'DoesNotExist':
+          return !present
+        default:
+          throw new Error(`unsupported selector operator ${operator}`)
+      }
+    }
+  )
+  return matchLabels && matchExpressions
+}
+
+function assertPwaBurstTier(resources, source) {
+  const deployments = resources.filter(({ kind }) => kind === 'Deployment')
+  const burst = deployments.find(
+    ({ metadata }) => metadata?.name === pwaBurstDeploymentName
+  )
+  const baseline = deployments.find(
+    ({ metadata }) => metadata?.name === pwaDeploymentName
+  )
+
+  assert.ok(burst, `${source}: expected the PWA burst Deployment`)
+  assert.ok(baseline, `${source}: expected the baseline PWA Deployment`)
+
+  assert.equal(
+    Object.hasOwn(burst.spec ?? {}, 'replicas'),
+    false,
+    `${source}: PWA burst Deployment must not set replicas`
+  )
+
+  for (const [labelSource, labels] of [
+    ['selector', burst.spec?.selector?.matchLabels],
+    ['pod template', burst.spec?.template?.metadata?.labels],
+  ]) {
+    assert.equal(
+      labels?.[tierLabel],
+      'burst',
+      `${source}: PWA burst ${labelSource} labels must carry the burst tier`
+    )
+    assert.equal(
+      labels?.[componentLabel],
+      'frontend-pwa',
+      `${source}: PWA burst ${labelSource} labels must carry the frontend-pwa component`
+    )
+  }
+
+  const burstPodSpec = burst.spec?.template?.spec
+  for (const toleration of spotTolerations) {
+    assert.ok(
+      hasSpotToleration(burstPodSpec, toleration),
+      `${source}: PWA burst pods must tolerate ${toleration.key}=${toleration.value}:NoSchedule`
+    )
+  }
+
+  const requiredTerms =
+    burstPodSpec?.affinity?.nodeAffinity
+      ?.requiredDuringSchedulingIgnoredDuringExecution?.nodeSelectorTerms ?? []
+  assert.deepEqual(
+    requiredTerms,
+    [
+      {
+        matchExpressions: [
+          {
+            key: 'kubernetes.azure.com/scalesetpriority',
+            operator: 'In',
+            values: ['spot'],
+          },
+        ],
+      },
+    ],
+    `${source}: PWA burst pods must require spot nodes`
+  )
+
+  const burstScalers = resources.filter(
+    (resource) =>
+      ['HorizontalPodAutoscaler', 'ScaledObject'].includes(resource.kind) &&
+      resource.spec?.scaleTargetRef?.name === pwaBurstDeploymentName
+  )
+  assert.equal(
+    burstScalers.length,
+    1,
+    `${source}: expected exactly one scaler for the PWA burst Deployment`
+  )
+  assert.equal(
+    burstScalers[0].kind,
+    'HorizontalPodAutoscaler',
+    `${source}: the PWA burst Deployment must be scaled by an HPA`
+  )
+
+  assert.ok(
+    Object.hasOwn(baseline.spec ?? {}, 'replicas'),
+    `${source}: baseline PWA Deployment must keep static replicas`
+  )
+  for (const toleration of spotTolerations) {
+    assert.equal(
+      hasSpotToleration(baseline.spec?.template?.spec, toleration),
+      false,
+      `${source}: baseline PWA pods must not tolerate ${toleration.key}`
+    )
+  }
+
+  // The eviction API rejects pods that match more than one budget, so each
+  // tier needs exactly one, and the burst budget must still permit evictions
+  // so a single burst pod cannot pin its spot node during a drain.
+  const disruptionBudgets = resources.filter(
+    ({ kind }) => kind === 'PodDisruptionBudget'
+  )
+  for (const [tier, deployment] of [
+    ['baseline', baseline],
+    ['burst', burst],
+  ]) {
+    const podLabels = deployment.spec?.template?.metadata?.labels
+    const matching = disruptionBudgets.filter((budget) =>
+      selectorMatches(budget.spec?.selector, podLabels)
+    )
+    assert.equal(
+      matching.length,
+      1,
+      `${source}: PWA ${tier} pods must match exactly one PodDisruptionBudget`
+    )
+    if (tier === 'burst') {
+      assert.equal(
+        matching[0].spec?.maxUnavailable,
+        1,
+        `${source}: PWA burst PodDisruptionBudget must set maxUnavailable to 1`
+      )
+    }
+  }
+}
+
 function assertStaticLti(resources, source, expectedReplicas) {
   const ltiDeployments = resources.filter(
     (resource) =>
@@ -256,6 +458,121 @@ function assertWorkerDisruptionBudgets(resources, source, expectedBudgets) {
       matchingBudgets[0].spec?.minAvailable,
       expectedMinAvailable,
       `${source}: ${component} PodDisruptionBudget must set minAvailable to ${expectedMinAvailable}`
+    )
+  }
+}
+
+// The exam chat reuses the regular chat's secret and ConfigMap, then applies
+// its own overlay last, so the overlay's mode flag and public URLs win.
+function assertAssessmentChatContract(resources, source) {
+  const deployment = resources.find(
+    (resource) =>
+      resource.kind === 'Deployment' &&
+      resource.metadata?.labels?.[componentLabel] === 'chat-assessment'
+  )
+  assert.ok(deployment, `${source}: expected a chat-assessment Deployment`)
+
+  // An older image would serve a regular chat on the exam host.
+  const chatDeployment = resources.find(
+    (resource) =>
+      resource.kind === 'Deployment' &&
+      resource.metadata?.labels?.[componentLabel] === 'chat'
+  )
+  assert.ok(chatDeployment, `${source}: the chat Deployment is missing`)
+  assert.equal(
+    deployment.spec.template.spec.containers[0].image,
+    chatDeployment.spec.template.spec.containers[0].image,
+    `${source}: chat-assessment must run the regular chat image and tag`
+  )
+
+  const envFrom = deployment.spec.template.spec.containers[0].envFrom
+  const suffixes = envFrom.map((entry) => {
+    const name = entry.configMapRef?.name ?? entry.secretRef?.name
+    assert.ok(
+      name,
+      `${source}: every envFrom entry must name a ConfigMap or Secret`
+    )
+    return name.slice(fullname.length + 1)
+  })
+  assert.deepEqual(
+    suffixes.slice(0, 4),
+    ['config-global', 'config-chat', 'config-chat-assessment', 'secret-chat'],
+    `${source}: chat-assessment must load the overlay after config-chat`
+  )
+  assert.ok(
+    envFrom.slice(4).every((entry) => !entry.configMapRef),
+    `${source}: no ConfigMap may follow the chat-assessment overlay`
+  )
+
+  const overlay = resources.find(
+    (resource) =>
+      resource.kind === 'ConfigMap' &&
+      resource.metadata?.name === `${fullname}-config-chat-assessment`
+  )
+  assert.equal(
+    overlay?.data?.CHAT_ASSESSMENT_MODE,
+    'true',
+    `${source}: chat-assessment overlay must enable assessment mode`
+  )
+  assert.equal(
+    overlay?.data?.ALLOWED_FRAME_ANCESTORS,
+    "'self'",
+    `${source}: the exam chat must not be frameable`
+  )
+  assert.ok(overlay?.data?.CHAT_PUBLIC_PWA_URL, `${source}: missing PWA URL`)
+  assert.ok(overlay?.data?.CHAT_PUBLIC_URL, `${source}: missing chat URL`)
+  assert.ok(
+    deployment.spec.template.metadata.annotations['checksum/config-assessment'],
+    `${source}: chat-assessment must checksum its overlay`
+  )
+
+  // The exam host is only reachable when its Ingress backend names a Service
+  // that selects these pods on the port the Ingress targets.
+  const service = resources.find(
+    (resource) =>
+      resource.kind === 'Service' &&
+      resource.metadata?.name === `${fullname}-chat-assessment`
+  )
+  assert.equal(
+    service?.spec?.selector?.[componentLabel],
+    'chat-assessment',
+    `${source}: expected a Service selecting the chat-assessment pods`
+  )
+  const ingress = resources.find(
+    (resource) =>
+      resource.kind === 'Ingress' &&
+      resource.metadata?.name === `${fullname}-chat-assessment`
+  )
+  // The no-login page sends exam students to this origin, so it must be the
+  // host the assessment PWA Ingress serves.
+  const pwaIngress = resources.find(
+    (resource) =>
+      resource.kind === 'Ingress' &&
+      resource.metadata?.name === `${fullname}-frontend-assessment`
+  )
+  const pwaHost = new URL(overlay.data.CHAT_PUBLIC_PWA_URL).host
+  assert.ok(
+    (pwaIngress?.spec?.rules ?? []).some((rule) => rule.host === pwaHost),
+    `${source}: CHAT_PUBLIC_PWA_URL must be an assessment PWA host`
+  )
+
+  const publicHost = new URL(overlay.data.CHAT_PUBLIC_URL).host
+  assert.ok(
+    (ingress?.spec?.rules ?? []).some((rule) => rule.host === publicHost),
+    `${source}: chat-assessment Ingress must serve ${publicHost}`
+  )
+  const backends = (ingress?.spec?.rules ?? []).flatMap((rule) =>
+    rule.http.paths.map((path) => path.backend.service)
+  )
+  assert.ok(
+    backends.length > 0,
+    `${source}: expected a chat-assessment Ingress`
+  )
+  for (const backend of backends) {
+    assert.equal(backend.name, service.metadata.name)
+    assert.ok(
+      service.spec.ports.some(({ port }) => port === backend.port.number),
+      `${source}: Ingress port ${backend.port.number} is not on the Service`
     )
   }
 }
@@ -475,11 +792,47 @@ function assertNegativeFixtures() {
       )
     )
   }
+
+  for (const [overrides, message] of [
+    [
+      ['frontendPWA.autoscaling.enabled=true'],
+      /frontendPWA\.burst\.enabled cannot be combined with frontendPWA\.autoscaling\.enabled/,
+    ],
+    [
+      ['frontendPWA.burst.targetCPUUtilizationPercentage=0'],
+      /frontendPWA\.burst\.targetCPUUtilizationPercentage must be greater than zero/,
+    ],
+    [
+      ['frontendPWA.burst.minReplicas=0'],
+      /frontendPWA\.burst\.minReplicas must be at least 1/,
+    ],
+    [
+      ['frontendPWA.burst.minReplicas=3', 'frontendPWA.burst.maxReplicas=2'],
+      /frontendPWA\.burst\.maxReplicas must be greater than or equal to frontendPWA\.burst\.minReplicas/,
+    ],
+  ]) {
+    assert.throws(
+      () =>
+        renderChart({
+          namespace: 'invalid-burst',
+          values: null,
+          overrides: ['frontendPWA.burst.enabled=true', ...overrides],
+        }),
+      message
+    )
+  }
 }
 
 for (const environment of environments) {
   const resources = parseManifest(renderChart(environment), environment.name)
-  assertReplicaOwnership(resources, environment.name, 17)
+  assertReplicaOwnership(
+    resources,
+    environment.name,
+    { base: 17, stg: 21, prd: 21 }[environment.name]
+  )
+  if (['stg', 'prd'].includes(environment.name)) {
+    assertPwaBurstTier(resources, environment.name)
+  }
   assertStaticLti(
     resources,
     environment.name,
@@ -510,6 +863,10 @@ for (const environment of environments) {
     }[environment.name]
   )
   assertWorkerRuntimeContracts(resources, environment.name)
+  if (['stg', 'prd'].includes(environment.name)) {
+    assertAssessmentChatContract(resources, environment.name)
+  }
+  assertArgoReplicaExceptions(resources, environment.name)
 }
 
 const hpaResources = parseManifest(
@@ -518,6 +875,15 @@ const hpaResources = parseManifest(
 )
 assertReplicaOwnership(hpaResources, hpaEnvironment.name, 17)
 assertHpaSchema(hpaResources, hpaEnvironment.name)
+assertArgoReplicaExceptions(hpaResources, hpaEnvironment.name)
+
+const burstResources = parseManifest(
+  renderChart(burstEnvironment),
+  burstEnvironment.name
+)
+assertReplicaOwnership(burstResources, burstEnvironment.name, 18)
+assertPwaBurstTier(burstResources, burstEnvironment.name)
+assertArgoReplicaExceptions(burstResources, burstEnvironment.name)
 
 for (const valuesSource of [
   `${chartPath}/values.yaml`,
@@ -533,5 +899,5 @@ for (const valuesSource of [
 assertNegativeFixtures()
 
 console.log(
-  `Replica ownership, worker runtime contract, and disruption budget checks passed for ${environments.length} default Helm renders, one all-three-HPA render, three values files, and seven negative fixtures`
+  `Replica ownership, Argo replica exception, PWA burst tier, worker runtime contract, and disruption budget checks passed for ${environments.length} default Helm renders (stg and prd with the PWA burst tier), one all-three-HPA render, one PWA burst render, three values files, and eleven negative fixtures`
 )

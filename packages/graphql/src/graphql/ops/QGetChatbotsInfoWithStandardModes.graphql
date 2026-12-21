@@ -13,12 +13,15 @@ query QGetChatbotsInfoWithStandardModes {
       tutorEnabled
       explainerEnabled
       quizzerEnabled
+      writingCoachEnabled
       courseName
       subjectDomain
       languageOfInstruction
       scopeNote
     }
     modelSelection
+    answerPreferencesEnabled
+    interactiveExplanationsEnabled
     allowedModelIds
     allowedReasoningEffortsByModel {
       modelId
@@ -50,16 +53,6 @@ query QGetChatbotsInfoWithStandardModes {
       acceptedCount
       declinedCount
       pendingCount
-    }
-    mcpConfigurations {
-      serverId
-      serverName
-      serverDescription
-      serverIsActive
-      chatMode
-      isEnabled
-      priority
-      allowedToolsCount
     }
     enabledKnowledgeBase {
       id
