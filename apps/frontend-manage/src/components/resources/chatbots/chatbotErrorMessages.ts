@@ -2,6 +2,7 @@ export type ChatbotMutation =
   | 'create'
   | 'metadata'
   | 'standardMode'
+  | 'customMode'
   | 'disclaimer'
   | 'credits'
   | 'publication'
@@ -10,6 +11,7 @@ type ChatbotErrorCode =
   | 'CHATBOT_NOT_EDITABLE'
   | 'CHATBOT_EDIT_CONFLICT'
   | 'CHATBOT_DISCLAIMER_CONFLICT'
+  | 'CHATBOT_MODE_REQUIRED'
   | 'CHATBOT_DISCLAIMER_REQUIRED'
   | 'BAD_USER_INPUT'
   | 'FORBIDDEN'
@@ -18,11 +20,13 @@ export type ChatbotErrorMessageKey =
   | 'manage.resources.chatbotErrorNotEditable'
   | 'manage.resources.chatbotErrorEditConflict'
   | 'manage.resources.chatbotErrorDisclaimerConflict'
+  | 'manage.resources.chatbotModeInvariant'
   | 'manage.resources.chatbotErrorBadUserInput'
   | 'manage.resources.chatbotErrorForbidden'
   | 'manage.resources.chatbotCreateError'
   | 'manage.resources.chatbotMetadataSaveError'
   | 'manage.resources.chatbotModesSaveError'
+  | 'manage.resources.chatbotCustomModesSaveError'
   | 'manage.resources.chatbotDisclaimerSaveError'
   | 'manage.resources.chatbotCreditPolicySaveError'
   | 'manage.resources.chatbotPublicationRequestError'
@@ -38,6 +42,7 @@ const errorMessageKeys: Record<ChatbotErrorCode, ChatbotErrorMessageKey> = {
     'manage.resources.chatbotErrorDisclaimerConflict',
   CHATBOT_DISCLAIMER_REQUIRED:
     'manage.resources.chatbotPublicationDisclaimerRequired',
+  CHATBOT_MODE_REQUIRED: 'manage.resources.chatbotModeInvariant',
   BAD_USER_INPUT: 'manage.resources.chatbotErrorBadUserInput',
   FORBIDDEN: 'manage.resources.chatbotErrorForbidden',
 }
@@ -46,6 +51,7 @@ const fallbackMessageKeys: Record<ChatbotMutation, ChatbotErrorMessageKey> = {
   create: 'manage.resources.chatbotCreateError',
   metadata: 'manage.resources.chatbotMetadataSaveError',
   standardMode: 'manage.resources.chatbotModesSaveError',
+  customMode: 'manage.resources.chatbotCustomModesSaveError',
   disclaimer: 'manage.resources.chatbotDisclaimerSaveError',
   credits: 'manage.resources.chatbotCreditPolicySaveError',
   publication: 'manage.resources.chatbotPublicationRequestError',
@@ -128,4 +134,20 @@ export function getChatbotMutationErrorKey(
   }
 
   return fallbackMessageKeys[mutation]
+}
+
+/**
+ * The message a server-side validation error carries. The custom-mode section
+ * names the offending field in that message, so it shows the message itself
+ * instead of the generic invalid-input notice.
+ *
+ * Only validation errors describe a fixable field. Network, transport and
+ * server failures carry technical text ("Failed to fetch", a status line) that
+ * belongs in the localized fallback rather than in front of the lecturer, so
+ * this returns undefined for them.
+ */
+export function getChatbotGraphQLErrorMessage(error: unknown) {
+  if (getGraphQLErrorCode(error) !== 'BAD_USER_INPUT') return undefined
+
+  return getGraphQLErrorMessage(error)
 }

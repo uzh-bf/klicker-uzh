@@ -5,6 +5,7 @@ import { UserRole } from '@klicker-uzh/prisma/client'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { ContextWithUser } from '../src/lib/context.js'
 import { refreshParticipantGroupScores } from '../src/lib/groupScores.js'
+import { deleteParticipantAccount } from '../src/services/accounts.js'
 import {
   getStudentCourseLeaderboard,
   joinCourseLeaderboard,
@@ -29,6 +30,7 @@ const ownerId = randomUUID()
 const participantId = randomUUID()
 const groupPeerId = randomUUID()
 const courseId = randomUUID()
+const rankedIds = [randomUUID(), randomUUID(), randomUUID()]
 
 vi.mock('@klicker-uzh/util', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@klicker-uzh/util')>()),
@@ -46,8 +48,9 @@ describe('leaderboard publication retains private balances', () => {
     await requireDisposableDatabase(prisma)
     await prisma.course.deleteMany({ where: { id: courseId } })
     await prisma.participant.deleteMany({
-      where: { id: { in: [participantId, groupPeerId] } },
+      where: { id: { in: [participantId, groupPeerId, ...rankedIds] } },
     })
+    await prisma.achievement.deleteMany({ where: { icon: courseId } })
     await prisma.user.deleteMany({ where: { id: ownerId } })
   })
 
@@ -444,6 +447,43 @@ describe('leaderboard publication retains private balances', () => {
       (await joinCourseLeaderboard({ courseId }, ctx))?.lbEntry.score
     ).toBe(140 + 2 * points)
     await leaveCourseLeaderboard({ courseId }, ctx)
+    // The highest score is private. Only the other three students can
+    // receive rank rewards, even if two requests finish the quiz together.
+    await prisma.participant.createMany({
+      data: rankedIds.map((id) => ({ id, username: id, password: 'unused' })),
+    })
+    await prisma.participation.createMany({
+      data: rankedIds.map((id) => ({
+        courseId,
+        participantId: id,
+        isActive: true,
+      })),
+    })
+    await prisma.achievement.createMany({
+      data: [5, 6, 7].map((id) => ({
+        id,
+        icon: courseId,
+        type: 'PARTICIPANT' as const,
+      })),
+      skipDuplicates: true,
+    })
+    const block = await prisma.elementBlock.create({
+      data: { liveQuizId: quiz.id, order: 0 },
+    })
+    await prisma.elementInstance.create({
+      data: {
+        ownerId,
+        elementId: element.id,
+        elementBlockId: block.id,
+        type: 'LIVE_QUIZ',
+        elementType: 'SC',
+        order: 0,
+        options: {},
+        elementData: instance.elementData,
+        results: { choices: {}, total: 0 },
+        anonymousResults: { choices: {}, total: 0 },
+      },
+    })
     await prisma.liveQuiz.update({
       where: { id: quiz.id },
       data: { status: 'PUBLISHED' },
@@ -454,7 +494,8 @@ describe('leaderboard publication retains private balances', () => {
         query: {
           participant: {
             async findUnique({ args, query }) {
-              await new Promise((resolve) => setTimeout(resolve, 5500))
+              if (args.where.id === participantId)
+                await new Promise((resolve) => setTimeout(resolve, 5500))
               return query(args)
             },
           },
@@ -463,6 +504,12 @@ describe('leaderboard publication retains private balances', () => {
       redisExec: {
         hgetall: async (key: string) => ({
           [participantId]: key.endsWith(':lb') ? '25' : '5',
+          ...Object.fromEntries(
+            rankedIds.map((id, index) => [
+              id,
+              key.endsWith(':lb') ? String(20 - index) : '5',
+            ])
+          ),
         }),
       },
     } as unknown as ContextWithUser
@@ -470,6 +517,23 @@ describe('leaderboard publication retains private balances', () => {
       endLiveQuiz({ id: quiz.id }, closingCtx),
       endLiveQuiz({ id: quiz.id }, closingCtx),
     ])
+    expect(
+      await prisma.participantAchievementInstance.findMany({
+        where: { participantId: { in: [participantId, ...rankedIds] } },
+        select: {
+          participantId: true,
+          achievementId: true,
+          achievedCount: true,
+        },
+        orderBy: { achievementId: 'asc' },
+      })
+    ).toEqual(
+      rankedIds.map((id, index) => ({
+        participantId: id,
+        achievementId: 5 + index,
+        achievedCount: 1,
+      }))
+    )
     expect(
       (await joinCourseLeaderboard({ courseId }, ctx))?.lbEntry.score
     ).toBe(165 + 2 * points)
@@ -491,5 +555,21 @@ describe('leaderboard publication retains private balances', () => {
         where: { participantId },
       })
     ).toBe(0)
+
+    await leaveCourseLeaderboard({ courseId }, ctx)
+    expect((await groupState()).averageMemberScore).toBeGreaterThan(0)
+    await expect(
+      deleteParticipantAccount({
+        ...ctx,
+        res: { cookie: vi.fn() } as unknown as ContextWithUser['res'],
+      })
+    ).resolves.toBe(true)
+    expect(
+      await prisma.leaderboardEntry.count({ where: { participantId } })
+    ).toBe(0)
+    expect(await groupState()).toMatchObject({
+      averageMemberScore: 0,
+      groupActivityScore: 20,
+    })
   }, 60000)
 })

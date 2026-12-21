@@ -29,6 +29,9 @@ type ChatbotRevisionValues = Pick<
   | 'description'
   | 'avatar'
   | 'standardModeConfig'
+  | 'customModeConfig'
+  | 'answerPreferencesEnabled'
+  | 'interactiveExplanationsEnabled'
   | 'modelSelection'
   | 'allowedModelIds'
   | 'allowedReasoningEffortsByModel'
@@ -65,6 +68,17 @@ function getChatbotRevisionValues(
     standardModeConfig: revision
       ? revision.standardModeConfig
       : (chatbot.standardModeConfig ?? null),
+    // A saved revision stores the submitted modes; a chatbot without one reads
+    // the live approved column directly.
+    customModeConfig: revision
+      ? revision.customModeConfig
+      : (chatbot.customModeConfig ?? null),
+    answerPreferencesEnabled: revision
+      ? revision.answerPreferencesEnabled
+      : chatbot.answerPreferencesEnabled,
+    interactiveExplanationsEnabled: revision
+      ? revision.interactiveExplanationsEnabled
+      : chatbot.interactiveExplanationsEnabled,
     modelSelection: revision ? revision.modelSelection : chatbot.modelSelection,
     allowedModelIds: revision
       ? [...revision.allowedModelIds]
@@ -179,6 +193,10 @@ function ChatbotRevisionStatusNotice({
       ) : revision ? (
         <UserNotification>
           {t('manage.resources.chatbotRevisionSaved', { version })}
+        </UserNotification>
+      ) : chatbot.status === ChatbotStatus.Draft ? (
+        <UserNotification>
+          {t('manage.resources.chatbotRevisionDraftOnly')}
         </UserNotification>
       ) : (
         <UserNotification>

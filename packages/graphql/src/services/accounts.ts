@@ -1,9 +1,11 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import { DisplayMode } from '@klicker-uzh/types'
 import {
+  DEFAULT_BASE_CHAT_BUDGET_CREDITS,
   getElearningChatHandoffSecret,
   getInitialInstanceResults,
   getInitialInstanceStatistics,
+  getZurichMonthStart,
   normalizeEmail,
   processElementData,
   recomputeDerivedPermissions,
@@ -19,6 +21,7 @@ import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
 } from '../lib/context.js'
+import { refreshParticipantGroupScores } from '../lib/groupScores.js'
 import * as EmailService from '../services/email.js'
 import { seedDemoSelectionAndCaseStudyElements } from './demoQuestions.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -298,7 +301,7 @@ export async function sendMagicLink(
 
   await sendTeamsNotification({
     scope: 'graphql/sendMagicLink',
-    text: `One-time login token created for ${usernameOrEmail}: ${magicLink}`,
+    text: `One-time login link requested for ${usernameOrEmail}`,
   })
 
   await EmailService.sendEmail({
@@ -537,9 +540,22 @@ export async function getUsersAiFeatures(ctx: ContextWithUser) {
 // Unlike the private preview grant above, this one can also be withdrawn: it
 // records that an account has a cost center to bill AI usage to, and that
 // arrangement can end. Returns 0 when the setting changed, 1 when no account
-// carries the address, and 2 when it already had the requested value.
+// carries the address, and 2 when it already had the requested value. The
+// optional tier and cost center carry the entitlement for cost-carrying model
+// classes. Passing a cost center derives the tier unless an explicit tier is
+// supplied; omitting both leaves the recorded tier and cost center untouched.
 export async function setAiFeatures(
-  { email, enabled }: { email: string; enabled: boolean },
+  {
+    email,
+    enabled,
+    tier,
+    costCenter,
+  }: {
+    email: string
+    enabled: boolean
+    tier?: DB.AiSubscriptionTier | null
+    costCenter?: string | null
+  },
   ctx: ContextWithUser
 ) {
   // verify that the user has ADMIN permissions (can change AI access)
@@ -557,13 +573,83 @@ export async function setAiFeatures(
     return 1
   }
 
-  if (targetUser.aiFeaturesEnabled === enabled) {
+  // An empty cost center is the explicit withdrawal of the billing address.
+  // The tier column is never null, so an explicit null is treated as omitted.
+  const requestedCostCenter =
+    costCenter === undefined ? undefined : costCenter?.trim() || null
+  // Setting a cost center grants the advanced tier and withdrawing it returns
+  // the account to base, because advanced usage is billed to the cost center.
+  // A tier passed in the same call still takes precedence.
+  const requestedTier =
+    tier ??
+    (requestedCostCenter === undefined
+      ? undefined
+      : requestedCostCenter
+        ? DB.AiSubscriptionTier.ADVANCED
+        : DB.AiSubscriptionTier.BASE)
+  const tierUnchanged =
+    requestedTier === undefined ||
+    targetUser.aiSubscriptionTier === requestedTier
+  const costCenterUnchanged =
+    requestedCostCenter === undefined ||
+    (targetUser.aiChatbotCostCenter ?? null) === requestedCostCenter
+
+  if (
+    targetUser.aiFeaturesEnabled === enabled &&
+    tierUnchanged &&
+    costCenterUnchanged
+  ) {
     return 2
   }
 
-  await ctx.prisma.user.update({
-    where: { id: targetUser.id },
-    data: { aiFeaturesEnabled: enabled },
+  const now = new Date()
+  const monthStart = getZurichMonthStart(now)
+
+  await ctx.prisma.$transaction(async (prisma) => {
+    await prisma.user.update({
+      where: { id: targetUser.id },
+      data: {
+        aiFeaturesEnabled: enabled,
+        ...(requestedTier === undefined
+          ? {}
+          : { aiSubscriptionTier: requestedTier }),
+        ...(requestedCostCenter === undefined
+          ? {}
+          : { aiChatbotCostCenter: requestedCostCenter }),
+      },
+    })
+
+    // Enabling an account seeds the base-class budget for the current Zurich
+    // month, so a newly entitled account can chat without an administrator
+    // setting a budget first. A budget that was already set for this month or
+    // an earlier one is left untouched, because the effective usage carries
+    // the most recent earlier row forward.
+    if (!enabled) return
+
+    const existingBudget = await prisma.chatAccountUsage.findFirst({
+      where: {
+        ownerId: targetUser.id,
+        usageClass: DB.ChatUsageClass.BASE,
+        monthStart: { lte: monthStart },
+      },
+      select: { ownerId: true },
+    })
+    if (existingBudget) return
+
+    // The write is duplicate-tolerant because a concurrent enable for the same
+    // owner passes the check above too. Without it the composite key turns the
+    // second insert into a P2002 that would roll back the entitlement update.
+    await prisma.chatAccountUsage.createMany({
+      data: [
+        {
+          ownerId: targetUser.id,
+          usageClass: DB.ChatUsageClass.BASE,
+          monthStart,
+          budgetCredits: DEFAULT_BASE_CHAT_BUDGET_CREDITS,
+        },
+      ],
+      skipDuplicates: true,
+    })
   })
   await sendTeamsNotification({
     scope: 'graphql/setAiFeatures',
@@ -597,43 +683,37 @@ export async function deleteParticipantAccount(ctx: ContextWithUser) {
   // Assessment records must remain available for grading and retention duties.
   if (process.env.ASSESSMENT_MODE === 'true') return false
 
-  const participant = await ctx.prisma.participant.findUnique({
-    where: { id: ctx.user.sub },
-    include: {
-      participantGroups: {
-        include: {
-          participants: true,
-        },
+  const groupIds = await ctx.prisma.$transaction(async (prisma) => {
+    const participant = await prisma.participant.findUnique({
+      where: { id: ctx.user.sub },
+      select: {
+        participantGroups: { select: { id: true } },
       },
-    },
+    })
+    if (!participant) return null
+
+    const ids = participant.participantGroups.map(({ id }) => id)
+    await prisma.participant.delete({ where: { id: ctx.user.sub } })
+    if (ids.length === 0) return ids
+
+    // Removing the account also removes its private contribution to each group.
+    await prisma.participantGroup.deleteMany({
+      where: { id: { in: ids }, participants: { none: {} } },
+    })
+    await refreshParticipantGroupScores(prisma, { id: { in: ids } })
+    return ids
   })
 
-  if (!participant) return false
+  if (!groupIds) return false
 
+  groupIds.forEach((id) => {
+    ctx.emitter.emit('invalidate', { typename: 'ParticipantGroup', id })
+  })
   ctx.res.cookie('participant_token', 'logoutString', {
     ...COOKIE_SETTINGS,
     maxAge: 0,
   })
 
-  // if a participant group is empty after the participant leaves it, delete the group as well
-  let deletionPromises: any[] = []
-  for (const group of participant.participantGroups) {
-    if (group.participants.length === 1) {
-      deletionPromises.push(
-        ctx.prisma.participantGroup.delete({
-          where: { id: group.id },
-        })
-      )
-    }
-  }
-
-  deletionPromises.push(
-    ctx.prisma.participant.delete({
-      where: { id: ctx.user.sub },
-    })
-  )
-
-  await ctx.prisma.$transaction(deletionPromises)
   return true
 }
 
@@ -1041,7 +1121,7 @@ export async function createParticipantAccount(
 
     await sendTeamsNotification({
       scope: 'graphql/createParticipantAccount',
-      text: `New participant account created: ${participant.email} with activation link ${activationLink}`,
+      text: `New participant account created: ${participant.email}`,
     })
 
     await EmailService.sendEmail({

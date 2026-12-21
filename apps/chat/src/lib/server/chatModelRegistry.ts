@@ -4,6 +4,7 @@ import {
   getChatModelBasePolicyIssues,
 } from '@klicker-uzh/util'
 import { z } from 'zod'
+import { isAssessmentMode } from '../assessmentMode'
 import type { ReasoningEffort } from '../config/reasoning'
 
 const chatModelSchema = z
@@ -133,7 +134,7 @@ export function parseChatModelRegistry(value: unknown): ChatModelConfig[] {
 export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
   {
     id: 'auto',
-    deploymentId: 'auto-router',
+    deploymentId: 'auto-router-v2',
     name: 'Auto Mode',
     description: 'Automatic model selection through the LiteLLM auto router',
     fallback: false,
@@ -146,9 +147,9 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     cost: { input: 1.0, output: 5.0 },
   },
   {
-    id: 'gpt-5.6-luna',
-    deploymentId: 'gpt-5.6-luna',
-    name: 'GPT-5.6 Luna',
+    id: 'gpt-6-luna',
+    deploymentId: 'gpt-6-luna',
+    name: 'GPT-6 Luna',
     description: 'OpenAI reasoning model',
     fallback: true,
     supportsReasoning: true,
@@ -157,7 +158,35 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     maxOutputTokens: 4096,
     usageClass: 'BASE',
-    cost: { input: 0.2, output: 1.2 },
+    cost: { input: 0.1, output: 0.5 },
+  },
+  {
+    id: 'gpt-6-sol',
+    deploymentId: 'gpt-6-sol',
+    name: 'GPT-6 Sol',
+    description: 'OpenAI reasoning model',
+    fallback: false,
+    supportsReasoning: true,
+    usesResponsesApi: true,
+    supportsImageAttachments: true,
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 4096,
+    usageClass: 'ADVANCED',
+    cost: { input: 2.0, output: 10.0 },
+  },
+  {
+    id: 'gpt-6.1-sol',
+    deploymentId: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    description: 'OpenAI reasoning model',
+    fallback: false,
+    supportsReasoning: true,
+    usesResponsesApi: true,
+    supportsImageAttachments: true,
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 4096,
+    usageClass: 'ADVANCED',
+    cost: { input: 2.0, output: 10.0 },
   },
   {
     id: 'gpt-5.4',
@@ -171,19 +200,6 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
     maxOutputTokens: 4096,
     cost: { input: 2.5, output: 15.0 },
-  },
-  {
-    id: 'gpt-5.1',
-    deploymentId: 'gpt-5.1',
-    name: 'GPT-5.1',
-    description: 'OpenAI reasoning model',
-    fallback: false,
-    supportsReasoning: true,
-    usesResponsesApi: true,
-    supportsImageAttachments: true,
-    supportedReasoningEfforts: ['none', 'minimal', 'low', 'medium', 'high'],
-    maxOutputTokens: 4096,
-    cost: { input: 1.25, output: 10.0 },
   },
   {
     id: 'gpt-4.1',
@@ -201,18 +217,42 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
   },
 ])
 
+/**
+ * Registry ids the regular chat must not serve because they are reserved for
+ * exam chatbots, read from CHAT_ASSESSMENT_ONLY_MODEL_IDS (comma-separated).
+ * The exam chat serves them as usual. Auto and the base fallback are never
+ * reserved, so the registry policy and every chatbot's fallback still hold.
+ */
+export function getAssessmentOnlyModelIds(): Set<string> {
+  const ids = (process.env.CHAT_ASSESSMENT_ONLY_MODEL_IDS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id && id !== 'auto' && id !== CHAT_BASE_MODEL_ID)
+  return new Set(ids)
+}
+
+/**
+ * Drops exam-only models outside the exam chat. A regular chatbot that names
+ * only such a model then resolves to the base fallback, as for a retired id.
+ */
+export function withoutAssessmentOnlyModels(
+  registry: ChatModelConfig[]
+): ChatModelConfig[] {
+  if (isAssessmentMode()) return registry
+  const reserved = getAssessmentOnlyModelIds()
+  if (reserved.size === 0) return registry
+  return registry.filter((model) => !reserved.has(model.id))
+}
+
 let cachedRegistry: ChatModelConfig[] | null = null
 
 export function getChatModelRegistry(): ChatModelConfig[] {
   if (cachedRegistry) return cachedRegistry
 
   const raw = process.env.CHAT_MODEL_REGISTRY_JSON
-  if (!raw) {
-    cachedRegistry = DEFAULT_MODEL_REGISTRY
-    return cachedRegistry
-  }
-
-  cachedRegistry = parseRegistryValue(JSON.parse(raw))
+  cachedRegistry = withoutAssessmentOnlyModels(
+    raw ? parseRegistryValue(JSON.parse(raw)) : DEFAULT_MODEL_REGISTRY
+  )
   return cachedRegistry
 }
 
