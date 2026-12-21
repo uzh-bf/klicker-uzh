@@ -429,8 +429,9 @@ still be prepared without it.
 
 An account with no configured base budget receives the default
 `DEFAULT_BASE_CHAT_BUDGET_CREDITS` (`packages/util/src/chatUsage.ts`) for the
-current Zurich month. The grant happens in two places: enabling the account's AI
-entitlement grants it, and
+current Zurich month. The grant happens in three places: enabling the account's
+AI entitlement grants it, the first finalized base turn of an account without any
+base row grants it so that base spend is recorded per account, and
 `packages/prisma-data/src/scripts/2026-09-14_backfill_chat_base_budget.ts`
 grants it to accounts that were entitled before that grant existed. The backfill
 only ever creates missing rows, only for the current month, and only when the

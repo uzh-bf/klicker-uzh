@@ -1,6 +1,7 @@
 import { getEffectiveChatAccountUsage, prisma } from '@klicker-uzh/prisma'
 import { type ChatUsageClass, Prisma } from '@klicker-uzh/prisma/client'
 import {
+  DEFAULT_BASE_CHAT_BUDGET_CREDITS,
   getZurichMonthStart,
   isChatUsageClassEntitled,
 } from '@klicker-uzh/util'
@@ -695,7 +696,16 @@ export async function finalizeChatTurn(
         throw new Error('Chat account usage is not configured')
       }
 
-      if (effectiveUsage) {
+      // An account without any base row gets the default base grant that
+      // enabling AI features seeds, so base spend is still recorded per
+      // account. Cost-carrying classes keep requiring a configured budget.
+      const budgetCredits =
+        effectiveUsage?.budgetCredits ??
+        (input.usageClass === 'BASE'
+          ? new Prisma.Decimal(DEFAULT_BASE_CHAT_BUDGET_CREDITS)
+          : null)
+
+      if (budgetCredits) {
         await tx.chatAccountUsage.upsert({
           where: {
             ownerId_usageClass_monthStart: {
@@ -708,7 +718,7 @@ export async function finalizeChatTurn(
             ownerId: input.ownerId,
             usageClass: input.usageClass,
             monthStart,
-            budgetCredits: effectiveUsage.budgetCredits,
+            budgetCredits,
             usedCredits: credits,
           },
           update: {

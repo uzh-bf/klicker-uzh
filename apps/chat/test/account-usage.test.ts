@@ -218,3 +218,48 @@ describe('participant credits on finalization', () => {
     expect(mocks.decrementCreditsInTransaction).not.toHaveBeenCalled()
   })
 })
+
+describe('account spend recording without a configured budget', () => {
+  function finalizeUnconfigured(usageClass: 'BASE' | 'ADVANCED') {
+    mocks.withTransaction.mockImplementation(async (operation) =>
+      operation(mocks.transaction)
+    )
+    mocks.transaction.chatThread.findFirst.mockResolvedValue({ id: 'thread-1' })
+    mocks.transaction.chatMessage.updateMany.mockResolvedValue({ count: 1 })
+    mocks.transaction.chatAccountUsage.upsert.mockReset()
+    mocks.transaction.chatAccountUsage.upsert.mockResolvedValue({})
+    mocks.getEffectiveChatAccountUsage.mockResolvedValue(null)
+
+    return finalizeChatTurn({
+      ownerId: 'owner-1',
+      chatbotId: 'chatbot-1',
+      participantId: 'participant-1',
+      usageClass,
+      threadId: 'thread-1',
+      assistantMessageId: 'message-1',
+      lifecycleAttemptId: '00000000-0000-4000-8000-000000000003',
+      parentId: null,
+      content: [{ type: 'text', text: 'synthetic answer' }],
+      chatMode: 'tutor',
+      modelId: 'model-1',
+      reasoningEffort: null,
+      reasoningContent: null,
+      rawCreditsUsed: 0.25,
+      chargeParticipantCredits: false,
+      now: new Date('2026-08-15T12:00:00.000Z'),
+    })
+  }
+
+  test('records base spend under the default base grant', async () => {
+    await finalizeUnconfigured('BASE')
+    const [args] = mocks.transaction.chatAccountUsage.upsert.mock.calls[0]
+    expect(args.create.budgetCredits.toNumber()).toBeGreaterThan(0)
+    expect(args.create.usedCredits.toNumber()).toBe(0.25)
+    expect(args.update.usedCredits.increment.toNumber()).toBe(0.25)
+  })
+
+  test('records no spend for a cost-carrying class without a budget', async () => {
+    await finalizeUnconfigured('ADVANCED')
+    expect(mocks.transaction.chatAccountUsage.upsert).not.toHaveBeenCalled()
+  })
+})
