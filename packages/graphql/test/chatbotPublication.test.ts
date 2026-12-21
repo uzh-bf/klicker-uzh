@@ -589,6 +589,106 @@ describe('Integration tests for the chatbot publication workflow', () => {
     })
   })
 
+  describe('direct publication of base-model-only chatbots', () => {
+    beforeEach(() => {
+      vi.stubEnv('CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED', 'true')
+    })
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    async function submitBaseOnlyBot() {
+      await enablePublishing()
+      const bot = await seedChatbot(ChatbotStatus.DRAFT, {
+        modelSelection: false,
+        allowedModelIds: ['gpt-6-luna'],
+      })
+      const published = await submit(bot)
+      return { bot, published }
+    }
+
+    it('publishes on submission and queues the chatbot for review afterwards', async () => {
+      const { bot, published } = await submitBaseOnlyBot()
+
+      expect(published).toMatchObject({
+        status: 'PUBLISHED',
+        revisionStatus: null,
+      })
+      const stored = await prisma.chatbot.findUniqueOrThrow({
+        where: { id: bot.id },
+        select: { unreviewedSince: true, publishedAt: true },
+      })
+      expect(stored.unreviewedSince).toBeInstanceOf(Date)
+      expect(stored.publishedAt).toBeInstanceOf(Date)
+
+      const queue = await getPendingChatbotPublications(adminCtx)
+      expect(queue.map((review) => review.chatbot.id)).toContain(bot.id)
+    })
+
+    it('records the review afterwards without changing the live chatbot', async () => {
+      const { bot, published } = await submitBaseOnlyBot()
+
+      const reviewed = await approveChatbotRevision(
+        { id: bot.id, expectedRevisionVersion: published!.revisionVersion },
+        adminCtx
+      )
+
+      expect(reviewed?.status).toBe('PUBLISHED')
+      await expect(
+        prisma.chatbot.findUniqueOrThrow({
+          where: { id: bot.id },
+          select: { unreviewedSince: true },
+        })
+      ).resolves.toEqual({ unreviewedSince: null })
+      const queue = await getPendingChatbotPublications(adminCtx)
+      expect(queue.map((review) => review.chatbot.id)).not.toContain(bot.id)
+    })
+
+    it('takes a rejected chatbot offline and requires prior review on resubmission', async () => {
+      const { bot, published } = await submitBaseOnlyBot()
+
+      const rejected = await rejectChatbotRevision(
+        {
+          id: bot.id,
+          expectedRevisionVersion: published!.revisionVersion,
+          comment: 'scope too broad',
+        },
+        adminCtx
+      )
+      expect(rejected).toMatchObject({
+        status: 'REJECTED',
+        revisionStatus: 'REJECTED',
+        reviewComment: 'scope too broad',
+      })
+
+      const resubmitted = await submit({
+        id: bot.id,
+        revisionVersion: rejected!.revisionVersion,
+      })
+      expect(resubmitted?.revisionStatus).toBe('PENDING_APPROVAL')
+    })
+
+    it('keeps prior review while the deployment switch is off', async () => {
+      vi.stubEnv('CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED', 'false')
+
+      const { published } = await submitBaseOnlyBot()
+
+      expect(published?.status).toBe('PENDING_APPROVAL')
+    })
+
+    it('keeps prior review for a chatbot that allows an advanced model', async () => {
+      await enablePublishing()
+      const bot = await seedChatbot(ChatbotStatus.DRAFT, {
+        modelSelection: false,
+        allowedModelIds: ['gpt-6-sol'],
+      })
+
+      const result = await submit(bot)
+
+      expect(result?.status).toBe('PENDING_APPROVAL')
+    })
+  })
+
   describe('rejectChatbotRevision', () => {
     it('moves a PENDING bot to REJECTED with a review comment', async () => {
       const bot = await seedChatbot(ChatbotStatus.PENDING_APPROVAL)

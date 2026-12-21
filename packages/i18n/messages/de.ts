@@ -2713,6 +2713,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Die Freigabe veröffentlicht diesen Chatbot sofort für Teilnehmende seines Kurses. Die Nutzungsbudgets des Kontos bleiben unverändert.',
       chatbotApprove: 'Freigeben und veröffentlichen',
       chatbotPublished: '«{name}» wurde veröffentlicht.',
+      chatbotLiveAwaitingReview: 'Live, nachträgliche Prüfung',
+      chatbotPostReviewConsequence:
+        'Dieser Chatbot ist bereits live und nutzt nur Basismodelle. Die Bestätigung hält die Prüfung fest. Eine Ablehnung nimmt ihn offline, bis der Besitzer ihn erneut einreicht.',
+      chatbotConfirmReview: 'Prüfung bestätigen',
+      chatbotReviewConfirmed: '«{name}» wurde geprüft.',
       chatbotApprovalError:
         'Die Veröffentlichung konnte nicht bestätigt werden. Die Antragsliste wurde aktualisiert; prüfen Sie den aktuellen Status vor einem erneuten Versuch.',
       pageName: 'Admin-Panel',
@@ -5884,6 +5889,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       resubmitChatbotPublication: 'Erneut zur Prüfung einreichen',
       chatbotPublicationSubmitted:
         'Der Veröffentlichungsantrag wurde zur Prüfung eingereicht.',
+      chatbotPublicationPublishedDirectly:
+        'Veröffentlicht. Chatbots, die nur Basismodelle nutzen, sind sofort verfügbar, und das Team prüft sie nachträglich.',
       chatbotPublicationRequestError:
         'Der Veröffentlichungsantrag konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.',
       chatbotPublicationDisclaimerRequired:

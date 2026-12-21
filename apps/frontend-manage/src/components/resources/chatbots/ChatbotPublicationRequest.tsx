@@ -223,7 +223,9 @@ function ChatbotPublicationRequest({
     MWithdrawChatbotRevisionDocument
   )
   const [requestError, setRequestError] = useState<string | null>(null)
-  const [requestSuccess, setRequestSuccess] = useState(false)
+  const [requestSuccess, setRequestSuccess] = useState<
+    'submitted' | 'published' | false
+  >(false)
   const [withdrawSuccess, setWithdrawSuccess] = useState(false)
   const [revisionConflict, setRevisionConflict] = useState(false)
   const { loading: revisionReloading, reload: reloadRevision } =
@@ -390,7 +392,13 @@ function ChatbotPublicationRequest({
             throw new Error('Publication request returned no chatbot')
           }
 
-          setRequestSuccess(true)
+          const submitted = result.data.submitChatbotRevision
+          setRequestSuccess(
+            submitted.status === ChatbotStatus.Published &&
+              submitted.revisionStatus !== ChatbotStatus.PendingApproval
+              ? 'published'
+              : 'submitted'
+          )
         } catch (error) {
           if (isChatbotRevisionConflict(error)) {
             setRevisionConflict(true)
@@ -534,7 +542,9 @@ function ChatbotPublicationRequest({
                 role="status"
                 aria-live="polite"
               >
-                {t('manage.resources.chatbotPublicationSubmitted')}
+                {requestSuccess === 'published'
+                  ? t('manage.resources.chatbotPublicationPublishedDirectly')
+                  : t('manage.resources.chatbotPublicationSubmitted')}
               </span>
             ) : null}
           </div>

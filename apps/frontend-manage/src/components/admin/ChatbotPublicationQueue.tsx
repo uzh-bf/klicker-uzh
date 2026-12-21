@@ -29,17 +29,20 @@ function ChatbotPublicationQueue() {
   const busy = loading || approving || rejecting
   const [approvalError, setApprovalError] = useState(false)
   const [publishedName, setPublishedName] = useState<string | null>(null)
+  const [reviewedName, setReviewedName] = useState<string | null>(null)
   const pending = data?.getPendingChatbotPublications ?? []
 
   async function publish(
     id: string,
     name: string,
-    expectedRevisionVersion: number
+    expectedRevisionVersion: number,
+    postReview: boolean
   ) {
     setApprovalError(false)
     setRejectionError(false)
     setRejectedName(null)
     setPublishedName(null)
+    setReviewedName(null)
     try {
       const result = await approve({
         variables: { id, expectedRevisionVersion },
@@ -50,7 +53,8 @@ function ChatbotPublicationQueue() {
       ) {
         throw new Error('Approval was not confirmed')
       }
-      setPublishedName(name)
+      if (postReview) setReviewedName(name)
+      else setPublishedName(name)
     } catch {
       setApprovalError(true)
     }
@@ -68,6 +72,7 @@ function ChatbotPublicationQueue() {
     setApprovalError(false)
     setRejectionError(false)
     setPublishedName(null)
+    setReviewedName(null)
     setRejectedName(null)
     try {
       const result = await reject({
@@ -96,6 +101,11 @@ function ChatbotPublicationQueue() {
         {publishedName ? (
           <UserNotification type="success">
             {t('manage.admin.chatbotPublished', { name: publishedName })}
+          </UserNotification>
+        ) : null}
+        {reviewedName ? (
+          <UserNotification type="success">
+            {t('manage.admin.chatbotReviewConfirmed', { name: reviewedName })}
           </UserNotification>
         ) : null}
         {rejectedName ? (
@@ -138,72 +148,87 @@ function ChatbotPublicationQueue() {
         </p>
       ) : (
         <div className="space-y-3">
-          {pending.map((review) => (
-            <details
-              key={review.chatbot.id}
-              className="rounded-lg border border-gray-200 bg-white"
-              data-cy={`chatbot-review-${review.chatbot.id}`}
-            >
-              <summary
-                className="cursor-pointer break-words px-4 py-3 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
-                data-cy={`open-chatbot-review-${review.chatbot.id}`}
+          {pending.map((review) => {
+            // Live chatbots with base models only are reviewed after they
+            // went live; a submitted revision is reviewed before activation.
+            const postReview =
+              Boolean(review.chatbot.unreviewedSince) &&
+              review.chatbot.revisionStatus !== ChatbotStatus.PendingApproval
+            return (
+              <details
+                key={review.chatbot.id}
+                className="rounded-lg border border-gray-200 bg-white"
+                data-cy={`chatbot-review-${review.chatbot.id}`}
               >
-                {review.chatbot.authoringRevision?.name ?? review.chatbot.name}
-                <span className="ml-2 text-sm font-normal text-gray-500">
-                  {review.ownerShortname} ·{' '}
-                  {t('manage.resources.chatbotStatusPendingApproval')}
-                </span>
-              </summary>
-              <div className="space-y-5 border-t border-gray-200 p-4">
-                <ChatbotPublicationDetails
-                  review={review}
-                  models={data?.getChatModelRegistry ?? []}
-                />
-                {!review.ownerPublishingEnabled ? (
-                  <UserNotification type="warning">
-                    {t('manage.admin.chatbotOwnerBlocked')}
-                  </UserNotification>
-                ) : null}
-                <div className="space-y-3 border-t border-gray-200 pt-4">
-                  <p className="text-sm text-gray-600">
-                    {t('manage.admin.chatbotApproveConsequence')}
-                  </p>
-                  <Button
-                    primary
-                    disabled={busy || !review.ownerPublishingEnabled}
-                    loading={approving}
-                    onClick={() => {
-                      void publish(
+                <summary
+                  className="cursor-pointer break-words px-4 py-3 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                  data-cy={`open-chatbot-review-${review.chatbot.id}`}
+                >
+                  {review.chatbot.authoringRevision?.name ??
+                    review.chatbot.name}
+                  <span className="ml-2 text-sm font-normal text-gray-500">
+                    {review.ownerShortname} ·{' '}
+                    {postReview
+                      ? t('manage.admin.chatbotLiveAwaitingReview')
+                      : t('manage.resources.chatbotStatusPendingApproval')}
+                  </span>
+                </summary>
+                <div className="space-y-5 border-t border-gray-200 p-4">
+                  <ChatbotPublicationDetails
+                    review={review}
+                    models={data?.getChatModelRegistry ?? []}
+                  />
+                  {!review.ownerPublishingEnabled ? (
+                    <UserNotification type="warning">
+                      {t('manage.admin.chatbotOwnerBlocked')}
+                    </UserNotification>
+                  ) : null}
+                  <div className="space-y-3 border-t border-gray-200 pt-4">
+                    <p className="text-sm text-gray-600">
+                      {postReview
+                        ? t('manage.admin.chatbotPostReviewConsequence')
+                        : t('manage.admin.chatbotApproveConsequence')}
+                    </p>
+                    <Button
+                      primary
+                      disabled={busy || !review.ownerPublishingEnabled}
+                      loading={approving}
+                      onClick={() => {
+                        void publish(
+                          review.chatbot.id,
+                          review.chatbot.authoringRevision?.name ??
+                            review.chatbot.name,
+                          review.chatbot.revisionVersion,
+                          postReview
+                        )
+                      }}
+                      data={{ cy: `approve-chatbot-${review.chatbot.id}` }}
+                    >
+                      <Button.Label>
+                        {postReview
+                          ? t('manage.admin.chatbotConfirmReview')
+                          : t('manage.admin.chatbotApprove')}
+                      </Button.Label>
+                    </Button>
+                  </div>
+                  <ChatbotRejectionForm
+                    key={`${review.chatbot.id}-${review.chatbot.revisionVersion}`}
+                    id={review.chatbot.id}
+                    disabled={busy}
+                    onReject={(comment) =>
+                      rejectRequest(
                         review.chatbot.id,
                         review.chatbot.authoringRevision?.name ??
                           review.chatbot.name,
-                        review.chatbot.revisionVersion
+                        review.chatbot.revisionVersion,
+                        comment
                       )
-                    }}
-                    data={{ cy: `approve-chatbot-${review.chatbot.id}` }}
-                  >
-                    <Button.Label>
-                      {t('manage.admin.chatbotApprove')}
-                    </Button.Label>
-                  </Button>
+                    }
+                  />
                 </div>
-                <ChatbotRejectionForm
-                  key={`${review.chatbot.id}-${review.chatbot.revisionVersion}`}
-                  id={review.chatbot.id}
-                  disabled={busy}
-                  onReject={(comment) =>
-                    rejectRequest(
-                      review.chatbot.id,
-                      review.chatbot.authoringRevision?.name ??
-                        review.chatbot.name,
-                      review.chatbot.revisionVersion,
-                      comment
-                    )
-                  }
-                />
-              </div>
-            </details>
-          ))}
+              </details>
+            )
+          })}
         </div>
       )}
     </section>

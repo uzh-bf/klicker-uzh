@@ -2665,6 +2665,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Approving publishes this chatbot immediately for participants in its course. Account usage budgets remain unchanged.',
       chatbotApprove: 'Approve and publish',
       chatbotPublished: '“{name}” has been published.',
+      chatbotLiveAwaitingReview: 'Live, review afterwards',
+      chatbotPostReviewConsequence:
+        'This chatbot is already live and uses base models only. Confirming records the review. Rejecting takes it offline until the owner resubmits it.',
+      chatbotConfirmReview: 'Confirm review',
+      chatbotReviewConfirmed: '“{name}” has been reviewed.',
       chatbotApprovalError:
         'Publication could not be confirmed. The request list has been refreshed; check the current status before trying again.',
       pageName: 'Admin Panel',
@@ -5742,6 +5747,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       requestChatbotPublication: 'Request publication',
       resubmitChatbotPublication: 'Resubmit for approval',
       chatbotPublicationSubmitted: 'Publication request submitted for review.',
+      chatbotPublicationPublishedDirectly:
+        'Published. Chatbots that use only base models go live right away, and the team reviews them afterwards.',
       chatbotPublicationRequestError:
         'Could not submit the publication request. Please try again.',
       chatbotPublicationDisclaimerRequired:

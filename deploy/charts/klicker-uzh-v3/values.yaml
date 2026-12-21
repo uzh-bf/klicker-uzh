@@ -228,6 +228,9 @@ chat:
   fairUse:
     hourlyTurns: null
     dailyTurns: null
+  # Lets chatbots whose participants can use only base-class models go live on
+  # submission; an administrator reviews them afterwards (backend-graphql).
+  baseDirectPublicationEnabled: false
   # Allows active requests (up to the 120s assessment turn deadline) and
   # pending trace exports time to drain on shutdown.
   terminationGracePeriodSeconds: 150

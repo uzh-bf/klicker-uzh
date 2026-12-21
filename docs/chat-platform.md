@@ -1124,6 +1124,17 @@ chatbot's live configuration available. After either attempt the UI reloads the
 queue without retrying the mutation, since another admin or an uncertain response
 may have changed its state.
 
+Where `chat.baseDirectPublicationEnabled` sets
+`CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED` on backend-graphql, a submitted
+revision whose allowed models are all `BASE` class goes live on submission
+instead of waiting for review, because it carries no paid-model cost. Submission
+stamps `Chatbot.unreviewedSince`, and the queue lists such live chatbots with
+their live configuration until an administrator reviews them afterwards.
+Approving one only clears the marker. Rejecting one takes it offline
+(`REJECTED`), and a chatbot whose last review was a rejection always waits for
+review again. Revisions that allow an `ADVANCED` model keep review before
+activation (ADR 0043).
+
 The owner-facing GraphQL contract lives in
 `packages/graphql/src/services/chatbots.ts`. Catalyst or full-access lecturers
 can create a course-bound `DRAFT` chatbot before their account is authorized to
