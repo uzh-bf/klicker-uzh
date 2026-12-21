@@ -138,6 +138,38 @@ class AnalyticsEligibilityTests(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertEqual(filtered[0]["createdAt"], "2026-09-01T00:00:00Z")
 
+    def test_progress_and_activity_count_only_retries_since_the_current_choice(self):
+        def attempt(attempt_id, days, score):
+            return {
+                "id": attempt_id,
+                "participantId": PARTICIPANT_ID,
+                "elementInstanceId": 7,
+                "createdAt": CHOICE_AT + timedelta(days=days),
+                "score": score,
+            }
+
+        attempts = [attempt(1, -1, 10), attempt(3, 1, 4), attempt(2, 0, 2)]
+        activity = {
+            "stacks": [{"elements": [{"detailResponses": attempts}]}],
+            "responseDetails": attempts,
+        }
+        result = eligibility_module.filter_activity_by_eligibility(activity, self.context)
+        for rows in (result["responses"], result["stacks"][0]["elements"][0]["responses"]):
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["trialsCount"], 2)
+            self.assertEqual(rows[0]["totalScore"], 6)
+            self.assertEqual(rows[0]["createdAt"], CHOICE_AT)
+
+    def test_correctness_must_not_include_or_silently_drop_cross_boundary_retries(self):
+        response = {
+            "participantId": PARTICIPANT_ID,
+            "createdAt": CHOICE_AT - timedelta(days=1),
+            "lastAnsweredAt": CHOICE_AT,
+        }
+        activity = {"stacks": [{"elements": [{"responses": [response]}]}]}
+        with self.assertRaises(eligibility_module.AnalyticsEligibilityRequired):
+            eligibility_module.filter_activity_by_eligibility(activity, self.context)
+
     def test_publication_locks_before_validating_and_writing(self):
         database = _Database(
             participant_rows=[

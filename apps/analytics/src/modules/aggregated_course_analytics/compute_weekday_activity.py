@@ -17,6 +17,15 @@ def compute_weekday_activity(
     eligibility = ensure_analytics_eligibility(db, eligibility)
     course_id = course["id"]
 
+    def retire_weekdays():
+        publish_analytics(
+            db,
+            eligibility,
+            (course_id,),
+            lambda tx: tx.aggregatedcourseanalytics.delete_many(where={"courseId": course_id}),
+            retire_empty_scope=True,
+        )
+
     eligible_ids = set(eligibility.participant_ids)
     eligible_participant_ids = tuple(
         str(participation["participantId"])
@@ -24,7 +33,7 @@ def compute_weekday_activity(
         if str(participation["participantId"]) in eligible_ids
     )
     if not eligible_participant_ids:
-        return None
+        return retire_weekdays()
 
     course_start = course["startDate"].date()
     course_end = course["endDate"].date()
@@ -42,7 +51,7 @@ def compute_weekday_activity(
     df_daily = filter_dataframe_by_participants(df_daily, eligibility)
 
     if df_daily.empty:
-        return None
+        return retire_weekdays()
 
     # compute date ranges with specific weekdays only
     mondays = pd.date_range(

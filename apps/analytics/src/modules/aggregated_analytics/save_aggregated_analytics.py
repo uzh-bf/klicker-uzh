@@ -22,6 +22,14 @@ def save_aggregated_analytics(
         # create daily / weekly / monthly analytics entries for all participants
         if analytics_type in ["DAILY", "WEEKLY", "MONTHLY"]:
             for _, row in df_analytics.iterrows():
+                totals = {
+                    "computedAt": computedAt,
+                    "participantCount": row["participantCount"],
+                    "responseCount": row["responseCount"],
+                    "totalScore": row["totalScore"],
+                    "totalPoints": row["totalPoints"],
+                    "totalXp": row["totalXp"],
+                }
                 transaction.aggregatedanalytics.upsert(
                     where={
                         "type_courseId_timestamp": {
@@ -34,18 +42,13 @@ def save_aggregated_analytics(
                         "create": {
                             "type": analytics_type,
                             "timestamp": timestamp,
-                            "computedAt": computedAt,
-                            "participantCount": row["participantCount"],
-                            "responseCount": row["responseCount"],
-                            "totalScore": row["totalScore"],
-                            "totalPoints": row["totalPoints"],
-                            "totalXp": row["totalXp"],
+                            **totals,
                             # TODO: set this value correctly for rolling updates in production code
                             # (cannot be computed for past learning analytics -> therefore set to invalid value)
                             "totalElementsAvailable": -1,
                             "course": {"connect": {"id": row["courseId"]}},
                         },
-                        "update": {},
+                        "update": totals,
                     },
                 )
 

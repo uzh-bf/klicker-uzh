@@ -43,11 +43,11 @@ def prepare_participant_activity_data(
         include={
             "practiceQuizzes": {
                 "where": {"status": {"in": ["PUBLISHED", "ENDED", "GRADED"]}},
-                "include": {"stacks": {"include": {"elements": {"include": {"responses": True}}}}},
+                "include": {"stacks": {"include": {"elements": {"include": {"detailResponses": True}}}}},
             },
             "microLearnings": {
                 "where": {"status": {"in": ["PUBLISHED", "ENDED", "GRADED"]}},
-                "include": {"stacks": {"include": {"elements": {"include": {"responses": True}}}}},
+                "include": {"stacks": {"include": {"elements": {"include": {"detailResponses": True}}}}},
             },
             "participations": {
                 "where": {"participantId": {"in": list(eligibility.participant_ids)}},

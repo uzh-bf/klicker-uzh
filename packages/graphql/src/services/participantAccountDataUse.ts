@@ -121,6 +121,7 @@ export async function initialParticipantDataUseData(
   // learning-analytics lock. A signup that does grant it changes the eligible
   // cohort and therefore advances the generation under that lock.
   if (input.learningAnalyticsConsent) {
+    await prisma.$executeRaw`SET LOCAL lock_timeout = '5s'`
     await prisma.$executeRaw`
       SELECT pg_advisory_xact_lock(
         ${LEARNING_ANALYTICS_ADVISORY_LOCK.classId},

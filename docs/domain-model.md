@@ -42,9 +42,15 @@ recorded them.
 canonical data for that participant; `false` excludes all of it. Returning to
 `true` makes all stored canonical data eligible for future exports again.
 `learningAnalyticsConsent = true` allows eligible individual learning analytics
-to include all stored activity history after a course has been recomputed
-strictly after the current choice; `false` excludes individual learning
-analytics. The privacy policy also makes Learning Analytics voluntary at course
+to use attempts from the current interval, starting at
+`learningAnalyticsChoiceAt`. A refusal or pending withdrawal excludes the
+participant. Progress and activity scores use attempt details so that a retry
+after opting in can count independently of previous attempts. Lifetime
+correctness counters that cross the choice boundary cannot establish exact
+first and last correctness for the eligible interval. Those computations stop
+until the missing attempt-level information is available.
+
+The privacy policy also makes Learning Analytics voluntary at course
 level, but no course-level activation setting exists in this schema yet;
 `Course.areAnalyticsValid` records only whether previously computed data are
 still valid and must not be reused as that setting. The course-level choice is

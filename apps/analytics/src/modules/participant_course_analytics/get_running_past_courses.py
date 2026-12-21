@@ -9,9 +9,8 @@ def get_running_past_courses(
     eligibility: AnalyticsEligibilityContext | None = None,
 ):
     eligibility = ensure_analytics_eligibility(db, eligibility)
-    if not eligibility.participant_ids:
-        return pd.DataFrame(columns=["id", "participations"])
-
+    # Include courses that have lost their last eligible member so the
+    # weekday computation can retire their previous aggregate.
     curr_date = datetime.now().strftime("%Y-%m-%d")
     courses = db.course.find_many(
         where={

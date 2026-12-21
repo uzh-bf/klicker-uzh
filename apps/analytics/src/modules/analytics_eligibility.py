@@ -155,6 +155,57 @@ def filter_records_by_eligibility(
     return filtered
 
 
+def _performance_rows(
+    responses: Iterable[Mapping[str, Any]],
+    eligibility: AnalyticsEligibilityContext,
+) -> list[Mapping[str, Any]]:
+    """Never publish correctness rates for a partial attempt history."""
+    choices = eligibility.choice_at_by_participant
+    rows = []
+    for response in responses:
+        choice = choices.get(str(response.get("participantId")))
+        first = _as_utc_datetime(response.get("createdAt"))
+        if choice is None or first is None:
+            continue
+        if first >= choice:
+            rows.append(response)
+            continue
+        last = _as_utc_datetime(response.get("lastAnsweredAt"))
+        if last is not None and last >= choice:
+            # Detail scores include multipliers and rounding. They cannot
+            # recover exact first/last correctness for all question types.
+            raise AnalyticsEligibilityRequired("Correctness spans the analytics choice boundary")
+    return rows
+
+
+def summarize_eligible_attempts(
+    attempts: Iterable[Mapping[str, Any]],
+    eligibility: AnalyticsEligibilityContext,
+) -> list[dict[str, Any]]:
+    """Count attempts and sum scores within the current consent interval."""
+    summaries: dict[tuple[str, int], dict[str, Any]] = {}
+    for attempt in filter_records_by_eligibility(attempts, eligibility):
+        key = (str(attempt["participantId"]), attempt["elementInstanceId"])
+        created_at = _as_utc_datetime(attempt["createdAt"])
+        if created_at is None:
+            continue
+        summary = summaries.setdefault(
+            key,
+            {
+                "id": attempt["id"],
+                "participantId": key[0],
+                "elementInstanceId": key[1],
+                "createdAt": created_at,
+                "trialsCount": 0,
+                "totalScore": 0.0,
+            },
+        )
+        summary["trialsCount"] += 1
+        summary["totalScore"] += attempt["score"]
+        summary["createdAt"] = min(summary["createdAt"], created_at)
+    return list(summaries.values())
+
+
 def filter_activity_by_eligibility(
     activity: Mapping[str, Any],
     eligibility: AnalyticsEligibilityContext,
@@ -168,21 +219,19 @@ def filter_activity_by_eligibility(
         filtered_elements = []
         for element in stack.get("elements", []):
             filtered_element = dict(element)
-            filtered_element["responses"] = list(
-                filter_records_by_eligibility(
-                    element.get("responses", []),
-                    eligibility,
-                )
+            filtered_element["responses"] = (
+                summarize_eligible_attempts(element["detailResponses"], eligibility)
+                if element.get("detailResponses") is not None
+                else _performance_rows(element.get("responses") or [], eligibility)
             )
             filtered_elements.append(filtered_element)
         filtered_stack["elements"] = filtered_elements
         filtered_stacks.append(filtered_stack)
     filtered_activity["stacks"] = filtered_stacks
-    filtered_activity["responses"] = list(
-        filter_records_by_eligibility(
-            activity.get("responses", []),
-            eligibility,
-        )
+    filtered_activity["responses"] = (
+        summarize_eligible_attempts(activity["responseDetails"], eligibility)
+        if activity.get("responseDetails") is not None
+        else filter_records_by_eligibility(activity.get("responses") or [], eligibility)
     )
     return filtered_activity
 
@@ -224,7 +273,7 @@ def load_course_question_responses(
     course_id: str,
     eligibility: AnalyticsEligibilityContext,
 ) -> list[dict[str, Any]]:
-    """Load only prospective QuestionResponse rows of the eligible cohort."""
+    """Load lifetime correctness only for wholly eligible attempt histories."""
 
     if not eligibility.participant_ids:
         return []
@@ -235,12 +284,7 @@ def load_course_question_responses(
             "participantId": {"in": list(eligibility.participant_ids)},
         }
     )
-    return list(
-        filter_records_by_eligibility(
-            [response.dict() for response in responses],
-            eligibility,
-        )
-    )
+    return [dict(row) for row in _performance_rows((response.dict() for response in responses), eligibility)]
 
 
 def _validate_participants(
@@ -284,6 +328,8 @@ def publish_analytics(
     eligibility: AnalyticsEligibilityContext | None,
     course_ids: Iterable[str],
     write: Callable[[Any], None],
+    *,
+    retire_empty_scope: bool = False,
 ) -> None:
     """Publish one family atomically after revalidating the captured scope.
 
@@ -294,7 +340,7 @@ def publish_analytics(
 
     if eligibility is None:
         raise AnalyticsEligibilityRequired("Analytics publication requires an eligibility context")
-    if not eligibility.participant_ids:
+    if not eligibility.participant_ids and not retire_empty_scope:
         return
 
     course_ids = tuple(dict.fromkeys(str(course_id) for course_id in course_ids))

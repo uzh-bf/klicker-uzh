@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import Mock
 from types import SimpleNamespace
 
 import pandas as pd
@@ -9,6 +10,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from modules import analytics_eligibility as eligibility_module
+from modules.aggregated_course_analytics.compute_weekday_activity import compute_weekday_activity
 from modules.activity_progress.save_microlearning_progress import (
     save_microlearning_progress,
 )
@@ -330,6 +332,29 @@ def _writer_calls(db, eligibility):
 
 
 class PublicationFencingTests(unittest.TestCase):
+    def test_recomputing_a_period_replaces_all_participant_totals(self):
+        for period in ("DAILY", "WEEKLY", "MONTHLY"):
+            transaction = _Transaction(0, _validation_rows(), [])
+            transaction.aggregatedanalytics = Mock()
+            db = SimpleNamespace(tx=lambda **kwargs: _TransactionContext(transaction))
+            save_aggregated_analytics(db, _aggregated_analytics_frame(), CHOICE_AT, period, _eligibility())
+            data = transaction.aggregatedanalytics.upsert.call_args.kwargs["data"]
+            for field in ("participantCount", "responseCount", "totalScore", "totalPoints", "totalXp"):
+                self.assertEqual(data["update"][field], data["create"][field])
+
+    def test_retiring_the_last_weekday_aggregate_rechecks_the_empty_cohort(self):
+        empty = eligibility_module.AnalyticsEligibilityContext(0, "v1", ())
+        course = {"id": COURSE_ID, "participations": []}
+        transaction = _Transaction(0, [], [])
+        transaction.aggregatedcourseanalytics = Mock()
+        db = SimpleNamespace(tx=lambda **kwargs: _TransactionContext(transaction))
+        compute_weekday_activity(db, course, empty)
+        transaction.aggregatedcourseanalytics.delete_many.assert_called_once_with(where={"courseId": COURSE_ID})
+        transaction.validation_rows = _validation_rows()
+        with self.assertRaises(eligibility_module.AnalyticsEligibilityChanged):
+            compute_weekday_activity(db, course, empty)
+        self.assertEqual(transaction.aggregatedcourseanalytics.delete_many.call_count, 1)
+
     def test_unknown_aggregation_type_is_rejected_even_with_no_rows(self):
         database = _Database()
         with self.assertRaises(ValueError):
