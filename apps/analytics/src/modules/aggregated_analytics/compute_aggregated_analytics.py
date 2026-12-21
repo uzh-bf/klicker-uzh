@@ -14,6 +14,9 @@ def compute_aggregated_analytics(
     eligibility: AnalyticsEligibilityContext | None = None,
 ):
     eligibility = ensure_analytics_eligibility(db, eligibility)
+    # Capture the published scope before filtering so a course that loses its
+    # final eligible summary is still represented in this recomputation.
+    previous = db.aggregatedanalytics.find_many(where={"timestamp": timestamp, "type": analytics_type})
     # load all participant analytics for the given timestamp and analytics time range
     df_participant_analytics = load_participant_analytics(
         db,
@@ -32,12 +35,11 @@ def compute_aggregated_analytics(
     elif df_aggregated_analytics is None:
         print("No aggregated analytics to compute for time range:" + start_date + " to " + end_date)
 
-    # store the computed aggregated analytics in the database
-    if df_aggregated_analytics is not None:
-        save_aggregated_analytics(
-            db,
-            df_aggregated_analytics,
-            timestamp,
-            analytics_type,
-            eligibility,
-        )
+    save_aggregated_analytics(
+        db,
+        df_aggregated_analytics,
+        timestamp,
+        analytics_type,
+        eligibility,
+        previous=previous,
+    )

@@ -17,6 +17,7 @@ from modules.activity_progress.save_microlearning_progress import (
 from modules.activity_progress.save_practice_quiz_progress import (
     save_practice_quiz_progress,
 )
+from modules.aggregated_analytics.compute_aggregated_analytics import compute_aggregated_analytics
 from modules.aggregated_analytics.save_aggregated_analytics import (
     save_aggregated_analytics,
 )
@@ -332,6 +333,40 @@ def _writer_calls(db, eligibility):
 
 
 class PublicationFencingTests(unittest.TestCase):
+    def test_period_recomputation_retires_only_observed_empty_courses_under_lock(self):
+        previous = SimpleNamespace(id=12, courseId="no-longer-eligible", updatedAt=CHOICE_AT)
+        survivor = SimpleNamespace(id=13, courseId=COURSE_ID, updatedAt=CHOICE_AT)
+        tx = _Transaction(0, _validation_rows(), [])
+        tx.aggregatedanalytics = Mock()
+        db = SimpleNamespace(
+            tx=lambda **kwargs: _TransactionContext(tx), aggregatedanalytics=Mock(), participantanalytics=Mock()
+        )
+        db.aggregatedanalytics.find_many.return_value = [previous, survivor]
+        db.participantanalytics.find_many.return_value = [
+            dict(_participant_analytics_frame().iloc[0], id=1, sourceChoiceAt=CHOICE_AT),
+            dict(_participant_analytics_frame().iloc[0], id=2, courseId=previous.courseId, sourceChoiceAt=None),
+        ]
+        compute_aggregated_analytics(db, "start", "end", CHOICE_AT, eligibility=_eligibility())
+        tx.aggregatedanalytics.delete_many.assert_called_once_with(
+            where={"type": "DAILY", "timestamp": CHOICE_AT, "OR": [vars(previous)]}
+        )
+        tx.aggregatedanalytics.upsert.assert_called_once()
+        self.assertEqual(
+            tx.aggregatedanalytics.upsert.call_args.kwargs["where"]["type_courseId_timestamp"]["courseId"], COURSE_ID
+        )
+
+        empty = eligibility_module.AnalyticsEligibilityContext(0, "v1", ())
+        tx.aggregatedanalytics.reset_mock()
+        with self.assertRaises(eligibility_module.AnalyticsEligibilityChanged):
+            compute_aggregated_analytics(db, "start", "end", CHOICE_AT, eligibility=empty)
+        tx.aggregatedanalytics.delete_many.assert_not_called()
+        tx.validation_rows = []
+        compute_aggregated_analytics(db, "start", "end", CHOICE_AT, eligibility=empty)
+        tx.aggregatedanalytics.delete_many.assert_called_once_with(
+            where={"type": "DAILY", "timestamp": CHOICE_AT, "OR": [vars(previous), vars(survivor)]}
+        )
+        tx.aggregatedanalytics.upsert.assert_not_called()
+
     def test_period_recomputation_replaces_previous_totals_and_choice(self):
         for period in ("DAILY", "WEEKLY", "MONTHLY", "COURSE"):
             transaction = _Transaction(0, _validation_rows(), [])

@@ -9,16 +9,34 @@ def save_aggregated_analytics(
     timestamp,
     analytics_type="DAILY",
     eligibility: AnalyticsEligibilityContext | None = None,
+    *,
+    previous=(),
 ):
     if analytics_type not in ["DAILY", "WEEKLY", "MONTHLY", "COURSE"]:
         raise ValueError("Unknown analytics type: {}".format(analytics_type))
-    if df_analytics.empty:
+    empty = df_analytics is None or df_analytics.empty
+    course_ids = set() if empty else set(df_analytics["courseId"].astype(str))
+    retired = [row for row in previous if str(row.courseId) not in course_ids]
+    if empty and not retired:
         return
 
     computedAt = datetime.now().strftime("%Y-%m-%d") + "T00:00:00.000Z"
-    course_ids = tuple(dict.fromkeys(str(course_id) for course_id in df_analytics["courseId"].dropna()))
+    course_ids.update(str(row.courseId) for row in retired)
 
     def write(transaction):
+        # Retire only the versions observed before the input read. A newer
+        # publication for the same course and period must survive.
+        if retired:
+            transaction.aggregatedanalytics.delete_many(
+                where={
+                    "type": analytics_type,
+                    "timestamp": timestamp,
+                    "OR": [{"courseId": row.courseId, "id": row.id, "updatedAt": row.updatedAt} for row in retired],
+                },
+            )
+        if empty:
+            return
+
         # create daily / weekly / monthly analytics entries for all participants
         if analytics_type in ["DAILY", "WEEKLY", "MONTHLY"]:
             for _, row in df_analytics.iterrows():
@@ -122,4 +140,4 @@ def save_aggregated_analytics(
                     },
                 )
 
-    publish_analytics(db, eligibility, course_ids, write)
+    publish_analytics(db, eligibility, course_ids, write, retire_empty_scope=empty)
