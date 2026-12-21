@@ -5889,8 +5889,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       resubmitChatbotPublication: 'Erneut zur Prüfung einreichen',
       chatbotPublicationSubmitted:
         'Der Veröffentlichungsantrag wurde zur Prüfung eingereicht.',
-      chatbotPublicationPublishedDirectly:
-        'Veröffentlicht. Chatbots, die nur Basismodelle nutzen, sind sofort verfügbar, und das Team prüft sie nachträglich.',
+      chatbotPublicationPublishedReviewAfterwards:
+        'Dieser Chatbot ist veröffentlicht. Er nutzt nur Basismodelle, ist darum sofort verfügbar und wird vom Team nachträglich geprüft. Seine Veröffentlichungsangaben sind schreibgeschützt.',
       chatbotPublicationRequestError:
         'Der Veröffentlichungsantrag konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.',
       chatbotPublicationDisclaimerRequired:

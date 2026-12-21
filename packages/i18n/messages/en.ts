@@ -5747,8 +5747,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       requestChatbotPublication: 'Request publication',
       resubmitChatbotPublication: 'Resubmit for approval',
       chatbotPublicationSubmitted: 'Publication request submitted for review.',
-      chatbotPublicationPublishedDirectly:
-        'Published. Chatbots that use only base models go live right away, and the team reviews them afterwards.',
+      chatbotPublicationPublishedReviewAfterwards:
+        'This chatbot is published. It uses only base models, so it went live right away and the team reviews it afterwards. Its publication details are read-only.',
       chatbotPublicationRequestError:
         'Could not submit the publication request. Please try again.',
       chatbotPublicationDisclaimerRequired:

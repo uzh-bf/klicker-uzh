@@ -160,7 +160,11 @@ function ChatbotPublicationReadOnly({ chatbot }: { chatbot: RevisionChatbot }) {
         stateDescription = t('manage.resources.chatbotPublicationPaused')
         break
       case ChatbotStatus.Published:
-        stateDescription = t('manage.resources.chatbotPublicationPublished')
+        // A chatbot with base models only can go live before the team has
+        // reviewed it; the review follows afterwards.
+        stateDescription = chatbot.unreviewedSince
+          ? t('manage.resources.chatbotPublicationPublishedReviewAfterwards')
+          : t('manage.resources.chatbotPublicationPublished')
         break
       default:
         stateDescription = t('manage.resources.chatbotPublicationReadonly')
@@ -223,9 +227,7 @@ function ChatbotPublicationRequest({
     MWithdrawChatbotRevisionDocument
   )
   const [requestError, setRequestError] = useState<string | null>(null)
-  const [requestSuccess, setRequestSuccess] = useState<
-    'submitted' | 'published' | false
-  >(false)
+  const [requestSuccess, setRequestSuccess] = useState(false)
   const [withdrawSuccess, setWithdrawSuccess] = useState(false)
   const [revisionConflict, setRevisionConflict] = useState(false)
   const { loading: revisionReloading, reload: reloadRevision } =
@@ -392,13 +394,7 @@ function ChatbotPublicationRequest({
             throw new Error('Publication request returned no chatbot')
           }
 
-          const submitted = result.data.submitChatbotRevision
-          setRequestSuccess(
-            submitted.status === ChatbotStatus.Published &&
-              submitted.revisionStatus !== ChatbotStatus.PendingApproval
-              ? 'published'
-              : 'submitted'
-          )
+          setRequestSuccess(true)
         } catch (error) {
           if (isChatbotRevisionConflict(error)) {
             setRevisionConflict(true)
@@ -542,9 +538,7 @@ function ChatbotPublicationRequest({
                 role="status"
                 aria-live="polite"
               >
-                {requestSuccess === 'published'
-                  ? t('manage.resources.chatbotPublicationPublishedDirectly')
-                  : t('manage.resources.chatbotPublicationSubmitted')}
+                {t('manage.resources.chatbotPublicationSubmitted')}
               </span>
             ) : null}
           </div>
