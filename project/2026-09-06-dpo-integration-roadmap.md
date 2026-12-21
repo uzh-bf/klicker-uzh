@@ -83,5 +83,5 @@ Each release needs current source checks/review, named merge authority, staging 
 
 1. Identify external KB import writers and test missing provenance. Define when changed audiences require fresh confirmation for existing materials. Keep published bylines outside the exception until the DPO clarifies attribution.
 2. Review #6253’s attested downloads and the distinction between a release receipt and client delivery. Keep assessment independent of optional choices. Recheck research eligibility at release and settle transcript media scope before including that class.
-3. Verify #6258 and #6267 together. Resolve correctness for attempts spanning a choice change and prove retirement of empty scopes before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
+3. The combined #6258 and #6267 test verified withdrawal and excluded legacy summaries after a first refusal and later opt-in. Resolve correctness for attempts spanning a choice change and prove retirement of empty scopes before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
 4. Review #6257’s lock behavior under concurrent submissions. Recheck private accrual, rank eligibility and account deletion on staging independently of LA activation.
