@@ -1,6 +1,6 @@
 # DPO integration roadmap
 
-## Current direction — 17 December 2026
+## Current direction — 21 December 2026
 
 The account notices, stored choices and profile settings have shipped. The next release covers registered and guest chat onboarding (#6249) and lecturer material confirmations (#6282). Both remain drafts for review. The fourteen lecturer setup layers are already on `v3-ai`.
 
@@ -29,6 +29,9 @@ This stack owns simplified chatbot management, automatic ingestion, multiple-fil
 Retain the existing PR owners and topology while reconciling shared source. Integrate the confirmations directly with the published lecturer workflow on the KB draft. Separate green checks do not prove the combined boundary. Changed-audience use-time renewal and bulk reprocessing remain outside this transfer milestone.
 
 ## Other in-flight boundaries
+
+- The tutor personalization drafts #7050, #7054 and #7061 build on #6249. Coordinate the landing order with their owner before merging the chat notice. Keep personalization separate from both research and LA. ADR 0058 in the personalization branch still requires controller approval before activation.
+- Assessment transcript work in #6913 builds on the receipt migration in #6253. Preserve its schema when refreshing the base. The current download checks cover assessment CSV and research response JSON. Transcript archives and media remain separate.
 
 - Chat's code/practice workspace, onboarding and guest-conversation work overlap the notice entry points. Preserve identity resolution and account/bot disclaimer composition. The merged browser-local document-sharing reminder supplements the account notice; reconcile extracted text, visual summaries and provider transmission with the approved policy wording.
 - The older chatbot evaluation exporter #5302 lacks research-choice filtering; it must not become a parallel research release path. Assessment exports remain operational and independent of optional-purpose refusal.
@@ -60,7 +63,9 @@ Applied migration identities are immutable. Generate only genuinely missing delt
 
 ## Integration and release route
 
-On 17 December the staging selector was `v3-adaptive-learning`. Recheck `STG_SOURCE_BRANCH` at promotion. After the approved feature merges into `v3-ai`, use the maintained sync PR to the selected branch with a merge commit. Verify the staging revision and migration, then run synthetic account, chat and KB journeys before a separate production decision.
+On 21 December the staging selector was `v3-adaptive-learning`. Recheck `STG_SOURCE_BRANCH` at promotion. The sync candidate #7174 starts from `v3-ai` at `f227133884` and predates both drafts. After approved feature merges, refresh the sync candidate and use a merge commit. Verify the staging revision and migration, then run synthetic account, chat and KB journeys before a separate production decision.
+
+The local merge of chat `a254b24b34` with the selected staging branch at `686ca45d49` conflicts in `apps/chat/src/lib/server/apiGuards.ts`. The chat options and route logger both use the same argument position. Preserve both through every caller. Only notice completion may allow incomplete choices. Check registered, guest and embedded sessions, rejected tokens and protected routes before promotion.
 
 Each release needs current source checks/review, named merge authority, staging candidate qualification and synthetic acceptance, then separately authorized production delivery and verification. Use repository release scripts and preserve saved choices/audit data during rollback. Optional processing activation, retained-data cleanup and extended export/use-time contracts remain separately bounded.
 
@@ -72,9 +77,11 @@ Each release needs current source checks/review, named merge authority, staging 
 
 **December 17.** Both drafts include `v3-ai` through `f227133884` and passed all nine required checks. Chat `a254b24b34` explains conflicting submissions before continuing. KB `c6bf18d22b` isolates the URL test from worker timing and recovers completed replacements after ingestion is disabled. See [the execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) for verification and staging acceptance.
 
+**21 December.** All six drafts combine locally on `f227133884`. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records synthetic database, download and scoring tests. Keep the chat and KB release decision separate from later exports, optional analytics and leaderboard changes.
+
 **After this release**
 
 1. Identify external KB import writers and test missing provenance. Define when changed audiences require fresh confirmation for existing materials. Keep published bylines outside the exception until the DPO clarifies attribution.
-2. Verify #6253 for direct ADMIN assessment and research downloads with attestation and receipts. Keep assessment independent of optional choices. Recheck research eligibility at release and settle transcript media scope before including that class.
-3. Verify #6258 withdrawal completion and #6267 eligibility against retained derivatives before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
-4. Reconcile #6257 with current scoring. Test private accrual, leave and rejoin, and all-member group averages independently of LA activation.
+2. Review #6253’s attested downloads and the distinction between a release receipt and client delivery. Keep assessment independent of optional choices. Recheck research eligibility at release and settle transcript media scope before including that class.
+3. Verify #6258 and #6267 together. Resolve correctness for attempts spanning a choice change and prove retirement of empty scopes before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
+4. Review #6257’s lock behavior under concurrent submissions. Recheck private accrual, rank eligibility and account deletion on staging independently of LA activation.
