@@ -15,7 +15,11 @@ import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import { createYoga } from 'graphql-yoga'
-import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
+import {
+  isBackendCallerPayload,
+  pickVerifiedToken,
+  readCookieValues,
+} from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
 
 const require = createRequire(import.meta.url)
@@ -126,7 +130,8 @@ function prepareApp({
     let user = null
     if (token) {
       try {
-        user = await verifyJWT(token, process.env.APP_SECRET as string)
+        const payload = await verifyJWT(token, process.env.APP_SECRET as string)
+        user = isBackendCallerPayload(payload) ? payload : null
       } catch (error) {
         // JWT verification failed, continue with user = null
         console.log('JWT verification failed:', error)

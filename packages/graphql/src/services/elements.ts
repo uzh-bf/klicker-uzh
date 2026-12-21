@@ -32,6 +32,7 @@ import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
 } from '../lib/context.js'
+import { enforceMcpAuthorElementWrite } from '../lib/mcpAuthorGate.js'
 import validateAndProcessElementOptions from '../lib/validateAndProcessElementOptions.js'
 import { validateElementDifficultyLevel } from '../lib/validateElementDifficultyLevel.js'
 import validateElementInputs from '../lib/validateElementInputs.js'
@@ -566,6 +567,13 @@ export async function manipulateElement(
     })
   }
 
+  // A caller acting through the lecturer MCP may only create DRAFT elements
+  // and edit its own DRAFT elements.
+  const storedStatus = enforceMcpAuthorElementWrite(ctx, status, {
+    isEdit: !isNewElement,
+    existing: elementPrev,
+  })
+
   validateElementDifficultyLevel(difficultyLevel, elementPrev?.type ?? type)
 
   // determine which tags have been deconnected
@@ -641,7 +649,7 @@ export async function manipulateElement(
   const element = await ctx.prisma.element.upsert({
     where: { id: typeof id !== 'undefined' && id !== null ? id : -1 },
     create: {
-      status: status!,
+      status: storedStatus!,
       type,
       name: name!,
       content: content!,
@@ -677,7 +685,7 @@ export async function manipulateElement(
             : undefined,
     },
     update: {
-      status: status ?? undefined,
+      status: storedStatus ?? undefined,
       name: name ?? undefined,
       content: content ?? undefined,
       explanation: typeof explanation === 'undefined' ? undefined : explanation,

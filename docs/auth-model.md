@@ -19,7 +19,7 @@ tags:
 | pwa                                 | `participant_token` → `temporary_participant_token` → `next-auth.session-token` |
 | assessment (`ASSESSMENT_MODE=true`) | `next-auth.participant-session-token`                                           |
 
-A `Bearer` authorization header is always the final fallback (assessment live-quiz mode depends on it — marked `DO NOT TOUCH` in the source). Whatever token is found is verified with `verifyJWT(token, APP_SECRET)`; failure just yields an unauthenticated context, not an error. Consequence for local setups: apps and backend must share `APP_SECRET`, and cookie domains must match the origin the backend expects — this is why the Traefik `*.klicker.com` path mirrors production more faithfully than raw localhost.
+A `Bearer` authorization header is always the final fallback (assessment live-quiz mode depends on it — marked `DO NOT TOUCH` in the source). Whatever token is found is verified with `verifyJWT(token, APP_SECRET)`; failure just yields an unauthenticated context, not an error. A verified token that carries a `purpose` claim only becomes the caller when that purpose is `student-mcp` (`isBackendCallerPayload` in `apps/backend-docker/src/cookieTokens.ts`); a lecturer MCP or proposal token is bound to its own service and leaves the context unauthenticated. Consequence for local setups: apps and backend must share `APP_SECRET`, and cookie domains must match the origin the backend expects — this is why the Traefik `*.klicker.com` path mirrors production more faithfully than raw localhost.
 
 ## Lecturer login (`apps/auth`)
 
@@ -124,7 +124,7 @@ Current hardening boundaries:
 - The MCP token has no `aud`/resource claim, so it is not resource-bound.
 - Both MCP services accept a dedicated signing secret (`MCP_LECTURER_JWT_SECRET`, `MCP_STUDENT_JWT_SECRET`) and fall back to the shared chat `APP_SECRET` when it is unset. The chart can reference the dedicated key (`mcpLecturer.secret.jwtSecretKey`, `mcpStudent.secret.jwtSecretKey`), but leaves it empty by default: the chart creates no secrets, so referencing a key the cluster secret does not carry yet would keep the pod from starting. Until each environment's chat secret gains the key and the value is set, both services still run on `APP_SECRET`.
 - Populating either key also has an unenforced naming contract. The chat deployment imports its whole secret with `envFrom.secretRef`, so a cluster secret key literally named `MCP_LECTURER_JWT_SECRET` becomes that env var in the chat pod automatically. The MCP deployments instead reference one key explicitly, and both the secret object name and the key name are separately overridable in values. Point an MCP service at a key chat does not also receive — a different secret object, or a differently spelled key — and chat keeps signing with `APP_SECRET` while the service verifies against the new one, so every mint fails with a 401. The failure is fail-closed rather than a bypass, but it lands the moment someone first sets the value.
-- Only the lecturer secret can actually diverge from `APP_SECRET` today. The lecturer service reads the database directly and forwards no token onward. The student service does the opposite: every practice tool forwards the caller's own MCP token to the backend GraphQL API (`apps/mcp-student/src/graphqlClient.ts`), and the backend verifies incoming bearer tokens with `APP_SECRET` and nothing else — no issuer, no purpose (`apps/backend-docker/src/app.ts:jwtMiddleware`). Giving the student service a genuinely different signing secret therefore breaks practice lookup, retrieval, and submission. Separating that secret requires the student service to mint its own backend-facing token first.
+- Only the lecturer secret can actually diverge from `APP_SECRET` today. The lecturer service reads the database directly and forwards no token onward. The student service does the opposite: every practice tool forwards the caller's own MCP token to the backend GraphQL API (`apps/mcp-student/src/graphqlClient.ts`), and the backend verifies incoming bearer tokens with `APP_SECRET` and no issuer, accepting the `student-mcp` purpose (`apps/backend-docker/src/app.ts:jwtMiddleware`). Giving the student service a genuinely different signing secret therefore breaks practice lookup, retrieval, and submission. Separating that secret requires the student service to mint its own backend-facing token first.
 - The chart does not currently add a lecturer-MCP NetworkPolicy.
 - The MCP token always stamps `role: USER` even for `ADMIN`-role sessions — a deliberate downscope (the MCP layer treats every caller as a lecturer; ADMIN gains nothing extra there).
 
@@ -210,3 +210,13 @@ Auth telemetry (`apps/auth/src/lib/telemetry.ts`) emits one JSON line per auth e
 ## Where authorization happens
 
 Authentication (this page) only puts a verified `user` on the GraphQL context. All authorization — role gates, scope ladder, object-level permissions, sharing grants — is enforced per-field in the API layer; see [GraphQL API Layer](./graphql-api-layer.md).
+
+### Restricted MCP authoring scope
+
+A backend token whose `scope` is `MCP_AUTHOR` stands for a lecturer acting through the lecturer MCP server. It is minted for that service only, is never stored on a `UserLogin`, and is therefore not part of the `UserLoginScope` enum. It passes the `READ_ONLY` and `FULL_ACCESS` checks of the scope ladder, and the `mcpAuthorGate` Pothos plugin (`packages/graphql/src/lib/mcpAuthorGate.ts`) then narrows it:
+
+- Every root field outside a short allowlist is refused with `Unauthorized`. The allowlist covers authoring reads (courses, elements, tags, answer collections) and the element create and edit mutations. Publishing, deleting, sharing, status changes, activity lifecycles, participant data and analytics stay out.
+- The token must name the acting service in an `act` claim; the scope string alone is refused.
+- `manipulateElement` stores every element written under this scope as `DRAFT`, refuses any other requested status, and refuses edits unless the element is a `DRAFT` owned by the caller. Edit rights granted through sharing do not count.
+
+Extending the MCP tool surface means adding its root fields to the allowlist in the same change.

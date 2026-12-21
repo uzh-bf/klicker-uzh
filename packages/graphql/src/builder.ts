@@ -13,6 +13,10 @@ import { GraphQLError } from 'graphql'
 import { DateTimeResolver, JSONResolver } from 'graphql-scalars'
 import type { Context, ContextWithUser } from './lib/context.js'
 import { isFeatureFlagEnabled } from './lib/featureFlags.js'
+import {
+  isMcpAuthorContext,
+  mcpAuthorGatePluginName,
+} from './lib/mcpAuthorGate.js'
 import { participantAccountGatePluginName } from './lib/participantAccountGate.js'
 import './types/app.js'
 
@@ -57,6 +61,7 @@ const builder = new SchemaBuilder<{
   plugins: [
     ScopeAuthPlugin,
     participantAccountGatePluginName,
+    mcpAuthorGatePluginName,
     PrismaPlugin,
     ZodPlugin,
     DirectivePlugin,
@@ -94,11 +99,14 @@ const builder = new SchemaBuilder<{
           case UserLoginScope.ACCOUNT_OWNER:
             return ctx?.user?.scope === UserLoginScope.ACCOUNT_OWNER
 
+          // MCP_AUTHOR passes here, but the mcpAuthorGate plugin limits it
+          // to an allowlist of root fields and to DRAFT element writes.
           case UserLoginScope.FULL_ACCESS:
             return (
               typeof ctx?.user?.scope === 'string' &&
               (ctx.user.scope === UserLoginScope.ACCOUNT_OWNER ||
-                ctx.user.scope === UserLoginScope.FULL_ACCESS)
+                ctx.user.scope === UserLoginScope.FULL_ACCESS ||
+                isMcpAuthorContext(ctx))
             )
 
           case UserLoginScope.SESSION_EXEC:
@@ -115,7 +123,8 @@ const builder = new SchemaBuilder<{
               (ctx.user.scope === UserLoginScope.ACCOUNT_OWNER ||
                 ctx.user.scope === UserLoginScope.FULL_ACCESS ||
                 ctx.user.scope === UserLoginScope.SESSION_EXEC ||
-                ctx.user.scope === UserLoginScope.READ_ONLY)
+                ctx.user.scope === UserLoginScope.READ_ONLY ||
+                isMcpAuthorContext(ctx))
             )
         }
 

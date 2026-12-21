@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
+import {
+  isBackendCallerPayload,
+  pickVerifiedToken,
+  readCookieValues,
+} from './cookieTokens.js'
 
 const verifyOnly = (valid: string) => async (token: string) => {
   if (token !== valid) throw new Error('invalid token')
@@ -42,5 +46,24 @@ describe('pickVerifiedToken', () => {
       await pickVerifiedToken(['old', 'older'], verifyOnly('new')),
       'old'
     )
+  })
+})
+
+describe('isBackendCallerPayload', () => {
+  it('accepts a session token without a purpose', () => {
+    assert.equal(isBackendCallerPayload({ sub: 'u', role: 'USER' }), true)
+  })
+
+  it('accepts the student MCP token', () => {
+    assert.equal(isBackendCallerPayload({ purpose: 'student-mcp' }), true)
+  })
+
+  it('refuses tokens bound to another service', () => {
+    assert.equal(isBackendCallerPayload({ purpose: 'lecturer-mcp' }), false)
+    assert.equal(
+      isBackendCallerPayload({ purpose: 'manage-assistant-proposal' }),
+      false
+    )
+    assert.equal(isBackendCallerPayload({ purpose: 42 }), false)
   })
 })
