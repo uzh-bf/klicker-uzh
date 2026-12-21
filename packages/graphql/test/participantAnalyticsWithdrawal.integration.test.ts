@@ -18,15 +18,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
   LEARNING_ANALYTICS_ADVISORY_LOCK,
   PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
-} from '../src/lib/learningAnalytics.js'
+} from '@/lib/learningAnalytics.js'
 import {
   type ParticipantDataUseContext,
   updateParticipantDataUseChoice,
-} from '../src/services/participantAccountDataUse.js'
+} from '@/services/participantAccountDataUse.js'
 import {
   handleParticipantAnalyticsWithdrawals,
   processParticipantAnalyticsWithdrawal,
-} from '../src/services/participantAnalyticsWithdrawal.js'
+} from '@/services/participantAnalyticsWithdrawal.js'
 
 const TEST_PREFIX = `participant-analytics-withdrawal-${Date.now()}-${randomUUID()}`
 const WITHDRAWAL_REVISION = 2

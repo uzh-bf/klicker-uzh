@@ -1,5 +1,6 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import type { HatchetHandlers } from '@klicker-uzh/types'
+// GraphQL codegen loads this runtime dependency without the Vitest path alias.
 import { LEARNING_ANALYTICS_ADVISORY_LOCK } from '../lib/learningAnalytics.js'
 
 /**
