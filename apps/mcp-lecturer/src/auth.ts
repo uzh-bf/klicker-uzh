@@ -1,5 +1,5 @@
-import { extractBearerToken } from '@klicker-uzh/util/auth'
 import type { IncomingHttpHeaders } from 'node:http'
+import { extractBearerToken } from '@klicker-uzh/util/auth'
 import type { RuntimeSettings } from './config.js'
 import { verifyLecturerJwt } from './jwt.js'
 
@@ -9,6 +9,8 @@ export type LecturerMcpScope = 'manage:read' | 'manage:draft'
 
 export type LecturerMcpSession = {
   bearerToken: string
+  // OAuth client acting for the lecturer; absent for the chat app's own tokens.
+  clientId?: string
   scopes: LecturerMcpScope[]
   userId: string
 }
@@ -31,7 +33,7 @@ export function bearerTokenFromHeaders(
   return extractBearerToken(raw ?? null)
 }
 
-function parseScopes(value: unknown): LecturerMcpScope[] {
+export function parseScopes(value: unknown): LecturerMcpScope[] {
   if (typeof value !== 'string') return []
 
   return value

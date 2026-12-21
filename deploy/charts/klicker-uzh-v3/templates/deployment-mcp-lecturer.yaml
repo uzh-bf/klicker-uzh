@@ -52,6 +52,11 @@ spec:
             - name: http
               containerPort: {{ .Values.mcpLecturer.service.port }}
               protocol: TCP
+            {{- if .Values.mcpLecturer.public.url }}
+            - name: http-public
+              containerPort: {{ .Values.mcpLecturer.public.port }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: APP_SECRET
               valueFrom:

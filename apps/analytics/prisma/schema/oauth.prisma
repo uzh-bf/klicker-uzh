@@ -1,0 +1,30 @@
+// State of the OAuth authorization server in apps/auth (ADR 0060): pending
+// interactions, grants, authorization codes and refresh tokens. Access tokens
+// are self-contained JWTs and are never stored.
+model OAuthArtifact {
+  // SHA-256 over model name and identifier. Codes and refresh tokens are their
+  // own identifier, so the raw value never reaches the database.
+  id String @id
+
+  model   String
+  payload Json
+
+  // Lookup keys of the artifact kinds that have them.
+  uid     String?
+  grantId String?
+
+  // Lecturer the artifact acts for. Deleting the account ends its access.
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String? @db.Uuid
+
+  consumedAt DateTime?
+  expiresAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([model, uid])
+  @@index([grantId])
+  @@index([userId])
+  @@index([expiresAt])
+}

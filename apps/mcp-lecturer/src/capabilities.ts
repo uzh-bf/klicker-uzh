@@ -71,7 +71,9 @@ function lecturerToolCapability(
 }
 
 export function getLecturerCapabilities(
-  settings: Pick<RuntimeSettings, 'mcpEndpoint'>
+  settings: Pick<RuntimeSettings, 'mcpEndpoint'>,
+  // Limits the listing to what the caller's token can use.
+  scopes?: readonly string[]
 ): LecturerMcpCapabilities {
   return {
     service: 'mcp-lecturer',
@@ -81,6 +83,9 @@ export function getLecturerCapabilities(
     autonomousWrites: false,
     humanConfirmationRequiredForWrites: true,
     proposalRequiredForWrites: true,
-    tools: LECTURER_MCP_TOOL_NAMES.map(lecturerToolCapability),
+    tools: LECTURER_MCP_TOOL_NAMES.map(lecturerToolCapability).filter(
+      ({ rbacScope }) =>
+        !scopes || rbacScope.every((scope) => scopes.includes(scope))
+    ),
   }
 }

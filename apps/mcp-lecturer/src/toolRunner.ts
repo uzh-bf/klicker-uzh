@@ -1,7 +1,7 @@
 import type { LecturerMcpSession } from './auth.js'
 import {
-  toLecturerToolError,
   type LecturerToolErrorOutput,
+  toLecturerToolError,
 } from './toolErrors.js'
 import type { LecturerMcpToolName } from './toolPolicy.js'
 
@@ -30,6 +30,7 @@ function logToolCall(
   error?: LecturerToolErrorOutput
 ) {
   const entry = {
+    ...(session?.clientId ? { clientId: session.clientId } : {}),
     latencyMs: Date.now() - startedAt,
     outcome,
     role: 'lecturer',

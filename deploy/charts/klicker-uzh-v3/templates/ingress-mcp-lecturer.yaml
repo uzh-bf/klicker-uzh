@@ -1,0 +1,38 @@
+{{- if and .Values.mcpLecturer.enabled .Values.mcpLecturer.public.url -}}
+{{- $fullName := include "chart.fullname" . -}}
+{{- $public := .Values.mcpLecturer.public -}}
+{{- $url := urlParse $public.url -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullName }}-mcp-lecturer
+  labels:
+    {{- include "chart.ingressLabels" . | nindent 4 }}
+  {{- with $public.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $public.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts:
+        - {{ $url.host | quote }}
+      secretName: {{ $public.ingress.tlsSecretName | default (printf "%s-mcp-lecturer-tls" $fullName) }}
+  rules:
+    - host: {{ $url.host | quote }}
+      http:
+        paths:
+          # Only the endpoint and its OAuth metadata are reachable, and only on
+          # the port that accepts OAuth tokens.
+          {{- range list $url.path (printf "/.well-known/oauth-protected-resource%s" $url.path) }}
+          - path: {{ . }}
+            pathType: Exact
+            backend:
+              service:
+                name: {{ $fullName }}-mcp-lecturer
+                port:
+                  name: http-public
+          {{- end }}
+{{- end }}

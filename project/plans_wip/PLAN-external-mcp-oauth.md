@@ -1,7 +1,8 @@
 # External MCP OAuth Plan
 
-**Status:** research-backed follow-up plan. Do not implement inside the
-embedded-assistant PR.
+**Status:** superseded for the lecturer MCP by
+[ADR 0060](../../docs/adr/0060-auth-app-as-oauth-server-for-external-mcp-clients.md).
+Still the open plan for the student MCP.
 **Date:** 2026-06-03.
 **Scope:** OAuth for external MCP clients that connect directly to KlickerUZH
 MCP services, for example Claude Desktop, Cursor, Copilot-style agents, or MCP

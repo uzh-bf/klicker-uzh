@@ -129,6 +129,7 @@ model User {
 
   logins                     UserLogin[]
   session                    Session[]
+  oauthArtifacts             OAuthArtifact[]
   accounts                   Account[]
   courses                    Course[]
   questions                  Element[]
