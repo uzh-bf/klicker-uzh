@@ -52,6 +52,7 @@ function contextFor(user: Record<string, unknown>) {
 
 const mcpAuthor = contextFor({
   scope: MCP_AUTHOR_SCOPE,
+  mcp_scope: 'manage:read manage:draft',
   act: { sub: 'mcp-lecturer', client_id: 'https://client.example/cimd' },
 })
 
@@ -78,6 +79,22 @@ describe('MCP_AUTHOR gate on root fields', () => {
     expect(query.errors?.[0]?.message).toBe('Unauthorized')
 
     const mutation = await run('mutation { deleteElement }', mcpAuthor)
+    expect(mutation.errors?.[0]?.message).toBe('Unauthorized')
+  })
+
+  it('refuses mutations under a read-only grant', async () => {
+    const readOnly = contextFor({
+      scope: MCP_AUTHOR_SCOPE,
+      mcp_scope: 'manage:read',
+      act: { sub: 'mcp-lecturer' },
+    })
+    const query = await run('{ userTags }', readOnly)
+    expect(query.errors).toBeUndefined()
+
+    const mutation = await run(
+      'mutation { manipulateChoicesQuestion }',
+      readOnly
+    )
     expect(mutation.errors?.[0]?.message).toBe('Unauthorized')
   })
 

@@ -57,9 +57,13 @@ const allowedMutationFields = new Set([
   'manipulateCaseStudyQuestion',
 ])
 
+// MCP scope a lecturer must have granted before the token may write.
+const MCP_DRAFT_SCOPE = 'manage:draft'
+
 type McpAuthorUser = {
   sub: string
   scope: string
+  mcp_scope?: unknown
   act?: { sub?: unknown }
 }
 
@@ -84,7 +88,9 @@ function unauthorized() {
  * Rejects an MCP_AUTHOR caller before a root field that is not allowlisted
  * runs. A token with this scope must also name the acting service in its
  * `act` claim, so a plain user token that happens to carry the scope string
- * is refused.
+ * is refused. Mutations further need the lecturer's grant of `manage:draft`
+ * in the space-separated `mcp_scope` claim, so a read-only grant cannot
+ * write.
  */
 export function assertMcpAuthorRootField(
   ctx: Context,
@@ -97,6 +103,13 @@ export function assertMcpAuthorRootField(
     throw unauthorized()
   }
   if (!isMcpAuthorRootFieldAllowed(parentType, fieldName)) {
+    throw unauthorized()
+  }
+  if (
+    parentType === 'Mutation' &&
+    (typeof user.mcp_scope !== 'string' ||
+      !user.mcp_scope.split(' ').includes(MCP_DRAFT_SCOPE))
+  ) {
     throw unauthorized()
   }
 }

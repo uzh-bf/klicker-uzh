@@ -217,6 +217,7 @@ A backend token whose `scope` is `MCP_AUTHOR` stands for a lecturer acting throu
 
 - Every root field outside a short allowlist is refused with `Unauthorized`. The allowlist covers authoring reads (courses, elements, tags, answer collections) and the element create and edit mutations. Publishing, deleting, sharing, status changes, activity lifecycles, participant data and analytics stay out.
 - The token must name the acting service in an `act` claim; the scope string alone is refused.
+- Mutations also need `manage:draft` in the token's space-separated `mcp_scope` claim, the MCP access the lecturer granted, so a read-only grant can only read.
 - `manipulateElement` stores every element written under this scope as `DRAFT`, refuses any other requested status, and refuses edits unless the element is a `DRAFT` owned by the caller. Edit rights granted through sharing do not count.
 
 Extending the MCP tool surface means adding its root fields to the allowlist in the same change.
