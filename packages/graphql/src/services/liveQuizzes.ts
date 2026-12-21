@@ -30,7 +30,7 @@ import type { Redis } from 'ioredis'
 import { min } from 'mathjs'
 import schedule from 'node-schedule'
 import { omitBy, pick, prop, sortBy } from 'remeda'
-import { v4 as uuidv4 } from 'uuid'
+import { v4 as uuidv4, validate as validateUuid } from 'uuid'
 import type { Context, ContextWithUser } from '../lib/context.js'
 import { computeRanks, temporaryLeaderboardEntryId } from '../lib/util.js'
 import type { IEvaluationDisplaySetting } from '../schema/liveQuiz.js'
@@ -40,7 +40,6 @@ import {
   persistActivityWithPermissions,
 } from './activities.js'
 import { sendTeamsNotification } from './notifications.js'
-import { upsertDailyTimelineEntry } from './participants.js'
 import { computeStackEvaluation } from './stacks.js'
 
 // TODO: rework scheduling for serverless
@@ -1798,276 +1797,235 @@ export async function endLiveQuiz(
 
   // update course leaderboard and participant XP
   try {
-    const endedLiveQuiz = await ctx.prisma.$transaction(async (prisma) => {
-      // Claim the terminal transition before awarding rewards. Block activation
-      // guards the same row, so only one of those transitions can commit.
-      const transition = await prisma.liveQuiz.updateMany({
-        where: {
-          id,
-          status: DB.PublicationStatus.PUBLISHED,
-          activeBlockId: null,
-        },
-        data: {
-          status: DB.PublicationStatus.ENDED,
-          finishedAt: new Date(),
-        },
-      })
-      if (transition.count === 0) {
-        return prisma.liveQuiz.findFirst({
-          where: { id, status: DB.PublicationStatus.ENDED },
-        })
-      }
-
-      const quizLB = await redis.hgetall(`lq:${id}:lb`)
-      const quizXP = await redis.hgetall(`lq:${id}:xp`)
-      const participants: Record<string, any> = {}
-
-      Object.entries(quizXP).forEach(([id, xp]) => {
-        participants[id] = {
-          xp: parseInt(xp),
-        }
-      })
-      Object.entries(quizLB).forEach(([id, score]) => {
-        participants[id] = {
-          ...(participants[id] ?? {}),
-          score: parseInt(score),
-        }
-      })
-
-      // quizXP should always be around as soon as there are logged-in participants (check first)
-      // quizLB only for live quizzes that are compatible with points collection (check second)
-      if (Object.keys(participants).length > 0) {
-        let existingParticipants: {
-          id: string
-          score?: number
-          xp?: number
-          hasParticipation?: boolean
-        }[] = (
-          await Promise.allSettled(
-            Object.entries(participants).map(async ([id, { score, xp }]) => {
-              const participant = await prisma.participant.findUnique({
-                where: { id },
-                include: {
-                  // if the live quiz is part of a course, include the corresponding participations
-                  // if the participant is not part of the relevant course, the joined array will be empty
-                  participations: quiz.courseId
-                    ? { where: { courseId: quiz.courseId } }
-                    : undefined,
-                },
-              })
-
-              if (!participant) return null
-
-              return {
-                id,
-                score,
-                xp,
-                hasParticipation: participant.participations?.[0]?.isActive,
-              }
-            })
-          )
-        ).flatMap((result) => {
-          if (result.status !== 'fulfilled' || !result.value) return []
-          return [result.value]
-        })
-
-        // track the achievement ids, which should be awarded to the participants
-        let newAchievements: Record<string, number> = {}
-
-        // only award achievements, if the live quiz did contain questions with sample
-        // solutions and at least three participants collected points
-        const awardAchievements = quiz.blocks.some(
-          (block) =>
-            block.elements.some((instance) => {
-              return instance.elementType !== DB.ElementType.CONTENT &&
-                'hasSampleSolution' in instance.elementData.options
-                ? (instance.elementData.options.hasSampleSolution ?? false)
-                : false
-            }) &&
-            existingParticipants.filter(
-              ({ score }) => typeof score !== 'undefined'
-            ).length >= 3
-        )
-
-        // award achievements to the top 3 participants (and all others with equal scores)
-        if (awardAchievements) {
-          const topScores = existingParticipants
-            .filter(({ score }) => typeof score !== 'undefined')
-            .sort((a, b) => Number(b.score) - Number(a.score))
-            .slice(0, 3)
-
-          const firstRankAchievement = await prisma.achievement.findUnique({
-            where: { id: FIRST_ACHIEVEMENT_ID },
-          })
-          const secondRankAchievement = await prisma.achievement.findUnique({
-            where: { id: SECOND_ACHIEVEMENT_ID },
-          })
-          const thirdRankAchievement = await prisma.achievement.findUnique({
-            where: { id: THIRD_ACHIEVEMENT_ID },
-          })
-
-          const goldScore = topScores[0]?.score
-          const silverScore = topScores[1]?.score
-          const bronzeScore = topScores[2]?.score
-
-          // awarding logic (including point and xp updates):
-          // award gold to every participant with gold score
-          // award silver to every participant with silver score, if silver score != gold score
-          // award bronze to every participant with bronze score, if bronze score != silver score
-          existingParticipants = existingParticipants.map((participant) => {
-            if (
-              typeof participant.score === 'undefined' ||
-              typeof participant.xp === 'undefined'
-            ) {
-              return participant
-            }
-
-            if (participant.score === goldScore) {
-              participant.xp += firstRankAchievement!.rewardedXP ?? 0
-              participant.score += firstRankAchievement!.rewardedPoints ?? 0
-              newAchievements[participant.id] = firstRankAchievement!.id
-            }
-            if (
-              participant.score === silverScore &&
-              silverScore !== goldScore
-            ) {
-              participant.xp += secondRankAchievement!.rewardedXP ?? 0
-              participant.score += secondRankAchievement!.rewardedPoints ?? 0
-              newAchievements[participant.id] = secondRankAchievement!.id
-            }
-            if (
-              participant.score === bronzeScore &&
-              bronzeScore !== silverScore
-            ) {
-              participant.xp += thirdRankAchievement!.rewardedXP ?? 0
-              participant.score += thirdRankAchievement!.rewardedPoints ?? 0
-              newAchievements[participant.id] = thirdRankAchievement!.id
-            }
-
-            return participant
-          })
-        }
-
-        // process XP updates
-        for (const participant of existingParticipants) {
-          if (typeof participant.xp !== 'undefined') {
-            await prisma.participant.update({
-              where: { id: participant.id },
-              data: { xp: { increment: Number(participant.xp) } },
-            })
-          }
-        }
-
-        // remove any temporary leaderboard entries that have not been updated after their creation (with score 0)
-        await prisma.temporaryLeaderboardEntry.deleteMany({
+    const endedLiveQuiz = await ctx.prisma.$transaction(
+      async (prisma) => {
+        // Claim the terminal transition before awarding rewards. Block activation
+        // guards the same row, so only one of those transitions can commit.
+        const transition = await prisma.liveQuiz.updateMany({
           where: {
-            quizId: id,
-            score: 0,
-            createdAt: {
-              equals: prisma.temporaryLeaderboardEntry.fields.updatedAt,
-            },
+            id,
+            status: DB.PublicationStatus.PUBLISHED,
+            activeBlockId: null,
+          },
+          data: {
+            status: DB.PublicationStatus.ENDED,
+            finishedAt: new Date(),
           },
         })
+        if (transition.count === 0) {
+          return prisma.liveQuiz.findFirst({
+            where: { id, status: DB.PublicationStatus.ENDED },
+          })
+        }
 
-        // if the live quiz is part of a gamified course, update the course leaderboard
-        // with the accumulated points and award achievements
-        if (quizLB && quiz.courseId) {
-          for (const participant of existingParticipants) {
-            if (
-              quiz.course?.isGamificationEnabled && // verify that the course is gamified
+        const [quizLB, quizXP] = await Promise.all([
+          redis.hgetall(`lq:${id}:lb`),
+          redis.hgetall(`lq:${id}:xp`),
+        ])
+        const ids = [
+          ...new Set([...Object.keys(quizXP), ...Object.keys(quizLB)]),
+        ].filter(validateUuid)
+        if (ids.length > 0) {
+          // Take membership locks in the same order as join and async scoring.
+          // Private balances accrue for every member. Only public members rank.
+          const memberships = quiz.courseId
+            ? await prisma.$queryRaw<
+                Pick<DB.Participation, 'id' | 'participantId' | 'isActive'>[]
+              >`
+              SELECT "id", "participantId", "isActive" FROM "Participation"
+              WHERE "courseId" = ${quiz.courseId}::uuid
+                AND "participantId" = ANY(${ids}::uuid[])
+              ORDER BY "id" FOR UPDATE
+            `
+            : []
+          const byParticipant = new Map(
+            memberships.map((row) => [row.participantId, row])
+          )
+          const registered = await prisma.participant.findMany({
+            where: { id: { in: ids } },
+            select: { id: true },
+            orderBy: { id: 'asc' },
+          })
+          const existingParticipants = registered.map(({ id }) => {
+            const membership = byParticipant.get(id)
+            const score = quizLB[id]
+            const xp = quizXP[id]
+            return {
+              id,
+              score:
+                score === undefined ? undefined : Number.parseInt(score, 10),
+              xp: xp === undefined ? undefined : Number.parseInt(xp, 10),
+              participationId: membership?.id,
+              participationActive: membership?.isActive ?? false,
+            }
+          })
+
+          // track the achievement ids, which should be awarded to the participants
+          const newAchievements: Record<string, number> = {}
+
+          const isRankEligible = (participant: {
+            participationActive?: boolean
+          }) =>
+            !quiz.courseId ||
+            !quiz.course?.isGamificationEnabled ||
+            participant.participationActive === true
+
+          const rankEligibleParticipants = existingParticipants.filter(
+            (participant) =>
               typeof participant.score !== 'undefined' &&
-              participant.hasParticipation
-            ) {
-              // award points, if the student is a participant in the course
-              await prisma.leaderboardEntry.upsert({
-                where: {
-                  type_participantId_courseId: {
-                    type: DB.LeaderboardType.COURSE,
-                    courseId: quiz.courseId,
-                    participantId: participant.id,
-                  },
-                },
-                include: {
-                  participation: true,
-                  participant: true,
-                },
-                create: {
-                  type: DB.LeaderboardType.COURSE,
-                  course: { connect: { id: quiz.courseId } },
-                  participant: { connect: { id: participant.id } },
-                  participation: {
-                    connectOrCreate: {
-                      where: {
-                        courseId_participantId: {
-                          courseId: quiz.courseId,
-                          participantId: participant.id,
-                        },
-                      },
-                      create: {
-                        course: { connect: { id: quiz.courseId } },
-                        participant: { connect: { id: participant.id } },
-                      },
-                    },
-                  },
-                  score: participant.score,
-                },
-                update: {
-                  score: { increment: participant.score },
-                },
-              })
-            }
+              isRankEligible(participant)
+          )
 
-            // update daily timeline entries
-            if (
-              typeof participant.xp !== 'undefined' ||
-              (typeof participant.score !== 'undefined' &&
-                participant.hasParticipation)
-            ) {
-              await upsertDailyTimelineEntry({
-                prisma,
-                participantId: participant.id,
-                courseId: quiz.courseId,
-                xpAwarded: participant.xp,
-                pointsAwarded: participant.hasParticipation
-                  ? participant.score
-                  : undefined,
-              })
-            }
+          // only award achievements, if the live quiz did contain questions with sample
+          // solutions and at least three participants collected points
+          const awardAchievements = quiz.blocks.some(
+            (block) =>
+              block.elements.some((instance) => {
+                return instance.elementType !== DB.ElementType.CONTENT &&
+                  'hasSampleSolution' in instance.elementData.options
+                  ? (instance.elementData.options.hasSampleSolution ?? false)
+                  : false
+              }) && rankEligibleParticipants.length >= 3
+          )
 
-            // award achievements if participant has achieved high scores / ...
-            if (typeof newAchievements[participant.id] !== 'undefined') {
-              await prisma.participant.update({
-                where: { id: participant.id },
-                data: {
-                  achievements: {
-                    upsert: {
-                      where: {
-                        participantId_achievementId: {
-                          participantId: participant.id,
-                          achievementId: newAchievements[participant.id]!,
-                        },
-                      },
-                      create: {
-                        achievedAt: new Date(),
-                        achievedCount: 1,
-                        achievement: {
-                          connect: { id: newAchievements[participant.id]! },
-                        },
-                      },
-                      update: {
-                        achievedCount: { increment: 1 },
-                      },
-                    },
-                  },
-                },
-              })
+          // award achievements to the top 3 participants (and all others with equal scores)
+          if (awardAchievements) {
+            const topScores = rankEligibleParticipants
+              .sort((a, b) => Number(b.score) - Number(a.score))
+              .slice(0, 3)
+
+            const firstRankAchievement = await prisma.achievement.findUnique({
+              where: { id: FIRST_ACHIEVEMENT_ID },
+            })
+            const secondRankAchievement = await prisma.achievement.findUnique({
+              where: { id: SECOND_ACHIEVEMENT_ID },
+            })
+            const thirdRankAchievement = await prisma.achievement.findUnique({
+              where: { id: THIRD_ACHIEVEMENT_ID },
+            })
+
+            const goldScore = topScores[0]?.score
+            const silverScore = topScores[1]?.score
+            const bronzeScore = topScores[2]?.score
+
+            // awarding logic (including point and xp updates):
+            // award gold to every participant with gold score
+            // award silver to every participant with silver score, if silver score != gold score
+            // award bronze to every participant with bronze score, if bronze score != silver score
+            for (const participant of existingParticipants) {
+              if (
+                typeof participant.score === 'undefined' ||
+                typeof participant.xp === 'undefined' ||
+                !isRankEligible(participant)
+              ) {
+                continue
+              }
+
+              if (participant.score === goldScore) {
+                participant.xp += firstRankAchievement!.rewardedXP ?? 0
+                participant.score += firstRankAchievement!.rewardedPoints ?? 0
+                newAchievements[participant.id] = firstRankAchievement!.id
+              }
+              if (
+                participant.score === silverScore &&
+                silverScore !== goldScore
+              ) {
+                participant.xp += secondRankAchievement!.rewardedXP ?? 0
+                participant.score += secondRankAchievement!.rewardedPoints ?? 0
+                newAchievements[participant.id] = secondRankAchievement!.id
+              }
+              if (
+                participant.score === bronzeScore &&
+                bronzeScore !== silverScore
+              ) {
+                participant.xp += thirdRankAchievement!.rewardedXP ?? 0
+                participant.score += thirdRankAchievement!.rewardedPoints ?? 0
+                newAchievements[participant.id] = thirdRankAchievement!.id
+              }
+            }
+          }
+
+          // Prisma has no bulk increment/upsert for different amounts per row.
+          // Bind one class-sized payload so the transaction takes a fixed number
+          // of round trips, including when many participants tie for an award.
+          const rewards = DB.Prisma.sql`jsonb_to_recordset(${JSON.stringify(
+            existingParticipants.map(({ id, xp, score, participationId }) => ({
+              id,
+              xp,
+              score,
+              participationId,
+              achievementId: newAchievements[id],
+            }))
+          )}::jsonb) AS reward(id uuid, xp int, score int, "participationId" int, "achievementId" int)`
+          const now = new Date()
+          await prisma.$executeRaw`
+            UPDATE "Participant" AS p SET xp = p.xp + reward.xp, "updatedAt" = ${now}
+            FROM ${rewards}
+            WHERE p.id = reward.id AND reward.xp IS NOT NULL
+          `
+
+          // remove any temporary leaderboard entries that have not been updated after their creation (with score 0)
+          await prisma.temporaryLeaderboardEntry.deleteMany({
+            where: {
+              quizId: id,
+              score: 0,
+              createdAt: {
+                equals: prisma.temporaryLeaderboardEntry.fields.updatedAt,
+              },
+            },
+          })
+
+          if (quiz.courseId) {
+            if (quiz.course?.isGamificationEnabled) {
+              await prisma.$executeRaw`
+                WITH balances AS (
+                  INSERT INTO "LeaderboardEntry" (type, "participantId", "courseId", score)
+                  SELECT 'COURSE', id, ${quiz.courseId}::uuid, score FROM ${rewards}
+                  WHERE "participationId" IS NOT NULL AND score IS NOT NULL
+                  ORDER BY id
+                  ON CONFLICT (type, "participantId", "courseId") DO UPDATE
+                    SET score = "LeaderboardEntry".score + EXCLUDED.score
+                  RETURNING id, "participantId"
+                )
+                UPDATE "Participation" AS p
+                SET "courseLeaderboardId" = balances.id, "updatedAt" = ${now}
+                FROM balances
+                WHERE p."courseId" = ${quiz.courseId}::uuid
+                  AND p."participantId" = balances."participantId"
+                  AND p."courseLeaderboardId" IS DISTINCT FROM balances.id
+              `
+            }
+            await prisma.$executeRaw`
+              INSERT INTO "TimelineEntry" ("participationId", "courseId", "timestamp", type,
+                "collectedPoints", "collectedXp", "computedAt", "updatedAt")
+              SELECT "participationId", ${quiz.courseId}::uuid, ${now.toISOString().slice(0, 10)}::date, 'DAILY',
+                COALESCE(score, 0), COALESCE(xp, 0), ${now}, ${now}
+              FROM ${rewards}
+              WHERE "participationId" IS NOT NULL AND (score IS NOT NULL OR xp IS NOT NULL)
+              ORDER BY "participationId"
+              ON CONFLICT ("participationId", "courseId", "timestamp", type) DO UPDATE SET
+                "collectedPoints" = "TimelineEntry"."collectedPoints" + EXCLUDED."collectedPoints",
+                "collectedXp" = "TimelineEntry"."collectedXp" + EXCLUDED."collectedXp",
+                "computedAt" = EXCLUDED."computedAt", "updatedAt" = EXCLUDED."updatedAt"
+            `
+            if (awardAchievements) {
+              await prisma.$executeRaw`
+                INSERT INTO "ParticipantAchievementInstance"
+                  ("participantId", "achievementId", "achievedAt", "updatedAt")
+                SELECT id, "achievementId", ${now}, ${now} FROM ${rewards}
+                WHERE "achievementId" IS NOT NULL ORDER BY id
+                ON CONFLICT ("participantId", "achievementId") DO UPDATE SET
+                  "achievedCount" = "ParticipantAchievementInstance"."achievedCount" + 1,
+                  "updatedAt" = EXCLUDED."updatedAt"
+              `
             }
           }
         }
-      }
 
-      return prisma.liveQuiz.findUnique({ where: { id } })
-    })
+        return prisma.liveQuiz.findUnique({ where: { id } })
+      },
+      { timeout: 60000 }
+    )
     if (!endedLiveQuiz) return null
 
     await sendTeamsNotification({
