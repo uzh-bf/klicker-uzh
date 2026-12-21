@@ -1,82 +1,88 @@
-import { faArrowRight } from '@fortawesome/free-solid-svg-icons'
 import Layout from '@theme/Layout'
-
 import { CTA } from '../components/landing/CTA'
-import { FeatureFocusSection } from '../components/landing/FeatureFocusSection'
 import FeatureSection from '../components/landing/FeatureSection'
 import { TitleImage } from '../components/landing/TitleImage'
-import { UseCaseOverview } from '../components/landing/UseCaseOverview'
 
 function Home() {
   return (
-    <Layout description="Engage students in class and support independent practice with live quizzes, Q&A, microlearning and group activities.">
-      <TitleImage />
-      <FeatureSection
-        title={'Interaction During Class'}
-        description={
-          'Ask questions, discuss responses and hear what your students need.'
-        }
-        features={[
-          {
-            title: 'Live Quizzes',
-            icon: faArrowRight,
-            text: 'Prepare questions before class and launch a Live Quiz when you need it. Students answer on their phones or laptops, and you can discuss the results together.',
-            hoverImage: '/img/live_quiz/lq_student_view.png',
-          },
-          {
-            title: 'Live Q&A',
-            icon: faArrowRight,
-            text: 'Let students ask and upvote questions during a Live Quiz. Answer in writing or discuss them in class. Enable Live Feedback separately to hear how students find the pace and difficulty.',
-            hoverImage: '/img/landing/live_qa.png',
-          },
-        ]}
-      />
-
-      <FeatureSection
-        title="Learning Between Classes"
-        description="Give students opportunities to practise, revisit material and work together."
-        features={[
-          {
-            title: 'Microlearning',
-            icon: faArrowRight,
-            text: 'Set short Microlearning units with a completion window. Students work through them at their own pace and revisit material between classes.',
-            hoverImage: '/img/microlearning/ml_mobile_views.png',
-          },
-          {
-            title: 'Practice Quizzes',
-            icon: faArrowRight,
-            text: 'Create Practice Quizzes that students can repeat as often as they need. Offer questions in sequence or use spaced repetition to guide revision.',
-            hoverImage: '/img/practice_quiz/pq_olat_view.png',
-          },
-          {
-            title: 'Group Activities',
-            icon: faArrowRight,
-            text: 'Set tasks that students solve together in groups, with points and feedback to support their progress.',
-            hoverImage: '/img/group_activity/ga_graded_students.png',
-          },
-        ]}
-      />
-
-      <FeatureSection
-        title="Gamified Learning"
-        description="Use points, progress and group activities to encourage participation."
-        features={[
-          {
-            title: 'Points and Leaderboards',
-            icon: faArrowRight,
-            text: 'Show individual and group rankings on course leaderboards to add friendly competition to learning activities.',
-            hoverImage: '/img/leaderboard/course_leaderboard.png',
-            shadow: false,
-          },
-          {
-            title: 'Group Formation',
-            icon: faArrowRight,
-            text: 'Let students choose a group or assign groups randomly. Groups can collaborate on tasks and compete with one another.',
-            hoverImage: '/img/group/group_student_view.png',
-          },
-        ]}
-      />
-
+    <Layout description="Run live quizzes, discuss responses and help students practise with KlickerUZH, an open-source teaching platform from the University of Zurich.">
+      <main>
+        <TitleImage />
+        <FeatureSection />
+        <section
+          id="release-updates"
+          aria-labelledby="updates-title"
+          className="bg-uzh-blue text-white"
+        >
+          <div className="mx-auto grid max-w-7xl gap-8 px-6 py-14 lg:grid-cols-[2fr_3fr] lg:gap-20 lg:px-10 lg:py-20">
+            <div>
+              <h2
+                id="updates-title"
+                className="mb-5 text-balance text-4xl font-bold tracking-tight sm:text-5xl"
+              >
+                What’s new in KlickerUZH?
+              </h2>
+              <a
+                className="font-semibold text-white underline underline-offset-4 hover:text-uzh-yellow"
+                href="/development/"
+              >
+                View the roadmap and check access{' '}
+                <span aria-hidden="true">→</span>
+              </a>
+            </div>
+            <div className="space-y-7">
+              <div>
+                <h3 className="text-xl font-semibold">
+                  Teaching with AI in v3.4
+                </h3>
+                <p className="mb-0 text-lg leading-8">
+                  Turn your course materials into{' '}
+                  <a
+                    href="/tutorials/question_generation/"
+                    className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                  >
+                    draft questions and flashcards
+                  </a>
+                  . In courses with a published chatbot, students can open the{' '}
+                  <a
+                    href="/tutorials/course_ai_tutor/"
+                    className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                  >
+                    AI tutor
+                  </a>{' '}
+                  while they practise. Question generation is rolling out
+                  gradually to lecturers with AI approval.
+                </p>
+              </div>
+              <div className="border-0 border-t border-solid border-uzh-blue-60 pt-6">
+                <h3 className="text-xl font-semibold">Introduced in v3.3</h3>
+                <p className="mb-0 text-lg leading-8">
+                  Students can join a gamified Live Quiz with a temporary
+                  profile. You can reuse answer options in Selection and Case
+                  Study questions with{' '}
+                  <a
+                    href="/tutorials/answer_collections/"
+                    className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                  >
+                    Answer Collections
+                  </a>
+                  .
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <div className="mx-auto max-w-6xl px-6">
+          <CTA />
+          <p className="mx-auto mb-12 max-w-2xl text-center leading-7 text-slate-700">
+            KlickerUZH is{' '}
+            <a href="https://github.com/uzh-bf/klicker-uzh">open source</a>.
+            Core activities are free to use. Some tools require{' '}
+            <a href="/catalyst/">Catalyst access</a> or beta participation. Read
+            our <a href="/privacy_policy/">privacy policy</a>.
+          </p>
+        </div>
+      </main>
       {/* <FeatureFocusSection
         title={'Coming Soon'}
         description={
@@ -101,29 +107,6 @@ function Home() {
           },
         ]}
       /> */}
-
-      <FeatureFocusSection
-        title="Question Pool and Activity Management"
-        description="Build learning activities from a shared question pool."
-        imgSrc="/img/elements/library.png"
-        features={[
-          {
-            title: 'Activities for Different Teaching Goals',
-            text: 'Reuse questions across activities for class and independent study. Choose the format that fits your teaching goal and create each activity from the central question pool.',
-            icon: faArrowRight,
-          },
-          {
-            title: 'Various Element Types',
-            text: 'Combine content elements, flashcards and questions: single or multiple choice, Kprim, free text and numerical answers. Group elements for sequential presentation and add sample solutions, explanations or answer-specific feedback.',
-            icon: faArrowRight,
-          },
-          {
-            title: 'Customization Options',
-            text: 'Adapt quizzes, content and challenges to your course objectives. Enable gamification for a Live Quiz or course when it supports your teaching.',
-            icon: faArrowRight,
-          },
-        ]}
-      />
       {/* <Team
         teamMembers={[
           {
@@ -140,10 +123,6 @@ function Home() {
           },
         ]}
       /> */}
-      <div className="mx-auto max-w-7xl space-y-8 p-4">
-        <UseCaseOverview />
-        <CTA />
-      </div>
     </Layout>
   )
 }

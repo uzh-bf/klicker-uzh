@@ -326,3 +326,11 @@ article p a {
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/* Keep the lecturer sign-in and search visible just above the mobile breakpoint. */
+@media (min-width: 997px) and (max-width: 1130px) {
+  .navbar__items .navbar__link {
+    padding-inline: 0.4rem;
+    white-space: nowrap;
+  }
+}
