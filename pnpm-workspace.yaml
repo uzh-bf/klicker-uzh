@@ -131,7 +131,7 @@ overrides:
   # Lift only the vulnerable lock entries recorded by the 2026-12-02 scans.
   'effect@3.20.0': 3.22.1
   'follow-redirects@1.16.1': 1.16.2
-  'mongoose@9.11.1': 9.11.4
+  'mongoose@>=9.11.0 <9.13.2': 9.13.2
   'ws@8.21.0': 8.23.0
   # Converge only consumers whose declared range accepts Zod 4; never force
   # a Zod 3-only dependency onto a different schema implementation.
