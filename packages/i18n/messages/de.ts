@@ -1395,6 +1395,22 @@ export default {
     sessionCheckFailed:
       'Ihr Login konnte nicht überprüft werden, da der Dienst vorübergehend nicht verfügbar ist. Bitte versuchen Sie es in einem Moment erneut.',
     sessionCheckRetry: 'Erneut versuchen',
+    oauthConsent: {
+      title: 'Zugriff auf KlickerUZH erlauben',
+      intro:
+        'Eine Anwendung möchte über den MCP-Server für Dozierende mit Ihrem KlickerUZH-Konto arbeiten.',
+      client: 'Anwendung',
+      clientWebsite: 'Webseite',
+      permissions: 'Sie darf',
+      scopeRead: 'Ihre Kurse und Ihre Fragensammlung lesen',
+      scopeDraft:
+        'Fragen erstellen und ihre eigenen Entwürfe bearbeiten (nie veröffentlichen, löschen oder teilen)',
+      notice: 'Erlauben Sie nur Anwendungen, denen Sie vertrauen.',
+      allow: 'Erlauben',
+      deny: 'Ablehnen',
+      expired:
+        'Diese Anfrage ist abgelaufen oder wurde bereits beantwortet. Bitte starten Sie erneut aus der Anwendung.',
+    },
     restart: {
       title: 'Login',
       info: 'Der Login-Vorgang konnte nicht fortgesetzt werden. Bitte wählen Sie, wie Sie sich erneut anmelden möchten.',

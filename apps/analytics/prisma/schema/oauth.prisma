@@ -1,0 +1,32 @@
+// Records of the OAuth 2.1 authorization server in apps/auth, which issues
+// tokens for the lecturer MCP server. One row per stored record of the
+// oidc-provider library (grant, session, authorization code, interaction,
+// cached client metadata document and so on); `model` names the record kind
+// and `payload` holds the library's own record.
+model OAuthServerRecord {
+  model String
+  id    String
+
+  payload Json
+
+  // lookup keys the library queries by
+  grantId String?
+  uid     String?
+
+  // lecturer the record belongs to, so that deleting the account removes
+  // the lecturer's grants and sessions with it
+  userId String? @db.Uuid
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expiresAt  DateTime?
+  consumedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([model, id])
+  @@index([grantId])
+  @@index([uid])
+  @@index([userId])
+  @@index([expiresAt])
+}
