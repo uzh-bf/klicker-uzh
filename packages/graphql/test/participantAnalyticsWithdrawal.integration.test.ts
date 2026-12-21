@@ -573,6 +573,46 @@ describe('participant analytics withdrawal PostgreSQL integration', () => {
     expect(completed?.choiceEvent).toEqual(pending?.choiceEvent)
   })
 
+  it('allows classroom XP updates while analytics cleanup is in progress', async () => {
+    const fixture = await createFixture('concurrent-xp')
+    await createWithdrawal(fixture)
+    await createAnalyticsData(fixture)
+    const { participantId } = fixture
+    const initial = await prisma.participant.findUniqueOrThrow({
+      where: { id: participantId },
+      select: { xp: true },
+    })
+    const concurrent = prisma.$extends({
+      query: {
+        participantAnalytics: {
+          async deleteMany({ args, query }) {
+            // The cleanup transaction already holds its participant lock here.
+            await prisma.$transaction(async (tx) => {
+              await tx.$executeRaw`SET LOCAL lock_timeout = '500ms'`
+              await tx.participant.update({
+                where: { id: participantId },
+                data: { xp: { increment: 5 } },
+              })
+            })
+            return query(args)
+          },
+        },
+      },
+    })
+    await expect(
+      processParticipantAnalyticsWithdrawal(
+        participantId,
+        concurrent as unknown as PrismaClient
+      )
+    ).resolves.toBe(1)
+    await expect(
+      prisma.participant.findUniqueOrThrow({ where: { id: participantId } })
+    ).resolves.toMatchObject({ xp: initial.xp + 5 })
+    expect(await readWithdrawal(fixture)).toMatchObject({
+      completedAt: expect.any(Date),
+    })
+  })
+
   it('waits for the shared analytics lock before completing cleanup', async () => {
     const fixture = await createFixture('lock')
     await createWithdrawal(fixture)
@@ -685,6 +725,46 @@ describe('participant analytics withdrawal PostgreSQL integration', () => {
     expect(await readWithdrawal(fixture)).toMatchObject({
       completedAt: expect.any(Date),
     })
+  })
+
+  it('leaves excess withdrawals pending and resumes on the next scheduled run', async () => {
+    const ids = Array.from({ length: 101 }, () => randomUUID())
+    fixtureIds.participants.push(...ids)
+    await prisma.participant.createMany({
+      data: ids.map((id) => ({ id, username: id, password: 'unused' })),
+    })
+    await prisma.participantDataUseEvent.createMany({
+      data: ids.map((participantId) => ({
+        participantId,
+        revision: WITHDRAWAL_REVISION,
+        disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+        researchConsent: false,
+        learningAnalyticsConsent: false,
+        acknowledged: true,
+      })),
+    })
+    await prisma.participantAnalyticsWithdrawal.createMany({
+      data: ids.map((participantId) => ({
+        participantId,
+        withdrawalRevision: WITHDRAWAL_REVISION,
+      })),
+    })
+    const run = () =>
+      handleParticipantAnalyticsWithdrawals(
+        {},
+        { prisma } as Parameters<
+          typeof handleParticipantAnalyticsWithdrawals
+        >[1],
+        {} as Parameters<typeof handleParticipantAnalyticsWithdrawals>[2]
+      )
+    const pending = () =>
+      prisma.participantAnalyticsWithdrawal.count({
+        where: { participantId: { in: ids }, completedAt: null },
+      })
+    await run()
+    expect(await pending()).toBe(1)
+    await run()
+    expect(await pending()).toBe(0)
   })
 
   it('processes later withdrawals when an earlier participant fails and retries safely', async () => {

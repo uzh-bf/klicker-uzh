@@ -29,9 +29,11 @@ export async function processParticipantAnalyticsWithdrawal(
           ${LEARNING_ANALYTICS_ADVISORY_LOCK.objectId}
         )
       `
+      // The advisory lock serializes choice changes and analytics writes.
+      // Protect the account from deletion without blocking concurrent XP updates.
       await prisma.$queryRaw`
         SELECT "id" FROM "Participant"
-        WHERE "id" = ${participantId}::uuid FOR UPDATE
+        WHERE "id" = ${participantId}::uuid FOR KEY SHARE
       `
       const pending = await prisma.participantAnalyticsWithdrawal.findMany({
         where: {
@@ -77,7 +79,10 @@ export const handleParticipantAnalyticsWithdrawals: HatchetHandlers['handleParti
     // failure cannot prevent later withdrawals from being processed.
     let cursor: { requestedAt: Date; participantId: string } | undefined
     let failed = false
-    while (true) {
+    // Leave excess work pending for the next scheduled run. Failed accounts
+    // must not consume the entire budget ahead of healthy withdrawals.
+    let remaining = 100
+    while (remaining > 0) {
       const requests =
         await globalCtx.prisma.participantAnalyticsWithdrawal.findMany({
           where: {
@@ -94,7 +99,7 @@ export const handleParticipantAnalyticsWithdrawals: HatchetHandlers['handleParti
             }),
           },
           orderBy: [{ requestedAt: 'asc' }, { participantId: 'asc' }],
-          take: 100,
+          take: remaining,
           select: { participantId: true, requestedAt: true },
         })
       if (requests.length === 0) break
@@ -108,6 +113,7 @@ export const handleParticipantAnalyticsWithdrawals: HatchetHandlers['handleParti
             globalCtx.prisma,
             cutoff
           )
+          remaining--
         } catch {
           failed = true
         }
