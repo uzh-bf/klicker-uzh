@@ -30,15 +30,14 @@ function readCookie(header: string | undefined, name: string) {
 }
 
 /**
- * The signed-in lecturer of this browser, from the lecturer session cookie.
- * Participants and sessions without a working scope count as signed out.
+ * The lecturer a session token belongs to. Participants and sessions without
+ * a working scope count as signed out.
  */
-export async function readLecturerSession(
-  req: IncomingMessage,
+export async function verifyLecturerSessionToken(
+  token: string,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<LecturerSession | null> {
-  const token = readCookie(req.headers.cookie, MANAGER_COOKIE_NAME)
-  if (!token || !env.APP_SECRET) return null
+  if (!env.APP_SECRET) return null
   try {
     const payload = await verifyJWT(token, env.APP_SECRET, {
       issuer: env.APP_ORIGIN_AUTH,
@@ -51,6 +50,15 @@ export async function readLecturerSession(
   } catch {
     return null
   }
+}
+
+/** The signed-in lecturer of this browser, from the session cookie. */
+export async function readLecturerSession(
+  req: IncomingMessage,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<LecturerSession | null> {
+  const token = readCookie(req.headers.cookie, MANAGER_COOKIE_NAME)
+  return token ? verifyLecturerSessionToken(token, env) : null
 }
 
 export interface ConsentView {

@@ -69,6 +69,31 @@ describe('readOAuthServerConfig', () => {
   })
 })
 
+describe('Manage assistant client', () => {
+  it('is optional and needs its own id and a long secret', () => {
+    expect(readOAuthServerConfig(enabledEnv)?.assistantClient).toBeUndefined()
+    const env = {
+      ...enabledEnv,
+      OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET: 'c'.repeat(32),
+    }
+    expect(readOAuthServerConfig(env)?.assistantClient?.clientId).toBe(
+      'manage-assistant'
+    )
+    expect(() =>
+      readOAuthServerConfig({
+        ...env,
+        OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET: 'short',
+      })
+    ).toThrow(/OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET/)
+    expect(() =>
+      readOAuthServerConfig({
+        ...env,
+        OAUTH_MANAGE_ASSISTANT_CLIENT_ID: 'mcp-lecturer',
+      })
+    ).toThrow(/distinct/)
+  })
+})
+
 describe('MCP scopes a lecturer session can grant', () => {
   it('follows the session scope', () => {
     expect(grantableMcpScopes('ACCOUNT_OWNER')).toEqual([

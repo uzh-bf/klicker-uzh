@@ -59,6 +59,18 @@ export function createOAuthProvider(
         redirect_uris: [],
         token_endpoint_auth_method: 'client_secret_basic',
       },
+      ...(config.assistantClient
+        ? [
+            {
+              client_id: config.assistantClient.clientId,
+              client_secret: config.assistantClient.clientSecret,
+              grant_types: [TOKEN_EXCHANGE_GRANT],
+              response_types: [],
+              redirect_uris: [],
+              token_endpoint_auth_method: 'client_secret_basic' as const,
+            },
+          ]
+        : []),
     ],
     jwks: { keys: [config.signingKey] },
     cookies: { keys: config.cookieKeys },

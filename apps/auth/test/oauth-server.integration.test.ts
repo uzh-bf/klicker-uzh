@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { verifyJWT } from '@klicker-uzh/util'
+import { signJWT, verifyJWT } from '@klicker-uzh/util'
 import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify } from 'jose'
 import type { Adapter, AdapterPayload, JWK } from 'oidc-provider'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -55,6 +55,7 @@ const clientId = 'https://client.example/oauth/metadata.json'
 const redirectUri = 'https://client.example/callback'
 const backendSecret = 'backend-secret-backend-secret-backend-secret'
 const exchangeSecret = 'exchange-secret-exchange-secret-exchange'
+const assistantSecret = 'assistant-secret-assistant-secret-assist'
 
 let server: Server
 let base: string
@@ -116,6 +117,10 @@ beforeAll(async () => {
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys: ['cookie-key-cookie-key-cookie-key-cookie-key'],
     exchangeClient: { clientId: 'mcp-lecturer', clientSecret: exchangeSecret },
+    assistantClient: {
+      clientId: 'manage-assistant',
+      clientSecret: assistantSecret,
+    },
     backendTokenSecret: backendSecret,
     backendTokenIssuer: 'https://auth.example',
   }
@@ -361,5 +366,95 @@ describe('token exchange', () => {
     const response = await exchange(tokens.access_token)
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe('invalid_grant')
+  })
+})
+
+describe('Manage assistant session exchange', () => {
+  const sessionType = 'urn:klicker:params:oauth:token-type:lecturer-session'
+
+  function sessionToken(claims: Record<string, unknown>) {
+    return signJWT(
+      { sub: lecturerId, role: 'USER', scope: 'ACCOUNT_OWNER', ...claims },
+      backendSecret,
+      { issuer: config.backendTokenIssuer, expiresIn: '5m' }
+    )
+  }
+
+  function exchangeSession(
+    subjectToken: string,
+    {
+      client = 'manage-assistant',
+      secret = assistantSecret,
+      ...params
+    }: Record<string, string> = {}
+  ) {
+    return fetch(`${base}/api/oauth/token`, {
+      method: 'POST',
+      headers: {
+        authorization: `Basic ${Buffer.from(`${client}:${secret}`).toString('base64')}`,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        subject_token: subjectToken,
+        subject_token_type: sessionType,
+        ...params,
+      }),
+    })
+  }
+
+  it('issues an MCP access token limited by the session scope', async () => {
+    for (const [scope, expected] of [
+      ['ACCOUNT_OWNER', 'manage:read manage:draft'],
+      ['READ_ONLY', 'manage:read'],
+    ] as const) {
+      const response = await exchangeSession(await sessionToken({ scope }), {
+        resource: config.mcpResource,
+      })
+      expect(response.status).toBe(200)
+      const { payload } = await jwtVerify(
+        (await response.json()).access_token,
+        createLocalJWKSet({ keys: [publicJwk] as never }),
+        { audience: config.mcpResource, issuer: config.issuer, typ: 'at+jwt' }
+      )
+      expect(payload).toMatchObject({
+        sub: lecturerId,
+        client_id: 'manage-assistant',
+        scope: expected,
+      })
+    }
+  })
+
+  it('refuses sessions that cannot use the lecturer MCP', async () => {
+    for (const token of [
+      await sessionToken({ role: 'PARTICIPANT' }),
+      await sessionToken({ scope: 'OTP' }),
+      await sessionToken({ sub: '22222222-2222-4222-8222-222222222222' }),
+      'not-a-token',
+    ]) {
+      const response = await exchangeSession(token)
+      expect(response.status).toBe(400)
+      expect((await response.json()).error).toBe('invalid_grant')
+    }
+  })
+
+  it('keeps the two exchanges apart', async () => {
+    const token = await sessionToken({})
+    const asMcpServer = await exchangeSession(token, {
+      client: 'mcp-lecturer',
+      secret: exchangeSecret,
+    })
+    expect((await asMcpServer.json()).error).toBe('invalid_request')
+
+    const issued = await (await exchangeSession(token)).json()
+    const toBackend = await exchange(issued.access_token)
+    expect((await toBackend.json()).error).toBe('invalid_grant')
+  })
+
+  it('refuses another resource', async () => {
+    const response = await exchangeSession(await sessionToken({}), {
+      resource: 'https://other.example/mcp',
+    })
+    expect((await response.json()).error).toBe('invalid_target')
   })
 })
