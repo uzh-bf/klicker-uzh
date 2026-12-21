@@ -1,0 +1,92 @@
+name: OCR native installation measurement
+
+on:
+  push:
+    branches: [rs/ocr-review-latency]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'uzh-bf/klicker-uzh' && github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 46e389708ae22b8ae1a0792eba17f100b80a28a4
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/open-code-review
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.9'
+          cache: false
+      - name: Build and check the pinned final engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -sm)" = "Linux x86_64"
+          test "$(git rev-parse HEAD)" = 46e389708ae22b8ae1a0792eba17f100b80a28a4
+          export GOCACHE="$RUNNER_TEMP/build-cache" GOMODCACHE="$RUNNER_TEMP/module-cache"
+          mkdir "$GOCACHE" "$GOMODCACHE"
+          start=$(date +%s%3N)
+          node .github/scripts/install-patched-ocr.cjs "$RUNNER_TEMP/engine"
+          echo "install_ms=$(( $(date +%s%3N) - start ))"
+          engine="$RUNNER_TEMP/engine/ocr"
+          sha256sum "$engine"
+          expected=87ee55eaaeefe28ddef509bc3c9247616512899bd969096f992967cde1875bf5
+          test "$(jq -r .binary_sha256 "$RUNNER_TEMP/engine/provenance.json")" = "$expected"
+          start=$(date +%s%3N)
+          cp "$engine" "$RUNNER_TEMP/candidate"
+          chmod 600 "$RUNNER_TEMP/candidate"
+          echo "$expected  $RUNNER_TEMP/candidate" | sha256sum --check
+          chmod 500 "$RUNNER_TEMP/candidate"
+          version=$(OCR_NO_UPDATE=1 "$RUNNER_TEMP/candidate" version)
+          node .github/scripts/install-patched-ocr.cjs verify-version "$version"
+          echo "verify_ms=$(( $(date +%s%3N) - start ))"
+          echo "raw_bytes=$(stat -c%s "$engine") gzip_bytes=$(gzip -1 -nc "$engine" | wc -c)"
+      - name: Generate inert data with a comparable compressed size
+        if: matrix.copy == 1
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib
+          data = hashlib.shake_256(b'ocr-transfer-v1').digest(17571966).ljust(56459426, b'\0')
+          (pathlib.Path(os.environ['RUNNER_TEMP']) / 'sample.bin').write_bytes(data)
+          print('sample_sha256=' + hashlib.sha256(data).hexdigest())
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.copy == 1
+        with:
+          name: synthetic-transfer
+          path: ${{ runner.temp }}/sample.bin
+          compression-level: 1
+          retention-days: 1
+          if-no-files-found: error
+
+  transfer:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "START_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: synthetic-transfer
+          path: ${{ runner.temp }}/transfer
+      - name: Measure receipt and validate inert data
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "download_and_extract_ms=$(( $(date +%s%3N) - START_MS ))"
+          cd "$RUNNER_TEMP/transfer"
+          test "$(stat -c%s sample.bin)" = 56459426
+          echo "3565c3b68c74b2e78881c247064fdae284383d77b02571b263b0aeaf272c3819  sample.bin" | sha256sum --check
+          echo "download_through_hash_ms=$(( $(date +%s%3N) - START_MS ))"
