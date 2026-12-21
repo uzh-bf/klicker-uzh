@@ -64,6 +64,69 @@ function expectExportError(action: () => unknown, code: string) {
 }
 
 describe('research export artifact builder', () => {
+  it('rekeys selection and case-study identifiers across both response formats', () => {
+    const exportAnswers = () =>
+      JSON.parse(
+        buildResearchExportArtifact({
+          exportId: 'example',
+          courseId: 'course',
+          createdAt,
+          selectedClasses: ['LIVE_QUIZ_RESPONSES', 'ASYNCHRONOUS_RESPONSES'],
+          liveQuizResponses: [
+            { ...liveQuizResponse, response: { selection: [872345, -1] } },
+            {
+              ...liveQuizResponse,
+              response: {
+                assessment: { 'case-A': { 872345: { 'criterion-B': 3 } } },
+              },
+            },
+          ],
+          asynchronousResponses: [
+            { ...asynchronousResponse, response: { selection: [872345] } },
+            {
+              ...asynchronousResponse,
+              response: {
+                assessment: [
+                  {
+                    caseId: 'case-A',
+                    itemResponses: [
+                      {
+                        itemId: 872345,
+                        criterionResponses: [
+                          { criterionId: 'criterion-B', response: 3 },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        }).body
+      )
+    const first = exportAnswers()
+    const [selection, live] = first.LIVE_QUIZ_RESPONSES
+    const [answer, detail] = first.ASYNCHRONOUS_RESPONSES
+    const key = answer.response.selection[0]
+    expect(key).toEqual(expect.any(String))
+    expect(selection.response.selection).toEqual([key, -1])
+    const {
+      caseId,
+      itemResponses: [item],
+    } = detail.response.assessment[0]
+    const criterion = item.criterionResponses[0]
+    expect(caseId).not.toBe('case-A')
+    expect(criterion.criterionId).not.toBe('criterion-B')
+    expect(item.itemId).toBe(key)
+    expect(criterion.response).toBe(3)
+    expect(live.response.assessment).toEqual({
+      [caseId]: { [key]: { [criterion.criterionId]: 3 } },
+    })
+    expect(
+      exportAnswers().LIVE_QUIZ_RESPONSES[0].response.selection[0]
+    ).not.toBe(key)
+  })
+
   it('links selected classes with export-local keys and excludes internal identifiers', () => {
     const artifact = build()
     const document = JSON.parse(artifact.body) as {

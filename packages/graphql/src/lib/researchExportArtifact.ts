@@ -1,4 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type {
+  CaseStudyCaseResponse,
+  CaseStudyResponseObject,
+} from '@klicker-uzh/types'
 import { GraphQLError } from 'graphql'
 
 import {
@@ -135,6 +139,57 @@ export function buildResearchExportArtifact({
   const participantKeys = new Map<string, string>()
   const activityKeys = new Map<ExportIdentifier, string>()
   const elementInstanceKeys = new Map<ExportIdentifier, string>()
+  const itemKeys = new Map<string, string>()
+  const caseKeys = new Map<string, string>()
+  const criterionKeys = new Map<string, string>()
+  const itemKey = (id: ExportIdentifier) => exportKey(itemKeys, String(id))
+
+  function exportResponse(response: unknown) {
+    if (!response || typeof response !== 'object' || Array.isArray(response))
+      return response
+    const result = { ...response } as Record<string, unknown>
+    if (Array.isArray(result.selection)) {
+      result.selection = result.selection.map((id) =>
+        id == null || id === -1 ? id : itemKey(id)
+      )
+    }
+    // Async answers store explicit IDs. Live quizzes use those same IDs as
+    // dictionary keys at each level of the case study.
+    const assessment = result.assessment as
+      | CaseStudyCaseResponse[]
+      | CaseStudyResponseObject
+      | undefined
+    if (Array.isArray(assessment)) {
+      result.assessment = assessment.map((entry) => ({
+        caseId: exportKey(caseKeys, entry.caseId),
+        itemResponses: entry.itemResponses.map((item) => ({
+          itemId: itemKey(item.itemId),
+          criterionResponses: item.criterionResponses.map((criterion) => ({
+            ...criterion,
+            criterionId: exportKey(criterionKeys, criterion.criterionId),
+          })),
+        })),
+      }))
+    } else if (assessment) {
+      result.assessment = Object.fromEntries(
+        Object.entries(assessment).map(([caseId, items]) => [
+          exportKey(caseKeys, caseId),
+          Object.fromEntries(
+            Object.entries(items).map(([id, criteria]) => [
+              itemKey(id),
+              Object.fromEntries(
+                Object.entries(criteria).map(([criterionId, value]) => [
+                  exportKey(criterionKeys, criterionId),
+                  value,
+                ])
+              ),
+            ])
+          ),
+        ])
+      )
+    }
+    return result
+  }
 
   const document: ResearchExportArtifactDocument = {
     manifest: {
@@ -151,7 +206,7 @@ export function buildResearchExportArtifact({
       participantKey: exportKey(participantKeys, row.participantId),
       activityKey: exportKey(activityKeys, row.activityId),
       elementInstanceKey: exportKey(elementInstanceKeys, row.elementInstanceId),
-      response: row.response,
+      response: exportResponse(row.response),
       correctness: row.correctness,
       points: row.points,
       submittedAt: row.submittedAt.toISOString(),
@@ -163,7 +218,7 @@ export function buildResearchExportArtifact({
       participantKey: exportKey(participantKeys, row.participantId),
       activityKey: exportKey(activityKeys, row.activityId),
       elementInstanceKey: exportKey(elementInstanceKeys, row.elementInstanceId),
-      response: row.response,
+      response: exportResponse(row.response),
       score: row.score,
       pointsAwarded: row.pointsAwarded,
       timeSpent: row.timeSpent,

@@ -194,7 +194,18 @@ function prepareApp({
           },
           controller.signal
         )
-        if (res.destroyed) return
+        // RELEASED records permission to send, committed before the first byte.
+        // A closed connection can still have received part of the artifact.
+        const reportInterruption = () => {
+          if (!res.writableFinished) {
+            console.warn('Data export transport interrupted after release')
+          }
+        }
+        if (res.destroyed) {
+          reportInterruption()
+          return
+        }
+        res.once('close', reportInterruption)
         res.setHeader(
           'Content-Type',
           isAssessment
