@@ -77,7 +77,7 @@ Each release needs current source checks/review, named merge authority, staging 
 
 **December 17.** Both drafts include `v3-ai` through `f227133884` and passed all nine required checks. Chat `a254b24b34` explains conflicting submissions before continuing. KB `c6bf18d22b` isolates the URL test from worker timing and recovers completed replacements after ingestion is disabled. See [the execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) for verification and staging acceptance.
 
-**21 December.** All six drafts combine locally on `f227133884` and passed all 54 required application checks. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records the two-file ingestion and retrieval check, mobile dialogs, synthetic database, download and scoring tests, and remaining review items. Review chat and KB first. Keep the release decision separate from later exports, optional analytics and leaderboard changes.
+**21 December.** All six drafts combine locally on `f227133884`. The two performance follow-ups batch quiz completion and allow classroom XP updates during withdrawal cleanup. Keep #6257 on hold for a comparison under classroom load. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records the two-file ingestion and retrieval check, mobile dialogs, synthetic database, download and scoring tests, and remaining review items. Review chat and KB first. Keep the release decision separate from later exports, optional analytics and leaderboard changes.
 
 **After this release**
 
