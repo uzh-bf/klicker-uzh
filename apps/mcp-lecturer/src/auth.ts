@@ -1,6 +1,7 @@
-import { extractBearerToken } from '@klicker-uzh/util/auth'
 import type { IncomingHttpHeaders } from 'node:http'
-import type { RuntimeSettings } from './config.js'
+import { extractBearerToken } from '@klicker-uzh/util/auth'
+import * as jose from 'jose'
+import type { OAuthResourceSettings, RuntimeSettings } from './config.js'
 import { verifyLecturerJwt } from './jwt.js'
 
 export const LECTURER_MCP_TOKEN_PURPOSE = 'lecturer-mcp'
@@ -9,6 +10,8 @@ export type LecturerMcpScope = 'manage:read' | 'manage:draft'
 
 export type LecturerMcpSession = {
   bearerToken: string
+  /** OAuth client the lecturer authorized; absent for the Manage assistant. */
+  clientId?: string
   scopes: LecturerMcpScope[]
   userId: string
 }
@@ -76,5 +79,61 @@ export async function verifyLecturerSession(
     bearerToken: token,
     scopes,
     userId: payload.sub,
+  }
+}
+
+export type AccessTokenKeys = Parameters<typeof jose.jwtVerify>[1]
+
+/**
+ * Verifies access tokens that the Klicker authorization server issued for
+ * this server: ES256 JWT access tokens (RFC 9068) whose audience is this
+ * server's resource identifier, so a token meant for another resource is
+ * refused. The keys come from the authorization server's JWKS.
+ */
+export function createAccessTokenVerifier(
+  settings: OAuthResourceSettings,
+  keys: AccessTokenKeys = jose.createRemoteJWKSet(new URL(settings.jwksUrl))
+) {
+  return async (token: string): Promise<LecturerMcpSession> => {
+    const { payload } = await jose
+      .jwtVerify(token, keys as jose.JWTVerifyGetKey, {
+        algorithms: ['ES256'],
+        audience: settings.resource,
+        clockTolerance: '5s',
+        issuer: settings.issuer,
+        typ: 'at+jwt',
+      })
+      .catch(() => {
+        throw new LecturerMcpAuthError(
+          'Authentication failed: invalid access token'
+        )
+      })
+
+    const scopes = parseScopes(payload.scope)
+    if (!payload.sub || scopes.length === 0) {
+      throw new LecturerMcpAuthError(
+        'Authentication failed: access token carries no lecturer scope'
+      )
+    }
+
+    return {
+      bearerToken: token,
+      clientId:
+        typeof payload.client_id === 'string' ? payload.client_id : undefined,
+      scopes,
+      userId: payload.sub,
+    }
+  }
+}
+
+/**
+ * True when the token is signed with an asymmetric key, which only the
+ * authorization server does; the Manage assistant's tokens are HS256.
+ */
+export function isAccessTokenFormat(token: string) {
+  try {
+    return jose.decodeProtectedHeader(token).alg === 'ES256'
+  } catch {
+    return false
   }
 }
