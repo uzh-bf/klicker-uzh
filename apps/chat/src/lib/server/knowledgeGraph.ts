@@ -25,7 +25,7 @@ export type ChatbotKnowledgeGraphReadRequest = { kbId?: string } & (
   | { operation: 'neighbors'; nodeId: string; kbId: string; buildId: string }
 )
 
-/** A concept named verbatim in an answer, located by its text there. */
+/** A concept named in an answer, located by its text there. */
 export type ChatbotKnowledgeGraphMention = { nodeId: string; text: string }
 
 export type ChatbotKnowledgeGraphReadResponse = KnowledgeGraphResponse & {

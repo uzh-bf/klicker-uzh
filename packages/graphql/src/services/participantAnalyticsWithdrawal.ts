@@ -1,4 +1,4 @@
-import type * as DB from '@klicker-uzh/prisma/client'
+import * as DB from '@klicker-uzh/prisma/client'
 import type { HatchetHandlers } from '@klicker-uzh/types'
 import { LEARNING_ANALYTICS_ADVISORY_LOCK } from '../lib/learningAnalytics.js'
 
@@ -14,7 +14,8 @@ import { LEARNING_ANALYTICS_ADVISORY_LOCK } from '../lib/learningAnalytics.js'
  */
 export async function processParticipantAnalyticsWithdrawal(
   participantId: string,
-  client: DB.PrismaClient
+  client: DB.PrismaClient,
+  cutoff?: Date
 ) {
   return client.$transaction(
     async (prisma) => {
@@ -32,7 +33,11 @@ export async function processParticipantAnalyticsWithdrawal(
         WHERE "id" = ${participantId}::uuid FOR UPDATE
       `
       const pending = await prisma.participantAnalyticsWithdrawal.findMany({
-        where: { participantId, completedAt: null },
+        where: {
+          participantId,
+          completedAt: null,
+          ...(cutoff && { requestedAt: { lte: cutoff } }),
+        },
         select: { withdrawalRevision: true },
       })
       // A request that is already completed must not delete analytics that was
@@ -49,6 +54,7 @@ export async function processParticipantAnalyticsWithdrawal(
         UPDATE "ParticipantAnalyticsWithdrawal"
         SET "completedAt" = clock_timestamp()
         WHERE "participantId" = ${participantId}::uuid
+          AND "withdrawalRevision" IN (${DB.Prisma.join(pending.map((row) => row.withdrawalRevision))})
           AND "completedAt" IS NULL
       `
       return pending.length
@@ -98,7 +104,8 @@ export const handleParticipantAnalyticsWithdrawals: HatchetHandlers['handleParti
         try {
           await processParticipantAnalyticsWithdrawal(
             participantId,
-            globalCtx.prisma
+            globalCtx.prisma,
+            cutoff
           )
         } catch {
           failed = true

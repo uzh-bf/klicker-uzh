@@ -1,12 +1,16 @@
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { randomUUID } from 'node:crypto'
 import { prisma } from '@klicker-uzh/prisma'
 import { isChatUsageClassEntitled } from '@klicker-uzh/util'
 import {
   consumeStream,
   convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
   isStepCount,
   streamText,
   type ToolSet,
+  type UIMessage,
 } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -14,11 +18,12 @@ import {
   DEFAULT_ANSWER_STYLE,
   DEFAULT_ANSWER_TONE,
 } from '@/src/lib/config/answerStyles'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import { resolveOwnerPreviewModel } from '@/src/lib/ownerPreviewPolicy'
 import {
   answerStyleSchema,
   answerToneSchema,
 } from '@/src/lib/server/answerStyleInstructions'
-import { resolveOwnerPreviewModel } from '@/src/lib/ownerPreviewPolicy'
 import { getChatModel } from '@/src/lib/server/chatModelProvider'
 import {
   getAutomaticModelId,
@@ -41,18 +46,36 @@ import {
   readBoundedJson,
   validateManageChatRequest,
 } from '@/src/lib/server/manageChatRequest'
-import { REQUIRED_MCP_UNAVAILABLE_CODE } from '@/src/lib/server/mcpRuntimePolicy'
+import {
+  isToolAllowed,
+  REQUIRED_MCP_UNAVAILABLE_CODE,
+} from '@/src/lib/server/mcpRuntimePolicy'
 import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
 import { withOwnerPreviewAuth } from '@/src/lib/server/ownerPreviewAuth'
-import { resolveOwnerPreviewModeConfiguration } from '@/src/lib/server/previewAuthoringConfig'
+import { resolveOwnerPreviewModeConfigurations } from '@/src/lib/server/previewAuthoringConfig'
 import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
 import {
+  latestUserText,
   providerRefusalDeflection,
   providerRefusalTransform,
 } from '@/src/lib/server/providerRefusal'
+import {
+  issuePreviewResponseExampleReceipt,
+  RESPONSE_EXAMPLE_RECEIPT_DATA_PART,
+} from '@/src/lib/server/responseExampleReceipt'
+import {
+  createResponseExampleSearchTool,
+  loadResponseExampleRuntimeSkill,
+  RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
+} from '@/src/lib/server/responseExampleRuntime'
 import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
 import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
 import { chatModelUnavailableResponse } from '@/src/services/accountUsage'
+import {
+  createShowFeedbackTool,
+  feedbackAttemptsLeft,
+  isFeedbackToolEnabled,
+} from '@/src/services/feedbackTool'
 import {
   getAggregatedMCPTools,
   type MCPServerWithConfig,
@@ -73,7 +96,7 @@ const previewRateLimiter = createRateLimiter(20, 5 * 60 * 1000)
 const previewOptionsSchema = z.object({
   answerStyle: answerStyleSchema,
   answerTone: answerToneSchema,
-  selectedMode: z.string().trim().min(1).max(100).default('tutor'),
+  selectedMode: z.string().trim().min(1).max(100).optional(),
   selectedModel: z.string().trim().min(1).max(100).optional(),
   reasoningEffort: z.string().trim().min(1).max(100).nullable().optional(),
 })
@@ -87,10 +110,65 @@ function isRequiredMcp(parameters: unknown): boolean {
   )
 }
 
+/**
+ * Narrows one effective preview binding to document retrieval without
+ * widening what its stored allow-list permits. A required alias keeps its
+ * single raw tool name so the MCP client can expose it as `doc_query`.
+ */
+function previewDocQueryAllowedTools(configuration: {
+  allowedTools?: unknown
+  parameters?: unknown
+}): string[] | null {
+  const parameters =
+    configuration.parameters &&
+    typeof configuration.parameters === 'object' &&
+    !Array.isArray(configuration.parameters)
+      ? (configuration.parameters as Record<string, unknown>)
+      : null
+  const allowedTools = configuration.allowedTools
+
+  if (parameters?.required === true) {
+    if (parameters.toolAlias !== 'doc_query') return []
+    if (
+      Array.isArray(allowedTools) &&
+      allowedTools.length === 1 &&
+      typeof allowedTools[0] === 'string' &&
+      allowedTools[0].length > 0 &&
+      !/[*?]/.test(allowedTools[0])
+    ) {
+      return [allowedTools[0]]
+    }
+    return Array.isArray(allowedTools) &&
+      allowedTools.every((name) => typeof name === 'string') &&
+      allowedTools.length > 0 &&
+      isToolAllowed('doc_query', allowedTools)
+      ? ['doc_query']
+      : []
+  }
+
+  if (allowedTools !== undefined && allowedTools !== null) {
+    if (
+      !Array.isArray(allowedTools) ||
+      allowedTools.some((tool) => typeof tool !== 'string')
+    ) {
+      return null
+    }
+    if (allowedTools.length > 0 && !isToolAllowed('doc_query', allowedTools)) {
+      return null
+    }
+  }
+
+  return ['doc_query']
+}
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ chatbotId: string }> }
 ) {
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const { chatbotId } = await params
   const auth = await withOwnerPreviewAuth(chatbotId)
   if ('response' in auth) return auth.response
@@ -167,6 +245,13 @@ export async function POST(
       course: {
         select: { displayName: true },
       },
+      knowledgeBases: {
+        where: { isEnabled: true, kb: { deletedAt: null } },
+        select: { kbId: true },
+        orderBy: { id: 'asc' },
+        // A second binding makes capture ambiguous, independently of preview scope.
+        take: 2,
+      },
       mcpConfigurations: {
         include: { mcpServer: true },
         orderBy: { priority: 'asc' },
@@ -186,22 +271,28 @@ export async function POST(
   const enabledMCPConfigurations = chatbot.mcpConfigurations.filter(
     (configuration) => configuration.isEnabled !== false
   )
+  const previewModeConfigurations =
+    resolveOwnerPreviewModeConfigurations(chatbot)
   const modeOptions = resolveEffectiveChatModeOptions(
     chatbot.systemPrompts,
     chatbot.mcpConfigurations,
-    chatbot.standardModeConfig,
+    previewModeConfigurations.standardModeConfig,
     {
       allowUnapprovedModes: true,
-      customModeConfig: resolveOwnerPreviewModeConfiguration(chatbot),
+      customModeConfig: previewModeConfigurations.customModeConfig,
     }
   )
   const selectedMode = resolveRequestedChatMode(
     modeOptions,
     options.data.selectedMode
   )
-  if (!Object.hasOwn(modeOptions, selectedMode)) {
+  if (!selectedMode || !Object.hasOwn(modeOptions, selectedMode)) {
     return NextResponse.json(
-      { error: `Unsupported chat mode: ${selectedMode}` },
+      {
+        error: options.data.selectedMode
+          ? `Unsupported chat mode: ${options.data.selectedMode}`
+          : 'No chat mode is available',
+      },
       { status: 400 }
     )
   }
@@ -282,24 +373,33 @@ export async function POST(
       (configuration) =>
         configuration.mcpServer.name === DOC_QUERY_MCP_SERVER_NAME
     )
-    .map((configuration) => ({
-      server: {
-        id: configuration.mcpServer.id,
-        name: configuration.mcpServer.name,
-        url: configuration.mcpServer.url,
-        authType: configuration.mcpServer.authType,
-        authSecret: configuration.mcpServer.authSecret ?? '',
-        parameters: configuration.mcpServer.parameters,
-        isActive: configuration.mcpServer.isActive,
-        passChatbotId: configuration.mcpServer.passChatbotId,
-        chatbotIdHeader: configuration.mcpServer.chatbotIdHeader ?? undefined,
-      },
-      config: {
-        allowedTools: ['doc_query'],
-        parameters: configuration.parameters,
-        priority: configuration.priority,
-      },
-    }))
+    .flatMap((configuration) => {
+      const allowedTools = previewDocQueryAllowedTools(configuration)
+      return allowedTools === null
+        ? []
+        : [
+            {
+              server: {
+                id: configuration.mcpServer.id,
+                name: configuration.mcpServer.name,
+                url: configuration.mcpServer.url,
+                authType: configuration.mcpServer.authType,
+                authSecret: configuration.mcpServer.authSecret ?? '',
+                parameters: configuration.mcpServer.parameters,
+                isActive: configuration.mcpServer.isActive,
+                passChatbotId: configuration.mcpServer.passChatbotId,
+                chatbotIdHeader:
+                  configuration.mcpServer.chatbotIdHeader ?? undefined,
+              },
+              config: {
+                allowedTools,
+                parameters: configuration.parameters,
+                priority: configuration.priority,
+              },
+            },
+          ]
+    })
+  const configuredDocumentsBinding = kbConfigurations.length > 0
 
   let mcpToolsHandle: MCPToolsHandle | undefined
   const closeMcpTools = async () => {
@@ -308,22 +408,40 @@ export async function POST(
     await activeHandle?.close()
   }
 
-  let tools: ToolSet
+  let tools: ToolSet = {}
+  let captureKbId: string | undefined
   try {
     const kbIds = resolveMcpScope(
       enabledMCPConfigurations,
       selectedMode,
       modeConfigurations
     )
-    mcpToolsHandle = await getAggregatedMCPTools(kbConfigurations, {
-      chatbotId,
-      authMode: 'account',
-      ownerPreviewUserId: auth.userId,
-      kbIds,
-      sessionId: randomUUID(),
-      knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
-    })
-    tools = mcpToolsHandle.tools
+    // Review accepts standard modes and legacy prompt keys, but not newly
+    // authored custom modes that exist only in the preview configuration.
+    const captureModeSupported =
+      ['tutor', 'explainer', 'quizzer'].includes(selectedMode) ||
+      (chatbot.systemPrompts !== null &&
+        typeof chatbot.systemPrompts === 'object' &&
+        !Array.isArray(chatbot.systemPrompts) &&
+        Object.hasOwn(chatbot.systemPrompts, selectedMode))
+    captureKbId =
+      captureModeSupported &&
+      kbIds?.length === 1 &&
+      chatbot.knowledgeBases.length === 1 &&
+      chatbot.knowledgeBases[0]?.kbId === kbIds[0]
+        ? kbIds[0]
+        : undefined
+    if (kbConfigurations.length > 0) {
+      mcpToolsHandle = await getAggregatedMCPTools(kbConfigurations, {
+        chatbotId,
+        authMode: 'account',
+        ownerPreviewUserId: auth.userId,
+        kbIds,
+        sessionId: randomUUID(),
+        knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
+      })
+      tools = mcpToolsHandle.tools
+    }
   } catch (error) {
     await closeMcpTools()
     console.error('Owner preview MCP discovery failed:', {
@@ -337,12 +455,47 @@ export async function POST(
   }
 
   try {
+    let responseExampleSummary = ''
+    try {
+      const responseExampleSkill = await loadResponseExampleRuntimeSkill({
+        prisma,
+        chatbotId,
+        chatMode: selectedMode,
+        role: 'included',
+      })
+      if (Object.hasOwn(tools, RESPONSE_EXAMPLE_SEARCH_TOOL_NAME)) {
+        console.warn(
+          'Response-example skill name conflicts with an existing tool; continuing without response examples',
+          { chatbotId }
+        )
+      } else {
+        tools = {
+          ...tools,
+          [RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]:
+            createResponseExampleSearchTool(responseExampleSkill),
+        }
+        responseExampleSummary = responseExampleSkill.summary
+      }
+    } catch (error) {
+      console.warn(
+        'Response-example skill loading failed; continuing without response examples',
+        {
+          chatbotId,
+          errorType: error instanceof Error ? error.name : typeof error,
+        }
+      )
+    }
+
     const toolNames = Object.keys(tools)
     const docQueryToolName = toolNames.find(isDocQueryToolName)
     const quizzerDocQueryToolName =
       selectedMode === 'quizzer' ? docQueryToolName : undefined
 
-    if (selectedMode === 'quizzer' && !quizzerDocQueryToolName) {
+    if (
+      selectedMode === 'quizzer' &&
+      configuredDocumentsBinding &&
+      !quizzerDocQueryToolName
+    ) {
       await closeMcpTools()
       return NextResponse.json(
         {
@@ -375,22 +528,45 @@ export async function POST(
         answerTone: answerPreferencesEnabled
           ? options.data.answerTone
           : DEFAULT_ANSWER_TONE,
-        standardModeConfig: chatbot.standardModeConfig,
+        standardModeConfig: previewModeConfigurations.standardModeConfig,
         // Owner preview is an authoring surface, so it compiles the saved
         // revision's custom modes rather than the currently approved set.
-        customModeConfig: resolveOwnerPreviewModeConfiguration(chatbot),
+        customModeConfig: previewModeConfigurations.customModeConfig,
       }
     )
+    const effectiveSystemPrompt = responseExampleSummary
+      ? `${systemPrompt}\n\n${responseExampleSummary}`
+      : systemPrompt
     // Preview persists no thread and its messages carry no timestamps, so a
     // meeting clock reports zero elapsed minutes here.
     const turnSettings = getCustomModeTurnSettings(
-      resolveOwnerPreviewModeConfiguration(chatbot),
+      previewModeConfigurations.customModeConfig,
       selectedMode
     )
     const languageReminder = replyLanguageReminder(
       turnSettings.replyLanguage ?? null,
       formatMeetingClock(turnSettings.meetingClock ?? null, null, new Date())
     )
+
+    // The same feedback card as the participant chat, so owners preview what
+    // learners will see. Quotes are checked against the owner's own messages.
+    // Added after the system prompt, like in the participant chat, so course
+    // grounding rules still see only course tools.
+    const feedbackToolActive = isFeedbackToolEnabled(selectedMode)
+    const modelTools: ToolSet = feedbackToolActive
+      ? {
+          ...tools,
+          [SHOW_FEEDBACK_TOOL_NAME]: createShowFeedbackTool({
+            learnerMessages: parsed.messages
+              .filter((message) => message.role === 'user')
+              .map((message) =>
+                message.parts
+                  .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+                  .join('\n')
+              ),
+          }),
+        }
+      : tools
 
     const modelMessages = await convertToModelMessages(parsed.messages, {
       ignoreIncompleteToolCalls: true,
@@ -408,7 +584,7 @@ export async function POST(
               mode: selectedMode,
               threadId: 'owner-preview',
             },
-            tools,
+            tools: modelTools,
           })
         : null
 
@@ -417,7 +593,7 @@ export async function POST(
       maxOutputTokens: selectedModel.maxOutputTokens,
       messages: modelMessages,
       model,
-      instructions: systemPrompt,
+      instructions: effectiveSystemPrompt,
       providerOptions: {
         openai: {
           ...(promptCacheRequest
@@ -440,11 +616,14 @@ export async function POST(
             : {}),
         },
       },
-      stopWhen: isStepCount(5),
+      // Each feedback attempt is a step; three attempts plus retrieval and the
+      // closing text need more than the usual five.
+      stopWhen: isStepCount(feedbackToolActive ? 7 : 5),
       // Same provider-refusal replacement as the participant chat.
       experimental_transform: providerRefusalTransform(
         providerRefusalDeflection(
           turnSettings.replyLanguage ?? null,
+          latestUserText(parsed.messages),
           req.cookies.get('NEXT_LOCALE')?.value
         ),
         (finish) =>
@@ -475,6 +654,13 @@ export async function POST(
               },
             }
           : {}),
+        ...(feedbackToolActive && !feedbackAttemptsLeft(steps)
+          ? {
+              activeTools: Object.keys(modelTools).filter(
+                (name) => name !== SHOW_FEEDBACK_TOOL_NAME
+              ),
+            }
+          : {}),
         messages: [
           ...initialMessages,
           ...(docQueryToolName && stepNumber > 0
@@ -483,7 +669,7 @@ export async function POST(
           languageReminder,
         ],
       }),
-      tools: promptCacheRequest?.tools ?? tools,
+      tools: promptCacheRequest?.tools ?? modelTools,
       toolOrder: promptCacheRequest?.toolOrder,
       onEnd: closeMcpTools,
       onAbort: closeMcpTools,
@@ -496,10 +682,13 @@ export async function POST(
       },
     })
 
-    return result.toUIMessageStreamResponse({
+    let completedResponse:
+      | { isAborted: boolean; responseMessage: UIMessage }
+      | undefined
+    const resultStream = result.toUIMessageStream<UIMessage>({
       originalMessages: parsed.messages,
       sendReasoning: true,
-      consumeSseStream: consumeStream,
+      sendFinish: false,
       onError: (error) => {
         void closeMcpTools()
         console.error('Owner preview UI stream failed:', {
@@ -508,14 +697,68 @@ export async function POST(
         })
         return 'Chatbot preview request failed'
       },
-      messageMetadata: ({ part }) =>
-        part.type === 'finish'
-          ? {
+      onEnd: ({ isAborted, responseMessage }) => {
+        completedResponse = { isAborted, responseMessage }
+      },
+    })
+    const stream = createUIMessageStream<UIMessage>({
+      execute: async ({ writer }) => {
+        for await (const part of resultStream) writer.write(part)
+
+        const finishReason = await result.finishReason
+        if (completedResponse) {
+          try {
+            const receipt = await issuePreviewResponseExampleReceipt({
+              requestMessages: parsed.messages,
+              responseMessage: completedResponse.responseMessage,
+              finishReason,
+              isAborted: completedResponse.isAborted,
+              ownerId: auth.userId,
+              chatbotId,
+              kbId: captureKbId,
               chatMode: selectedMode,
-              modelId: selectedModel.id,
-              reasoningEffort,
+            })
+            if (receipt) {
+              writer.write({
+                type: RESPONSE_EXAMPLE_RECEIPT_DATA_PART,
+                data: receipt,
+              })
             }
-          : undefined,
+          } catch (error) {
+            console.error('Owner preview receipt issuance failed:', {
+              chatbotId,
+              errorType: error instanceof Error ? error.name : typeof error,
+            })
+            writer.write({
+              type: RESPONSE_EXAMPLE_RECEIPT_DATA_PART,
+              data: { unavailable: true },
+            })
+          }
+        }
+
+        writer.write({
+          type: 'finish',
+          finishReason,
+          messageMetadata: {
+            chatMode: selectedMode,
+            modelId: selectedModel.id,
+            reasoningEffort,
+          },
+        })
+      },
+      onError: (error) => {
+        void closeMcpTools()
+        console.error('Owner preview response stream failed:', {
+          chatbotId,
+          errorType: error instanceof Error ? error.name : typeof error,
+        })
+        return 'Chatbot preview request failed'
+      },
+    })
+
+    return createUIMessageStreamResponse({
+      stream,
+      consumeSseStream: consumeStream,
     })
   } catch (error) {
     await closeMcpTools()

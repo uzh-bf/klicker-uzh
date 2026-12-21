@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import {
   BlobSASPermissions,
   BlobServiceClient,
@@ -6,12 +7,11 @@ import {
   StorageSharedKeyCredential,
 } from '@azure/storage-blob'
 import { HatchetClient } from '@hatchet-dev/typescript-sdk'
-import { isIP } from 'node:net'
 import { getKnowledgeGraphConfig } from '@klicker-uzh/knowledge-graph'
 import {
+  type KBGraphBuildSource,
   KBGraphQualityTier,
   KBResourceType,
-  type KBGraphBuildSource,
 } from '@klicker-uzh/prisma/client'
 import { getBlobStorageAccountUrl } from '@klicker-uzh/util'
 import { parsePositiveIntegerEnv } from './env.js'
@@ -110,7 +110,8 @@ export type ExternalKBGraphClient = {
       runId: string,
       options?: ExternalKBGraphRequestOptions
     ) => Promise<{
-      run: { output: unknown }
+      run: { output: unknown; startedAt?: string }
+      tasks?: Array<{ displayName: string; actionId?: string; output: unknown }>
     }>
     get_status: (
       runId: string,
@@ -372,6 +373,25 @@ export function getExternalKBGraphClient(
   return externalKBGraphClient!
 }
 
+// Tasks of the external course-kg-ingestion workflow that return the Klicker
+// terminal result: the final summary on success, the failure handler otherwise.
+// Hatchet registers the workflow's on-failure task under its name plus an
+// "-on-failure" suffix.
+const KB_GRAPH_TERMINAL_RESULT_TASKS = [
+  'summarize-kg-run',
+  'emit-klicker-terminal-result',
+  'emit-klicker-terminal-result-on-failure',
+]
+
+function hasResultOutput(output: unknown): boolean {
+  return (
+    typeof output === 'object' &&
+    output !== null &&
+    !Array.isArray(output) &&
+    Object.keys(output).length > 0
+  )
+}
+
 export async function getKBGraphTerminalResult(
   runId: string,
   clientOrOptions?: ExternalKBGraphClient | ExternalKBGraphRequestOptions
@@ -385,7 +405,32 @@ export async function getKBGraphTerminalResult(
   const details = requestOptions
     ? await client.runs.get(runId, requestOptions)
     : await client.runs.get(runId)
-  return details.run.output
+  // For a multi-task workflow, Hatchet's run-level output can hold any task's
+  // output, so read the task that emits the versioned terminal result. A failed
+  // run also lists the cancelled summary task with an empty output, so skip
+  // terminal tasks that produced nothing.
+  const terminalTask = details.tasks?.find(
+    (task) =>
+      hasResultOutput(task.output) &&
+      KB_GRAPH_TERMINAL_RESULT_TASKS.some(
+        (name) =>
+          task.displayName === name ||
+          task.actionId === name ||
+          task.actionId?.endsWith(`:${name}`)
+      )
+  )
+  if (terminalTask) {
+    return terminalTask.output
+  }
+  // Hatchet can end a run without running its failure handler, for example when
+  // a step times out waiting for a worker. No task emitted a terminal result
+  // then, and the run-level output is some other task's payload. Report that as
+  // a missing result instead of handing unrelated output to contract validation.
+  const runOutput = details.run.output
+  return hasResultOutput(runOutput) &&
+    'contract_version' in (runOutput as object)
+    ? runOutput
+    : null
 }
 
 export function getKBGraphSourceUrl(

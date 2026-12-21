@@ -328,15 +328,16 @@ async function readRetainedCounts(fixture: Fixture) {
 
 async function createWithdrawal(
   fixture: Fixture,
-  options: { requestedAt?: Date; completedAt?: Date } = {}
+  options: { requestedAt?: Date; completedAt?: Date; revision?: number } = {}
 ) {
   await requireDisposableDatabase(prisma)
   const requestedAt = options.requestedAt ?? new Date()
+  const revision = options.revision ?? WITHDRAWAL_REVISION
 
   await prisma.participantDataUseEvent.create({
     data: {
       participantId: fixture.participantId,
-      revision: WITHDRAWAL_REVISION,
+      revision,
       disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
       researchConsent: false,
       learningAnalyticsConsent: false,
@@ -347,7 +348,7 @@ async function createWithdrawal(
   return prisma.participantAnalyticsWithdrawal.create({
     data: {
       participantId: fixture.participantId,
-      withdrawalRevision: WITHDRAWAL_REVISION,
+      withdrawalRevision: revision,
       requestedAt,
       completedAt: options.completedAt,
     },
@@ -813,6 +814,10 @@ describe('participant analytics withdrawal PostgreSQL integration', () => {
     await createWithdrawal(oldFixture, {
       requestedAt: new Date(Date.now() - 60_000),
     })
+    await createWithdrawal(oldFixture, {
+      revision: WITHDRAWAL_REVISION + 2,
+      requestedAt: new Date(Date.now() + 60 * 60_000),
+    })
     await createWithdrawal(futureFixture, {
       requestedAt: new Date(Date.now() + 60 * 60_000),
     })
@@ -831,6 +836,11 @@ describe('participant analytics withdrawal PostgreSQL integration', () => {
 
     expect(await readWithdrawal(oldFixture)).toMatchObject({
       completedAt: expect.any(Date),
+    })
+    expect(
+      await readWithdrawal(oldFixture, WITHDRAWAL_REVISION + 2)
+    ).toMatchObject({
+      completedAt: null,
     })
     expect(await readWithdrawal(futureFixture)).toMatchObject({
       completedAt: null,
