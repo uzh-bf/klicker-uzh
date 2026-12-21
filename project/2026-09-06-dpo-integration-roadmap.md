@@ -47,7 +47,7 @@ Retain the existing PR owners and topology while reconciling shared source. Inte
 - Gamification group averages include all members. `Participation.isActive` controls leaderboard publication, not enrollment, security or LA consent.
 - KB material must contain no personal data. Clarify with the DPO whether the published author byline of a source may be retained for attribution in the knowledge base and chatbot answers. Until clarified, the notice includes no byline exception.
 
-German source wording comes from the supplied DPO documents with tracked changes accepted. The prior source comparison confirmed substantive signup/assessment notice paragraphs and the policy, apart from the recorded grammatical correction `verwendete` → `verwendet`. Retain equivalent English meaning and clear current-availability wording. No copied private source document belongs in public Git.
+The 21 December comparison applied the tracked changes in the supplied German DPO documents. All 22 substantive signup and assessment paragraphs and all 26 export text items matched after normalizing formatting and whitespace. The policy has three editorial corrections (`TEILEHMENDE` → `TEILNEHMENDE`, `mit besondere` → `mit besonderen`, `verwendete` → `verwendet`). The KB confirmations follow the separate material-transfer decision. Keep the source documents out of public Git.
 
 ## Preserved work and migration reconciliation
 
@@ -77,7 +77,7 @@ Each release needs current source checks/review, named merge authority, staging 
 
 **December 17.** Both drafts include `v3-ai` through `f227133884` and passed all nine required checks. Chat `a254b24b34` explains conflicting submissions before continuing. KB `c6bf18d22b` isolates the URL test from worker timing and recovers completed replacements after ingestion is disabled. See [the execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) for verification and staging acceptance.
 
-**21 December.** All six drafts combine locally on `f227133884`. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records synthetic database, download and scoring tests. Keep the chat and KB release decision separate from later exports, optional analytics and leaderboard changes.
+**21 December.** All six drafts combine locally on `f227133884` and passed all 54 required application checks. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records the two-file ingestion and retrieval check, mobile dialogs, synthetic database, download and scoring tests, and remaining review items. Review chat and KB first. Keep the release decision separate from later exports, optional analytics and leaderboard changes.
 
 **After this release**
 
