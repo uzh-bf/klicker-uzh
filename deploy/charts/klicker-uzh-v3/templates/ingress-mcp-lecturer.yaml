@@ -19,7 +19,7 @@ spec:
   tls:
     - hosts:
         - {{ $url.host | quote }}
-      secretName: {{ $public.ingress.tlsSecretName | default (printf "%s-mcp-lecturer-tls" $fullName) }}
+      secretName: {{ $public.ingress.tlsSecretName | default (printf "%s-mcp-tls" $fullName) }}
   rules:
     - host: {{ $url.host | quote }}
       http:
