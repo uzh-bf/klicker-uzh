@@ -11,6 +11,7 @@ import {
   KBResourceType,
 } from '@klicker-uzh/prisma/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ContextWithUser } from '../src/lib/context.js'
 import {
   deriveKBQuestionPreparation,
   getKBGraphBuildConfig,
@@ -21,6 +22,29 @@ import {
   startKbKnowledgeGraphBuild,
 } from '../src/services/knowledge.js'
 import { getKBGraphCostConfiguration } from '../src/services/knowledgeGraphCost.js'
+
+const mocks = vi.hoisted(() => ({
+  exportSources: vi.fn(),
+  uploadData: vi.fn(),
+}))
+
+vi.mock('../src/services/knowledgeGraphImportedSources.js', () => ({
+  exportKBGraphImportedSources: mocks.exportSources,
+}))
+vi.mock('@azure/storage-blob', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@azure/storage-blob')>()),
+  BlobServiceClient: class {
+    getContainerClient() {
+      return {
+        createIfNotExists: vi.fn(),
+        getBlockBlobClient: (blobName: string) => ({
+          uploadData: (data: Buffer) =>
+            mocks.uploadData(blobName, data.toString('utf8')),
+        }),
+      }
+    }
+  },
+}))
 
 const costEnv = {
   KB_GRAPH_COST_CURRENCY: 'CHF',
@@ -464,7 +488,7 @@ describe('KB question preparation readiness', () => {
   })
 })
 
-describe('system-triggered KB graph builds', () => {
+describe('KB graph build admission', () => {
   const ownerId = '55555555-5555-4555-8555-555555555555'
   const kbId = '66666666-6666-4666-8666-666666666666'
   const publishedBuildId = '77777777-7777-4777-8777-777777777777'
@@ -738,6 +762,93 @@ describe('system-triggered KB graph builds', () => {
         }),
       })
     )
+  })
+
+  describe('requested by the lecturer with imported content', () => {
+    const snapshot = {
+      resourceId,
+      title: 'Recording',
+      contentSha256,
+      blobName: 'graph-sources/recording.md',
+      markdown: '# Recording',
+    }
+
+    function createLecturerDeps() {
+      Object.assign(process.env, costEnv)
+      vi.stubEnv('BLOB_STORAGE_ACCOUNT_NAME', 'synthetic')
+      vi.stubEnv('BLOB_STORAGE_ACCESS_KEY', 'c3ludGhldGlj')
+      const { deps, create, transaction, isEnabled } = createDeps({
+        kbDomain: { graphIncludesImportedContent: true },
+      })
+      isEnabled.mockReturnValue(true)
+      transaction.kBResource.findMany.mockResolvedValue([])
+      Object.assign(deps.prisma, {
+        kB: {
+          findFirst: vi.fn().mockResolvedValue({
+            knowledgeGraphEnabled: true,
+            graphIncludesImportedContent: true,
+            activeGraphBuildId: null,
+          }),
+        },
+        chatbotMCPServer: {
+          findUnique: vi.fn().mockResolvedValue({ id: 'mcp', isActive: true }),
+        },
+      })
+      const ctx = {
+        ...deps,
+        user: { sub: ownerId, role: 'USER', scope: 'ACCOUNT' },
+      } as unknown as ContextWithUser
+      const startAsLecturer = () =>
+        startKbKnowledgeGraphBuild({ kbId }, { kind: 'user', ctx }, deps)
+      return { deps, create, startAsLecturer }
+    }
+
+    beforeEach(() => {
+      mocks.exportSources.mockReset()
+      mocks.uploadData.mockReset()
+    })
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('pins the exported sources and stores them before the build is queued', async () => {
+      const { deps, create, startAsLecturer } = createLecturerDeps()
+      mocks.exportSources.mockResolvedValue([snapshot])
+      mocks.uploadData.mockImplementation(async () => {
+        expect(create).toHaveBeenCalled()
+        expect(deps.tasks.buildKBGraph.runNoWait).not.toHaveBeenCalled()
+      })
+
+      await expect(startAsLecturer()).resolves.toMatchObject({
+        outcome: 'QUEUED',
+      })
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            sourceContentDigest: digest,
+            sources: {
+              create: [
+                expect.objectContaining({ resourceId, isImported: true }),
+              ],
+            },
+          }),
+        })
+      )
+      expect(mocks.uploadData).toHaveBeenCalledWith(
+        snapshot.blobName,
+        snapshot.markdown
+      )
+      expect(deps.tasks.buildKBGraph.runNoWait).toHaveBeenCalledTimes(1)
+    })
+
+    it('starts nothing when the imported content cannot be read', async () => {
+      const { create, startAsLecturer } = createLecturerDeps()
+      mocks.exportSources.mockRejectedValue(new Error('unavailable'))
+
+      await expect(startAsLecturer()).rejects.toMatchObject({
+        extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+      })
+      expect(create).not.toHaveBeenCalled()
+      expect(mocks.uploadData).not.toHaveBeenCalled()
+    })
   })
 
   it('records an admitted build as automatic and queues it at low priority', async () => {

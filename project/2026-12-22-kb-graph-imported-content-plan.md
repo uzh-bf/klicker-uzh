@@ -48,6 +48,7 @@ The retrieval service deploys first. Until then a build with the setting on is r
 - Imported sources have no material category. An imported syllabus stored as a document enters the graph.
 - Sources identified only by a file name or web address cannot be exported.
 - Replaced text files stay in storage until the knowledge base is deleted.
+- The retrieval service lists at most 5,000 stored chunks per request. A knowledge base with more recording and document chunks than that is refused.
 
 ## Needs separate approval
 

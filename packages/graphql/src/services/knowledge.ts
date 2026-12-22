@@ -3967,9 +3967,8 @@ export type KBGraphBuildStart = {
 }
 
 /**
- * Reads the imported content a lecturer asked this KB's graph to include and
- * stores it as text files. It runs before the build transaction because it
- * calls the retrieval service and Blob storage. Null means the KB does not
+ * Reads the imported content a lecturer asked this KB's graph to include. It
+ * runs before the build transaction because it calls the retrieval service. Null means the KB does not
  * include imported content, or the build will be refused or joined anyway.
  */
 async function prepareKBGraphImportedSnapshots(
@@ -4003,28 +4002,33 @@ async function prepareKBGraphImportedSnapshots(
 
   const server = await getKbMcpServerOrThrow(prisma)
   try {
-    const snapshots = await exportKBGraphImportedSources(prisma, {
-      server,
-      kbId,
-    })
-    if (snapshots.length > 0) {
-      const { containerClient } = getKbBlobContainer(ownerId)
-      await containerClient.createIfNotExists()
-      for (const { blobName, markdown } of snapshots) {
-        await containerClient
-          .getBlockBlobClient(blobName)
-          .uploadData(Buffer.from(markdown, 'utf8'), {
-            blobHTTPHeaders: { blobContentType: 'text/markdown' },
-          })
-      }
-    }
-    return snapshots
+    return await exportKBGraphImportedSources(prisma, { server, kbId })
   } catch (error) {
     if (error instanceof GraphQLError) throw error
     console.error('Failed to export imported KB graph sources', { kbId, error })
     throw new GraphQLError('Imported content could not be read', {
       extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
     })
+  }
+}
+
+/**
+ * Stores the text files an accepted build pinned. Only an accepted build writes
+ * them, so every file belongs to a build that maintenance can clean up.
+ */
+async function uploadKBGraphImportedSnapshots(
+  ownerId: string,
+  snapshots: KBGraphImportedSnapshot[]
+): Promise<void> {
+  if (snapshots.length === 0) return
+  const { containerClient } = getKbBlobContainer(ownerId)
+  await containerClient.createIfNotExists()
+  for (const { blobName, markdown } of snapshots) {
+    await containerClient
+      .getBlockBlobClient(blobName)
+      .uploadData(Buffer.from(markdown, 'utf8'), {
+        blobHTTPHeaders: { blobContentType: 'text/markdown' },
+      })
   }
 }
 
@@ -4295,6 +4299,7 @@ export async function startKbKnowledgeGraphBuild(
 
   if (result.queueBuildId) {
     try {
+      await uploadKBGraphImportedSnapshots(ownerId, importedSnapshots ?? [])
       const input = { buildId: result.queueBuildId }
       // Scheduled preparation yields worker slots to lecturer requests and
       // ingestion work queued at the default priority.
