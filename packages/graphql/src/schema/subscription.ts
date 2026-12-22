@@ -1,3 +1,4 @@
+import * as DB from '@klicker-uzh/prisma/client'
 import { filter, pipe } from 'graphql-yoga'
 
 import builder from '../builder.js'
@@ -123,7 +124,13 @@ export const Subscription = builder.subscriptionType({
         subscribe: (_, args, ctx) =>
           pipe(
             ctx.pubSub.subscribe('groupActivityEnded'),
-            filter((data) => data.courseId === args.courseId)
+            // activities played in activity teams are not listed for course
+            // groups
+            filter(
+              (data) =>
+                data.courseId === args.courseId &&
+                data.escapeTeamSource === DB.EscapeTeamSource.COURSE_GROUPS
+            )
           ),
         resolve: (payload) => payload,
       }),
@@ -136,7 +143,13 @@ export const Subscription = builder.subscriptionType({
         subscribe: (_, args, ctx) =>
           pipe(
             ctx.pubSub.subscribe('groupActivityStarted'),
-            filter((data) => data.courseId === args.courseId)
+            // activities played in activity teams are not listed for course
+            // groups
+            filter(
+              (data) =>
+                data.courseId === args.courseId &&
+                data.escapeTeamSource === DB.EscapeTeamSource.COURSE_GROUPS
+            )
           ),
         resolve: (payload) => payload,
       }),

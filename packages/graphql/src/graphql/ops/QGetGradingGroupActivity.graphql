@@ -9,6 +9,7 @@ query GetGradingGroupActivity($id: String!) {
     scheduledStartAt
     scheduledEndAt
     canResetEscapeRoom
+    escapeTeamSource
     escapeRoomConfig {
       id
       sessionClock

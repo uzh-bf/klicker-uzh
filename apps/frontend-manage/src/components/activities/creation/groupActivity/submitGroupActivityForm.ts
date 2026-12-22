@@ -9,6 +9,7 @@ import {
   CreateGroupActivityMutationVariables,
   EditGroupActivityMutation,
   EditGroupActivityMutationVariables,
+  EscapeTeamSource,
   GetSingleCourseDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import dayjs from 'dayjs'
@@ -100,6 +101,14 @@ async function submitGroupActivityForm({
           escapeRoomSessionClock: values.isEscapeRoom
             ? (values.escapeRoomSessionClock ?? false)
             : undefined,
+          escapeTeamSource: values.isEscapeRoom
+            ? values.escapeTeamSource
+            : undefined,
+          escapeJoinPin:
+            values.isEscapeRoom &&
+            values.escapeTeamSource === EscapeTeamSource.ActivityTeams
+              ? (values.escapeJoinPin ?? '')
+              : undefined,
         },
         update: (cache, { data: res }) => {
           // if the mutation was not successful, return early
@@ -197,6 +206,14 @@ async function submitGroupActivityForm({
           escapeRoomSessionClock: values.isEscapeRoom
             ? (values.escapeRoomSessionClock ?? false)
             : undefined,
+          escapeTeamSource: values.isEscapeRoom
+            ? values.escapeTeamSource
+            : undefined,
+          escapeJoinPin:
+            values.isEscapeRoom &&
+            values.escapeTeamSource === EscapeTeamSource.ActivityTeams
+              ? (values.escapeJoinPin ?? '')
+              : undefined,
         },
         update: (cache, { data: res }) => {
           // if the mutation was not successful, return early

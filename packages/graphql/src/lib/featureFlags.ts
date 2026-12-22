@@ -25,6 +25,16 @@ export function getBetaPreference(
   return ctx.betaPreference.value
 }
 
+// Capabilities that need only the lecturer's beta preference, without a
+// Catalyst, AI or feature-flag requirement.
+export async function requireBetaPreference(
+  ctx: FeatureFlagAccessContext
+): Promise<void> {
+  if ((await getBetaPreference(ctx)) !== true) {
+    throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } })
+  }
+}
+
 // Fail closed: an absent, uninitialized, stale, or erroring evaluator denies
 // the capability. Callers decide whether denial is an error or a hidden result.
 export async function isFeatureFlagEnabled(

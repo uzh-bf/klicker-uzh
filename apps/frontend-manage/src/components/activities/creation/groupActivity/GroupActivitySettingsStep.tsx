@@ -1,12 +1,14 @@
 import EscapeRoomSettingsFields, {
   EscapeRoomRulesCard,
 } from '@components/activities/creation/EscapeRoomSettingsFields'
+import { EscapeTeamSource } from '@klicker-uzh/graphql/dist/ops'
 import { faClock, faCrown } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   Checkbox,
   FormikDatetimePicker,
   FormikSelectField,
+  FormikTextField,
   UserNotification,
 } from '@uzh-bf/design-system'
 import { Form, Formik } from 'formik'
@@ -173,6 +175,47 @@ function GroupActivitySettingsStep({
                       data={{ cy: 'toggle-escape-room-session-clock' }}
                     />
                   )}
+                  {values.isEscapeRoom && (
+                    <Checkbox
+                      label={t('manage.activityWizard.escapeActivityTeams')}
+                      checked={
+                        values.escapeTeamSource ===
+                        EscapeTeamSource.ActivityTeams
+                      }
+                      onCheck={() =>
+                        setFieldValue(
+                          'escapeTeamSource',
+                          values.escapeTeamSource ===
+                            EscapeTeamSource.ActivityTeams
+                            ? EscapeTeamSource.CourseGroups
+                            : EscapeTeamSource.ActivityTeams
+                        )
+                      }
+                      className={{
+                        indicator: 'text-xs',
+                        root: 'w-4.5 h-4.5',
+                      }}
+                      data={{ cy: 'toggle-escape-activity-teams' }}
+                    />
+                  )}
+                  {values.isEscapeRoom &&
+                    values.escapeTeamSource ===
+                      EscapeTeamSource.ActivityTeams && (
+                      <>
+                        <div className="text-xs text-gray-600">
+                          {t('manage.activityWizard.escapeActivityTeamsNote')}
+                        </div>
+                        <FormikTextField
+                          name="escapeJoinPin"
+                          label={t('manage.activityWizard.escapeJoinPin')}
+                          tooltip={t(
+                            'manage.activityWizard.escapeJoinPinTooltip'
+                          )}
+                          className={{ root: 'w-full', tooltip: 'z-20' }}
+                          data={{ cy: 'escape-join-pin' }}
+                        />
+                      </>
+                    )}
                 </div>
               </div>
               <EscapeRoomRulesCard isEscapeRoom={!!values.isEscapeRoom} />

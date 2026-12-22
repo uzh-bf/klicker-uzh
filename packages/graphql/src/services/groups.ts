@@ -39,12 +39,14 @@ import {
   persistActivityWithPermissions,
   UNPUBLISHED_ACTIVITY_STATUSES,
 } from './activities.js'
+import { encryptJoinPin } from './activityTeams.js'
 import { isGroupEscapeRoomResponseType } from './escapeRoomResponseValidation.js'
 import {
   endEscapeRoomSession,
   getEscapeRoomEffectivePhase,
   getEscapeRoomRulesData,
   renderEscapeRoomElementForAttempt,
+  requireEscapeRoomBetaAccess,
   restoreUsedEscapeRoomHints,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
@@ -868,6 +870,8 @@ interface CreateGroupActivityArgs {
   escapeRoomIntroText?: string | null
   escapeRoomRules?: IEscapeRoomRulesInput | null
   escapeRoomSessionClock?: boolean | null
+  escapeTeamSource?: DB.EscapeTeamSource | null
+  escapeJoinPin?: string | null
 }
 
 function validateGroupEscapeRoomComposition({
@@ -942,6 +946,8 @@ export async function manipulateGroupActivity(
     escapeRoomIntroText,
     escapeRoomRules,
     escapeRoomSessionClock,
+    escapeTeamSource,
+    escapeJoinPin,
   }: CreateGroupActivityArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
@@ -949,6 +955,7 @@ export async function manipulateGroupActivity(
   const prisma = transactionPrisma ?? ctx.prisma
 
   if (isEscapeRoom) {
+    await requireEscapeRoomBetaAccess(id ? { groupActivityId: id } : null, ctx)
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,
@@ -973,6 +980,31 @@ export async function manipulateGroupActivity(
       throw new GraphQLError('Can only edit draft group activities')
     }
   }
+
+  // An edit that omits the team source or the PIN keeps the stored value.
+  const storedTeamSource =
+    existingActivity?.escapeTeamSource ?? DB.EscapeTeamSource.COURSE_GROUPS
+  const teamSource = isEscapeRoom
+    ? (escapeTeamSource ?? storedTeamSource)
+    : DB.EscapeTeamSource.COURSE_GROUPS
+  if (
+    id &&
+    teamSource !== storedTeamSource &&
+    (await prisma.escapeRoomAttempt.count({ where: { groupActivityId: id } })) +
+      (await prisma.activityTeam.count({ where: { groupActivityId: id } })) >
+      0
+  ) {
+    throw new GraphQLError(
+      'The team source cannot change after teams have joined or played',
+      { extensions: { code: 'BAD_USER_INPUT' } }
+    )
+  }
+  const storedJoinPin =
+    teamSource === DB.EscapeTeamSource.COURSE_GROUPS
+      ? null
+      : escapeJoinPin === undefined
+        ? existingActivity?.escapeJoinPin
+        : encryptJoinPin(escapeJoinPin)
 
   // get the course to which the practice quiz should be assigned
   const course = await prisma.course.findUnique({
@@ -1052,6 +1084,8 @@ export async function manipulateGroupActivity(
     areInstancesOutdated: anyInstanceOutdated,
     isGamificationEnabled: course.isGamificationEnabled,
     isAssessmentEnabled: course.isAssessmentEnabled,
+    escapeTeamSource: teamSource,
+    escapeJoinPin: storedJoinPin,
     reviewStatus:
       existingActivity?.courseId !== courseId
         ? DB.ReviewStatus.INCOMPLETE
@@ -1447,6 +1481,68 @@ function maskLockedGroupEscapeRoomStages<
   }))
 }
 
+// What a team may see of its activity: the unlocked stages with the team's own
+// numbers and revealed hints, and the number of stages including locked ones.
+export function getEscapeRoomStacksForTeam({
+  activity,
+  attempt,
+  sessionPhase,
+}: {
+  activity: DB.Prisma.GroupActivityGetPayload<{
+    include: {
+      escapeRoomConfig: true
+      stacks: { include: { elements: true } }
+    }
+  }>
+  attempt: Pick<
+    DB.EscapeRoomAttempt,
+    'id' | 'hintsUsed' | 'stageResponses' | 'status'
+  > | null
+  sessionPhase?: DB.EscapeRoomSessionPhase
+}) {
+  // Locked escape-room stages must not reach the participant before the team
+  // clears the stage in front of them. After the session ended all stages are
+  // shown again.
+  const visibleStacks =
+    activity.escapeRoomConfig &&
+    activity.status === DB.PublicationStatus.PUBLISHED &&
+    sessionPhase !== DB.EscapeRoomSessionPhase.ENDED
+      ? maskLockedGroupEscapeRoomStages(activity.stacks, attempt, sessionPhase)
+      : activity.stacks
+
+  // Visible stages show the group's own numbers; the explanation of the stage
+  // the group is still working on stays hidden.
+  const clearedStageIds = new Set(
+    parseGroupEscapeRoomStageResponses(attempt?.stageResponses).map(
+      (entry) => entry.instanceId
+    )
+  )
+  const attemptStacks = attempt
+    ? visibleStacks.map((stack) => ({
+        ...stack,
+        elements: stack.elements.map((element) =>
+          renderEscapeRoomElementForAttempt(
+            element,
+            attempt.id,
+            // a completed attempt may still answer its bonus stage, so the
+            // bonus explanation stays hidden until the team answers it
+            (attempt.status === DB.EscapeRoomStatus.IN_PROGRESS ||
+              attempt.status === DB.EscapeRoomStatus.COMPLETED) &&
+              !clearedStageIds.has(element.id)
+          )
+        ),
+      }))
+    : visibleStacks
+
+  return {
+    stacks: restoreUsedEscapeRoomHints(attemptStacks, attempt?.hintsUsed ?? []),
+    // Locked stages are withheld above, so the participant cannot count them.
+    escapeRoomStageCount: activity.escapeRoomConfig
+      ? getGroupEscapeRoomStages(activity.stacks).length
+      : null,
+  }
+}
+
 export async function getGroupActivityDetails(
   { activityId, groupId }: { activityId: string; groupId: string },
   ctx: ContextWithUser
@@ -1462,6 +1558,7 @@ export async function getGroupActivityDetails(
         ],
       },
       isDeleted: false,
+      escapeTeamSource: DB.EscapeTeamSource.COURSE_GROUPS,
       course: { deletionRequestedAt: null },
     },
     include: {
@@ -1544,51 +1641,15 @@ export async function getGroupActivityDetails(
       })
     : null
 
-  // Locked escape-room stages must not reach the participant before the team
-  // clears the stage in front of them. After the session ended all stages are
-  // shown again.
-  const visibleStacks =
-    groupActivity.escapeRoomConfig &&
-    groupActivity.status === DB.PublicationStatus.PUBLISHED &&
-    sessionPhase !== DB.EscapeRoomSessionPhase.ENDED
-      ? maskLockedGroupEscapeRoomStages(
-          groupActivity.stacks,
-          attempt,
-          sessionPhase
-        )
-      : groupActivity.stacks
-
-  // Visible stages show the group's own numbers; the explanation of the stage
-  // the group is still working on stays hidden.
-  const clearedStageIds = new Set(
-    parseGroupEscapeRoomStageResponses(attempt?.stageResponses).map(
-      (entry) => entry.instanceId
-    )
-  )
-  const attemptStacks = attempt
-    ? visibleStacks.map((stack) => ({
-        ...stack,
-        elements: stack.elements.map((element) =>
-          renderEscapeRoomElementForAttempt(
-            element,
-            attempt.id,
-            // a completed attempt may still answer its bonus stage, so the
-            // bonus explanation stays hidden until the team answers it
-            (attempt.status === DB.EscapeRoomStatus.IN_PROGRESS ||
-              attempt.status === DB.EscapeRoomStatus.COMPLETED) &&
-              !clearedStageIds.has(element.id)
-          )
-        ),
-      }))
-    : visibleStacks
+  const escapeRoomStacks = getEscapeRoomStacksForTeam({
+    activity: groupActivity,
+    attempt,
+    sessionPhase,
+  })
 
   return {
     ...groupActivity,
-    stacks: restoreUsedEscapeRoomHints(attemptStacks, attempt?.hintsUsed ?? []),
-    // Locked stages are withheld above, so the participant cannot count them.
-    escapeRoomStageCount: groupActivity.escapeRoomConfig
-      ? getGroupEscapeRoomStages(groupActivity.stacks).length
-      : null,
+    ...escapeRoomStacks,
     group,
     activityInstance: activityInstance
       ? {
@@ -1629,7 +1690,11 @@ export async function startGroupActivity(
   ctx: ContextWithUser
 ) {
   const groupActivity = await ctx.prisma.groupActivity.findUnique({
-    where: { id: activityId, status: DB.PublicationStatus.PUBLISHED },
+    where: {
+      id: activityId,
+      status: DB.PublicationStatus.PUBLISHED,
+      escapeTeamSource: DB.EscapeTeamSource.COURSE_GROUPS,
+    },
     include: {
       course: true,
       clues: { orderBy: { displayName: 'asc' } },
@@ -2473,6 +2538,8 @@ export async function getCourseGroupActivities(
             ],
           },
           isDeleted: false,
+          // Activity teams form on the join page, not in course groups.
+          escapeTeamSource: DB.EscapeTeamSource.COURSE_GROUPS,
         },
         orderBy: {
           scheduledStartAt: 'desc',

@@ -1,6 +1,7 @@
 import { useQuery } from '@apollo/client'
 import {
   ElementType,
+  EscapeTeamSource,
   GetEscapeRoomProgressDocument,
   GetGradingGroupActivityDocument,
   PublicationStatus,
@@ -98,6 +99,10 @@ function GroupActivityGrading() {
     )
   }
 
+  // Anonymous teams submit no group answers, so there is nothing to grade.
+  const isActivityTeams =
+    groupActivity.escapeTeamSource === EscapeTeamSource.ActivityTeams
+
   return (
     <Layout>
       <H1 className={{ root: 'mb-4' }}>
@@ -145,6 +150,7 @@ function GroupActivityGrading() {
             activityId={groupActivity.id}
             progress={escapeRoomData.escapeRoomProgress}
             canReset={groupActivity.canResetEscapeRoom ?? false}
+            isActivityTeams={isActivityTeams}
             onReset={async () => {
               setSelectedSubmission(undefined)
               setCurrentEditing(false)
@@ -159,92 +165,94 @@ function GroupActivityGrading() {
           message={t('shared.generic.systemError')}
         />
       ) : null}
-      <div className="flex flex-row">
-        <div className="w-1/2 pr-6">
-          <H2 className={{ root: 'mb-2' }}>
-            {t('manage.groupActivity.submissions')}
-          </H2>
-          <div className="flex flex-col gap-3">
-            {!submissions || submissions.length === 0 ? (
-              <UserNotification
-                type="warning"
-                message={t('manage.groupActivity.noSubmissions')}
+      {!isActivityTeams && (
+        <div className="flex flex-row">
+          <div className="w-1/2 pr-6">
+            <H2 className={{ root: 'mb-2' }}>
+              {t('manage.groupActivity.submissions')}
+            </H2>
+            <div className="flex flex-col gap-3">
+              {!submissions || submissions.length === 0 ? (
+                <UserNotification
+                  type="warning"
+                  message={t('manage.groupActivity.noSubmissions')}
+                />
+              ) : (
+                <>
+                  {submissions.map((submission, ix) => (
+                    <GroupActivitySubmission
+                      key={submission.id}
+                      activityIndex={ix}
+                      submission={submission}
+                      selectedSubmission={selectedSubmission}
+                      selectSubmission={(submissionId: number) => {
+                        if (
+                          currentEditing &&
+                          groupActivity.status !== PublicationStatus.Graded
+                        ) {
+                          setSwitchingModal(true)
+                          setNextSubmission(submissionId)
+                        } else {
+                          setSelectedSubmission(submissionId)
+                        }
+                      }}
+                      maxPoints={maxPoints}
+                    />
+                  ))}
+                  <Button
+                    primary
+                    disabled={
+                      submissions.some(
+                        (submission) =>
+                          !submission.results && submission.decisions
+                      ) || groupActivity.status === PublicationStatus.Graded
+                    }
+                    className={{
+                      root: 'w-max self-end',
+                    }}
+                    onClick={() => setFinalizeModal(true)}
+                    data={{ cy: 'finalize-grading' }}
+                  >
+                    {t('manage.groupActivity.finalizeGrading')}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="w-1/2">
+            <H2 className={{ root: 'mb-2' }}>
+              {t('manage.groupActivity.grading')}
+            </H2>
+            {selectedSubmission ? (
+              <GroupActivityGradingStack
+                setEdited={(edited: boolean) => setCurrentEditing(edited)}
+                elements={(groupActivity.stacks?.[0].elements ?? []).filter(
+                  (element) =>
+                    element.elementType !== ElementType.Content &&
+                    element.elementType !== ElementType.Flashcard
+                )}
+                submission={submissions.find(
+                  (submission) => submission.id === selectedSubmission
+                )}
+                gradingCompleted={
+                  groupActivity.status === PublicationStatus.Graded
+                }
+                pointsPerInstance={MAX_POINTS_PER_QUESTION}
+                maxPoints={maxPoints}
               />
             ) : (
-              <>
-                {submissions.map((submission, ix) => (
-                  <GroupActivitySubmission
-                    key={submission.id}
-                    activityIndex={ix}
-                    submission={submission}
-                    selectedSubmission={selectedSubmission}
-                    selectSubmission={(submissionId: number) => {
-                      if (
-                        currentEditing &&
-                        groupActivity.status !== PublicationStatus.Graded
-                      ) {
-                        setSwitchingModal(true)
-                        setNextSubmission(submissionId)
-                      } else {
-                        setSelectedSubmission(submissionId)
-                      }
-                    }}
-                    maxPoints={maxPoints}
-                  />
-                ))}
-                <Button
-                  primary
-                  disabled={
-                    submissions.some(
-                      (submission) =>
-                        !submission.results && submission.decisions
-                    ) || groupActivity.status === PublicationStatus.Graded
-                  }
-                  className={{
-                    root: 'w-max self-end',
-                  }}
-                  onClick={() => setFinalizeModal(true)}
-                  data={{ cy: 'finalize-grading' }}
-                >
-                  {t('manage.groupActivity.finalizeGrading')}
-                </Button>
-              </>
+              <UserNotification
+                type="warning"
+                message={
+                  groupActivity.status === PublicationStatus.Graded
+                    ? t('manage.groupActivity.gradingAlreadyFinalized')
+                    : t('manage.groupActivity.noSubmissionSelected')
+                }
+              />
             )}
           </div>
         </div>
-        <div className="w-1/2">
-          <H2 className={{ root: 'mb-2' }}>
-            {t('manage.groupActivity.grading')}
-          </H2>
-          {selectedSubmission ? (
-            <GroupActivityGradingStack
-              setEdited={(edited: boolean) => setCurrentEditing(edited)}
-              elements={(groupActivity.stacks?.[0].elements ?? []).filter(
-                (element) =>
-                  element.elementType !== ElementType.Content &&
-                  element.elementType !== ElementType.Flashcard
-              )}
-              submission={submissions.find(
-                (submission) => submission.id === selectedSubmission
-              )}
-              gradingCompleted={
-                groupActivity.status === PublicationStatus.Graded
-              }
-              pointsPerInstance={MAX_POINTS_PER_QUESTION}
-              maxPoints={maxPoints}
-            />
-          ) : (
-            <UserNotification
-              type="warning"
-              message={
-                groupActivity.status === PublicationStatus.Graded
-                  ? t('manage.groupActivity.gradingAlreadyFinalized')
-                  : t('manage.groupActivity.noSubmissionSelected')
-              }
-            />
-          )}
-        </div>
-      </div>
+      )}
       {switchingModal && (
         <SubmissionSwitchModal
           nextSubmission={nextSubmission}

@@ -2230,6 +2230,45 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       groupActivityEnded:
         'Diese Gruppenaktivität ist bereits beendet. Sie können sie nicht mehr starten oder Antworten einreichen.',
     },
+    activityTeam: {
+      notFound: 'Dieser Escape Room ist nicht verfügbar.',
+      courseGroupsOnly:
+        'Dieser Escape Room wird in Kursgruppen gespielt. Öffnen Sie ihn über Ihren Kurs.',
+      opensAt: 'Der Beitritt ist ab {date} möglich.',
+      closed:
+        'Dieser Escape Room ist beendet. Ein Beitritt ist nicht mehr möglich.',
+      intro:
+        'Spielen Sie in einem Team von bis zu 6 Personen. Sie brauchen kein Konto, und Ihre Antworten werden nicht mit Ihnen verknüpft.',
+      pin: 'PIN',
+      pinHint: 'Die Dozierenden zeigen die PIN an.',
+      createTitle: 'Team erstellen',
+      teamName: 'Teamname',
+      teamNameHint:
+        'Verwenden Sie keine echten Namen. Der Teamname ist für alle sichtbar.',
+      create: 'Team erstellen',
+      joinTitle: 'Team beitreten',
+      teamCode: 'Teamcode',
+      teamCodeHint: 'Fragen Sie ein Teammitglied nach dem 6-stelligen Code.',
+      join: 'Team beitreten',
+      team: 'Team',
+      code: 'Teamcode',
+      members: '{count, plural, one {# Mitglied} other {# Mitglieder}}',
+      shareCode:
+        'Teilen Sie den Code, damit andere Ihrem Team beitreten können.',
+      leave: 'Team verlassen',
+      leaveNote: 'Für die Rückkehr brauchen Sie den Teamcode.',
+      errorPin: 'Die PIN ist nicht korrekt.',
+      errorCode: 'Es gibt kein Team mit diesem Code.',
+      errorFull: 'Dieses Team ist voll.',
+      errorLimit:
+        'Für diesen Escape Room können keine weiteren Teams erstellt werden.',
+      errorNameTaken: 'Dieser Teamname ist bereits vergeben.',
+      errorNameInvalid: 'Der Teamname muss 2 bis 30 Zeichen lang sein.',
+      errorRateLimited:
+        'Zu viele Fehlversuche. Bitte in einigen Minuten erneut versuchen.',
+      errorClosed:
+        'Der Beitritt zu diesem Escape Room ist derzeit nicht möglich.',
+    },
     assessment: {
       homepageHint:
         'Willkommen in der Assessment-Instanz von KlickerUZH! Sollten Sie Aktivitäten ausserhalb eines Assessment-Kurses nutzen wollen, loggen Sie sich bitte stattdessen unter <link>{pwa_url}</link> ein.',
@@ -4560,6 +4599,13 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         '<link>Übungs-Quizzes</link> können zur Vorbereitung auf Prüfungen und zur Wiederholung von Lerninhalten eingesetzt werden. Im Rahmen einer kompakten Evaluation erhalten die Studierenden Feedback zu ihren Antworten.',
       escapeRoomMode: 'Escape Room',
       escapeRoomSessionClock: 'Von Dozierenden gesteuerte Sitzung',
+      escapeActivityTeams: 'Anonyme Aktivitätsteams',
+      escapeActivityTeamsNote:
+        'Studierende treten ohne Konto auf dem Smartphone bei und bilden Teams von bis zu 6 Personen. Teams erhalten keine Kurspunkte und werden 30 Tage nach dem Enddatum gelöscht. Nach der Veröffentlichung kann dies nicht mehr geändert werden.',
+      escapeJoinPin: 'Beitritts-PIN (optional)',
+      escapeJoinPinTooltip:
+        'Studierende geben diese PIN ein, um ein Team zu erstellen oder einem Team beizutreten. Die Projektoransicht zeigt sie an. 4 bis 12 Buchstaben oder Ziffern.',
+      escapeJoinPinInvalid: 'Bitte 4 bis 12 Buchstaben oder Ziffern eingeben.',
       escapeRoomTimeLimit: 'Zeitlimit',
       escapeRoomTimeLimitTooltip:
         'Minuten, die Studierende oder Gruppen nach dem Start des Versuchs für den gesamten Escape Room haben. Pflichtfeld.',
@@ -5026,6 +5072,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       participationNote:
         '{started, plural, one {# Team spielt} other {# Teams spielen}}, {ranked} in der Rangliste',
       finalRanking: 'Schlussrangliste',
+      joinPin: 'PIN:',
       groupLobbyHeading: 'Der Escape Room beginnt gleich',
       paused: 'Pausiert',
       error:
@@ -5276,6 +5323,17 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         '{total, plural, one {# Teilnehmende:r} other {# Teilnehmende}} · {finished} beendet · {inProgress} laufend · {notStarted} nicht gestartet',
       escapeRoomSummaryGroups:
         '{total, plural, one {# Gruppe} other {# Gruppen}} · {finished} beendet · {inProgress} laufend · {notStarted} nicht gestartet',
+      escapeRoomSummaryTeams:
+        '{total, plural, one {# Team} other {# Teams}} · {finished} beendet · {inProgress} laufend · {notStarted} nicht gestartet',
+      escapeTeamMembers:
+        '{count, plural, one {# Mitglied} other {# Mitglieder}}',
+      escapeTeamName: 'Teamname',
+      escapeTeamRename: 'Umbenennen',
+      escapeTeamRemove: 'Entfernen',
+      escapeTeamRemoveConfirm: 'Team entfernen',
+      escapeTeamRemoveNote: 'Löscht das Team und sein Ergebnis.',
+      escapeTeamActionError:
+        'Das Team konnte nicht geändert werden. Der Name ist möglicherweise bereits vergeben.',
       escapeRoomHideNotStarted: 'Nicht gestartete ausblenden',
       escapeRoomReset: 'Zurücksetzen',
       escapeRoomResetConfirm: 'Zurücksetzen bestätigen',

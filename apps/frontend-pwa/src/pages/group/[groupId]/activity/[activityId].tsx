@@ -2,7 +2,6 @@ import { useMutation, useQuery } from '@apollo/client'
 import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
-  EscapeRoomSessionPhase,
   EscapeRoomStatus,
   GroupActivityDetailsDocument,
   GroupActivityGrading,
@@ -12,7 +11,6 @@ import {
 import { Markdown } from '@klicker-uzh/markdown'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
-import { getGroupEscapeRoomStages } from '@lib/escapeRoomStages'
 import { Button, H1, UserNotification } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
 import { GetStaticPropsContext } from 'next'
@@ -25,13 +23,10 @@ import { twMerge } from 'tailwind-merge'
 import Layout from '../../../../components/Layout'
 import GroupActivityClue from '../../../../components/groupActivity/GroupActivityClue'
 import GroupActivityStack, {
-  isGroupEscapeRoomResponseType,
+  getGroupEscapeRoomView,
 } from '../../../../components/groupActivity/GroupActivityStack'
 import GroupActivitySubscriber from '../../../../components/groupActivity/GroupActivitySubscriber'
-import {
-  hasBonusStage,
-  useEscapeRoom,
-} from '../../../../components/hooks/useEscapeRoom'
+import { useEscapeRoom } from '../../../../components/hooks/useEscapeRoom'
 import EscapeRoomOverlay from '../../../../components/practiceQuiz/EscapeRoomOverlay'
 
 function GroupActivityDetails() {
@@ -134,47 +129,17 @@ function GroupActivityDetails() {
     !!instance &&
     groupActivity.status !== PublicationStatus.Graded
   const escapeRoomConfig = groupActivity.escapeRoomConfig
-  const escapeStages = (groupActivity.stacks[0]?.elements ?? []).filter(
-    (element) => isGroupEscapeRoomResponseType(element.elementType)
-  )
-  // Locked stages are withheld, so the total comes from the server.
-  const escapeStageTotal =
-    groupActivity.escapeRoomStageCount ?? escapeStages.length
-  const hasEscapeBonus =
-    isEscapeRoom && hasBonusStage(escapeRoomConfig, escapeStageTotal)
-  // The bonus stage is the last response element, known once every stage is
-  // exposed; a decision records the team's answer and the stage outcome
-  // records whether it was correct.
-  const bonusInstanceId =
-    hasEscapeBonus && escapeStages.length === escapeStageTotal
-      ? escapeStages[escapeStages.length - 1]?.id
-      : undefined
-  const lastEscapeAttempt = groupActivity.escapeRoomAttempts?.at(-1)
-  const escapeRoomStages = getGroupEscapeRoomStages({
-    stageInstanceIds: escapeStages.map((element) => element.id),
-    totalStages: escapeStageTotal,
-    hasBonus: hasEscapeBonus,
-    stageDecisions: lastEscapeAttempt?.stageDecisions,
-    stageOutcomes: lastEscapeAttempt?.stageOutcomes,
+  const {
+    stages: escapeRoomStages,
+    bonusInstanceId,
+    bonusAvailable,
+    bonusOutcome,
+  } = getGroupEscapeRoomView({
+    activity: groupActivity,
+    isCompleted,
+    sessionPhase,
+    remainingSeconds,
   })
-  const bonusOutcome = lastEscapeAttempt?.stageOutcomes?.find(
-    (entry) => entry.stageKey === String(bonusInstanceId)
-  )?.outcome
-  const bonusAnswered =
-    bonusInstanceId !== undefined &&
-    !!attempt &&
-    !!groupActivity.escapeRoomAttempts
-      ?.at(-1)
-      ?.stageDecisions?.some(
-        (decision) => decision.instanceId === bonusInstanceId
-      )
-  const bonusAvailable =
-    bonusInstanceId !== undefined &&
-    isCompleted &&
-    sessionPhase !== EscapeRoomSessionPhase.Ended &&
-    !bonusAnswered &&
-    remainingSeconds !== null &&
-    remainingSeconds > 0
   const maxTotalPoints = instance?.results?.grading.reduce(
     (acc: number, grading: GroupActivityGrading) => {
       return acc + grading.maxPoints
@@ -240,8 +205,7 @@ function GroupActivityDetails() {
               ? {
                   seconds: escapeRoomConfig?.bonusSeconds ?? 0,
                   available: bonusAvailable,
-                  outcome:
-                    bonusOutcome ?? (bonusAnswered ? 'SUBMITTED' : undefined),
+                  outcome: bonusOutcome,
                   onStart: () => setBonusActive(true),
                 }
               : undefined

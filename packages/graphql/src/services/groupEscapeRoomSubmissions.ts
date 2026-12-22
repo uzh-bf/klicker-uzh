@@ -16,6 +16,7 @@ import {
   gradeQrScanResponse,
   isEscapeRoomExpired,
 } from '@klicker-uzh/types'
+import type { ActivityTeamMemberIdentity } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
 import { GraphQLError } from 'graphql'
 import { randomUUID } from 'node:crypto'
@@ -142,11 +143,13 @@ async function updateAndGradeResponse({
   instance: storedInstance,
   response,
   attemptId,
+  storeResults,
 }: {
   prisma: DB.Prisma.TransactionClient
   instance: GroupEscapeRoomInstance
   response: StackResponseInput
   attemptId: string
+  storeResults: boolean
 }) {
   // A parametrized numerical stage is graded against the group's own
   // numbers and stays out of the shared instance results.
@@ -254,7 +257,7 @@ async function updateAndGradeResponse({
   if (!updatedResults?.modified || correctness === null) {
     throw unsupportedResponse()
   }
-  if (!perAttemptNumbers) {
+  if (storeResults && !perAttemptNumbers) {
     await prisma.elementInstance.update({
       where: { id: instance.id },
       data: { results: updatedResults.results },
@@ -289,10 +292,8 @@ async function updateAndGradeResponse({
 export async function submitEscapeRoomGroupActivityDecisions(
   {
     activityId,
-    groupActivityId,
     groupId,
-    responses,
-    lockoutSeconds,
+    ...args
   }: {
     activityId: number
     groupActivityId: string
@@ -302,8 +303,73 @@ export async function submitEscapeRoomGroupActivityDecisions(
   },
   ctx: ContextWithUser
 ) {
+  await submitEscapeRoomStageResponse(
+    { ...args, owner: { activityId, groupId, participantId: ctx.user.sub } },
+    ctx
+  )
+  return activityId
+}
+
+// Submits an answer of an anonymous team. The caller has verified that the
+// member still belongs to the team.
+export async function submitActivityTeamStageResponse(
+  {
+    member,
+    responses,
+    lockoutSeconds,
+  }: {
+    member: ActivityTeamMemberIdentity
+    responses: StackResponseInput[]
+    lockoutSeconds: number
+  },
+  ctx: Pick<ContextWithUser, 'prisma' | 'redisExec'>
+) {
+  await submitEscapeRoomStageResponse(
+    {
+      groupActivityId: member.groupActivityId,
+      responses,
+      lockoutSeconds,
+      owner: { activityTeamId: member.teamId },
+    },
+    ctx
+  )
+}
+
+type EscapeRoomStageOwner =
+  | { activityId: number; groupId: string; participantId: string }
+  | { activityTeamId: string }
+
+async function submitEscapeRoomStageResponse(
+  {
+    groupActivityId,
+    responses,
+    lockoutSeconds,
+    owner,
+  }: {
+    groupActivityId: string
+    responses: StackResponseInput[]
+    lockoutSeconds: number
+    owner: EscapeRoomStageOwner
+  },
+  ctx: Pick<ContextWithUser, 'prisma' | 'redisExec'>
+) {
+  const groupOwner = 'groupId' in owner ? owner : null
+  const attemptWhere: DB.Prisma.EscapeRoomAttemptWhereUniqueInput =
+    'groupId' in owner
+      ? {
+          groupId_groupActivityId: {
+            groupId: owner.groupId,
+            groupActivityId,
+          },
+        }
+      : {
+          activityTeamId_groupActivityId: {
+            activityTeamId: owner.activityTeamId,
+            groupActivityId,
+          },
+        }
   const claimedAttempt = await ctx.prisma.escapeRoomAttempt.findUnique({
-    where: { groupId_groupActivityId: { groupId, groupActivityId } },
+    where: attemptWhere,
     select: { id: true },
   })
   if (!claimedAttempt) {
@@ -316,7 +382,7 @@ export async function submitEscapeRoomGroupActivityDecisions(
   const claimKey = getEscapeRoomLifecycleClaimKey(
     'groupActivity',
     groupActivityId,
-    groupId
+    'groupId' in owner ? owner.groupId : owner.activityTeamId
   )
   const claimToken = randomUUID()
   const claimed = await ctx.redisExec.set(claimKey, claimToken, 'EX', 300, 'NX')
@@ -330,53 +396,53 @@ export async function submitEscapeRoomGroupActivityDecisions(
   try {
     const result = await ctx.prisma.$transaction(
       async (prisma) => {
-        const transactionInstance =
-          await prisma.groupActivityInstance.findUnique({
-            where: { id: activityId },
-            include: {
-              groupActivity: {
-                include: {
-                  escapeRoomConfig: true,
-                  stacks: {
-                    orderBy: { order: 'asc' },
-                    include: {
-                      elements: {
-                        orderBy: { order: 'asc' },
-                        include: {
-                          element: { select: { qrScanCode: true } },
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-              group: {
-                include: {
-                  participants: { where: { id: ctx.user.sub } },
+        const groupActivity = await prisma.groupActivity.findUnique({
+          where: { id: groupActivityId },
+          include: {
+            escapeRoomConfig: true,
+            stacks: {
+              orderBy: { order: 'asc' },
+              include: {
+                elements: {
+                  orderBy: { order: 'asc' },
+                  include: { element: { select: { qrScanCode: true } } },
                 },
               },
             },
-          })
+          },
+        })
+        const groupInstance = groupOwner
+          ? await prisma.groupActivityInstance.findUnique({
+              where: {
+                id: groupOwner.activityId,
+                groupId: groupOwner.groupId,
+                groupActivityId,
+                group: {
+                  participants: { some: { id: groupOwner.participantId } },
+                },
+              },
+              select: { decisionsSubmittedAt: true },
+            })
+          : null
 
         if (
-          !transactionInstance ||
-          transactionInstance.groupId !== groupId ||
-          transactionInstance.groupActivityId !== groupActivityId ||
-          transactionInstance.group.participants.length === 0 ||
-          !transactionInstance.groupActivity.escapeRoomConfig ||
-          transactionInstance.groupActivity.status !==
-            DB.PublicationStatus.PUBLISHED ||
-          dayjs().isBefore(
-            transactionInstance.groupActivity.scheduledStartAt
-          ) ||
-          dayjs().isAfter(transactionInstance.groupActivity.scheduledEndAt)
+          !groupActivity ||
+          (groupOwner && !groupInstance) ||
+          groupActivity.escapeTeamSource !==
+            (groupOwner
+              ? DB.EscapeTeamSource.COURSE_GROUPS
+              : DB.EscapeTeamSource.ACTIVITY_TEAMS) ||
+          !groupActivity.escapeRoomConfig ||
+          groupActivity.status !== DB.PublicationStatus.PUBLISHED ||
+          dayjs().isBefore(groupActivity.scheduledStartAt) ||
+          dayjs().isAfter(groupActivity.scheduledEndAt)
         ) {
           throw new GraphQLError(
             'This group activity cannot accept escape room responses'
           )
         }
 
-        const config = transactionInstance.groupActivity.escapeRoomConfig
+        const config = groupActivity.escapeRoomConfig
         // First rule after the window: nothing is accepted outside a running
         // session, so a paused or ended session never reports lockouts or
         // missing attempts instead.
@@ -384,11 +450,9 @@ export async function submitEscapeRoomGroupActivityDecisions(
         const session = getGroupEscapeRoomSession(config)
         const rules = getEscapeRoomRules(config)
         const attempt = await prisma.escapeRoomAttempt.findUnique({
-          where: { groupId_groupActivityId: { groupId, groupActivityId } },
+          where: attemptWhere,
         })
-        const stages = getGroupEscapeRoomStages(
-          transactionInstance.groupActivity.stacks
-        )
+        const stages = getGroupEscapeRoomStages(groupActivity.stacks)
         if (stages.some((instance) => !hasEscapeRoomSampleSolution(instance))) {
           throw new GraphQLError(
             'Escape room group activity instances require sample solutions'
@@ -419,7 +483,7 @@ export async function submitEscapeRoomGroupActivityDecisions(
           !attempt ||
           (attempt.status !== DB.EscapeRoomStatus.IN_PROGRESS &&
             !bonusAfterCompletion) ||
-          (transactionInstance.decisionsSubmittedAt && !bonusAfterCompletion)
+          (groupInstance?.decisionsSubmittedAt && !bonusAfterCompletion)
         ) {
           throw new GraphQLError(
             'No active escape room attempt found for this activity',
@@ -485,6 +549,9 @@ export async function submitEscapeRoomGroupActivityDecisions(
           instance: currentStage,
           response,
           attemptId: attempt.id,
+          // Answers of anonymous teams live only on their attempt, which the
+          // retention job deletes.
+          storeResults: groupOwner !== null,
         })
         // the bonus stage has one try and no feedback loop
         const mistakeFeedback =
@@ -600,8 +667,12 @@ export async function submitEscapeRoomGroupActivityDecisions(
               : {}),
           },
         })
-        if (completed) {
-          await completeGroupEscapeRoomDecisions(prisma, activityId, nextStages)
+        if (completed && groupOwner) {
+          await completeGroupEscapeRoomDecisions(
+            prisma,
+            groupOwner.activityId,
+            nextStages
+          )
         }
 
         return wrong
@@ -637,7 +708,6 @@ export async function submitEscapeRoomGroupActivityDecisions(
         }
       )
     }
-    return activityId
   } catch (error) {
     if (
       typeof error === 'object' &&

@@ -11,13 +11,19 @@ import type {
   UserRole,
 } from '@klicker-uzh/prisma/client'
 import type { PreparedHatchetTasks } from '@klicker-uzh/types'
+import type { ActivityTeamMemberIdentity } from '@klicker-uzh/util'
 import type { Request, Response } from 'express'
 import type { PubSub } from 'graphql-yoga'
 import type { Redis } from 'ioredis'
 import type { QuestionGenerationRuntime } from '../services/questionGenerationRuntime.js'
 
 interface BaseContext {
-  req: Request & { locals: { user?: any } }
+  req: Request & {
+    locals: {
+      user?: any
+      activityTeamMember?: ActivityTeamMemberIdentity | null
+    }
+  }
   res: Response
 }
 
@@ -41,6 +47,9 @@ export interface Context extends BaseContext {
     catalystIndividual: boolean
     // affiliations?: string[]
   }
+  // Anonymous seat in an escape-room team, verified from its own cookie. The
+  // activityTeamMember auth scope checks that the team still exists.
+  activityTeamMember?: ActivityTeamMemberIdentity | null
   // hatchet client to access / modify existing hatchet tasks
   hatchet: Hatchet
   // available hatchet tasks
@@ -66,6 +75,10 @@ export interface ContextWithUser extends Context {
   }
 }
 
+export interface ContextWithActivityTeamMember extends Context {
+  activityTeamMember: ActivityTeamMemberIdentity
+}
+
 export type PrismaTransactionContextWithUser = Omit<
   ContextWithUser,
   'prisma'
@@ -80,6 +93,7 @@ function enhanceContext(args = {}) {
   return ({ req }: BaseContext) => ({
     ...args,
     user: req?.locals?.user,
+    activityTeamMember: req?.locals?.activityTeamMember,
   })
 }
 

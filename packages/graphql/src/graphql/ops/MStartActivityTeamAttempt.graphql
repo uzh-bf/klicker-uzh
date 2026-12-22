@@ -1,0 +1,22 @@
+mutation StartActivityTeamAttempt($groupActivityId: String!) {
+  startActivityTeamAttempt(groupActivityId: $groupActivityId) {
+    id
+    startedAt
+    timeLimit
+    penaltySeconds
+    remainingSeconds
+    expiresInSeconds
+    lockoutUntil
+    lockoutRemainingSeconds
+    sessionPhase
+    hintsUsed
+    stageOutcomes {
+      stageKey
+      wrongAttempts
+      outcome
+      at
+    }
+    status
+    completedAt
+  }
+}
