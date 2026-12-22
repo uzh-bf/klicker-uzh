@@ -329,9 +329,13 @@ export async function manipulateLiveQuiz(
     }
   }
 
-  // in DUPLICATION mode - the copy of a secret vote has to stay a secret vote,
-  // otherwise it would silently store its answers with the voter's identity
-  let duplicatedSettings: Pick<DB.LiveQuiz, 'isSecretVote'> | null = null
+  // in DUPLICATION mode - the copy of a secret vote has to stay a secret vote
+  // for the same voter group, otherwise it would silently store its answers with
+  // the voter's identity or admit the whole course
+  let duplicatedSettings: Pick<
+    DB.LiveQuiz,
+    'isSecretVote' | 'secretVoteLabel'
+  > | null = null
   if (!id && duplicatedFromId) {
     duplicatedSettings = await prisma.liveQuiz.findFirst({
       where: {
@@ -346,7 +350,7 @@ export async function manipulateLiveQuiz(
           },
         },
       },
-      select: { isSecretVote: true },
+      select: { isSecretVote: true, secretVoteLabel: true },
     })
 
     if (!duplicatedSettings) {

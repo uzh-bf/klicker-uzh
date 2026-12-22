@@ -56,8 +56,10 @@ block timers.
 
 Every copy of a secret quiz (duplicated quiz, duplicated course, template, or
 quiz created from a template) is a secret quiz too: a copy that lost the flag
-would store its answers with the voter's identity. A copy placed where a secret
-vote cannot run is refused when its first block is opened.
+would store its answers with the voter's identity. It also keeps the label of a
+restricted vote (see voter groups). A copy placed where a secret vote cannot
+run, or in a course where nobody carries the label, is refused when its first
+block is opened.
 
 Voters see on the voting page, and organisers in the wizard and the cockpit,
 that the quiz is a secret vote and what is stored. The voter's own browser

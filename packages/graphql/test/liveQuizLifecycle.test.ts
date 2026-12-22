@@ -1315,6 +1315,67 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     expect(await assessmentRedis.exists(fixture.keys.eligible)).toBe(0)
   })
 
+  it('admits only the voters who carry the label of a restricted round', async () => {
+    const fixture = await createSecretVoteFixture()
+    const { courseId } = await prisma.liveQuiz.findUniqueOrThrow({
+      where: { id: fixture.quizId },
+      select: { courseId: true },
+    })
+    const invitation = {
+      courseId: courseId!,
+      status: DB.InvitationStatus.ACCEPTED,
+    }
+    await prisma.participantInvitation.create({
+      data: {
+        ...invitation,
+        participantId: fixture.participantId!,
+        email: `${randomUUID()}@example.org`,
+        labels: ['professors'],
+      },
+    })
+    const open = async (secretVoteLabel: string) => {
+      await prisma.liveQuiz.update({
+        where: { id: fixture.quizId },
+        data: { secretVoteLabel },
+      })
+      return activateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    }
+
+    // nobody would be able to vote
+    expect(await open('committee')).toBeNull()
+    expect(await assessmentRedis.exists(fixture.keys.eligible)).toBe(0)
+
+    const member = await prisma.participant.create({
+      data: {
+        username: `lq-${randomUUID().slice(0, 8)}`,
+        password: 'not-used',
+        isActive: true,
+        participations: { create: { courseId: courseId!, isActive: false } },
+        invitations: {
+          create: {
+            ...invitation,
+            email: `${randomUUID()}@example.org`,
+            labels: ['committee'],
+          },
+        },
+      },
+    })
+    try {
+      expect(await open('committee')).not.toBeNull()
+      expect(
+        await assessmentRedis.zrange(fixture.keys.eligible, 0, -1)
+      ).toEqual([member.id])
+    } finally {
+      await prisma.participantInvitation.deleteMany({
+        where: { courseId: courseId! },
+      })
+      await prisma.participant.delete({ where: { id: member.id } })
+    }
+  })
+
   it('never rebuilds a round that already has a voter', async () => {
     const fixture = await createSecretVoteFixture()
     await assessmentRedis.zadd(fixture.keys.voted, 0, fixture.participantId!)
