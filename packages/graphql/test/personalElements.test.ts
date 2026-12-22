@@ -943,6 +943,63 @@ describe('personal elements service', () => {
     ).toBeNull()
   })
 
+  it('keeps cards usable for their owner after the course is deleted', async () => {
+    const { course, participant } = await createFixture()
+    const { course: otherCourse } = await createFixture()
+    await prisma.participation.create({
+      data: { courseId: otherCourse.id, participantId: participant.id },
+    })
+    const saved = await createPersonalElements(
+      {
+        courseId: course.id,
+        candidates: [candidate(), candidate({ name: 'Sunk cost' })],
+      },
+      context(participant.id)
+    )
+    await createPersonalElements(
+      { courseId: otherCourse.id, candidates: [candidate()] },
+      context(participant.id)
+    )
+    const [kept, removed] = saved
+
+    await prisma.course.delete({ where: { id: course.id } })
+
+    const detached = await listPersonalElements({}, context(participant.id))
+    expect(detached.map(({ id }) => id).sort()).toEqual(
+      saved.map(({ id }) => id).sort()
+    )
+    expect(detached[0]).toMatchObject({
+      courseId: null,
+      courseName: course.displayName,
+    })
+
+    const answered = await respondToPersonalElement(
+      {
+        id: kept!.id,
+        response: FlashcardCorrectness.CORRECT,
+        expectedVersion: kept!.version,
+      },
+      context(participant.id)
+    )
+    expect(answered.correctCount).toBe(1)
+    await deletePersonalElement({ id: removed!.id }, context(participant.id))
+
+    const { participant: stranger } = await createFixture()
+    expect(await listPersonalElements({}, context(stranger.id))).toEqual([])
+    await expect(
+      deletePersonalElement({ id: kept!.id }, context(stranger.id))
+    ).rejects.toMatchObject({
+      extensions: { code: 'PERSONAL_ELEMENT_NOT_FOUND' },
+    })
+
+    await prisma.participant.delete({ where: { id: participant.id } })
+    expect(
+      await prisma.personalElement.count({
+        where: { participantId: participant.id },
+      })
+    ).toBe(0)
+  })
+
   it('rejects a save whose title duplicates a saved card', async () => {
     const { course, participant } = await createFixture()
     await createPersonalElements(

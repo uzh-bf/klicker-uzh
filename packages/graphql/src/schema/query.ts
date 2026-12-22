@@ -1265,8 +1265,10 @@ export const Query = builder.queryType({
       personalElements: t.withAuth(asParticipant).field({
         nullable: true,
         type: [PersonalElement],
+        description:
+          'Own cards of a course, or without courseId the cards whose course was deleted.',
         args: {
-          courseId: t.arg.string({ required: true }),
+          courseId: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await PersonalElementService.listPersonalElements(args, {

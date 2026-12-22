@@ -111,7 +111,10 @@ are created only by local and test setup, not by a production caller.
 course-bound practice card. It is deliberately separate from the lecturer-owned
 `Element` table and currently stores only `FLASHCARD` content. A participant
 must have a `Participation` row for the course, and temporary participants are
-not eligible. Course and participant deletion cascade to the cards.
+not eligible. Deleting the participant deletes the cards.
+Deleting the course does not: `courseId` becomes null, `courseName` keeps the
+name from the time of saving, and the student can still practise, edit and
+delete the card, but no longer revise it in the course chatbot.
 
 The row keeps its own FSRS-7 memory state ([ADR 0059](./adr/0059-fsrs-7-orders-spaced-repetition-practice.md)),
 response counters, and `nextDueAt`. The GraphQL service caps a participant at 500 cards

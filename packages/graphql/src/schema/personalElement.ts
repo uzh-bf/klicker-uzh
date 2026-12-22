@@ -191,7 +191,8 @@ export const PersonalElementRef =
 export const PersonalElement = builder.objectType(PersonalElementRef, {
   fields: (t) => ({
     id: t.exposeID('id'),
-    courseId: t.exposeID('courseId'),
+    courseId: t.exposeID('courseId', { nullable: true }),
+    courseName: t.exposeString('courseName'),
     type: t.expose('type', { type: ElementType }),
     version: t.exposeInt('version'),
     name: t.exposeString('name'),

@@ -434,6 +434,19 @@ async function assertCourseParticipation(
   }
 }
 
+// Cards outlive their course: once it is deleted, ownership alone grants access.
+async function assertPersonalElementAccess(
+  prisma: PrismaTransactionClient,
+  element: Pick<DB.PersonalElement, 'participantId' | 'courseId'>
+) {
+  if (element.courseId === null) return
+  await assertCourseParticipation(
+    prisma,
+    element.participantId,
+    element.courseId
+  )
+}
+
 async function fetchSavedTitles(
   prisma: PrismaTransactionClient,
   participantId: string,
@@ -810,11 +823,12 @@ export async function abortCardGenerationLease(
 function toCreateData(
   candidate: PersonalElementCandidate,
   participantId: string,
-  courseId: string
+  course: Pick<DB.Course, 'id' | 'displayName'>
 ) {
   return {
     participantId,
-    courseId,
+    courseId: course.id,
+    courseName: course.displayName,
     version: 1,
     type: DB.ElementType.FLASHCARD,
     name: candidate.name,
@@ -913,9 +927,13 @@ export async function createPersonalElements(
         )
       }
 
+      const course = await transaction.course.findUniqueOrThrow({
+        where: { id: input.courseId },
+        select: { id: true, displayName: true },
+      })
       for (const candidate of missing) {
         const created = await transaction.personalElement.create({
-          data: toCreateData(candidate, context.participantId, input.courseId),
+          data: toCreateData(candidate, context.participantId, course),
         })
         existingByCandidateId.set(candidate.candidateId, created)
       }
@@ -984,20 +1002,22 @@ export async function discardPersonalElementCandidate(
 }
 
 export async function listPersonalElements(
-  { courseId }: { courseId: string },
+  { courseId }: { courseId?: string | null },
   context: PersonalElementServiceContext
 ) {
   assertParticipantContext(context)
-  await assertCourseParticipation(
-    context.prisma,
-    context.participantId,
-    courseId
-  )
+  if (courseId != null) {
+    await assertCourseParticipation(
+      context.prisma,
+      context.participantId,
+      courseId
+    )
+  }
 
   const elements = await context.prisma.personalElement.findMany({
     where: {
       participantId: context.participantId,
-      courseId,
+      courseId: courseId ?? null,
     },
   })
 
@@ -1062,11 +1082,7 @@ export async function respondToPersonalElement(
     if (!element || element.participantId !== context.participantId) {
       throw personalElementError('PERSONAL_ELEMENT_NOT_FOUND')
     }
-    await assertCourseParticipation(
-      transaction,
-      context.participantId,
-      element.courseId
-    )
+    await assertPersonalElementAccess(transaction, element)
     if (element.version !== expectedVersion) {
       throw personalElementError(
         'PERSONAL_ELEMENT_VERSION_CONFLICT',
@@ -1164,11 +1180,7 @@ export async function updatePersonalElement(
     if (!element || element.participantId !== context.participantId) {
       throw personalElementError('PERSONAL_ELEMENT_NOT_FOUND')
     }
-    await assertCourseParticipation(
-      transaction,
-      context.participantId,
-      element.courseId
-    )
+    await assertPersonalElementAccess(transaction, element)
     if (element.version !== input.expectedVersion) {
       throw personalElementError(
         'PERSONAL_ELEMENT_VERSION_CONFLICT',
@@ -1213,11 +1225,7 @@ export async function deletePersonalElement(
     if (!element || element.participantId !== context.participantId) {
       throw personalElementError('PERSONAL_ELEMENT_NOT_FOUND')
     }
-    await assertCourseParticipation(
-      transaction,
-      context.participantId,
-      element.courseId
-    )
+    await assertPersonalElementAccess(transaction, element)
     await transaction.personalElement.delete({ where: { id } })
     return id
   })

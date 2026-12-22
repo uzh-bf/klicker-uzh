@@ -3525,7 +3525,8 @@ type PersonalElement {
   content: String!
   correctCount: Int!
   correctCountStreak: Int!
-  courseId: ID!
+  courseId: ID
+  courseName: String!
   createdAt: Date!
   explanation: String!
   id: ID!
@@ -3814,7 +3815,10 @@ type Query {
   participantCourses: [Course!]
   participantGroups(courseId: String!): [ParticipantGroup!]
   participations(assessmentOnly: Boolean, endpoint: String): [Participation!]
-  personalElements(courseId: String!): [PersonalElement!]
+  """
+  Own cards of a course, or without courseId the cards whose course was deleted.
+  """
+  personalElements(courseId: String): [PersonalElement!]
   practiceQuiz(id: String!): PracticeQuiz
   previousPointCorrections(courseId: String, instanceId: Int, liveQuizId: String): [PointCorrection!]
   publicParticipantProfile(participantId: String!): Participant
