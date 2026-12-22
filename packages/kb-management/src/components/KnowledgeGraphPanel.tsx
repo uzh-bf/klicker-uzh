@@ -591,7 +591,10 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
               <Switch
                 size="sm"
                 label={t('kb.graphEnableLabel')}
-                className={{ label: 'min-w-0 whitespace-normal' }}
+                className={{
+                  element: 'shrink-0',
+                  label: 'min-w-0 whitespace-normal',
+                }}
                 checked={config.isEnabled}
                 onCheckedChange={(enabled) => void handleEnabledChange(enabled)}
                 disabled={isTogglingEnabled}
@@ -607,6 +610,7 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                 label={t('kb.graphImportedContentLabel')}
                 className={{
                   root: 'mt-3',
+                  element: 'shrink-0',
                   label: 'min-w-0 whitespace-normal',
                 }}
                 checked={config.includesImportedContent}
