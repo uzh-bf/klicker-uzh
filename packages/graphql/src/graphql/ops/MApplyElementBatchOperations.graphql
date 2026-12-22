@@ -5,6 +5,8 @@ mutation ApplyElementBatchOperations(
   $status: ElementStatus
   $multiplier: Int
   $basePoints: Boolean
+  $addTags: [String!]
+  $removeTags: [String!]
   $updateInstances: Boolean!
   $updateTemplateInstances: Boolean!
 ) {
@@ -15,6 +17,8 @@ mutation ApplyElementBatchOperations(
     status: $status
     multiplier: $multiplier
     basePoints: $basePoints
+    addTags: $addTags
+    removeTags: $removeTags
     updateInstances: $updateInstances
     updateTemplateInstances: $updateTemplateInstances
   )

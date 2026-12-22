@@ -544,6 +544,102 @@ describe('Unit tests batch operations on elements', () => {
     expect(updatedElementsDraft.length).toEqual(4)
   })
 
+  it('Verify that personal tags can be added and removed with any level of access and without modifying the elements', async () => {
+    const { readElement, writeElement } = await seedElementPermissions(prisma)
+    const elementIds = [readElement, writeElement]
+    const noOtherActions = {
+      archive: false,
+      unarchive: false,
+      updateInstances: true,
+      updateTemplateInstances: false,
+    }
+    const getTagNames = async (elementId: number) => {
+      const element = await prisma.element.findUniqueOrThrow({
+        where: { id: elementId },
+        include: { tags: { orderBy: { name: 'asc' } } },
+      })
+      return element.tags.map((tag) => tag.name)
+    }
+
+    // a tag of another user with the same name has to remain untouched
+    await prisma.element.update({
+      where: { id: readElement },
+      data: {
+        tags: { create: { name: 'shared', ownerId: userTwoCtx.user.sub } },
+      },
+    })
+    const versionsBefore = await prisma.element.findMany({
+      where: { id: { in: elementIds } },
+      select: { id: true, version: true },
+      orderBy: { id: 'asc' },
+    })
+
+    await prisma.tag.create({
+      data: { name: 'existing', ownerId: userOneCtx.user.sub },
+    })
+    expect(
+      await applyElementBatchOperations(
+        {
+          elementIds,
+          ...noOtherActions,
+          addTags: ['existing', ' new ', 'new', 'shared', ' '],
+        },
+        userOneCtx
+      )
+    ).toEqual(2)
+    expect(await getTagNames(readElement)).toEqual([
+      'existing',
+      'new',
+      'shared',
+      'shared',
+    ])
+    expect(await getTagNames(writeElement)).toEqual([
+      'existing',
+      'new',
+      'shared',
+    ])
+
+    // removing tags also succeeds for elements which do not have them assigned
+    await prisma.element.update({
+      where: { id: writeElement },
+      data: {
+        tags: {
+          disconnect: {
+            ownerId_name: { ownerId: userOneCtx.user.sub, name: 'new' },
+          },
+        },
+      },
+    })
+    expect(
+      await applyElementBatchOperations(
+        { elementIds, ...noOtherActions, removeTags: ['new', 'shared'] },
+        userOneCtx
+      )
+    ).toEqual(2)
+    expect(await getTagNames(readElement)).toEqual(['existing', 'shared'])
+    expect(await getTagNames(writeElement)).toEqual(['existing'])
+
+    const versionsAfter = await prisma.element.findMany({
+      where: { id: { in: elementIds } },
+      select: { id: true, version: true },
+      orderBy: { id: 'asc' },
+    })
+    expect(versionsAfter).toEqual(versionsBefore)
+
+    // users without access cannot assign tags
+    const inaccessibleElement = await seedElement({}, prisma)
+    expect(
+      await applyElementBatchOperations(
+        {
+          elementIds: [inaccessibleElement],
+          ...noOtherActions,
+          addTags: ['foreign'],
+        },
+        userTwoCtx
+      )
+    ).toEqual(0)
+  })
+
   it('Verify that multiplier changes can only be made on elements with a well-defined sample solution', async () => {
     const {
       SCWithSampleSolution,

@@ -3702,6 +3702,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       actionApplies: 'Action applies',
       batchSharingApplies: 'Sharing applies',
       modifyStatus: 'Modify status',
+      modifyTags: 'Modify tags',
+      batchAddTags: 'Add tags',
+      batchRemoveTags: 'Remove tags',
       modifyMultiplier: 'Modify multiplier',
       modifyBasePoints: 'Modify base points',
       awardBasePoints: 'Award base points',
@@ -3753,6 +3756,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
 <li>Multipliers can only be changed for questions with a defined sample solution. This action requires at least write permissions.</li>
 <li>Base points can only be enabled / disabled for questions (not flashcards or content elements). This action requires at least write permissions.</li>
 <li>Element status changes can be performed by all users.</li>
+<li>Tags are personal. Everyone can change their own tags, and other users do not see them.</li>
 <li>Sharing requires at least admin permissions for each element. It does not propagate to activities, but linked answer collections receive the required derived read access.</li>
 </ul>
       `,
