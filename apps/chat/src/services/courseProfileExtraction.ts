@@ -32,8 +32,59 @@ export type CourseDocumentError = 'UNREADABLE' | 'NO_TEXT' | 'TOO_LONG'
 
 export type CourseDocument = {
   pages: string[]
+  /** The same pages with every text at its place, so that tables stay readable. */
+  layout?: string[]
   /** Plain text has no pages that a lecturer could look up. */
   paginated: boolean
+}
+
+type PDFDocument = Awaited<ReturnType<typeof import('unpdf').getDocumentProxy>>
+
+/**
+ * PDFs often store table cells in an arbitrary order, which separates a week
+ * from its topic. This puts the text of a page back into rows and columns.
+ */
+async function readPageLayout(pdf: PDFDocument, pageNumber: number) {
+  const page = await pdf.getPage(pageNumber)
+  const viewport = page.getViewport({ scale: 1 })
+  const items = (await page.getTextContent()).items.flatMap((item) => {
+    if (!('str' in item) || !item.str.trim()) return []
+    const [x, y] = viewport.convertToViewportPoint(
+      item.transform[4],
+      item.transform[5]
+    ) as [number, number]
+    return [{ text: item.str, x, y, width: item.width, height: item.height }]
+  })
+  if (items.length === 0) return ''
+
+  const rows: { y: number; items: typeof items }[] = []
+  for (const item of items.sort((a, b) => a.y - b.y)) {
+    const row = rows.at(-1)
+    if (row && item.y - row.y <= item.height / 2) row.items.push(item)
+    else rows.push({ y: item.y, items: [item] })
+  }
+
+  const left = Math.min(...items.map(({ x }) => x))
+  const characterWidth =
+    items.reduce((sum, { width }) => sum + width, 0) /
+      items.reduce((sum, { text }) => sum + text.length, 0) || 1
+  return rows
+    .map((row) => {
+      let line = ''
+      let end = left
+      for (const { text, x, width } of row.items.sort((a, b) => a.x - b.x)) {
+        // Neighbouring fragments can belong to one word; only a real gap counts.
+        if (x - end > characterWidth / 3) {
+          const column = Math.round((x - left) / characterWidth)
+          const separator = x - end > characterWidth * 2 ? 2 : 1
+          line = line.padEnd(Math.max(column, line.length + separator))
+        }
+        line += text
+        end = x + width
+      }
+      return line.trimEnd()
+    })
+    .join('\n')
 }
 
 export async function readCourseDocument(
@@ -44,6 +95,7 @@ export async function readCourseDocument(
   | { ok: false; error: CourseDocumentError }
 > {
   let pages: string[]
+  let layout: string[] | undefined
   try {
     if (mediaType === 'application/pdf') {
       const { extractText, getDocumentProxy } = await import('unpdf')
@@ -53,6 +105,9 @@ export async function readCourseDocument(
           return { ok: false, error: 'TOO_LONG' }
         }
         pages = (await extractText(pdf, { mergePages: false })).text
+        layout = await Promise.all(
+          pages.map((_, ix) => readPageLayout(pdf, ix + 1))
+        )
       } finally {
         await pdf.loadingTask.destroy()
       }
@@ -72,7 +127,7 @@ export async function readCourseDocument(
   }
   return {
     ok: true,
-    document: { pages, paginated: mediaType === 'application/pdf' },
+    document: { pages, layout, paginated: mediaType === 'application/pdf' },
   }
 }
 
@@ -116,7 +171,10 @@ export function buildCourseProfileExtraction(
   proposal: CourseProfileProposal,
   document: CourseDocument
 ): CourseProfileExtraction {
-  const pages = document.pages.map(comparable)
+  const pages = document.pages.map((page, ix) => [
+    comparable(page),
+    comparable(document.layout?.[ix] ?? ''),
+  ])
   const unsupported: string[] = []
 
   const locate = (key: string, passage: string | null) => {
@@ -124,7 +182,9 @@ export function buildCourseProfileExtraction(
     const index =
       needle.length < MIN_QUOTE_CHARACTERS
         ? -1
-        : pages.findIndex((page) => page.includes(needle))
+        : pages.findIndex((texts) =>
+            texts.some((text) => text.includes(needle))
+          )
     if (index === -1) unsupported.push(key)
     return index === -1 || !document.paginated ? null : index + 1
   }
@@ -208,7 +268,7 @@ export async function extractCourseProfile(
       maxTopics: COURSE_PROFILE_MAX_TOPICS,
     }),
     prompt: JSON.stringify(
-      document.pages.map((text, ix) =>
+      (document.layout ?? document.pages).map((text, ix) =>
         document.paginated ? { page: ix + 1, text } : { text }
       )
     ),

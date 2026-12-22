@@ -295,6 +295,8 @@ baseline is recorded in `apps/chat/evaluation/manage-assistant/README.md`.
 
 The model must support every entry with a word-for-word quote. The server looks the quote up in the page text, takes the page number from there, and reports entries without a match as unsupported (`src/services/courseProfileExtraction.ts:buildCourseProfileExtraction`). Never show a page number that the model claims itself. Scanned PDFs without a text layer are rejected.
 
+PDFs often store table cells in an arbitrary order, so a week plan read in text order separates a week from its topic. The model therefore gets each page with its text placed by position. Quotes are checked against both the positioned and the plain text, because a passage can be contiguous in only one of them.
+
 ## Student practice MCP (`apps/mcp-student`)
 
 Participant practice questions reach the chat through a second FastMCP server, not through the chat's own Prisma access. `apps/mcp-student` (default port 7080, `/mcp`) authenticates a **participant** JWT minted by `mintParticipantMcpJwt` (`src/lib/server/mcpAuthMint.ts`) and reads element data through the persisted GraphQL client rather than Prisma (`apps/mcp-student/src/graphqlClient.ts`).

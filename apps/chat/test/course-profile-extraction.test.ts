@@ -127,8 +127,44 @@ describe('course profile extraction', () => {
 
     expect(read).toEqual({
       ok: true,
-      document: { pages: ['Learning goals', 'Exam format'], paginated: true },
+      document: {
+        pages: ['Learning goals', 'Exam format'],
+        layout: ['Learning goals', 'Exam format'],
+        paginated: true,
+      },
     })
+  })
+
+  test('puts table cells back into rows and still finds quotes', async () => {
+    // Text operators that draw the topic column before the week column.
+    const table =
+      'Bonds and interest rates) Tj 0 -40 Td (Portfolio theory) Tj ' +
+      '-40 40 Td (W1) Tj 0 -40 Td (W2'
+    const read = await readCourseDocument(pdf([table]), 'application/pdf')
+
+    if (!read.ok) throw new Error(read.error)
+    expect(read.document.layout?.[0]?.split('\n')).toEqual([
+      expect.stringMatching(/^W1 {2,}Bonds and interest rates$/),
+      expect.stringMatching(/^W2 {2,}Portfolio theory$/),
+    ])
+
+    const { unsupported } = buildCourseProfileExtraction(
+      {
+        ...proposal,
+        goals: [],
+        topics: [
+          {
+            period: 'W2',
+            title: 'Portfolio theory',
+            quote: 'W2 Portfolio theory',
+          },
+        ],
+        audience: null,
+        gradedWork: { rule: 'STANDARD', quote: null },
+      },
+      read.document
+    )
+    expect(unsupported).toEqual([])
   })
 
   test.each([
