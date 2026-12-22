@@ -94,6 +94,10 @@ export const GeneratedElementDecision = builder.enumType(
   'GeneratedElementDecision',
   { values: Object.values(DB.GeneratedElementDecision) }
 )
+export const GeneratedElementRejectionReason = builder.enumType(
+  'GeneratedElementRejectionReason',
+  { values: Object.values(DB.GeneratedElementRejectionReason) }
+)
 
 type ElementGenerationTypeCapability = {
   elementType: GeneratableElementType
@@ -851,6 +855,11 @@ GeneratedElementDraftRef.implement({
     }),
     revision: t.exposeInt('revision'),
     decision: t.expose('decision', { type: GeneratedElementDecision }),
+    rejectionReason: t.expose('rejectionReason', {
+      type: GeneratedElementRejectionReason,
+      nullable: true,
+    }),
+    rejectionNote: t.exposeString('rejectionNote', { nullable: true }),
     bloomLevel: t.field({
       type: ElementGenerationBloomLevel,
       nullable: true,
@@ -973,6 +982,14 @@ ElementGenerationBuildRef.implement({
     slotFailures: t.field({
       type: [ElementGenerationSlotFailureRef],
       resolve: slotFailuresView,
+    }),
+    // Open codes like a draft's quality flags, so a finding from a newer
+    // worker release still reaches the client.
+    reviewFindings: t.field({
+      type: ['String'],
+      resolve: (build) =>
+        (build.planSummary as QuestionGenerationPlanSummary | null)
+          ?.reviewFindings ?? [],
     }),
     startedAt: t.expose('startedAt', { type: 'Date', nullable: true }),
     completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),
@@ -1234,6 +1251,7 @@ export const GeneratedElementDraftInputRef = builder
 export type SetGeneratedElementDecisionInput = {
   draftId: string
   decision: DB.GeneratedElementDecision
+  rejectionReason?: DB.GeneratedElementRejectionReason | null
   note?: string | null
 }
 export const SetGeneratedElementDecisionInputRef = builder
@@ -1247,6 +1265,10 @@ export const SetGeneratedElementDecisionInputRef = builder
         validate: { schema: z.string().guid() },
       }),
       decision: t.field({ type: GeneratedElementDecision, required: true }),
+      rejectionReason: t.field({
+        type: GeneratedElementRejectionReason,
+        required: false,
+      }),
       note: t.string({
         required: false,
         validate: { schema: z.string().max(1000) },

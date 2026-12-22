@@ -3468,7 +3468,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
           actions: 'Actions',
         },
         bloomLevel: 'Bloom: {level}',
-        difficultyLevel: 'Difficulty: {level}',
+        difficultyLevel: 'Target difficulty: {level}',
+        estimatedDifficulty: 'Estimated difficulty: {level}',
+        estimatedDifficultyMissing: 'Estimated difficulty: not available',
+        estimatedDifficultyHelp:
+          'The estimated difficulty comes from an automatic check. It has not been compared with student results.',
         qualityAttention: 'Quality review recommended',
         qualityReasons: {
           difficultyReviewRequired:
@@ -3476,8 +3480,71 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
           difficultyValidationFailed:
             'The difficulty check did not pass for this element.',
           manualReviewRequired: 'This element was flagged for manual review.',
+          stemKeyOverlap:
+            'Only the correct answer repeats words from the question, which can give it away.',
+          repeatedQuestion:
+            'The wording is very similar to another question in this set.',
+          keyContradicted:
+            'The source may contradict the answer marked as correct.',
+          distractorEntailed:
+            'An answer marked as wrong may be correct according to the source.',
+          ambiguous: 'The question may be understood in more than one way.',
+          incorrectAnswer: 'The answer marked as correct may be wrong.',
+          insufficientContext:
+            'Information needed to answer the question may be missing.',
+          outOfScope: 'The question may go beyond the selected material.',
+          difficultyFromWording:
+            'The question may be difficult because of its wording, not its content.',
+          weakDistractors:
+            'Some answer options may not work well, for example because they are not plausible.',
+          weakStatements:
+            'Some statements may be trivial or repeat each other.',
           other: 'Additional quality checks flagged this element.',
           acceptedUnsaved: 'Accepted, but not yet saved to your library.',
+        },
+        qualityHints: {
+          title: 'Hints',
+          bloomMismatch:
+            'Hint: the question may test a different Bloom level than planned.',
+          pairedOppositeOptions:
+            'Hint: two options look like direct opposites, which can narrow down the answer.',
+          optionJustification:
+            'Hint: an answer option seems to include a justification.',
+          distractorBasisMissing:
+            'Hint: the mistake behind a wrong answer was not recorded.',
+          distractorCalculationUnverified:
+            'Hint: the calculation behind a wrong answer could not be reproduced.',
+          calculationRoundingSensitive:
+            'Hint: a wrong answer is very close to the correct result, so rounding may matter.',
+          kprimNegationFalse:
+            'Hint: a statement marked as false contains a negation.',
+          kprimDependentStatement:
+            'Hint: the question text or another statement may give away a statement.',
+          entailmentNotRun:
+            'Hint: the answer marked as correct was not checked independently.',
+        },
+        setFindings: {
+          title: 'Notes on this set',
+          entailmentNotRun:
+            'The answers marked as correct were not checked independently. Check them before you use the questions.',
+          answerKeySequence:
+            'The positions of the correct answers follow a noticeable pattern over several questions.',
+          other: 'An additional check flagged this set as a whole.',
+        },
+        rejection: {
+          title: 'Why did you discard this element? (optional)',
+          reasons: {
+            INCORRECT: 'Incorrect content or answer',
+            OFF_TOPIC: 'Does not fit the course',
+            UNCLEAR: 'Unclear wording',
+            TOO_EASY: 'Too easy',
+            TOO_HARD: 'Too difficult',
+            DUPLICATE: 'Too similar to another element',
+            OTHER: 'Other reason',
+          },
+          noteLabel: 'Note (optional)',
+          submit: 'Save reason',
+          skip: 'Skip',
         },
         notApplicable: 'Not applicable',
         sourceUnavailable: 'Source unavailable',
@@ -3520,6 +3587,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
           history: 'Earlier requests ({count})',
           revisionOf: 'Revision of “{name}”',
           earlierDraft: 'an earlier draft',
+          checksNotRepeated:
+            'The checks for wording and similar questions were not repeated for this revision.',
           noteShown: 'Note: {note}',
         },
         recoverLegacy: 'Recover accepted elements',

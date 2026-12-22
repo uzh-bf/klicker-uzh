@@ -293,6 +293,9 @@ export type QuestionGenerationPlanSummary = {
     sources: QuestionGenerationReviewSourceSummary[]
   }>
   warnings: QuestionGenerationWarning[]
+  // Codes of the worker's findings about the delivered set as a whole. Findings
+  // about one question are stored in that question's quality flags.
+  reviewFindings?: string[]
 }
 
 export const QUESTION_GENERATION_CAPABILITIES = {

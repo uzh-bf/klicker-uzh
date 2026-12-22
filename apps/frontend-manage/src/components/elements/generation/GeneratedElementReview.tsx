@@ -6,6 +6,7 @@ import {
   ElementType,
   GeneratableElementType,
   GeneratedElementDecision,
+  GeneratedElementRejectionReason,
   GetUserTagsDocument,
   KeepGeneratedElementDraftDocument,
   RetryElementGenerationDocument,
@@ -40,7 +41,7 @@ import useGeneratedTagSelection from './useGeneratedTagSelection'
 
 type ReviewFilter = 'all' | 'open' | 'attention' | 'kept' | 'discarded'
 
-const MAX_REVISION_NOTE_LENGTH = 1000
+const MAX_NOTE_LENGTH = 1000
 
 // Request history of a draft, oldest first; the newest request is the one that
 // drives the draft's current state.
@@ -77,16 +78,59 @@ function draftNeedsAttention(draft: GeneratedElementDraftData) {
     draft.savedElementId === null &&
     (draft.decision === GeneratedElementDecision.Accepted ||
       (draft.decision === GeneratedElementDecision.Open &&
-        draft.qualityFlags.length > 0))
+        draft.qualityFlags.some((flag) => !HINT_REASON_KEYS.has(flag))))
   )
 }
 
-type QualityReasonKey =
-  | 'review.qualityReasons.difficultyReviewRequired'
-  | 'review.qualityReasons.difficultyValidationFailed'
-  | 'review.qualityReasons.manualReviewRequired'
-  | 'review.qualityReasons.other'
-  | 'review.qualityReasons.acceptedUnsaved'
+type QualityReasonKey = `review.qualityReasons.${
+  | 'difficultyReviewRequired'
+  | 'difficultyValidationFailed'
+  | 'manualReviewRequired'
+  | 'stemKeyOverlap'
+  | 'repeatedQuestion'
+  | 'keyContradicted'
+  | 'distractorEntailed'
+  | 'ambiguous'
+  | 'incorrectAnswer'
+  | 'insufficientContext'
+  | 'outOfScope'
+  | 'difficultyFromWording'
+  | 'weakDistractors'
+  | 'weakStatements'
+  | 'other'
+  | 'acceptedUnsaved'}`
+
+type HintReasonKey = `review.qualityHints.${
+  | 'bloomMismatch'
+  | 'pairedOppositeOptions'
+  | 'optionJustification'
+  | 'distractorBasisMissing'
+  | 'distractorCalculationUnverified'
+  | 'calculationRoundingSensitive'
+  | 'kprimNegationFalse'
+  | 'kprimDependentStatement'
+  | 'entailmentNotRun'}`
+
+// The worker's advisory findings: worth a look, but common in usable questions,
+// so they do not move a draft into the attention queue.
+const HINT_REASON_KEYS = new Map<string, HintReasonKey>([
+  ['bloom_mismatch', 'review.qualityHints.bloomMismatch'],
+  ['paired_opposite_options', 'review.qualityHints.pairedOppositeOptions'],
+  ['option_justification', 'review.qualityHints.optionJustification'],
+  ['distractor_basis_missing', 'review.qualityHints.distractorBasisMissing'],
+  [
+    'distractor_calculation_unverified',
+    'review.qualityHints.distractorCalculationUnverified',
+  ],
+  [
+    'calculation_rounding_sensitive',
+    'review.qualityHints.calculationRoundingSensitive',
+  ],
+  ['kprim_negation_false', 'review.qualityHints.kprimNegationFalse'],
+  ['kprim_dependent_statement', 'review.qualityHints.kprimDependentStatement'],
+  // Reported for one question here and for the whole set in SET_FINDING_KEYS.
+  ['entailment_not_run', 'review.qualityHints.entailmentNotRun'],
+])
 
 const QUALITY_FLAG_REASON_KEYS = new Map<string, QualityReasonKey>([
   [
@@ -98,6 +142,27 @@ const QUALITY_FLAG_REASON_KEYS = new Map<string, QualityReasonKey>([
     'review.qualityReasons.difficultyValidationFailed',
   ],
   ['manual_review_required', 'review.qualityReasons.manualReviewRequired'],
+  ['stem_key_overlap', 'review.qualityReasons.stemKeyOverlap'],
+  ['repeated_question', 'review.qualityReasons.repeatedQuestion'],
+  ['key_contradicted', 'review.qualityReasons.keyContradicted'],
+  ['distractor_entailed', 'review.qualityReasons.distractorEntailed'],
+  ['ambiguous', 'review.qualityReasons.ambiguous'],
+  ['incorrect_answer', 'review.qualityReasons.incorrectAnswer'],
+  ['insufficient_context', 'review.qualityReasons.insufficientContext'],
+  ['out_of_scope', 'review.qualityReasons.outOfScope'],
+  ['difficulty_from_wording', 'review.qualityReasons.difficultyFromWording'],
+  ['weak_distractors', 'review.qualityReasons.weakDistractors'],
+  ['weak_statements', 'review.qualityReasons.weakStatements'],
+])
+
+type SetFindingKey = `review.setFindings.${
+  | 'entailmentNotRun'
+  | 'answerKeySequence'
+  | 'other'}`
+
+const SET_FINDING_KEYS = new Map<string, SetFindingKey>([
+  ['entailment_not_run', 'review.setFindings.entailmentNotRun'],
+  ['answer_key_sequence', 'review.setFindings.answerKeySequence'],
 ])
 
 // Quality flags are bounded but open-ended strings from the generation worker.
@@ -112,7 +177,12 @@ function draftQualityReasonKeys(draft: GeneratedElementDraftData) {
       })
     ),
   ]
-  if (draft.qualityFlags.some((flag) => !QUALITY_FLAG_REASON_KEYS.has(flag))) {
+  if (
+    draft.qualityFlags.some(
+      (flag) =>
+        !QUALITY_FLAG_REASON_KEYS.has(flag) && !HINT_REASON_KEYS.has(flag)
+    )
+  ) {
     reasonKeys.push('review.qualityReasons.other')
   }
   if (
@@ -122,6 +192,13 @@ function draftQualityReasonKeys(draft: GeneratedElementDraftData) {
     reasonKeys.push('review.qualityReasons.acceptedUnsaved')
   }
   return reasonKeys
+}
+
+function draftHintKeys(draft: GeneratedElementDraftData) {
+  return draft.qualityFlags.flatMap((flag) => {
+    const hintKey = HINT_REASON_KEYS.get(flag)
+    return hintKey ? [hintKey] : []
+  })
 }
 
 function draftMatchesFilter(
@@ -351,11 +428,13 @@ function GeneratedDraftEditor({
   build,
   onClose,
   onChanged,
+  onDiscarded,
 }: {
   draft: GeneratedElementDraftData
   build: ElementGenerationBuildData
   onClose: () => void
   onChanged: () => Promise<void>
+  onDiscarded: () => void
 }) {
   const t = useTranslations('manage.elementGeneration')
   const tShared = useTranslations('shared.generic')
@@ -448,6 +527,7 @@ function GeneratedDraftEditor({
             return
           }
 
+          onDiscarded()
           try {
             await onChanged()
           } catch {
@@ -593,6 +673,7 @@ function RevisionState({
               {t('review.revision.noteShown', { note: draft.revisionNote })}
             </div>
           ) : null}
+          <div className="mt-1">{t('review.revision.checksNotRepeated')}</div>
         </div>
       ) : null}
       {latest ? (
@@ -706,7 +787,7 @@ function RevisionRequestPanel({
         <textarea
           className="mt-1 block w-full rounded-md border border-slate-300 p-2 text-sm font-normal"
           data-cy={`generated-element-revision-note-${draft.id}`}
-          maxLength={MAX_REVISION_NOTE_LENGTH}
+          maxLength={MAX_NOTE_LENGTH}
           rows={3}
           value={note}
           onChange={(event) => setNote(event.target.value)}
@@ -715,7 +796,7 @@ function RevisionRequestPanel({
       <p className="text-xs text-slate-600">
         {t('review.revision.noteHint', {
           count: note.length,
-          max: MAX_REVISION_NOTE_LENGTH,
+          max: MAX_NOTE_LENGTH,
         })}
       </p>
       {draft.evidencePurged ? (
@@ -775,6 +856,115 @@ function RevisionRequestPanel({
   )
 }
 
+const REJECTION_REASONS = [
+  GeneratedElementRejectionReason.Incorrect,
+  GeneratedElementRejectionReason.OffTopic,
+  GeneratedElementRejectionReason.Unclear,
+  GeneratedElementRejectionReason.TooEasy,
+  GeneratedElementRejectionReason.TooHard,
+  GeneratedElementRejectionReason.Duplicate,
+  GeneratedElementRejectionReason.Other,
+]
+
+// Asked after the discard so that discarding stays a single action and the
+// feedback stays optional.
+function RejectionFeedbackPanel({
+  draft,
+  onDone,
+  onSaved,
+}: {
+  draft: GeneratedElementDraftData
+  onDone: () => void
+  onSaved: () => Promise<void>
+}) {
+  const t = useTranslations('manage.elementGeneration')
+  const [setDecision, { loading }] = useMutation(
+    SetGeneratedElementDecisionDocument
+  )
+  const [reason, setReason] = useState<GeneratedElementRejectionReason>()
+  const [note, setNote] = useState('')
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <div
+      className="sticky left-0 max-w-[calc(100vw-3rem)] space-y-3 bg-slate-50 p-4"
+      data-cy={`generated-element-rejection-panel-${draft.id}`}
+    >
+      <fieldset>
+        <legend className="font-medium text-slate-900">
+          {t('review.rejection.title')}
+        </legend>
+        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+          {REJECTION_REASONS.map((value) => (
+            <label key={value} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name={`rejection-reason-${draft.id}`}
+                checked={reason === value}
+                onChange={() => setReason(value)}
+                data-cy={`generated-element-rejection-${value}-${draft.id}`}
+              />
+              {t(`review.rejection.reasons.${value}`)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="block text-sm font-medium text-slate-900">
+        {t('review.rejection.noteLabel')}
+        <textarea
+          className="mt-1 block w-full rounded-md border border-slate-300 p-2 text-sm font-normal"
+          data-cy={`generated-element-rejection-note-${draft.id}`}
+          maxLength={MAX_NOTE_LENGTH}
+          rows={2}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </label>
+      {failed ? (
+        <p className="text-xs text-red-800" role="alert">
+          {t('review.actionError')}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <Button
+          primary
+          type="button"
+          disabled={loading || (!reason && !note.trim())}
+          onClick={async () => {
+            setFailed(false)
+            try {
+              await setDecision({
+                variables: {
+                  input: {
+                    draftId: draft.id,
+                    decision: GeneratedElementDecision.Rejected,
+                    rejectionReason: reason,
+                    note: note.trim() || undefined,
+                  },
+                },
+              })
+            } catch {
+              setFailed(true)
+              return
+            }
+            await onSaved()
+          }}
+          data={{ cy: `generated-element-rejection-submit-${draft.id}` }}
+        >
+          <Button.Label>{t('review.rejection.submit')}</Button.Label>
+        </Button>
+        <Button
+          type="button"
+          onClick={onDone}
+          data={{ cy: `generated-element-rejection-skip-${draft.id}` }}
+        >
+          <Button.Label>{t('review.rejection.skip')}</Button.Label>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export default function GeneratedElementReview({
   build,
   canRequestRevision,
@@ -794,6 +984,7 @@ export default function GeneratedElementReview({
   const [savedCount, setSavedCount] = useState<number>()
   const [revisionDraftId, setRevisionDraftId] = useState<string>()
   const [saveError, setSaveError] = useState(false)
+  const [discardedDraftId, setDiscardedDraftId] = useState<string>()
 
   const counts = {
     all: build.drafts.length,
@@ -808,8 +999,21 @@ export default function GeneratedElementReview({
       draftMatchesFilter(draft, 'discarded')
     ).length,
   }
-  const drafts = build.drafts.filter((draft) =>
-    draftMatchesFilter(draft, filter)
+  // A draft that was just discarded stays in place while its feedback panel is
+  // open, even when the active filter no longer covers it.
+  const drafts = build.drafts.filter(
+    (draft) =>
+      draftMatchesFilter(draft, filter) || draft.id === discardedDraftId
+  )
+  const setFindingKeys = [
+    ...new Set(
+      build.reviewFindings.map(
+        (code) => SET_FINDING_KEYS.get(code) ?? 'review.setFindings.other'
+      )
+    ),
+  ]
+  const hasEstimatedDifficulty = build.drafts.some(
+    (draft) => typeof draft.predictedDifficulty === 'number'
   )
   const legacyAccepted = build.drafts.filter(
     (draft) =>
@@ -845,6 +1049,11 @@ export default function GeneratedElementReview({
             <p className="mt-1 text-sm text-slate-600">
               {t('review.countSummary', counts)}
             </p>
+            {hasEstimatedDifficulty ? (
+              <p className="mt-1 text-sm text-slate-600">
+                {t('review.estimatedDifficultyHelp')}
+              </p>
+            ) : null}
           </div>
           {legacyAccepted.length > 0 ? (
             <Button
@@ -867,7 +1076,10 @@ export default function GeneratedElementReview({
               key={value}
               type="button"
               primary={filter === value}
-              onClick={() => setFilter(value)}
+              onClick={() => {
+                setDiscardedDraftId(undefined)
+                setFilter(value)
+              }}
               data={{ cy: `element-generation-filter-${value}` }}
             >
               <Button.Label>
@@ -877,6 +1089,17 @@ export default function GeneratedElementReview({
           ))}
         </fieldset>
       </div>
+      {setFindingKeys.length > 0 ? (
+        <ul
+          className="mt-4 space-y-1 rounded-xl border border-cyan-200 bg-cyan-50 p-4 text-sm text-cyan-950"
+          aria-label={t('review.setFindings.title')}
+          data-cy="generated-element-set-findings"
+        >
+          {setFindingKeys.map((key) => (
+            <li key={key}>{t(key)}</li>
+          ))}
+        </ul>
+      ) : null}
       {typeof savedCount === 'number' ? (
         <UserNotification
           type="success"
@@ -920,7 +1143,13 @@ export default function GeneratedElementReview({
             {drafts.map((draft) => {
               const needsAttention = draftNeedsAttention(draft)
               const reasonKeys = draftQualityReasonKeys(draft)
+              const hintKeys = draftHintKeys(draft)
               const difficultyKey = difficultyLabelKey(draft.targetDifficulty)
+              const estimatedDifficultyKey = difficultyLabelKey(
+                typeof draft.predictedDifficulty === 'number'
+                  ? Math.round(draft.predictedDifficulty)
+                  : undefined
+              )
               const revisionInProgress = draftHasUnfinishedRevision(draft)
               const editable =
                 !revisionInProgress &&
@@ -992,6 +1221,18 @@ export default function GeneratedElementReview({
                             })
                           : t('review.notApplicable')}
                       </div>
+                      {difficultyKey ? (
+                        <div
+                          className="mt-1 text-xs text-slate-500"
+                          data-cy={`generated-element-estimated-difficulty-${draft.id}`}
+                        >
+                          {estimatedDifficultyKey
+                            ? t('review.estimatedDifficulty', {
+                                level: t(estimatedDifficultyKey),
+                              })
+                            : t('review.estimatedDifficultyMissing')}
+                        </div>
+                      ) : null}
                       {reasonKeys.length > 0 ? (
                         <ul
                           className="mt-1 space-y-1 text-xs font-medium text-amber-800"
@@ -1006,6 +1247,17 @@ export default function GeneratedElementReview({
                           ))}
                         </ul>
                       ) : null}
+                      {hintKeys.length > 0 ? (
+                        <ul
+                          className="mt-1 space-y-1 text-xs text-slate-600"
+                          aria-label={t('review.qualityHints.title')}
+                          data-cy={`generated-element-hints-${draft.id}`}
+                        >
+                          {hintKeys.map((hintKey) => (
+                            <li key={hintKey}>{t(hintKey)}</li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3">
                       <span className={draftStatusClass(draft, needsAttention)}>
@@ -1013,6 +1265,23 @@ export default function GeneratedElementReview({
                           ? t('review.states.ATTENTION')
                           : t(`review.states.${draft.decision}`)}
                       </span>
+                      {draft.rejectionReason || draft.rejectionNote ? (
+                        <div
+                          className="mt-1 max-w-56 break-words text-xs text-slate-600"
+                          data-cy={`generated-element-rejection-${draft.id}`}
+                        >
+                          {draft.rejectionReason ? (
+                            <div>
+                              {t(
+                                `review.rejection.reasons.${draft.rejectionReason}`
+                              )}
+                            </div>
+                          ) : null}
+                          {draft.rejectionNote ? (
+                            <div>{draft.rejectionNote}</div>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-slate-600">
                       {format.dateTime(new Date(draft.updatedAt), {
@@ -1075,6 +1344,7 @@ export default function GeneratedElementReview({
                                     'Generated element was not restored'
                                   )
                                 }
+                                setDiscardedDraftId(undefined)
                                 await onChanged()
                               } catch {
                                 toast({
@@ -1093,6 +1363,28 @@ export default function GeneratedElementReview({
                       </div>
                     </td>
                   </tr>
+                  {discardedDraftId === draft.id &&
+                  draft.decision === GeneratedElementDecision.Rejected ? (
+                    <tr>
+                      <td colSpan={7}>
+                        <RejectionFeedbackPanel
+                          draft={draft}
+                          onDone={() => setDiscardedDraftId(undefined)}
+                          onSaved={async () => {
+                            setDiscardedDraftId(undefined)
+                            try {
+                              await onChanged()
+                            } catch {
+                              toast({
+                                type: 'error',
+                                message: t('review.actionError'),
+                              })
+                            }
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
                   {revisionDraftId === draft.id ? (
                     <tr>
                       <td colSpan={7}>
@@ -1139,6 +1431,7 @@ export default function GeneratedElementReview({
           draft={selectedDraft}
           onClose={() => setSelectedDraft(undefined)}
           onChanged={onChanged}
+          onDiscarded={() => setDiscardedDraftId(selectedDraft.id)}
         />
       ) : null}
     </section>

@@ -824,7 +824,8 @@ export async function setGeneratedElementDecision(
   draftId: string,
   decision: 'OPEN' | 'ACCEPTED' | 'REJECTED' | 'REVISION_REQUESTED',
   ctx: ContextWithUser,
-  note?: string | null
+  note?: string | null,
+  rejectionReason?: DB.GeneratedElementRejectionReason | null
 ) {
   const elementType = await ownedDraftType(draftId, ctx)
   if (elementType === DB.ElementType.FLASHCARD) {
@@ -834,9 +835,15 @@ export async function setGeneratedElementDecision(
         'Revision requests are not available yet'
       )
     }
-    return setGeneratedFlashcardDecision({ draftId, decision }, ctx)
+    return setGeneratedFlashcardDecision(
+      { draftId, decision, note, rejectionReason },
+      ctx
+    )
   }
-  return setGeneratedQuestionDecision({ draftId, decision, note }, ctx)
+  return setGeneratedQuestionDecision(
+    { draftId, decision, note, rejectionReason },
+    ctx
+  )
 }
 
 export async function getElementGenerationSources(ctx: ContextWithUser) {

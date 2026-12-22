@@ -680,11 +680,29 @@ const finalBankSchema = z
       })
       .passthrough(),
     questions: z.array(finalQuestionSchema).min(1).max(20),
+    review_flags: z.unknown().optional(),
   })
-  // Newer workers add top-level report sections such as review_flags. Only
-  // metadata and questions are read, so unknown sections are dropped rather
-  // than failing the build.
+  // Newer workers add top-level report sections. Unknown sections are dropped
+  // rather than failing the build.
   .strip()
+
+const reviewFlagSchema = z.object({
+  question_id: z.string().nullable(),
+  code: z.string().regex(/^[a-z][a-z0-9_]{0,99}$/),
+})
+const MAX_REVIEW_FLAGS = 500
+
+// The findings only inform the review, so an entry that does not match the
+// contract is skipped instead of failing a build with valid questions. The
+// worker's free-text detail can quote answer keys and source text and is
+// deliberately not read.
+function readReviewFlags(value: unknown) {
+  if (!Array.isArray(value)) return []
+  return value.slice(0, MAX_REVIEW_FLAGS).flatMap((entry) => {
+    const parsed = reviewFlagSchema.safeParse(entry)
+    return parsed.success ? [parsed.data] : []
+  })
+}
 
 export type QuestionGenerationResultManifest = {
   schemaVersion: 1 | 2
@@ -2346,7 +2364,12 @@ export function parseQuestionGenerationFinalBank(
     }
   }
 
-  const reviewRequiredQuestionIds = bank.questions.flatMap((question) => {
+  const reviewFlags = readReviewFlags(bank.review_flags)
+  const listedForReview = new Set(expected.result.reviewRequiredQuestionIds)
+  const flaggedQuestionIds = new Set(
+    reviewFlags.map((flag) => flag.question_id)
+  )
+  const difficultyReviewIds = bank.questions.flatMap((question) => {
     if (question.difficulty_status === undefined) {
       if (!expected.result.legacyCompleted) {
         return artifactError(
@@ -2357,12 +2380,16 @@ export function parseQuestionGenerationFinalBank(
     }
     return question.difficulty_status === 'llm_reviewed' ? [] : [question.id]
   })
+  // The worker lists a question for review because of its difficulty or because
+  // of a finding, so every other listed question must carry a finding.
+  const bankQuestionIds = new Set(bank.questions.map((question) => question.id))
   if (
     !expected.result.legacyCompleted &&
-    (expected.result.reviewRequiredQuestions !==
-      reviewRequiredQuestionIds.length ||
+    (difficultyReviewIds.some((id) => !listedForReview.has(id)) ||
       expected.result.reviewRequiredQuestionIds.some(
-        (questionId, index) => questionId !== reviewRequiredQuestionIds[index]
+        (id) =>
+          !bankQuestionIds.has(id) ||
+          (!difficultyReviewIds.includes(id) && !flaggedQuestionIds.has(id))
       ))
   ) {
     return artifactError(
@@ -2370,15 +2397,37 @@ export function parseQuestionGenerationFinalBank(
     )
   }
 
-  return bank.questions.map((question) =>
-    normalizeFinalQuestion(
+  return bank.questions.map((question) => {
+    const normalized = normalizeFinalQuestion(
       question,
       expectedItemType,
       expected.sourceSnapshot,
       expected.lineage ?? null,
       expected.provenanceAuthority ?? null
     )
+    const findings = reviewFlags.flatMap((flag) =>
+      flag.question_id === question.id ? [flag.code] : []
+    )
+    return {
+      ...normalized,
+      qualityFlags: [
+        ...new Set([...normalized.qualityFlags, ...findings]),
+      ].sort(),
+    }
+  })
+}
+
+// Returns the codes of the findings that concern the whole set, which the
+// worker reports without a question id.
+export function parseQuestionGenerationBankFindings(bytes: Buffer): string[] {
+  const parsed = finalBankSchema.safeParse(parseArtifactJson(bytes))
+  if (!parsed.success) {
+    return artifactError('Final question bank is unsupported')
+  }
+  const codes = readReviewFlags(parsed.data.review_flags).flatMap((flag) =>
+    flag.question_id === null ? [flag.code] : []
   )
+  return [...new Set(codes)].sort()
 }
 
 function addIndexedQuestion(

@@ -3528,7 +3528,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           actions: 'Aktionen',
         },
         bloomLevel: 'Bloom: {level}',
-        difficultyLevel: 'Schwierigkeit: {level}',
+        difficultyLevel: 'Zielschwierigkeit: {level}',
+        estimatedDifficulty: 'Geschätzte Schwierigkeit: {level}',
+        estimatedDifficultyMissing: 'Geschätzte Schwierigkeit: nicht verfügbar',
+        estimatedDifficultyHelp:
+          'Die geschätzte Schwierigkeit stammt aus einer automatischen Prüfung. Sie wurde nicht mit Ergebnissen von Studierenden verglichen.',
         qualityAttention: 'Qualitätsprüfung empfohlen',
         qualityReasons: {
           difficultyReviewRequired:
@@ -3537,9 +3541,75 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
             'Die Schwierigkeitsprüfung war für dieses Element nicht erfolgreich.',
           manualReviewRequired:
             'Dieses Element wurde zur manuellen Prüfung markiert.',
+          stemKeyOverlap:
+            'Nur die richtige Antwort wiederholt Wörter aus der Frage. Das kann sie verraten.',
+          repeatedQuestion:
+            'Die Formulierung ist einer anderen Frage in diesem Set sehr ähnlich.',
+          keyContradicted:
+            'Die Quelle widerspricht möglicherweise der als richtig markierten Antwort.',
+          distractorEntailed:
+            'Eine als falsch markierte Antwort könnte laut Quelle richtig sein.',
+          ambiguous:
+            'Die Frage lässt sich möglicherweise unterschiedlich verstehen.',
+          incorrectAnswer:
+            'Die als richtig markierte Antwort könnte falsch sein.',
+          insufficientContext:
+            'Möglicherweise fehlen Angaben, die für die Antwort nötig sind.',
+          outOfScope:
+            'Die Frage geht möglicherweise über das ausgewählte Material hinaus.',
+          difficultyFromWording:
+            'Die Frage ist möglicherweise wegen der Formulierung schwierig, nicht wegen des Inhalts.',
+          weakDistractors:
+            'Einige Antwortoptionen funktionieren möglicherweise nicht gut, zum Beispiel weil sie nicht plausibel sind.',
+          weakStatements:
+            'Einige Aussagen sind möglicherweise trivial oder wiederholen sich.',
           other: 'Weitere Qualitätsprüfungen haben dieses Element markiert.',
           acceptedUnsaved:
             'Angenommen, aber noch nicht in Ihrer Bibliothek gespeichert.',
+        },
+        qualityHints: {
+          title: 'Hinweise',
+          bloomMismatch:
+            'Hinweis: Die Frage prüft möglicherweise eine andere Bloom-Stufe als geplant.',
+          pairedOppositeOptions:
+            'Hinweis: Zwei Optionen wirken wie direkte Gegensätze. Das kann die Antwort eingrenzen.',
+          optionJustification:
+            'Hinweis: Eine Antwortoption scheint eine Begründung zu enthalten.',
+          distractorBasisMissing:
+            'Hinweis: Der Denkfehler hinter einer falschen Antwort wurde nicht festgehalten.',
+          distractorCalculationUnverified:
+            'Hinweis: Die Berechnung hinter einer falschen Antwort konnte nicht nachvollzogen werden.',
+          calculationRoundingSensitive:
+            'Hinweis: Eine falsche Antwort liegt sehr nahe am richtigen Ergebnis. Rundungen können eine Rolle spielen.',
+          kprimNegationFalse:
+            'Hinweis: Eine als falsch markierte Aussage enthält eine Verneinung.',
+          kprimDependentStatement:
+            'Hinweis: Der Fragetext oder eine andere Aussage verrät möglicherweise eine Aussage.',
+          entailmentNotRun:
+            'Hinweis: Die als richtig markierte Antwort wurde nicht unabhängig geprüft.',
+        },
+        setFindings: {
+          title: 'Hinweise zu diesem Set',
+          entailmentNotRun:
+            'Die als richtig markierten Antworten wurden nicht unabhängig geprüft. Prüfen Sie sie, bevor Sie die Fragen verwenden.',
+          answerKeySequence:
+            'Die Positionen der richtigen Antworten folgen über mehrere Fragen einem auffälligen Muster.',
+          other: 'Eine weitere Prüfung hat dieses Set als Ganzes markiert.',
+        },
+        rejection: {
+          title: 'Warum haben Sie dieses Element verworfen? (optional)',
+          reasons: {
+            INCORRECT: 'Inhalt oder Antwort falsch',
+            OFF_TOPIC: 'Passt nicht zum Kurs',
+            UNCLEAR: 'Unklar formuliert',
+            TOO_EASY: 'Zu einfach',
+            TOO_HARD: 'Zu schwierig',
+            DUPLICATE: 'Einem anderen Element zu ähnlich',
+            OTHER: 'Anderer Grund',
+          },
+          noteLabel: 'Notiz (optional)',
+          submit: 'Grund speichern',
+          skip: 'Überspringen',
         },
         notApplicable: 'Nicht anwendbar',
         sourceUnavailable: 'Quelle nicht verfügbar',
@@ -3582,6 +3652,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           history: 'Frühere Anfragen ({count})',
           revisionOf: 'Überarbeitung von «{name}»',
           earlierDraft: 'einem früheren Entwurf',
+          checksNotRepeated:
+            'Die Prüfungen auf Formulierung und ähnliche Fragen wurden für diese Überarbeitung nicht wiederholt.',
           noteShown: 'Hinweis: {note}',
         },
         recoverLegacy: 'Angenommene Elemente wiederherstellen',

@@ -1,6 +1,7 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import type { GeneratedFlashcardEditable } from '@klicker-uzh/types'
 import type { ContextWithUser } from '../lib/context.js'
+import { decisionUpdate } from './questionGenerationDrafts.js'
 import { questionGenerationServiceError } from './questionGenerationErrors.js'
 import { assertQuestionGenerationPreviewAccess } from './questionGenerationGraph.js'
 
@@ -161,7 +162,12 @@ export async function updateGeneratedFlashcardDraft(
 }
 
 export async function setGeneratedFlashcardDecision(
-  input: { draftId: string; decision: GeneratedFlashcardDecisionInput },
+  input: {
+    draftId: string
+    decision: GeneratedFlashcardDecisionInput
+    rejectionReason?: DB.GeneratedElementRejectionReason | null
+    note?: string | null
+  },
   ctx: ContextWithUser
 ) {
   await assertQuestionGenerationPreviewAccess(ctx)
@@ -170,7 +176,8 @@ export async function setGeneratedFlashcardDecision(
   }
   const draft = await findOwnedDraft(input.draftId, ctx)
   assertDraftCanChange(draft)
-  if (draft.decision === input.decision) return draft
+  const update = decisionUpdate(draft, input)
+  if (update === null) return draft
 
   const updated = await ctx.prisma.generatedElementDraft.updateMany({
     where: {
@@ -178,7 +185,7 @@ export async function setGeneratedFlashcardDecision(
       savedElementId: null,
       build: { is: { status: { in: EDITABLE_BUILD_STATUSES } } },
     },
-    data: { decision: input.decision },
+    data: update,
   })
   if (updated.count !== 1) {
     throw questionGenerationServiceError(
