@@ -169,7 +169,10 @@ hatchet:
               app.kubernetes.io/component: hatchet-worker-response-processor-assessment
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
+          minDomains: 2
+          matchLabelKeys:
+            - pod-template-hash
           labelSelector:
             matchLabels:
               app.kubernetes.io/component: hatchet-worker-response-processor-assessment
@@ -485,6 +488,24 @@ chatAssessment:
                 operator: In
                 values:
                   - reserved
+  # The hard hostname rule keeps every assessment workload on at least two nodes
+  # (docs/ci-and-deployment.md, topology spread contract).
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/component: chat-assessment
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      minDomains: 2
+      matchLabelKeys:
+        - pod-template-hash
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/component: chat-assessment
   tolerations:
     - key: klickerasm
       operator: Equal
@@ -1110,7 +1131,10 @@ assessment:
             app.kubernetes.io/component: frontend-assessment
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
-        whenUnsatisfiable: ScheduleAnyway
+        whenUnsatisfiable: DoNotSchedule
+        minDomains: 2
+        matchLabelKeys:
+          - pod-template-hash
         labelSelector:
           matchLabels:
             app.kubernetes.io/component: frontend-assessment
@@ -1166,6 +1190,22 @@ assessment:
                     operator: In
                     values:
                       - reserved
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: frontend-assessment-assets
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          minDomains: 2
+          matchLabelKeys:
+            - pod-template-hash
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: frontend-assessment-assets
       tolerations:
         - key: klickerasm
           operator: Equal
@@ -1205,7 +1245,10 @@ assessment:
             app.kubernetes.io/component: backend-assessment
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
-        whenUnsatisfiable: ScheduleAnyway
+        whenUnsatisfiable: DoNotSchedule
+        minDomains: 2
+        matchLabelKeys:
+          - pod-template-hash
         labelSelector:
           matchLabels:
             app.kubernetes.io/component: backend-assessment
@@ -1285,6 +1328,22 @@ assessment:
                   operator: In
                   values:
                     - reserved
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: response-api-assessment
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        minDomains: 2
+        matchLabelKeys:
+          - pod-template-hash
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/component: response-api-assessment
     tolerations:
       - key: klickerasm
         operator: Equal
