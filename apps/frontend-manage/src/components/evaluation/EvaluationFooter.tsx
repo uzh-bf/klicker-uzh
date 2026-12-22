@@ -6,22 +6,23 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
-  ElementInstanceEvaluation,
+  type ElementInstanceEvaluation,
   ElementType,
   LocaleType,
+  type SecretVoteRoundEvaluation,
 } from '@klicker-uzh/graphql/dist/ops'
-import Footer from '@klicker-uzh/shared-components/src/Footer'
 import {
   ACTIVE_CHART_TYPES,
-  ChartType,
+  type ChartType,
 } from '@klicker-uzh/shared-components/src/constants'
+import Footer from '@klicker-uzh/shared-components/src/Footer'
 import { Button, Select, Switch, Tooltip } from '@uzh-bf/design-system'
-import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
-import { Dispatch, SetStateAction } from 'react'
+import { useTranslations } from 'next-intl'
+import type { Dispatch, SetStateAction } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { ActiveStackType } from './ActivityEvaluation'
-import { TextSizeType } from './textSizes'
+import type { ActiveStackType } from './ActivityEvaluation'
+import type { TextSizeType } from './textSizes'
 
 interface EvaluationFooterProps {
   type: 'LiveQuiz' | 'Asynchronous'
@@ -36,6 +37,7 @@ interface EvaluationFooterProps {
   setShowExplanation: Dispatch<SetStateAction<boolean>>
   chartType: ChartType
   setChartType: (newValue: ChartType) => void
+  secretVoteRound?: SecretVoteRoundEvaluation
 }
 
 function EvaluationFooter({
@@ -51,6 +53,7 @@ function EvaluationFooter({
   setShowExplanation,
   chartType,
   setChartType,
+  secretVoteRound,
 }: EvaluationFooterProps) {
   const t = useTranslations()
   const router = useRouter()
@@ -65,17 +68,21 @@ function EvaluationFooter({
     <Footer>
       {typeof activeStack === 'number' && (
         <div className="m-0 flex flex-row items-center justify-between py-2.5">
-          <div className="text-lg" data-cy="live-quiz-total-participants">
-            {(currentInstance?.results.anonymousAnswers ?? 0) > 0 &&
-            type === 'Asynchronous'
-              ? t('manage.evaluation.totalParticipantsInclAnon', {
-                  number: currentInstance?.results.totalAnswers ?? 0,
-                  anonymous: currentInstance?.results.anonymousAnswers ?? 0,
-                })
-              : t('manage.evaluation.totalParticipants', {
-                  number: currentInstance?.results.totalAnswers ?? 0,
-                })}
-          </div>
+          {secretVoteRound ? (
+            <SecretVoteCounts round={secretVoteRound} />
+          ) : (
+            <div className="text-lg" data-cy="live-quiz-total-participants">
+              {(currentInstance?.results.anonymousAnswers ?? 0) > 0 &&
+              type === 'Asynchronous'
+                ? t('manage.evaluation.totalParticipantsInclAnon', {
+                    number: currentInstance?.results.totalAnswers ?? 0,
+                    anonymous: currentInstance?.results.anonymousAnswers ?? 0,
+                  })
+                : t('manage.evaluation.totalParticipants', {
+                    number: currentInstance?.results.totalAnswers ?? 0,
+                  })}
+            </div>
+          )}
           <div className="flex flex-row items-center gap-7">
             <div className="ml-2 flex flex-row items-center gap-2">
               <Button
@@ -190,6 +197,41 @@ function EvaluationFooter({
         </div>
       )}
     </Footer>
+  )
+}
+
+// Counts of a finalised secret-vote round (ADR 0058). Any difference is
+// flagged, but never resolved here: whether to repeat the vote is the chair's
+// decision.
+function SecretVoteCounts({ round }: { round: SecretVoteRoundEvaluation }) {
+  const t = useTranslations()
+  const isConsistent =
+    round.voters === round.accepted &&
+    round.accepted === round.counted &&
+    round.late === 0
+
+  return (
+    <div
+      className="flex flex-row items-center gap-2 text-lg"
+      data-cy="secret-vote-counts"
+    >
+      {t('manage.evaluation.secretVoteCounts', {
+        voters: round.voters,
+        accepted: round.accepted,
+        counted: round.counted,
+      })}
+      {round.late > 0 &&
+        ` · ${t('manage.evaluation.secretVoteLate', { late: round.late })}`}
+      {!isConsistent && (
+        <Tooltip tooltip={t('manage.evaluation.secretVoteCountsDiffer')}>
+          <FontAwesomeIcon
+            icon={faTriangleExclamation}
+            className="text-orange-500"
+            data-cy="secret-vote-counts-differ"
+          />
+        </Tooltip>
+      )}
+    </div>
   )
 }
 

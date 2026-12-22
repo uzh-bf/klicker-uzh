@@ -1,5 +1,6 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import builder from '../builder.js'
+import type { ILiveQuizEligibility } from '../services/liveQuizEligibility.js'
 import { CourseRef } from './course.js'
 import { ElementInstanceRef } from './element.js'
 import { PublicationStatus } from './practiceQuiz.js'
@@ -111,6 +112,7 @@ export const LiveQuiz = LiveQuizRef.implement({
     isModerationEnabled: t.exposeBoolean('isModerationEnabled'),
     isGamificationEnabled: t.exposeBoolean('isGamificationEnabled'),
     isAssessmentEnabled: t.exposeBoolean('isAssessmentEnabled'),
+    isSecretVote: t.exposeBoolean('isSecretVote'),
     isPartOfGamifiedCourse: t.exposeBoolean('isPartOfGamifiedCourse', {
       nullable: true,
     }),
@@ -294,4 +296,30 @@ export const LiveQuizEmbeddingInfo = LiveQuizEmbeddingInfoRef.implement({
     }),
   }),
 })
+// #endregion
+
+// #region Live quiz eligibility pre-check
+export const LiveQuizEligibilityStatus = builder.enumType(
+  'LiveQuizEligibilityStatus',
+  { values: ['ELIGIBLE', 'NOT_ELIGIBLE'] as const }
+)
+
+export const LiveQuizEligibilityQuizStatus = builder.enumType(
+  'LiveQuizEligibilityQuizStatus',
+  { values: ['NOT_STARTED', 'RUNNING', 'ENDED'] as const }
+)
+
+export const LiveQuizEligibility = builder
+  .objectRef<ILiveQuizEligibility>('LiveQuizEligibility')
+  .implement({
+    fields: (t) => ({
+      status: t.expose('status', { type: LiveQuizEligibilityStatus }),
+      displayName: t.exposeString('displayName', { nullable: true }),
+      quizStatus: t.expose('quizStatus', {
+        type: LiveQuizEligibilityQuizStatus,
+        nullable: true,
+      }),
+      checkedEmails: t.exposeStringList('checkedEmails'),
+    }),
+  })
 // #endregion

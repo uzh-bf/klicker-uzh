@@ -37,6 +37,9 @@ export * from './blobStorage.js'
 // export everything from the identity module
 export * from './identity.js'
 
+// export the shared secret-vote Redis layout
+export * from './secretVotes.js'
+
 // export everything from the chat usage module
 export * from './chatUsage.js'
 

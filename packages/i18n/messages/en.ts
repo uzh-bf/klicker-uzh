@@ -1829,6 +1829,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'This microlearning has expired and no new answers can be submitted anymore.',
     },
     liveQuiz: {
+      secretVote:
+        'This is a secret vote. Klicker stores that you voted, but not which option you chose; only this browser remembers your choice. You can vote once and cannot change your vote afterwards.',
       noActiveQuestion:
         'Currently, no question is active... Once a new question is activated, it will be shown automatically. Alternatively, you may also <reload>refresh</reload> the page to enforce an update.',
       allQuestionsAnswered:
@@ -1864,6 +1866,22 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       noQuizDescription:
         'There is currently no running live quiz available under this link. Please check your link or contact your instructor.',
       refreshPage: 'Refresh Page',
+      eligibleTitle: 'You are on the list',
+      eligibleDescription:
+        'You are on the participant list for "{name}" and can take part with this account.',
+      eligibleNotStarted:
+        'It has not started yet. Keep this link and open it again when it starts; this page also updates by itself.',
+      eligibleEnded: 'It has already ended.',
+      eligibleRunning: 'It is running now; this page opens it in a moment.',
+      notEligibleTitle: 'You are not on the list',
+      notEligibleDescription:
+        'This account is not on the participant list for this live quiz, so you cannot take part with it.',
+      notEligibleCheckedEmails:
+        'Klicker compared these verified addresses from your Edu-ID with the list:',
+      notEligibleNextSteps:
+        'Send these addresses to the organiser and ask them to add one of them to the list. Reload this page once they have.',
+      notEligibleNoEmails:
+        'Your Edu-ID gave Klicker no verified institutional address to compare with the list. Link your university affiliation in your Edu-ID account, sign in again, and reload this page. If that does not help, contact the organiser.',
       pinRequired: 'A PIN is required to access this quiz.',
       enterPinTitle: 'Enter PIN Code',
       invalidPin: 'The provided PIN is invalid.',
@@ -4130,6 +4148,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       liveQuizBlocks: 'Questions & Blocks',
       liveQuizDragDrop:
         'Use drag&drop on the plus icon to add questions to your blocks. New blocks can be created either by drag&drop on the corresponding field or by clicking on the button.',
+      liveQuizSecretVote:
+        'This live quiz is a secret vote. Klicker stores who voted, but not what they chose. It has to stay in an assessment course and may only contain single choice questions without a time limit.',
       liveQuizCreationFailed: 'Creating the live quiz failed...',
       liveQuizEditingFailed: 'Editing the live quiz failed...',
       liveQuizName:
@@ -4631,6 +4651,10 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       duplicateGroupActivity: 'Duplicate Group Activity',
     },
     cockpit: {
+      secretVote:
+        'This live quiz is a secret vote. Klicker stores who voted, but not what they chose. Results appear shortly after you close a block, and a closed block cannot be opened again.',
+      secretVoteBlockRejected:
+        'The block could not be opened. A secret vote needs an assessment course and single choice questions without a time limit, and every block can only be opened once.',
       liveQuizQRCodes: 'Live Quiz QR-Code',
       qrCodeAccountLinkTitle: 'Account Link',
       qrCodeAccountLinkPinWarning: 'PIN not included',
@@ -4742,6 +4766,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       totalParticipants: 'Total participants: {number}',
       totalParticipantsInclAnon:
         'Total participants: {number} ({anonymous} anonymous)',
+      secretVoteCounts:
+        'Voted: {voters} · Ballots accepted: {accepted} · Ballots counted: {counted}',
+      secretVoteLate: 'Arrived late, not counted: {late}',
+      secretVoteCountsDiffer:
+        'The counts differ. Decide whether the vote has to be repeated.',
       showSolution: 'Show solution',
       showExplanation: 'Show explanation',
       showSolutionInfo:

@@ -88,6 +88,7 @@ model LiveQuiz {
   isModerationEnabled        Boolean @default(true)
   isGamificationEnabled      Boolean @default(false)
   isAssessmentEnabled        Boolean @default(false)
+  isSecretVote               Boolean @default(false) // assessment quiz whose ballots are stored without identity (ADR 0058)
   isDeleted                  Boolean @default(false)
 
   areInstancesOutdated Boolean @default(false) // flag to indicate if the any instances in this live quiz are outdated due to changes in the corresponding element

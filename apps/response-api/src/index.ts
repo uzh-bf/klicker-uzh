@@ -25,6 +25,8 @@ const redis = new Redis({
   lazyConnect: assessmentMode,
 })
 
+// The assessment deployment reads the assessment Redis for the advisory
+// duplicate check and keeps the secret-vote voter marks there (ADR 0058).
 const assessmentRedis = assessmentMode
   ? new Redis({
       family: 4,
@@ -33,7 +35,7 @@ const assessmentRedis = assessmentMode
       port: Number(process.env.REDIS_ASSESSMENT_PORT ?? 6381),
       tls: process.env.REDIS_ASSESSMENT_TLS ? {} : undefined,
       // The duplicate check is advisory, so a slow cache must not hold up a
-      // submission.
+      // submission; a secret-vote ballot is rejected instead of waiting.
       commandTimeout: 500,
       maxRetriesPerRequest: 1,
     })
@@ -57,6 +59,7 @@ const serverDependencies: ResponseServerDependencies = {
     : {
         findRecordedSubmission: (key: string, field: string) =>
           assessmentRedis.hget(key, field),
+        secretVoteRedis: assessmentRedis,
       }),
 }
 

@@ -1856,6 +1856,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Dieses Microlearning ist abgelaufen und es können keine Antworten mehr eingereicht werden.',
     },
     liveQuiz: {
+      secretVote:
+        'Dies ist eine geheime Abstimmung. Klicker speichert, dass Sie abgestimmt haben, aber nicht, welche Option Sie gewählt haben; nur dieser Browser merkt sich Ihre Wahl. Sie können einmal abstimmen und Ihre Stimme danach nicht mehr ändern.',
       noActiveQuestion:
         'Aktuell ist keine Frage aktiv... Sobald eine neue Frage aktiviert wird, wird sie automatisch angezeigt. Alternativ können Sie auch die Seite <reload>aktualisieren</reload>, um ein Update zu erzwingen.',
       allQuestionsAnswered:
@@ -1891,6 +1893,22 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       noQuizDescription:
         'Unter diesem Link ist derzeit kein laufendes Live-Quiz verfügbar. Bitte überprüfen Sie Ihren Link oder wenden Sie sich an Ihren Dozierenden.',
       refreshPage: 'Seite aktualisieren',
+      eligibleTitle: 'Sie sind auf der Liste',
+      eligibleDescription:
+        'Sie stehen auf der Teilnehmendenliste für «{name}» und können mit diesem Konto teilnehmen.',
+      eligibleNotStarted:
+        'Es hat noch nicht begonnen. Bewahren Sie diesen Link auf und öffnen Sie ihn wieder, wenn es beginnt; diese Seite aktualisiert sich auch selbst.',
+      eligibleEnded: 'Es ist bereits beendet.',
+      eligibleRunning: 'Es läuft bereits; diese Seite öffnet es gleich.',
+      notEligibleTitle: 'Sie sind nicht auf der Liste',
+      notEligibleDescription:
+        'Dieses Konto steht nicht auf der Teilnehmendenliste für dieses Live-Quiz. Sie können damit nicht teilnehmen.',
+      notEligibleCheckedEmails:
+        'Klicker hat diese bestätigten Adressen aus Ihrer Edu-ID mit der Liste verglichen:',
+      notEligibleNextSteps:
+        'Senden Sie diese Adressen an die Organisatorin oder den Organisator und bitten Sie, eine davon auf die Liste zu setzen. Laden Sie diese Seite danach neu.',
+      notEligibleNoEmails:
+        'Ihre Edu-ID hat Klicker keine bestätigte Hochschuladresse übermittelt, die mit der Liste verglichen werden könnte. Verknüpfen Sie Ihre Hochschulzugehörigkeit in Ihrem Edu-ID-Konto, melden Sie sich erneut an und laden Sie diese Seite neu. Wenn das nicht hilft, wenden Sie sich an die Organisatorin oder den Organisator.',
       pinRequired: 'Für den Zugriff auf dieses Quiz ist eine PIN erforderlich.',
       enterPinTitle: 'PIN-Code eingeben',
       invalidPin: 'Die eingegebene PIN ist ungültig.',
@@ -4213,6 +4231,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       liveQuizBlocks: 'Fragen & Blöcke',
       liveQuizDragDrop:
         'Fügen Sie mittels Drag&Drop auf das Plus-Icon Fragen zu Ihren Blöcken hinzu. Neue Blöcke können entweder ebenfalls durch Drag&Drop auf das entsprechende Feld oder durch Klicken auf den Button erstellt werden.',
+      liveQuizSecretVote:
+        'Dieses Live-Quiz ist eine geheime Abstimmung. Klicker speichert, wer abgestimmt hat, aber nicht, was gewählt wurde. Es muss in einem Assessment-Kurs bleiben und darf nur Single-Choice-Fragen ohne Zeitlimit enthalten.',
       liveQuizCreationFailed: 'Anpassen des Live Quizzes fehlgeschlagen...',
       liveQuizEditingFailed: 'Erstellen des Live Quizzes fehlgeschlagen...',
       liveQuizName:
@@ -4738,6 +4758,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       duplicateGroupActivity: 'Gruppenaktivität duplizieren',
     },
     cockpit: {
+      secretVote:
+        'Dieses Live-Quiz ist eine geheime Abstimmung. Klicker speichert, wer abgestimmt hat, aber nicht, was gewählt wurde. Resultate erscheinen kurz nach dem Schliessen eines Blocks, und ein geschlossener Block kann nicht erneut geöffnet werden.',
+      secretVoteBlockRejected:
+        'Der Block konnte nicht geöffnet werden. Eine geheime Abstimmung braucht einen Assessment-Kurs und Single-Choice-Fragen ohne Zeitlimit, und jeder Block kann nur einmal geöffnet werden.',
       liveQuizQRCodes: 'Live Quiz QR-Codes',
       qrCodeAccountLinkTitle: 'Konto-Link',
       qrCodeAccountLinkPinWarning: 'PIN nicht enthalten',
@@ -4849,6 +4873,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       totalParticipants: 'Total Teilnehmende: {number}',
       totalParticipantsInclAnon:
         'Total Teilnehmende: {number} ({anonymous} anonym)',
+      secretVoteCounts:
+        'Abgestimmt: {voters} · Stimmen angenommen: {accepted} · Stimmen gezählt: {counted}',
+      secretVoteLate: 'Zu spät eingetroffen, nicht gezählt: {late}',
+      secretVoteCountsDiffer:
+        'Die Zahlen weichen voneinander ab. Entscheiden Sie, ob die Abstimmung wiederholt werden muss.',
       showSolution: 'Lösung anzeigen',
       showExplanation: 'Erklärung anzeigen',
       showSolutionInfo:

@@ -1,9 +1,9 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import {
-  CaseStudyCriterionLabelsInput,
+  type CaseStudyCriterionLabelsInput,
   FlashcardCorrectness as FlashcardCorrectnessType,
-  InstanceEvaluation as IInstanceEvaluation,
-  StackFeedbackStatus as StackFeedbackStatusType,
+  type InstanceEvaluation as IInstanceEvaluation,
+  type StackFeedbackStatus as StackFeedbackStatusType,
 } from '@klicker-uzh/types'
 import builder from '../builder.js'
 import { CaseStudyCriterionLabels, ElementType } from './elementData.js'
@@ -11,7 +11,7 @@ import {
   ConfusionTimestepRef,
   ElementBlockStatus,
   FeedbackRef,
-  IFeedback,
+  type IFeedback,
 } from './liveQuiz.js'
 import { LocaleType } from './user.js'
 
@@ -27,6 +27,17 @@ export interface IActivityEvaluation {
   results: IStackEvaluation[]
   feedbacks?: IFeedback[] | null
   confusionFeedbacks?: DB.ConfusionTimestep[] | null
+  secretVoteRounds?: ISecretVoteRoundEvaluation[] | null
+}
+
+// Counts of a finalised secret-vote round (ADR 0058); the result view shows
+// them so the chair can judge a difference
+export interface ISecretVoteRoundEvaluation {
+  instanceId: number
+  voters: number
+  accepted: number
+  counted: number
+  late: number
 }
 
 export interface IStackFeedback {
@@ -264,8 +275,24 @@ export const ActivityEvaluation = ActivityEvaluationRef.implement({
       type: [ConfusionTimestepRef],
       nullable: true,
     }),
+    secretVoteRounds: t.expose('secretVoteRounds', {
+      type: [SecretVoteRoundEvaluation],
+      nullable: true,
+    }),
   }),
 })
+
+export const SecretVoteRoundEvaluation = builder
+  .objectRef<ISecretVoteRoundEvaluation>('SecretVoteRoundEvaluation')
+  .implement({
+    fields: (t) => ({
+      instanceId: t.exposeInt('instanceId'),
+      voters: t.exposeInt('voters'),
+      accepted: t.exposeInt('accepted'),
+      counted: t.exposeInt('counted'),
+      late: t.exposeInt('late'),
+    }),
+  })
 // #endregion
 
 // ----- STACK EVALUATION INTERFACE -----

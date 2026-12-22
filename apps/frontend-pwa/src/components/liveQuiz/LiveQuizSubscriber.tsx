@@ -1,5 +1,6 @@
-import { SubscribeToMoreOptions } from '@apollo/client'
+import { type SubscribeToMoreOptions, useSubscription } from '@apollo/client'
 import {
+  AssessmentLiveQuizBlockChangedDocument,
   LiveQuiz,
   LiveQuizSettingsChangedDocument,
   LiveQuizStudentSettings,
@@ -9,11 +10,25 @@ import { useEffect } from 'react'
 
 function LiveQuizSubscriber({
   id,
+  isAssessmentEnabled,
+  refetch,
   subscribeToMore,
 }: {
   id: string
+  isAssessmentEnabled: boolean
+  refetch: () => Promise<unknown>
   subscribeToMore: (doc: SubscribeToMoreOptions) => any
 }) {
+  // an assessment only announces the block start / end; the questions are
+  // loaded with the participant's own access
+  useSubscription(AssessmentLiveQuizBlockChangedDocument, {
+    variables: { id },
+    skip: !isAssessmentEnabled,
+    onData: () => {
+      refetch().catch(() => undefined)
+    },
+  })
+
   useEffect(() => {
     // update the active block on the student view through a subscription on block start / end
     const activeBlockChanged = subscribeToMore({

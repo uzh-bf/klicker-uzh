@@ -27,6 +27,7 @@ query GetSingleLiveQuiz($quizId: String!) {
     timeToZeroBonus
     isGamificationEnabled
     isAssessmentEnabled
+    isSecretVote
     pinCode
     isLiveQAEnabled
     isConfusionFeedbackEnabled

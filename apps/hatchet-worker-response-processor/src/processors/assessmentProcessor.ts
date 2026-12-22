@@ -221,6 +221,17 @@ export async function processAssessmentResponse(
   }
 
   try {
+    // A secret-vote submission must never be stored with its participant
+    // (ADR 0058). The response API routes those elsewhere; this guard
+    // discards one that arrives here anyway, before anything is written.
+    const quiz = await dependencies.client.liveQuiz.findUnique({
+      where: { id: message.liveQuizId },
+      select: { isSecretVote: true },
+    })
+    if (quiz?.isSecretVote) {
+      throw new NonRetryableError('SECRET_VOTE_ON_ASSESSMENT_PATH')
+    }
+
     coveredScope = await findCoveredAssessmentScope(
       dependencies.client,
       message.liveQuizId

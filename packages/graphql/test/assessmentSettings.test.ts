@@ -1,8 +1,10 @@
 import type { Hatchet } from '@hatchet-dev/typescript-sdk/index.js'
 import { ElementOrderType, PrismaClient } from '@klicker-uzh/prisma/client'
+import { recomputeDerivedPermissions } from '@klicker-uzh/util'
 import { EventEmitter } from 'events'
 import { v4 as uuid } from 'uuid'
 import type { ContextWithUser } from '../src/lib/context.js'
+import { duplicateCourse } from '../src/services/courseDuplication.js'
 import { manipulateGroupActivity } from '../src/services/groups.js'
 import { manipulateLiveQuiz } from '../src/services/liveQuizzes.js'
 import { manipulateMicroLearning } from '../src/services/microLearning.js'
@@ -24,6 +26,7 @@ describe('Integration tests for assessment configuration functionalities', () =>
   let emitter: EventEmitter
   let hatchet: Hatchet
   let userOneCtx: ContextWithUser
+  let userTwoCtx: ContextWithUser
 
   beforeAll(async () => {
     const {
@@ -42,12 +45,13 @@ describe('Integration tests for assessment configuration functionalities', () =>
   })
 
   beforeEach(async () => {
-    const { userOneCtx: ctx1 } = await testInitialization(
+    const { userOneCtx: ctx1, userTwoCtx: ctx2 } = await testInitialization(
       prisma,
       hatchet,
       emitter
     )
     userOneCtx = ctx1
+    userTwoCtx = ctx2
   })
 
   afterEach(async () => await testCleanup(prisma))
@@ -79,6 +83,76 @@ describe('Integration tests for assessment configuration functionalities', () =>
 
       return { nonGamified, gamified, assessment, gamifiedAssessment }
     }
+
+    it('keeps a secret vote secret when the live quiz or its course is duplicated', async () => {
+      const { assessment } = await seedCourses()
+      const source = await seedLiveQuiz(
+        { elements: [], courseId: assessment.id },
+        userOneCtx
+      )
+      await prisma.liveQuiz.update({
+        where: { id: source.id },
+        data: { isSecretVote: true },
+      })
+      await recomputeDerivedPermissions({ liveQuizId: source.id }, prisma)
+      const isSecretVote = async (id: string) =>
+        (await prisma.liveQuiz.findUniqueOrThrow({ where: { id } }))
+          .isSecretVote
+
+      const copyArgs = {
+        name: uuid(),
+        displayName: uuid(),
+        blocks: [],
+        multiplier: 1,
+        isGamificationEnabled: false,
+        isPinProtected: false,
+        isConfusionFeedbackEnabled,
+        isLiveQAEnabled,
+        isModerationEnabled,
+        courseId: assessment.id,
+      }
+
+      // the copy shares no question with its source, as for a follow-up round
+      const copy = await manipulateLiveQuiz(
+        { ...copyArgs, duplicatedFromId: source.id },
+        userOneCtx
+      )
+      expect(await isSecretVote(copy.id)).toBe(true)
+
+      const unrelated = await manipulateLiveQuiz(copyArgs, userOneCtx)
+      expect(await isSecretVote(unrelated.id)).toBe(false)
+
+      // without access to the source the copy fails instead of losing the flag
+      await expect(
+        manipulateLiveQuiz(
+          { ...copyArgs, courseId: null, duplicatedFromId: source.id },
+          userTwoCtx
+        )
+      ).rejects.toThrow()
+
+      await recomputeDerivedPermissions({ courseId: assessment.id }, prisma)
+      const copiedCourse = await duplicateCourse(
+        {
+          name: uuid(),
+          displayName: uuid(),
+          startDate: assessment.startDate,
+          endDate: assessment.endDate,
+          language: assessment.language,
+          isGamificationEnabled: false,
+          sourceCourseId: assessment.id,
+          duplicateLiveQuizzes: true,
+        },
+        userOneCtx
+      )
+      const copiedQuizzes = await prisma.liveQuiz.findMany({
+        where: { courseId: copiedCourse!.id },
+      })
+      expect(copiedQuizzes.map((quiz) => quiz.isSecretVote).sort()).toEqual([
+        false,
+        true,
+        true,
+      ])
+    })
 
     it('Verify that booleans on live quizzes are set correctly when assigning it to courses', async () => {
       // seed courses
