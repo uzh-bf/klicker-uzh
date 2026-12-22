@@ -62,16 +62,21 @@ spec:
             - secretRef:
                 name: {{ include "chart.fullname" . }}-secret-growthbook
                 optional: true
-          # TODO: add liveness and readiness probes to container
-          # livenessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
-          #   initialDelaySeconds: 600
-          # readinessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
+          # The server listens only after both Redis connections answer. Liveness
+          # waits longer than readiness, so a pod that is slow under load leaves
+          # the Service before it is restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 3
           resources:
             {{- toYaml .Values.responseApi.resources | nindent 12 }}
       {{- with .Values.responseApi.nodeSelector }}
@@ -149,16 +154,21 @@ spec:
             - secretRef:
                 name: {{ include "chart.fullname" . }}-secret-growthbook
                 optional: true
-          # TODO: add liveness and readiness probes to container
-          # livenessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
-          #   initialDelaySeconds: 600
-          # readinessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
+          # The server listens only after both Redis connections answer. Liveness
+          # waits longer than readiness, so a pod that is slow under load leaves
+          # the Service before it is restarted.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            timeoutSeconds: 3
           resources:
             {{- toYaml .Values.assessment.responseApi.resources | nindent 12 }}
       {{- with .Values.assessment.responseApi.nodeSelector }}
