@@ -58,6 +58,11 @@ describe('Integration tests for assessment configuration functionalities', () =>
     const isLiveQAEnabled = false
     const isModerationEnabled = false
 
+    // assessment courses only support live quizzes
+    const unsupportedInAssessment = {
+      extensions: { code: 'ACTIVITY_TYPE_NOT_SUPPORTED_IN_ASSESSMENT' },
+    }
+
     // helper function to seed courses with different gamification and assessment settings
     async function seedCourses() {
       const nonGamified = await seedCourse(
@@ -596,77 +601,77 @@ describe('Integration tests for assessment configuration functionalities', () =>
       expect(practiceQuiz4Edited.isGamificationEnabled).toBe(false)
       expect(practiceQuiz4Edited.isAssessmentEnabled).toBe(false)
 
-      // Case 3: Manipulate a practice quiz with assessment enabled course assignment (create and edit)
-      const practiceQuiz5 = await manipulatePracticeQuiz(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz5.isGamificationEnabled).toBe(false)
-      expect(practiceQuiz5.isAssessmentEnabled).toBe(true)
+      // Case 3: Manipulate a practice quiz assigned to an assessment course (rejected on create and edit)
+      await expect(
+        manipulatePracticeQuiz(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            order: ElementOrderType.SEQUENTIAL,
+            resetTimeDays: 1,
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const practiceQuiz6 = await seedPracticeQuiz(
         { elements: [], courseId: gamified.id },
         userOneCtx
       )
-      const practiceQuiz6Edited = await manipulatePracticeQuiz(
-        {
-          id: practiceQuiz6.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz6Edited.isGamificationEnabled).toBe(false)
-      expect(practiceQuiz6Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulatePracticeQuiz(
+          {
+            id: practiceQuiz6.id,
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            order: ElementOrderType.SEQUENTIAL,
+            resetTimeDays: 1,
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
-      // Case 4: Manipulate a practice quiz assigned to courses with different gamification and assessment setting combinations
-      const practiceQuiz7 = await manipulatePracticeQuiz(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz7.isGamificationEnabled).toBe(true)
-      expect(practiceQuiz7.isAssessmentEnabled).toBe(true)
+      // Case 4: Manipulate a practice quiz assigned to a gamified assessment course (rejected on create and edit)
+      await expect(
+        manipulatePracticeQuiz(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            order: ElementOrderType.SEQUENTIAL,
+            resetTimeDays: 1,
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const practiceQuiz8 = await seedPracticeQuiz(
         { elements: [], courseId: nonGamified.id },
         userOneCtx
       )
-      const practiceQuiz8Edited = await manipulatePracticeQuiz(
-        {
-          id: practiceQuiz8.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz8Edited.isGamificationEnabled).toBe(true)
-      expect(practiceQuiz8Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulatePracticeQuiz(
+          {
+            id: practiceQuiz8.id,
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            order: ElementOrderType.SEQUENTIAL,
+            resetTimeDays: 1,
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
     })
 
     it('Verify that booleans on microlearning are set correctly when assigning it to courses', async () => {
@@ -746,77 +751,77 @@ describe('Integration tests for assessment configuration functionalities', () =>
       expect(microlearning4Edited.isGamificationEnabled).toBe(false)
       expect(microlearning4Edited.isAssessmentEnabled).toBe(false)
 
-      // Case 3: Manipulate a microlearning with assessment enabled course assignment (create and edit)
-      const microlearning5 = await manipulateMicroLearning(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(microlearning5.isGamificationEnabled).toBe(false)
-      expect(microlearning5.isAssessmentEnabled).toBe(true)
+      // Case 3: Manipulate a microlearning assigned to an assessment course (rejected on create and edit)
+      await expect(
+        manipulateMicroLearning(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const microlearning6 = await seedMicroLearning(
         { elements: [], courseId: gamified.id },
         userOneCtx
       )
-      const microlearning6Edited = await manipulateMicroLearning(
-        {
-          id: microlearning6.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(microlearning6Edited.isGamificationEnabled).toBe(false)
-      expect(microlearning6Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulateMicroLearning(
+          {
+            id: microlearning6.id,
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
-      // Case 4: Manipulate a microlearning assigned to courses with different gamification and assessment setting combinations
-      const microlearning7 = await manipulateMicroLearning(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(microlearning7.isGamificationEnabled).toBe(true)
-      expect(microlearning7.isAssessmentEnabled).toBe(true)
+      // Case 4: Manipulate a microlearning assigned to a gamified assessment course (rejected on create and edit)
+      await expect(
+        manipulateMicroLearning(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const microlearning8 = await seedMicroLearning(
         { elements: [], courseId: nonGamified.id },
         userOneCtx
       )
-      const microlearning8Edited = await manipulateMicroLearning(
-        {
-          id: microlearning8.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(microlearning8Edited.isGamificationEnabled).toBe(true)
-      expect(microlearning8Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulateMicroLearning(
+          {
+            id: microlearning8.id,
+            name: uuid(),
+            displayName: uuid(),
+            stacks: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
     })
 
     it('Verify that booleans on group activities are set correctly when assigning it to courses', async () => {
@@ -904,85 +909,85 @@ describe('Integration tests for assessment configuration functionalities', () =>
       expect(groupActivity4Edited.isGamificationEnabled).toBe(false)
       expect(groupActivity4Edited.isAssessmentEnabled).toBe(false)
 
-      // Case 3: Manipulate a group with assessment enabled course assignment (create and edit)
-      const groupActivity5 = await manipulateGroupActivity(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          description: 'Task',
-          stack: { order: 0, elements: [] },
-          clues: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(groupActivity5.isGamificationEnabled).toBe(false)
-      expect(groupActivity5.isAssessmentEnabled).toBe(true)
+      // Case 3: Manipulate a group assigned to an assessment course (rejected on create and edit)
+      await expect(
+        manipulateGroupActivity(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            description: 'Task',
+            stack: { order: 0, elements: [] },
+            clues: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const groupActivity6 = await seedGroupActivity(
         { elements: [], courseId: gamified.id },
         userOneCtx
       )
-      const groupActivity6Edited = await manipulateGroupActivity(
-        {
-          id: groupActivity6.id,
-          name: uuid(),
-          displayName: uuid(),
-          description: 'Task',
-          stack: { order: 0, elements: [] },
-          clues: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(groupActivity6Edited.isGamificationEnabled).toBe(false)
-      expect(groupActivity6Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulateGroupActivity(
+          {
+            id: groupActivity6.id,
+            name: uuid(),
+            displayName: uuid(),
+            description: 'Task',
+            stack: { order: 0, elements: [] },
+            clues: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: assessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
-      // Case 4: Manipulate a group assigned to courses with different gamification and assessment setting combinations
-      const groupActivity7 = await manipulateGroupActivity(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          description: 'Task',
-          stack: { order: 0, elements: [] },
-          clues: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(groupActivity7.isGamificationEnabled).toBe(true)
-      expect(groupActivity7.isAssessmentEnabled).toBe(true)
+      // Case 4: Manipulate a group assigned to a gamified assessment course (rejected on create and edit)
+      await expect(
+        manipulateGroupActivity(
+          {
+            name: uuid(),
+            displayName: uuid(),
+            description: 'Task',
+            stack: { order: 0, elements: [] },
+            clues: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
 
       const groupActivity8 = await seedGroupActivity(
         { elements: [], courseId: nonGamified.id },
         userOneCtx
       )
-      const groupActivity8Edited = await manipulateGroupActivity(
-        {
-          id: groupActivity8.id,
-          name: uuid(),
-          displayName: uuid(),
-          description: 'Task',
-          stack: { order: 0, elements: [] },
-          clues: [],
-          multiplier: 1,
-          startDate: new Date(),
-          endDate: new Date(),
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(groupActivity8Edited.isGamificationEnabled).toBe(true)
-      expect(groupActivity8Edited.isAssessmentEnabled).toBe(true)
+      await expect(
+        manipulateGroupActivity(
+          {
+            id: groupActivity8.id,
+            name: uuid(),
+            displayName: uuid(),
+            description: 'Task',
+            stack: { order: 0, elements: [] },
+            clues: [],
+            multiplier: 1,
+            startDate: new Date(),
+            endDate: new Date(),
+            courseId: gamifiedAssessment.id,
+          },
+          userOneCtx
+        )
+      ).rejects.toMatchObject(unsupportedInAssessment)
     })
   })
 })

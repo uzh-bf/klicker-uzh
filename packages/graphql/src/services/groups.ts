@@ -31,6 +31,7 @@ import {
 import { computeRanks, shuffle } from '../lib/util.js'
 import * as EmailService from '../services/email.js'
 import {
+  assertNoAssessmentCourse,
   deleteWithPublicationStatusGuard,
   persistActivityWithPermissions,
   UNPUBLISHED_ACTIVITY_STATUSES,
@@ -862,6 +863,17 @@ export async function manipulateGroupActivity(
 ) {
   const prisma = transactionPrisma ?? ctx.prisma
 
+  // get the course to which the group activity should be assigned
+  const course = await prisma.course.findUnique({
+    where: { id: courseId },
+    select: { isGamificationEnabled: true, isAssessmentEnabled: true },
+  })
+
+  if (!course) {
+    throw new GraphQLError('Course not found')
+  }
+  assertNoAssessmentCourse(course)
+
   // in EDIT mode - validate that the group activity exists and is not published, remove the old clues
   let existingActivity: DB.GroupActivity | null = null
   if (id) {
@@ -885,16 +897,6 @@ export async function manipulateGroupActivity(
       where: { id },
       data: { clues: { deleteMany: {} } },
     })
-  }
-
-  // get the course to which the practice quiz should be assigned
-  const course = await prisma.course.findUnique({
-    where: { id: courseId },
-    select: { isGamificationEnabled: true, isAssessmentEnabled: true },
-  })
-
-  if (!course) {
-    throw new GraphQLError('Course not found')
   }
 
   // get required splits of instances based on provided stacks values

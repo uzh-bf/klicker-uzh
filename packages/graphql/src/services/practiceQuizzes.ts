@@ -16,6 +16,7 @@ import { v4 as uuidv4 } from 'uuid'
 import type { Context, ContextWithUser } from '../lib/context.js'
 import { orderStacks } from '../lib/spacedRepetition.js'
 import {
+  assertNoAssessmentCourse,
   deleteWithPublicationStatusGuard,
   persistActivityWithPermissions,
   UNPUBLISHED_ACTIVITY_STATUSES,
@@ -223,6 +224,7 @@ export async function manipulatePracticeQuiz(
   if (!course) {
     throw new GraphQLError('Course not found')
   }
+  assertNoAssessmentCourse(course)
 
   // get required splits of instances based on provided stacks values
   const {
