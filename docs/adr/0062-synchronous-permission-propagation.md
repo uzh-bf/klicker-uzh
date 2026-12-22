@@ -50,9 +50,8 @@ COMMITTED, because a statement has to see what was committed while it waited.
 - Other permission changes wait during that time, including saves that recompute
   permissions. A waiting change fails after 15 seconds, or earlier if its own
   transaction timeout is shorter, and leaves permissions unchanged.
-- Course duplication holds the lock while it copies the activities, because each
-  copy recomputes permissions. Moving these recomputations to the end of the
-  duplication would shorten this.
+- Course duplication copies all activities first and recomputes permissions once
+  at the end, so it only holds the lock for that last step.
 - The recomputation relies on the `ElementInstance` indexes on `elementId`,
   `elementStackId` and `elementBlockId`.
 - Revisit asynchronous grants if large group shares become common enough for the

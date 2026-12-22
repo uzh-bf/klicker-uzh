@@ -2683,13 +2683,17 @@ export async function createCourse(
       },
     })
 
-    await recomputeDerivedPermissions(
-      {
-        courseId: newCourse.id,
-        userId: ctx.user.sub,
-      },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        {
+          courseId: newCourse.id,
+          userId: ctx.user.sub,
+        },
+        prisma
+      )
+    }
 
     return {
       ...newCourse,

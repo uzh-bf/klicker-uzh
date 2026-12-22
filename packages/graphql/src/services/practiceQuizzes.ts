@@ -375,10 +375,14 @@ export async function manipulatePracticeQuiz(
       }
     }
 
-    await recomputeDerivedPermissions(
-      { practiceQuizId: upsertedQuiz.id },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        { practiceQuizId: upsertedQuiz.id },
+        prisma
+      )
+    }
 
     return upsertedQuiz
   }

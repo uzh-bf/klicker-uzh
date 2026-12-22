@@ -1069,10 +1069,14 @@ export async function manipulateGroupActivity(
     }
 
     // update all permissions linked to this group activity (since course might have changed on edit as well --> new derived permissions)
-    await recomputeDerivedPermissions(
-      { groupActivityId: upsertedActivity.id },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        { groupActivityId: upsertedActivity.id },
+        prisma
+      )
+    }
 
     return upsertedActivity
   }
