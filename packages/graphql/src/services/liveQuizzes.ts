@@ -266,6 +266,7 @@ interface ManipulateLiveQuizArgs {
   isConfusionFeedbackEnabled: boolean
   isLiveQAEnabled: boolean
   isModerationEnabled: boolean
+  duplicatedFromId?: string | null
 }
 
 export async function manipulateLiveQuiz(
@@ -286,6 +287,7 @@ export async function manipulateLiveQuiz(
     isConfusionFeedbackEnabled,
     isLiveQAEnabled,
     isModerationEnabled,
+    duplicatedFromId,
   }: ManipulateLiveQuizArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
@@ -324,6 +326,31 @@ export async function manipulateLiveQuiz(
     }
     if (existingActivity.status === DB.PublicationStatus.PUBLISHED) {
       throw new GraphQLError('Cannot edit a published live quiz')
+    }
+  }
+
+  // in DUPLICATION mode - the copy of a secret vote has to stay a secret vote,
+  // otherwise it would silently store its answers with the voter's identity
+  let duplicatedSettings: Pick<DB.LiveQuiz, 'isSecretVote'> | null = null
+  if (!id && duplicatedFromId) {
+    duplicatedSettings = await prisma.liveQuiz.findFirst({
+      where: {
+        id: duplicatedFromId,
+        isDeleted: false,
+        permissions: {
+          some: {
+            userId: ctx.user.sub,
+            permissionLevel: {
+              in: [DB.PermissionLevel.ADMIN, DB.PermissionLevel.OWNER],
+            },
+          },
+        },
+      },
+      select: { isSecretVote: true },
+    })
+
+    if (!duplicatedSettings) {
+      throw new GraphQLError('Live quiz not found')
     }
   }
 
@@ -527,6 +554,7 @@ export async function manipulateLiveQuiz(
       where: { id: id ?? uuidv4() },
       create: {
         ...createOrUpdateJSON,
+        ...duplicatedSettings,
         course:
           typeof courseId !== 'undefined' && courseId !== null
             ? { connect: { id: courseId } }

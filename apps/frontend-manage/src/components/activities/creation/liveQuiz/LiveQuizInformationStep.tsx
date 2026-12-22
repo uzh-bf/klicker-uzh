@@ -3,7 +3,7 @@ import {
   faLightbulb,
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
-import { FormikTextField } from '@uzh-bf/design-system'
+import { FormikTextField, UserNotification } from '@uzh-bf/design-system'
 import { Form, Formik } from 'formik'
 import { useTranslations } from 'next-intl'
 import CreationFormValidator from '../CreationFormValidator'
@@ -13,6 +13,7 @@ import { LiveQuizWizardStepProps } from './LiveQuizWizard'
 
 function LiveQuizInformationStep({
   editMode,
+  isSecretVote,
   formRef,
   formData,
   continueDisabled,
@@ -58,6 +59,14 @@ function LiveQuizInformationStep({
                   }}
                   data-cy="insert-live-quiz-name"
                 />
+                {isSecretVote ? (
+                  <UserNotification
+                    type="info"
+                    message={t('manage.activityWizard.liveQuizSecretVote')}
+                    className={{ root: 'md:w-96' }}
+                    data={{ cy: 'live-quiz-wizard-secret-vote' }}
+                  />
+                ) : null}
               </div>
               <div className="border-uzh-grey-80 bg-uzh-grey-20 ml-1 hidden h-max w-1/2 flex-col gap-2 rounded-md border border-solid p-3 md:flex">
                 <PropertyList

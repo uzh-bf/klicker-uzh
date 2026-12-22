@@ -1117,6 +1117,7 @@ export const Mutation = builder.mutationType({
           isConfusionFeedbackEnabled: t.arg.boolean({ required: true }),
           isLiveQAEnabled: t.arg.boolean({ required: true }),
           isModerationEnabled: t.arg.boolean({ required: true }),
+          duplicatedFromId: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await LiveQuizService.manipulateLiveQuiz(args, ctx)

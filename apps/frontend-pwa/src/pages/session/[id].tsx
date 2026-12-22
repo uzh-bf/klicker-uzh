@@ -461,6 +461,7 @@ function Index({ id }: { id: string }) {
     isConfusionFeedbackEnabled,
     isGamificationEnabled,
     isAssessmentEnabled,
+    isSecretVote,
     isPartOfGamifiedCourse,
     course,
   } = data.studentLiveQuiz
@@ -527,6 +528,7 @@ function Index({ id }: { id: string }) {
         selectedBlock={selectedBlock}
         onSelectBlock={setSelectedBlock}
         isGamificationEnabled={isGamificationEnabled}
+        isSecretVote={isSecretVote}
         handleNewResponse={handleNewResponse}
         className={extraClassName}
       />

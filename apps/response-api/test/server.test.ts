@@ -409,10 +409,15 @@ describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
       })
     }
 
+    // the PWA sends every displayed choice and flags the selected one
+    function selection(...selected: number[]) {
+      return [0, 1, 2].map((ix) => ({ ix, selected: selected.includes(ix) }))
+    }
+
     async function vote(
       baseUrl: string,
       {
-        choices = [1] as unknown,
+        choices = selection(1) as unknown,
         submissionId = SUBMISSION_ID,
       }: { choices?: unknown; submissionId?: string } = {}
     ) {
@@ -470,7 +475,7 @@ describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
       await vote(baseUrl)
 
       const second = await vote(baseUrl, {
-        choices: [2],
+        choices: selection(2),
         submissionId: SECOND_SUBMISSION_ID,
       })
 
@@ -506,11 +511,20 @@ describe.runIf(Boolean(process.env.REDIS_ASSESSMENT_HOST))(
     })
 
     it.each([
-      [[3]],
-      [[0, 1]],
+      [[{ ix: 3, selected: true }]],
+      [selection(0, 1)],
+      [selection()],
       [[]],
-      [[1.5]],
-      [['1']],
+      [[{ ix: 1.5, selected: true }]],
+      [[{ ix: '1', selected: true }]],
+      [[{ ix: 1, selected: 'true' }]],
+      [
+        [
+          { ix: 1, selected: true },
+          { ix: 1, selected: false },
+        ],
+      ],
+      [[1]],
     ])('rejects the choice %j before transport', async (choices) => {
       await openRound()
       const deps = secretDependencies()

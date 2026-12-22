@@ -54,6 +54,15 @@ immutable once the first block was activated. Secret quizzes allow only SC
 elements in the first version, carry no points or correctness, and have no
 block timers.
 
+Every copy of a secret quiz (duplicated quiz, duplicated course, template, or
+quiz created from a template) is a secret quiz too: a copy that lost the flag
+would store its answers with the voter's identity. A copy placed where a secret
+vote cannot run is refused when its first block is opened.
+
+Voters see on the voting page, and organisers in the wizard and the cockpit,
+that the quiz is a secret vote and what is stored. The voter's own browser
+keeps the submitted choice to display it, as for every live quiz.
+
 No value that relates a participant to a ballot is ever stored, and no key
 exists from which such a relation could be recomputed. Eligibility and
 exactly-once are enforced on the participant; the ballot travels separately
@@ -180,8 +189,8 @@ with the counts) stays in the audit trail, because it contains no ballot.
 
 ## Consequences
 
-- The PWA needs no change. Manage needs the flag and the result view; the
-  flag can be set by a reviewed script first.
+- The PWA submits as before and only adds the notice. Manage needs the flag and
+  the result view; the flag can be set by a reviewed script first.
 - The assessment response API becomes stateful towards the assessment Redis
   (read and write). The non-assessment deployment is unchanged.
 - Voters and ballots are not equal by construction. Exactly-once per

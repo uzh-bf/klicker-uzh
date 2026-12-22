@@ -75,17 +75,32 @@ end
 return 1
 `
 
-// Returns the single selected choice of an SC response, or null.
+// Returns the single selected choice of an SC response, or null. The PWA sends
+// one entry per displayed choice and flags the selected one; anything
+// ambiguous is rejected instead of guessed.
 export function parseSecretChoice(response: unknown): number | null {
   if (typeof response !== 'object' || response === null) return null
   const choices = (response as { choices?: unknown }).choices
-  if (!Array.isArray(choices) || choices.length !== 1) return null
-  const [choice] = choices
-  return typeof choice === 'number' &&
-    Number.isSafeInteger(choice) &&
-    choice >= 0
-    ? choice
-    : null
+  if (!Array.isArray(choices)) return null
+
+  const seen = new Set<number>()
+  const selected: number[] = []
+  for (const choice of choices) {
+    if (typeof choice !== 'object' || choice === null) return null
+    const { ix, selected: isSelected } = choice as Record<string, unknown>
+    if (
+      typeof ix !== 'number' ||
+      !Number.isSafeInteger(ix) ||
+      ix < 0 ||
+      typeof isSelected !== 'boolean' ||
+      seen.has(ix)
+    ) {
+      return null
+    }
+    seen.add(ix)
+    if (isSelected) selected.push(ix)
+  }
+  return selected.length === 1 ? selected[0]! : null
 }
 
 export async function submitSecretBallot({

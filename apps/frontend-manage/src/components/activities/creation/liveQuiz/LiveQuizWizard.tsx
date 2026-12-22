@@ -58,6 +58,7 @@ const acceptedTypes = [
 export interface LiveQuizWizardStepProps {
   editMode: boolean
   duplicationMode?: boolean
+  isSecretVote?: boolean
   formRef: any
   formData: LiveQuizFormValues
   continueDisabled: boolean
@@ -91,6 +92,7 @@ interface LiveQuizWizardProps {
     | 'isConfusionFeedbackEnabled'
     | 'isGamificationEnabled'
     | 'isAssessmentEnabled'
+    | 'isSecretVote'
     | 'pinCode'
     | 'isLiveQAEnabled'
     | 'isModerationEnabled'
@@ -316,6 +318,7 @@ function LiveQuizWizard({
         id: initialValues?.id,
         previousCourseId: initialValues?.course?.id,
         editMode,
+        duplicationMode,
         values,
         createLiveQuiz,
         editLiveQuiz,
@@ -337,7 +340,7 @@ function LiveQuizWizard({
           }),
       })
     },
-    [createLiveQuiz, editMode, editLiveQuiz, initialValues?.id]
+    [createLiveQuiz, editMode, duplicationMode, editLiveQuiz, initialValues?.id]
   )
 
   const isActivityReviewer =
@@ -450,6 +453,7 @@ function LiveQuizWizard({
         <LiveQuizInformationStep
           key="live-quiz-information-step"
           editMode={editMode}
+          isSecretVote={initialValues?.isSecretVote}
           formRef={formRef}
           formData={formData}
           continueDisabled={false}

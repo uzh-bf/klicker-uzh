@@ -67,6 +67,7 @@
         "N-course.spec.ts",
         "O1-live-quiz-core.spec.ts",
         "O2-live-quiz-collaboration.spec.ts",
+        "O3-secret-vote.spec.ts",
         "P-microlearning.spec.ts",
         "Q-practice-quiz.spec.ts",
         "R-bookmarking.spec.ts",

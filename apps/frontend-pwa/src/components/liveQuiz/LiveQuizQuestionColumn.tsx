@@ -24,6 +24,7 @@ interface LiveQuizQuestionColumnProps {
   selectedBlock: number | null
   onSelectBlock: (value: number) => void
   isGamificationEnabled: boolean
+  isSecretVote: boolean
   handleNewResponse: (params: {
     liveQuizId: string
     instanceId: number
@@ -50,6 +51,7 @@ function LiveQuizQuestionColumn({
   selectedBlock,
   onSelectBlock,
   isGamificationEnabled,
+  isSecretVote,
   handleNewResponse,
   className,
 }: LiveQuizQuestionColumnProps) {
@@ -102,6 +104,15 @@ function LiveQuizQuestionColumn({
             }
           }}
           className={{ root: 'md:mt-0.25 mt-5 text-sm' }}
+        />
+      ) : null}
+
+      {isSecretVote ? (
+        <UserNotification
+          type="info"
+          message={t('pwa.liveQuiz.secretVote')}
+          className={{ root: 'mt-3' }}
+          data={{ cy: 'live-quiz-secret-vote' }}
         />
       ) : null}
 
