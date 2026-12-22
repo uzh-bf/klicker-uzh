@@ -1803,6 +1803,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         '{count, plural, =0 {Nichts fällig} one {# Karte fällig} other {# Karten fällig}}',
       empty:
         'Sie haben für diesen Kurs noch keine persönlichen Karten gespeichert.',
+      emptyDetached: 'Sie haben keine Karten aus gelöschten Kursen.',
+      detachedLink:
+        '{count, plural, =0 {Meine Karten aus gelöschten Kursen} other {Meine Karten aus gelöschten Kursen · # fällig}}',
       noDue: 'Im Moment ist keine Karte fällig. Kommen Sie später wieder.',
       error:
         'Die Karten konnten nicht geladen oder aktualisiert werden. Bitte versuchen Sie es erneut.',

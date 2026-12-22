@@ -77,4 +77,5 @@ the generated `QPersonalElements` and personal-element mutations, the shared
 states. Show source-linked origin and course-review wording while a card is
 being practised, and pass the content version with every response. Do not link
 personal cards into pooled practice; `/repetition` links to them per course
-once the participant has saved a card.
+once the participant has saved a card, and to `/personal` for cards whose
+course was deleted.

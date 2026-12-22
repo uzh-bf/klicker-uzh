@@ -69,7 +69,8 @@ function PersonalCardSources({ card }: { card: PersonalCard }) {
 function PersonalElements() {
   const t = useTranslations()
   const router = useRouter()
-  const courseId = router.query.courseId as string
+  // the /personal page has no course: it shows the cards of deleted courses
+  const courseId = router.query.courseId as string | undefined
   const [currentIx, setCurrentIx] = useState(-1)
   const [sessionCards, setSessionCards] = useState<PersonalCard[]>([])
   const [responses, setResponses] = useState<
@@ -85,7 +86,7 @@ function PersonalElements() {
     error: courseError,
     loading: courseLoading,
   } = useQuery(GetBasicCourseInformationDocument, {
-    variables: { courseId },
+    variables: { courseId: courseId ?? '' },
     skip: !courseId,
   })
   const {
@@ -95,7 +96,7 @@ function PersonalElements() {
     refetch,
   } = useQuery(QPersonalElementsDocument, {
     variables: { courseId },
-    skip: !courseId,
+    skip: !router.isReady,
   })
   const [respond, { error: respondError, loading: responding }] = useMutation(
     MRespondToPersonalElementDocument
@@ -212,7 +213,7 @@ function PersonalElements() {
     actionError ||
     Boolean(courseError || elementsError || respondError || deleteError)
 
-  if (loading || courseLoading) {
+  if (!router.isReady || loading || courseLoading) {
     return (
       <Layout displayName={t('pwa.personalElements.title')}>
         <Loader />
@@ -243,7 +244,11 @@ function PersonalElements() {
 
         {elements.length === 0 ? (
           <UserNotification type="info">
-            {t('pwa.personalElements.empty')}
+            {t(
+              courseId
+                ? 'pwa.personalElements.empty'
+                : 'pwa.personalElements.emptyDetached'
+            )}
           </UserNotification>
         ) : (
           <>
@@ -283,6 +288,7 @@ function PersonalElements() {
                       <div>
                         <h2 className="font-semibold">{current.name}</h2>
                         <p className="text-sm text-gray-600">
+                          {current.courseId ? '' : `${current.courseName} · `}
                           {current.origin === 'AI_GENERATED'
                             ? t('pwa.personalElements.aiGenerated')
                             : t('pwa.personalElements.authored')}{' '}
@@ -375,6 +381,7 @@ function PersonalElements() {
                       <div>
                         <h2 className="font-semibold">{element.name}</h2>
                         <p className="text-sm text-gray-600">
+                          {element.courseId ? '' : `${element.courseName} · `}
                           {element.origin === 'AI_GENERATED'
                             ? t('pwa.personalElements.aiGenerated')
                             : t('pwa.personalElements.authored')}{' '}
