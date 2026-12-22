@@ -204,7 +204,8 @@ function PersonalElements() {
       return
     }
 
-    void router.push(`/course/${courseId}/personal`)
+    window.scrollTo(0, 0)
+    setCurrentIx(-1)
   }
 
   const hasError =
