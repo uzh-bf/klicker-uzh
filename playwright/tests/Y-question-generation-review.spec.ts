@@ -83,7 +83,10 @@ test.describe('Generated element review inbox', () => {
       await expect(review).toContainText('Page 12')
       await expect(review).toContainText('Learning design')
       await expect(review).toContainText('Bloom: Understand')
-      await expect(review).toContainText('Difficulty: Medium')
+      // Each of the 15 questions shows an estimate; flashcards have none.
+      await expect(
+        review.locator('[data-cy^="generated-element-estimated-difficulty-"]')
+      ).toHaveCount(15)
       // The flagged draft explains itself with one reason node, an unflagged
       // draft renders none.
       await expect(
