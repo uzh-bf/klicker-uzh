@@ -2,16 +2,14 @@
 type: Architecture Overview
 title: Architecture Overview
 description: System map of apps and packages, the request path from browser to resolver, the async response pipeline, and where business logic lives.
-timestamp: '2026-08-24'
+timestamp: '2026-12-22'
 tags:
   - architecture
 ---
 
 # Architecture Overview
 
-> **Migration status (2026-08-03):** GraphQL→tRPC (PR #5132) is open but unmerged — this page describes current reality until it lands, so check its status before touching the API layer. For chat, the AI-SDK route-handler layer **is** the production path after the AI SDK 7 / assistant-ui 0.15 upgrade shipped ([ADR 0003](./adr/0003-chat-framework-upgrade.md)); the Mastra `apps/chat-api` service split stays an open exploration in the draft PRs #5126 / #5129 and no longer implies holding back work on the chat platform. Staged doc/skill changes: `project/plans_future/2026-07-07-wiki-skills-migration-roadmap.md`.
-
-**The one thing to internalize: GraphQL codegen runs before the package is built.** Outside dev/test, the backend executes only _persisted_ operations — it looks incoming hashes up in `@klicker-uzh/graphql/dist/server.json` and rejects unknown ones (`apps/backend-docker/src/app.ts:usePersistedOperations`, `allowArbitraryOperations` only under `NODE_ENV development|test`). Clients send hashes from the sibling `client.json`. Every change to a `.graphql` op or the Pothos schema must run `pnpm --filter @klicker-uzh/graphql generate` or the package build, then verify the tracked `src/public/schema.graphql` snapshot. The typed documents and persisted-query maps are ignored build outputs; they must be regenerated in every build that packages or consumes GraphQL.
+**The one thing to internalize: GraphQL codegen runs before the package is built.** Outside dev/test, the backend executes only _persisted_ operations — it looks incoming hashes up in `@klicker-uzh/graphql/dist/server.json` and rejects unknown ones (`apps/backend-docker/src/app.ts:usePersistedOperations`, `allowArbitraryOperations` only under `NODE_ENV development|test`). Clients send hashes from the sibling `client.json`. After every change to a `.graphql` operation or the Pothos schema, regenerate as described in [Client operations and codegen](./graphql-api-layer.md#client-operations-and-codegen).
 
 ## System map
 
@@ -36,7 +34,7 @@ Apps (dev ports in [Getting Started](./getting-started.md)):
 Packages: `graphql` (schema + services + ops — the heart), `prisma` (schema + migrations), `prisma-data` (seeds), `grading` (pure scoring math), `hatchet` (task definitions), `types`, `util` (JWT/cookie helpers), `i18n`, `shared-components`, `markdown`, `export`, `word-cloud`, `next-config`, `transactional` (react-email), `knowledge-graph` (FalkorDB client, graph naming, content digests), `kb-management` (lecturer knowledge-base UI).
 
 FalkorDB is the serving projection for published knowledge graphs, not their durable record: each build writes its own named graph and the archived GraphML export is the recovery source ([ADR 0009](./adr/0009-kb-owns-two-derived-projections.md), [ADR 0011](./adr/0011-catalyst-owns-knowledge-graph-runtime.md)).
-The `feature-flags` package provides typed GrowthBook contracts and browser/Node adapters for behavior that has migrated to that platform; existing KB preview access remains persisted per user until its consumers migrate.
+See [Knowledge bases](./knowledge-bases.md). The `feature-flags` package holds the typed GrowthBook contracts and the browser and Node adapters ([Feature flags](./feature-flags.md)).
 
 ## Request flow (query/mutation)
 
@@ -53,7 +51,7 @@ Redis has three roles, one client each (`apps/backend-docker/src/index.ts`): **e
 - `builder.ts` — Pothos `SchemaBuilder` with `ScopeAuthPlugin`, `PrismaPlugin`, `ZodPlugin`; auth scopes defined once here (details in the API-layer page).
 - `schema/*.ts` — Pothos types + root `query.ts`/`mutation.ts`/`subscription.ts`. Resolvers are **one-liners** delegating to services; auth is declared here via `t.withAuth(...)`.
 - `services/*.ts` — all business logic, Prisma access, pubSub publishes. Also exported as the `HatchetHandlers` map consumed by workers (`packages/graphql/src/index.ts`).
-- `graphql/ops/*.graphql` — hand-written client operations, prefixed `Q`/`M`/`S`/`F` → codegen → generated `src/ops.ts` + `src/public/{client,server}.json` and the tracked `src/public/schema.graphql` snapshot.
+- `graphql/ops/*.graphql` — hand-written client operations, prefixed `Q`/`M`/`S`/`F`, from which codegen produces the typed documents.
 
 Frontends import generated documents from `@klicker-uzh/graphql/dist/ops` — never write inline gql.
 
@@ -65,7 +63,7 @@ Student answers do not hit the GraphQL API. The path is:
 2. `apps/hatchet-worker-response-processor` consumes them (`processAnonymousResponseTask`, `processAuthenticatedResponseTask`, `processAssessmentResponseWorkflow`) and re-emits aggregation events.
 3. `apps/hatchet-worker-general` runs aggregation plus scheduled work (publish/end scheduled activities, daily crons for group scores and random group assignments) — task definitions in `packages/hatchet/src/index.ts:prepareHatchetTasks`, handlers from `@klicker-uzh/graphql`.
 
-Consequence: **publication, scheduling, and live-response features silently do nothing without a running Hatchet + workers** — mutations may even fail with `workflow not found`. The general worker selects its workflows via the `HATCHET_WORKFLOWS` env var (default: all), then applies the independent KB ingestion-worker and graph rollout gates before registration.
+Consequence: **publication, scheduling, and live-response features silently do nothing without a running Hatchet + workers** — mutations may even fail with `workflow not found`. [Async and workers](./async-and-workers.md) covers worker selection and triggers.
 
 The backend also runs a homegrown boot-time data-migration runner (`apps/backend-docker/src/migration.ts:migrate`, currently an empty list) tracked in its own `Migration` table — distinct from Prisma migrations.
 
