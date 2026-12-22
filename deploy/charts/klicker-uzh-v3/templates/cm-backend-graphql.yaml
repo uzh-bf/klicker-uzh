@@ -29,6 +29,11 @@ data:
   # allow-list offers exactly the models the chat app can actually serve.
   CHAT_MODEL_REGISTRY_JSON: {{ .Values.chat.modelRegistry | toJson | quote }}
   {{- end }}
+  {{- with include "chart.artifactServiceEnv" . | trim }}
+  {{- . | nindent 2 }}
+  # AI replies in artifacts come from the chat, reached inside the cluster.
+  APP_ORIGIN_CHAT: {{ printf "http://%s-chat:%v" $fullName $.Values.chat.service.port | quote }}
+  {{- end }}
   HATCHET_CLIENT_TLS_STRATEGY: {{ .Values.hatchet.client.tlsStrategy | quote }}
   # Deprecated - kept for backward compatibility during transition
   HATCHET_API_URL: {{ .Values.hatchet.client.apiUrl | quote }}

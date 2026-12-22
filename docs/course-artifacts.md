@@ -19,7 +19,7 @@ A course can offer interactive HTML pages. An external artifact service stores t
 
 ## When it is available
 
-The feature exists only where all of `ARTIFACT_SERVICE_URL`, `ARTIFACT_SERVICE_AUDIENCE`, `ARTIFACT_SERVICE_ISSUER` and `ARTIFACT_SERVICE_SIGNING_KEY` are set (backend and chat). `ARTIFACT_SERVICE_SIGNING_KEY_ID` is optional. Without them, Manage shows no tab, the API returns nothing and the chat has no artifact tools. Assessment courses never offer artifacts.
+The feature exists only where all of `ARTIFACT_SERVICE_URL`, `ARTIFACT_SERVICE_AUDIENCE`, `ARTIFACT_SERVICE_ISSUER` and `ARTIFACT_SERVICE_SIGNING_KEY` are set (backend and chat). `ARTIFACT_SERVICE_SIGNING_KEY_ID` is optional. In the cluster, `artifactService` in the Helm values sets all but the signing key, which comes from the backend and chat Secrets; it is off by default. Without them, Manage shows no tab, the API returns nothing and the chat has no artifact tools. Assessment courses never offer artifacts.
 
 ## Who may do what
 

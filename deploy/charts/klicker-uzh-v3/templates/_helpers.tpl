@@ -154,3 +154,19 @@ containers:
     resources:
       {{- toYaml (.podResources | default .Values.frontendPWA.resources) | nindent 6 }}
 {{- end }}
+
+{{/*
+Settings of the artifact service, for the backend and the chat
+*/}}
+{{- define "chart.artifactServiceEnv" -}}
+{{- with .Values.artifactService }}
+{{- if .enabled }}
+ARTIFACT_SERVICE_URL: {{ required "artifactService.url is required when artifactService.enabled is true" .url | quote }}
+ARTIFACT_SERVICE_AUDIENCE: {{ required "artifactService.audience is required when artifactService.enabled is true" .audience | quote }}
+ARTIFACT_SERVICE_ISSUER: {{ required "artifactService.issuer is required when artifactService.enabled is true" .issuer | quote }}
+{{- with .keyId }}
+ARTIFACT_SERVICE_SIGNING_KEY_ID: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

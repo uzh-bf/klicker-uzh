@@ -196,6 +196,13 @@ auth:
       cpu: 200m
       memory: 512Mi
 
+# Off until the artifact service runs on staging and both Secrets hold the key.
+artifactService:
+  enabled: false
+  url: 'http://artifact-service-api.stg-artifacts.svc.cluster.local'
+  audience: 'https://artifacts.klicker.stg.df-app.ch/api'
+  issuer: 'https://api.klicker.stg.df-app.ch'
+
 chat:
   mediaWorkloadIdentity:
     enabled: true
