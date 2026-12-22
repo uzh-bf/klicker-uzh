@@ -9,9 +9,18 @@ import {
 } from '@uzh-bf/design-system'
 import { getIn, useFormikContext } from 'formik'
 import { useTranslations } from 'next-intl'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { useManageAiCapability } from '../../featureFlags/ManageFeatureFlagProvider'
 import { getEscapeRoomPresetFormValues } from './escapeRoomValidation'
+
+// Escape Room mode belongs to the beta features. Without the beta preference
+// it cannot be switched on, but an existing escape room stays editable.
+export function useCanUseEscapeRoom(isEscapeRoom: boolean) {
+  const { betaEnabled } = useManageAiCapability()
+  const [wasEscapeRoom] = useState(isEscapeRoom)
+  return betaEnabled || isEscapeRoom || wasEscapeRoom
+}
 
 interface EscapeRoomSettingsFieldsProps {
   isEscapeRoom: boolean
@@ -23,6 +32,9 @@ function EscapeRoomSettingsFields({
   onToggle,
 }: EscapeRoomSettingsFieldsProps) {
   const t = useTranslations()
+  const canUseEscapeRoom = useCanUseEscapeRoom(isEscapeRoom)
+
+  if (!canUseEscapeRoom) return null
 
   return (
     <div className="mt-2 flex flex-col gap-2 border-t border-solid border-gray-200 pt-2">

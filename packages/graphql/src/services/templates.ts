@@ -23,7 +23,10 @@ import type {
   PrismaTransactionContextWithUser,
 } from '../lib/context.js'
 import { manipulateElement } from './elements.js'
-import { validateEscapeRoomConfig } from './escapeRooms.js'
+import {
+  requireEscapeRoomBetaAccess,
+  validateEscapeRoomConfig,
+} from './escapeRooms.js'
 import { getAnswerCollectionsElements } from './resources.js'
 import { checkAccess } from './sharing.js'
 import { renderInstanceElementData } from '../lib/numericalParametrization.js'
@@ -1578,6 +1581,9 @@ export async function createLiveQuizFromTemplate(
     return null
   }
 
+  if (blocks.some((block) => block.isEscapeRoom)) {
+    await requireEscapeRoomBetaAccess(null, ctx)
+  }
   for (const block of blocks.filter((entry) => entry.isEscapeRoom)) {
     validateEscapeRoomConfig({
       timeLimit: block.escapeRoomTimeLimit ?? 300,
