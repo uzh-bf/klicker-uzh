@@ -172,17 +172,28 @@ export async function setParticipantToken(page: Page, participantId: string) {
     .setExpirationTime('2h')
     .sign(chatSecret())
 
-  const url = new URL(chatUrl())
-  await page.context().addCookies([
-    {
+  const chat = new URL(chatUrl())
+  const origins = [chat.origin]
+  // Model the shared account session with host-only cookies on the two test
+  // hosts. Signed guest and embed launches establish their own credentials.
+  if (
+    process.env.PLAYWRIGHT_CHAT_EMBED_MODE === 'direct' &&
+    chat.hostname.endsWith('.localhost')
+  ) {
+    const api = new URL(chat.origin)
+    api.hostname = chat.hostname.replace(/^chat\./, 'chat-api.')
+    if (api.origin !== chat.origin) origins.push(api.origin)
+  }
+  await page.context().addCookies(
+    origins.map((url) => ({
       name: 'participant_token',
       value: token,
-      url: url.origin,
+      url,
       httpOnly: true,
-      sameSite: 'Lax',
-      secure: url.protocol === 'https:',
-    },
-  ])
+      sameSite: 'Lax' as const,
+      secure: chat.protocol === 'https:',
+    }))
+  )
 }
 
 /** Scoped session for the seeded participant, course and chatbot. */

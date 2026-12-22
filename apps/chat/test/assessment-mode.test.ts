@@ -22,6 +22,7 @@ import {
   getParticipantId,
   withChatbotAuth,
 } from '../src/lib/server/apiGuards'
+import { configuredChatApiOrigin } from '../src/lib/server/chatLaunchResponse'
 import { mintParticipantMcpJwt } from '../src/lib/server/mcpAuthMint'
 import { signChatGuestToken } from '../src/lib/server/ltiGuest'
 import { signPwaEmbedSessionToken } from '../src/lib/server/pwaEmbed'
@@ -78,6 +79,16 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllEnvs())
+
+test('keeps assessment sessions on Next even with the direct host configured', () => {
+  const origin = 'https://api.example.invalid'
+  vi.stubEnv('CHAT_PUBLIC_API_URL', origin)
+  vi.stubEnv('CHAT_DIRECT_API_ENABLED', 'true')
+  vi.stubEnv('CHAT_ASSESSMENT_MODE', 'false')
+  expect(configuredChatApiOrigin()?.origin).toBe(origin)
+  vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
+  expect(configuredChatApiOrigin()).toBeNull()
+})
 
 describe('assessment mode identity resolution', () => {
   beforeEach(() => vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true'))
