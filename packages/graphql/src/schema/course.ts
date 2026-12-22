@@ -68,6 +68,23 @@ export const CourseDuplicationStatus = builder.objectType(
   }
 )
 
+export interface ICourseDeletionRequestPayload {
+  courseId: string
+}
+
+export const CourseDeletionRequestPayloadRef =
+  builder.objectRef<ICourseDeletionRequestPayload>(
+    'CourseDeletionRequestPayload'
+  )
+export const CourseDeletionRequestPayload = builder.objectType(
+  CourseDeletionRequestPayloadRef,
+  {
+    fields: (t) => ({
+      courseId: t.exposeID('courseId'),
+    }),
+  }
+)
+
 export interface ICourse extends DB.Course {
   numOfParticipants?: number
   numOfParticipantGroups?: number
@@ -228,6 +245,7 @@ export const Course = builder.objectType(CourseRef, {
 export interface ICourseListEntry {
   id: string
   name: string
+  numOfParticipants?: number | null
 }
 export const CourseListEntryRef =
   builder.objectRef<ICourseListEntry>('CourseListEntry')
@@ -235,6 +253,7 @@ export const CourseListEntry = builder.objectType(CourseListEntryRef, {
   fields: (t) => ({
     id: t.exposeID('id'),
     name: t.exposeString('name'),
+    numOfParticipants: t.exposeInt('numOfParticipants', { nullable: true }),
   }),
 })
 

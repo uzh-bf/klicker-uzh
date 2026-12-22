@@ -11,12 +11,23 @@ import { signDocQueryScopeToken } from '@/src/lib/server/docQueryScopeToken'
 import type { AuthMode } from '@/src/lib/server/ltiGuest'
 import { mintParticipantMcpJwt } from '@/src/lib/server/mcpAuthMint'
 import {
+  isToolAllowed,
   parseMCPRuntimePolicy,
   RequiredMCPUnavailableError,
 } from '@/src/lib/server/mcpRuntimePolicy'
 import {
+  sanitizeDocQueryResult,
+  serializeDocQueryExecution,
+} from './docQueryResult'
+import {
+  assertDocQueryRequestScope,
+  assertDocQueryTransportSecurity,
+  createDocQueryScopedFetch,
   DOC_QUERY_MCP_SERVER_NAME,
   DOC_QUERY_SCOPE_TOKEN_HEADER,
+  type DocQueryScopedFetch,
+  normalizeDocQueryKbIds,
+  resolveDocQueryScopedRoute,
 } from './mcpScope'
 
 // Type definitions for MCP server configuration
@@ -46,13 +57,19 @@ export interface MCPServerWithConfig {
 export interface MCPRequestContext {
   chatbotId: string
   participantId?: string
+  /** Manage user running an owner preview; never combined with participantId. */
+  ownerPreviewUserId?: string
+  courseId?: string
   authMode: AuthMode
-  kbId?: string
+  kbIds?: readonly string[]
   sessionId?: string
+  knowledgeGraphRetrievalEnabled?: boolean
 }
 
 export interface MCPRequestOptions {
   requestTimeoutMs?: number
+  kbIds?: readonly string[]
+  sessionId?: string
 }
 
 export interface MCPToolsHandle {
@@ -60,82 +77,32 @@ export interface MCPToolsHandle {
   close: () => Promise<void>
 }
 
+const MCP_AUTHORIZATION_STATUS_CODES = new Set([401, 403])
+
+/**
+ * The MCP SDK surfaces an HTTP credentials rejection as an `UnauthorizedError`,
+ * a streamable-HTTP error carrying a numeric `code`, or a client error with
+ * `statusCode`. Those are identity or tenant boundaries rather than transient
+ * outages, so a required-tool caller must keep them fail-closed.
+ */
+function isMcpAuthorizationError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  if ((error as { name?: unknown }).name === 'UnauthorizedError') return true
+
+  for (const key of ['statusCode', 'code'] as const) {
+    const value = (error as Record<string, unknown>)[key]
+    if (
+      typeof value === 'number' &&
+      MCP_AUTHORIZATION_STATUS_CODES.has(value)
+    ) {
+      return true
+    }
+  }
+
+  return false
+}
+
 const HTTP_HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-const DOC_QUERY_SCOPE_HEADER_PREFIX = 'x-doc-query-'
-const RESERVED_DOC_QUERY_SCOPE_HEADERS = new Set([
-  'authorization',
-  'chatbot-id',
-  'content-type',
-  'mcp-session-id',
-  '__proto__',
-  'constructor',
-  'prototype',
-])
-
-function isLocalUnauthenticatedDocQueryFixture(server: MCPServerConfig) {
-  if (
-    process.env.NODE_ENV !== 'development' ||
-    process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED !== 'true' ||
-    server.authType !== 'none'
-  ) {
-    return false
-  }
-
-  try {
-    const url = new URL(server.url)
-    return (
-      url.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-      url.port === '1417' &&
-      url.pathname === '/mcp' &&
-      url.username === '' &&
-      url.password === '' &&
-      url.search === '' &&
-      url.hash === ''
-    )
-  } catch {
-    return false
-  }
-}
-
-function resolveDocQueryScopeHeader(server: MCPServerConfig): string {
-  if (
-    server.parameters !== undefined &&
-    (!server.parameters ||
-      typeof server.parameters !== 'object' ||
-      Array.isArray(server.parameters))
-  ) {
-    throw new Error('Invalid Doc Query scope-token configuration')
-  }
-
-  const parameters = server.parameters as Record<string, unknown> | undefined
-  const rawScopeToken = parameters?.scope_token
-  if (
-    parameters &&
-    Object.prototype.hasOwnProperty.call(parameters, 'scope_token') &&
-    (!rawScopeToken ||
-      typeof rawScopeToken !== 'object' ||
-      Array.isArray(rawScopeToken))
-  ) {
-    throw new Error('Invalid Doc Query scope-token configuration')
-  }
-  const scopeToken = rawScopeToken as Record<string, unknown> | undefined
-  const header =
-    scopeToken && Object.prototype.hasOwnProperty.call(scopeToken, 'header')
-      ? scopeToken.header
-      : DOC_QUERY_SCOPE_TOKEN_HEADER
-
-  if (
-    typeof header !== 'string' ||
-    HTTP_HEADER_NAME_PATTERN.test(header) === false ||
-    header.toLowerCase().startsWith(DOC_QUERY_SCOPE_HEADER_PREFIX) === false ||
-    RESERVED_DOC_QUERY_SCOPE_HEADERS.has(header.toLowerCase())
-  ) {
-    throw new Error('Invalid Doc Query scope-token header')
-  }
-
-  return header
-}
 
 function toToolNameHash(rawName: string): string {
   return createHash('sha256')
@@ -201,6 +168,93 @@ function toSafeToolName(
   return candidate
 }
 
+function createBaseHeaders(): Record<string, string> {
+  return Object.assign(Object.create(null), {
+    'Content-Type': 'application/json',
+  }) as Record<string, string>
+}
+
+async function applyDocQueryAuthHeaders(
+  headers: Record<string, string>,
+  server: MCPServerConfig,
+  context: MCPRequestContext,
+  authType: string
+): Promise<boolean> {
+  if (server.name !== DOC_QUERY_MCP_SERVER_NAME) return false
+  if (!context.kbIds || !context.sessionId) {
+    throw new Error('Scoped knowledge retrieval is not available')
+  }
+  if (authType !== 'bearer' || !server.authSecret) {
+    throw new Error('Doc Query transport authentication is invalid')
+  }
+  if (
+    typeof context.sessionId !== 'string' ||
+    context.sessionId.trim().length === 0
+  ) {
+    throw new Error('Scoped knowledge retrieval is not available')
+  }
+
+  assertDocQueryTransportSecurity(server.url)
+
+  const kbIds = normalizeDocQueryKbIds(context.kbIds)
+  headers.Authorization = `Bearer ${safeDecrypt(server.authSecret)}`
+  const token = await signDocQueryScopeToken({
+    kbIds,
+    chatbotId: context.chatbotId,
+    sessionId: context.sessionId,
+    jti: randomUUID(),
+  })
+  headers[DOC_QUERY_SCOPE_TOKEN_HEADER] = `Bearer ${token}`
+  return true
+}
+
+interface MCPTransportRequest {
+  url: string
+  headers: Record<string, string>
+  fetch?: DocQueryScopedFetch
+}
+
+/**
+ * Binds the modern KB server to the deployment-controlled scoped route. The
+ * stored bearer and its auth type are ignored in this mode: destination and
+ * credential both come from configuration, so a database URL edit or an
+ * expired stored credential can neither redirect nor weaken the request.
+ * Absent configuration keeps the legacy transport bearer; a partial or
+ * inconsistent configuration throws before any credential is handed out.
+ */
+function createScopedDocQueryTransport(
+  server: MCPServerConfig,
+  context: MCPRequestContext
+): MCPTransportRequest | undefined {
+  if (server.name !== DOC_QUERY_MCP_SERVER_NAME) return undefined
+
+  const target = resolveDocQueryScopedRoute(server)
+  if (!target) return undefined
+
+  if (
+    !context.kbIds ||
+    !context.sessionId ||
+    typeof context.sessionId !== 'string' ||
+    context.sessionId.trim().length === 0
+  ) {
+    throw new Error('Scoped knowledge retrieval is not available')
+  }
+
+  const kbIds = normalizeDocQueryKbIds(context.kbIds)
+
+  return {
+    url: target.href,
+    headers: createBaseHeaders(),
+    fetch: createDocQueryScopedFetch({
+      target,
+      kbIds,
+      chatbotId: context.chatbotId,
+      sessionId: context.sessionId,
+      signToken: signDocQueryScopeToken,
+    }),
+  }
+}
+
 /**
  * Creates authentication headers based on server auth type
  */
@@ -208,46 +262,11 @@ export async function createAuthHeaders(
   server: MCPServerConfig,
   context: MCPRequestContext
 ): Promise<Record<string, string>> {
-  const baseHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-  }
+  const baseHeaders = createBaseHeaders()
   const authType = server.authType.toLowerCase()
 
-  if (server.name === DOC_QUERY_MCP_SERVER_NAME) {
-    if (isLocalUnauthenticatedDocQueryFixture(server)) {
-      return baseHeaders
-    }
-
-    if (!context.kbId || !context.sessionId) {
-      throw new Error('Scoped knowledge retrieval is not available')
-    }
-
-    // Shared multi-tenant Doc Query keeps transport authentication in
-    // Authorization and carries retrieval scope in its dedicated header.
-    // Scope-only rows remain valid only for explicitly standalone deployments.
-    if (!server.authSecret && authType !== 'scope_token') {
-      throw new Error('Doc Query transport authentication is invalid')
-    }
-
-    if (server.authSecret) {
-      if (authType !== 'bearer' && authType !== 'scope_token') {
-        throw new Error('Doc Query transport authentication is invalid')
-      }
-      baseHeaders.Authorization = `Bearer ${safeDecrypt(server.authSecret)}`
-    }
-
-    const token = await signDocQueryScopeToken({
-      kbId: context.kbId,
-      chatbotId: context.chatbotId,
-      sessionId: context.sessionId,
-      jti: randomUUID(),
-    })
-    baseHeaders[resolveDocQueryScopeHeader(server)] = `Bearer ${token}`
+  if (await applyDocQueryAuthHeaders(baseHeaders, server, context, authType)) {
     return baseHeaders
-  }
-
-  if (authType === 'scope_token') {
-    throw new Error('Scoped knowledge retrieval is not available')
   }
 
   // Add chatbot ID if configured (new behavior - defaults to false for backward compatibility)
@@ -272,6 +291,10 @@ export async function createAuthHeaders(
     )
     baseHeaders.Authorization = `Bearer ${token}`
     return baseHeaders
+  }
+
+  if (authType === 'scope_token') {
+    throw new Error('Scoped knowledge retrieval is not available')
   }
 
   if (!server.authSecret) {
@@ -344,6 +367,9 @@ function normalizeMCPRequest(
     }
   }
 
+  const options =
+    typeof participantIdOrOptions === 'string' ? {} : participantIdOrOptions
+
   return {
     context: {
       chatbotId: contextOrChatbotId,
@@ -352,9 +378,10 @@ function normalizeMCPRequest(
           ? participantIdOrOptions
           : undefined,
       authMode,
+      kbIds: options.kbIds,
+      sessionId: options.sessionId,
     },
-    options:
-      typeof participantIdOrOptions === 'string' ? {} : participantIdOrOptions,
+    options,
   }
 }
 
@@ -378,14 +405,18 @@ export async function createMCPClient(
   )
 
   try {
-    const headers = await createAuthHeaders(server, context)
+    const scopedTransport = createScopedDocQueryTransport(server, context)
+    const headers = scopedTransport
+      ? scopedTransport.headers
+      : await createAuthHeaders(server, context)
 
     const client = await createSDKMCPClient({
       transport: {
         type: 'http',
-        url: server.url,
+        url: scopedTransport ? scopedTransport.url : server.url,
         headers,
         redirect: 'error',
+        ...(scopedTransport?.fetch ? { fetch: scopedTransport.fetch } : {}),
       },
       ...(options.requestTimeoutMs !== undefined
         ? { initializationOptions: { timeout: options.requestTimeoutMs } }
@@ -401,26 +432,6 @@ export async function createMCPClient(
     })
     throw error
   }
-}
-
-/**
- * Checks if a tool name matches any of the allowed patterns
- * Supports wildcard patterns like "search*", "*plot*", "execute_*"
- */
-function isToolAllowed(toolName: string, allowedTools: string[]): boolean {
-  if (!allowedTools || allowedTools.length === 0) {
-    return true // If no filters specified, allow all tools
-  }
-
-  return allowedTools.some((pattern) => {
-    // Convert wildcard pattern to regex
-    const regexPattern = pattern
-      .replace(/\*/g, '.*') // Replace * with .*
-      .replace(/\?/g, '.') // Replace ? with .
-
-    const regex = new RegExp(`^${regexPattern}$`, 'i')
-    return regex.test(toolName)
-  })
 }
 
 /**
@@ -455,7 +466,7 @@ async function loadServerTools(
     const configuredTool = config.allowedTools?.[0]
     if (
       !Array.isArray(config.allowedTools) ||
-      config.allowedTools?.length !== 1 ||
+      config.allowedTools.length !== 1 ||
       typeof configuredTool !== 'string' ||
       configuredTool.length === 0 ||
       /[*?]/.test(configuredTool)
@@ -473,8 +484,56 @@ async function loadServerTools(
   }
 
   try {
+    if (server.name === DOC_QUERY_MCP_SERVER_NAME) {
+      assertDocQueryRequestScope(config.parameters, context.kbIds)
+    }
     client = await createMCPClient(server, context, options)
     const rawTools = await client.tools()
+    // Serialize the raw client calls, including graph-expanded searches. An
+    // augmentation timeout must not release an unfinished provider operation.
+    for (const [name, tool] of Object.entries(rawTools)) {
+      if (
+        (name === 'doc_query' ||
+          (name === requiredRawToolName &&
+            runtimePolicy.required &&
+            runtimePolicy.toolAlias === 'doc_query')) &&
+        typeof tool.execute === 'function'
+      ) {
+        const execute = tool.execute.bind(tool)
+        rawTools[name] = {
+          ...tool,
+          execute: serializeDocQueryExecution(execute) as typeof execute,
+        }
+      }
+    }
+    if (
+      server.name === DOC_QUERY_MCP_SERVER_NAME &&
+      context.knowledgeGraphRetrievalEnabled === true
+    ) {
+      const rawName = requiredRawToolName ?? 'doc_query'
+      const tool = rawTools[rawName]
+      if (tool && typeof tool.execute === 'function') {
+        const [{ graphAssistedDocumentQuery }, { graphQueryDependencies }] =
+          await Promise.all([
+            import('./graphAssistedDocQuery'),
+            import('./graphQueryScope'),
+          ])
+        const execute = tool.execute.bind(tool)
+        const dependencies = graphQueryDependencies(context)
+        dependencies.observe = (diagnostic) => {
+          console.info('[chat.graph_retrieval]', diagnostic)
+        }
+        rawTools[rawName] = {
+          ...tool,
+          // MCP callTool resolves one response. The SDK's generic tool type
+          // also permits streaming implementations, which this client does not use.
+          execute: graphAssistedDocumentQuery(
+            execute,
+            dependencies
+          ) as typeof execute,
+        }
+      }
+    }
 
     if (runtimePolicy.required && requiredRawToolName) {
       const rawToolName = requiredRawToolName
@@ -492,9 +551,12 @@ async function loadServerTools(
     const usedNames = new Set<string>()
 
     Object.entries(rawTools).forEach(([toolName, toolDefinition]) => {
+      // The source export is for backend jobs. The service refuses it for chat
+      // tokens, so offering it to a model could only waste a call.
       const allowed = runtimePolicy.required
         ? toolName === requiredRawToolName
-        : isToolAllowed(toolName, config.allowedTools || [])
+        : toolName !== 'doc_query_source_text' &&
+          isToolAllowed(toolName, config.allowedTools || [])
 
       if (allowed) {
         const modelToolName = runtimePolicy.required
@@ -506,7 +568,19 @@ async function loadServerTools(
           modelToolName,
           usedNames
         )
-        filteredTools[namespacedName] = toolDefinition
+        filteredTools[namespacedName] =
+          (toolName === 'doc_query' || modelToolName === 'doc_query') &&
+          typeof toolDefinition.execute === 'function'
+            ? {
+                ...toolDefinition,
+                execute: async (
+                  ...args: Parameters<
+                    NonNullable<typeof toolDefinition.execute>
+                  >
+                ) =>
+                  sanitizeDocQueryResult(await toolDefinition.execute(...args)),
+              }
+            : toolDefinition
         usedNames.add(namespacedName)
       }
     })
@@ -517,12 +591,20 @@ async function loadServerTools(
     return { tools: filteredTools, close }
   } catch (error) {
     await close()
-    if (
-      error instanceof RequiredMCPUnavailableError ||
-      runtimePolicy.required
-    ) {
+    if (error instanceof RequiredMCPUnavailableError) {
       console.error('Required MCP tools unavailable', { server: server.name })
-      throw new RequiredMCPUnavailableError()
+      // Preserve a scope violation raised while resolving the request so the
+      // caller cannot degrade an isolation failure into an answer.
+      throw error
+    }
+    if (runtimePolicy.required) {
+      console.error('Required MCP tools unavailable', { server: server.name })
+      // A credentials rejection from the endpoint is an identity or tenant
+      // boundary, so it stays fail-closed like a scope violation; only a
+      // genuine outage may fall through to a degraded answer.
+      throw new RequiredMCPUnavailableError(
+        isMcpAuthorizationError(error) ? 'scope_violation' : 'unavailable'
+      )
     }
 
     console.error('Optional MCP tools unavailable', { server: server.name })
@@ -606,50 +688,4 @@ export async function getAggregatedMCPTools(
   console.log('Available tools:', Object.keys(aggregatedTools))
 
   return { tools: aggregatedTools, close }
-}
-
-/**
- * Legacy function for backward compatibility with environment variables
- * @deprecated Use getAggregatedMCPTools with database configuration instead
- */
-export async function getMCPTools(
-  chatbotId: string,
-  participantId: string,
-  authMode: AuthMode
-): Promise<MCPToolsHandle> {
-  console.log(' Using legacy MCP configuration from environment variables')
-
-  const mcpKey = process.env.MCP_KEY
-  const mcpUrl = process.env.MCP_URL
-
-  if (!mcpUrl) {
-    console.log('No MCP_URL environment variable found, returning empty tools')
-    return { tools: {}, close: async () => {} }
-  }
-
-  // Create a legacy server configuration
-  const legacyServer: MCPServerConfig = {
-    id: 'legacy-env-server',
-    name: 'Legacy_MCP',
-    url: mcpUrl,
-    authType: mcpKey ? 'bearer' : 'none',
-    authSecret: mcpKey,
-  }
-
-  const legacyConfig: MCPConfigSettings = {
-    allowedTools: undefined, // No filtering for legacy mode
-    priority: 0,
-  }
-
-  try {
-    const serverHandle = await loadServerTools(
-      { server: legacyServer, config: legacyConfig },
-      { chatbotId, participantId, authMode },
-      {}
-    )
-    return serverHandle
-  } catch (error) {
-    console.error('Failed to load legacy MCP Tools:', error)
-    return { tools: {}, close: async () => {} }
-  }
 }

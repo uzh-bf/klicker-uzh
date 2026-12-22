@@ -13,7 +13,7 @@ import {
 } from '@uzh-bf/design-system'
 import { useFormikContext } from 'formik'
 import { useTranslations } from 'next-intl'
-import { Suspense, useState } from 'react'
+import { type ReactNode, Suspense, useState } from 'react'
 import SuspendedTagInput from '../tags/SuspendedTagInput'
 import { ElementEditMode } from './ElementEditModal'
 import { ElementFormTypes } from './types'
@@ -27,6 +27,7 @@ interface ElementInformationFieldsProps {
   values: ElementFormTypes
   isSubmitting: boolean
   inputsDisabled?: boolean
+  tagInput?: ReactNode
 }
 
 function ElementInformationFields({
@@ -36,6 +37,7 @@ function ElementInformationFields({
   values,
   isSubmitting,
   inputsDisabled = false,
+  tagInput,
 }: ElementInformationFieldsProps) {
   const t = useTranslations()
   const statusOptions = useStatusOptions()
@@ -107,6 +109,15 @@ function ElementInformationFields({
         ) : null}
       </div>
 
+      {mode === ElementEditMode.CREATE && !isTemplate ? (
+        <p
+          data-cy="element-type-immutable-notice"
+          className="mt-1 text-sm text-uzh-grey-80"
+        >
+          {t('manage.elements.elementTypeImmutableNotice')}
+        </p>
+      ) : null}
+
       <div className="mt-2 flex flex-row">
         <FormikTextField
           name="name"
@@ -128,9 +139,11 @@ function ElementInformationFields({
               labelType="small"
               tooltip={t('manage.elements.tagsTooltip')}
             />
-            <Suspense fallback={<Loader />}>
-              <SuspendedTagInput disabled={inputsDisabled || isSubmitting} />
-            </Suspense>
+            {tagInput ?? (
+              <Suspense fallback={<Loader />}>
+                <SuspendedTagInput disabled={inputsDisabled || isSubmitting} />
+              </Suspense>
+            )}
           </div>
         ) : null}
       </div>

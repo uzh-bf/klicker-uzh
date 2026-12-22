@@ -36,6 +36,16 @@ participant account.
 numeric pin code, while an **SSO course** admits only people arriving through
 SWITCH edu-ID.
 
+**Course deletion request**: An accepted instruction to remove a course. The
+course and its activities immediately leave user-facing collections and detail
+reads, even though permanent course deletion may still be pending.
+_Avoid_: Background deletion, soft deletion
+
+**Permanent course deletion**: The irreversible removal of a course and the
+deletion or disconnection of its associated activities according to the course
+deletion rules.
+_Avoid_: Course deletion request, soft deletion
+
 **Assessment course**: A course whose participant results are used as formal
 assessment records and grade-matching inputs (`isAssessmentEnabled`). It is a
 mode of an ordinary course, not a separate type, and it changes what identity
@@ -165,6 +175,22 @@ permissions and never replaces them.
 scope, rather than through edu-ID. The scope becomes the session's authority
 and is enforced field-by-field in the API layer.
 
+## AI usage and quotas
+
+**Chat account usage budget**: A User's monthly allowance for participant
+chatbot model usage, split into base-model and advanced-model lanes and shared
+by that User's chatbots.
+_Avoid_: Balance, chatbot credits
+
+**Chatbot credit policy**: The per-chatbot allowance granted to each
+Participant, defined by initial credits, reset period, reset amount, and maximum
+credits.
+_Avoid_: Chat account usage budget
+
+**KB graph semester quota**: A User's semester allowance shared by knowledge
+graph construction and graph-backed element-generation actions.
+_Avoid_: Balance, chatbot credits, chat account usage budget
+
 ## Boundary rules
 
 - Participant-editable values never gain provenance by sitting next to verified
@@ -193,14 +219,59 @@ the two usage lanes shown for chatbot accounts.
 ### Authorization and lifecycle
 
 **AI usage authorization**:
-An account-level approval that requires an approved cost center and permits
-both base and advanced model usage. It is separate from publication approval.
+An account-level approval that permits base model usage. Advanced model usage
+additionally needs the advanced subscription tier and an approved cost center;
+setting a cost center grants that tier. It is separate from publication
+approval.
 _Avoid_: base authorization, advanced authorization, per-model approval
 
 **Publication approval**:
 The per-chatbot approval that makes a chatbot reachable by students. It does
 not authorize model usage by itself.
 _Avoid_: usage approval, activation
+
+**Standard-mode configuration**:
+The lecturer-controlled settings for Tutor, Explainer, Quizzer, and Writing
+Coach. They define mode availability and lecturer context within the platform's
+fixed contracts. At least one of Tutor, Explainer, or Writing Coach remains
+enabled; Quizzer may be disabled independently. Writing Coach is disabled until
+the lecturer enables it. These nullable settings use existing JSON storage;
+missing or malformed values retain legacy/default behavior.
+_Avoid_: raw prompt, system prompt editor, custom-mode configuration
+
+**Effective mode set**:
+The server-resolved modes a participant may present or request for one
+chatbot. It combines standard-mode configuration and the approved custom-mode
+configuration; a saved draft mode is offered only in the owner preview, and a
+mode is not hidden because the chatbot declares a required retrieval binding
+elsewhere. An unsupported or typed-disabled mode is rejected before thread or
+provider work, and a mode whose declared required binding is unavailable fails
+closed at request time.
+_Avoid_: client mode list, available modes (when referring to server policy)
+
+**Knowledge base**:
+A user's reusable collection of course materials that chatbots answer from.
+One knowledge base can serve several chatbots, and a chatbot does not require
+one: without it, Tutor and Explainer answer from general model knowledge and
+Quizzer is not offered.
+_Avoid_: materials (for the collection itself), KB (in user-facing copy)
+
+### Writing feedback
+
+**Writing Coach**:
+A chatbot mode that gives feedback and revision advice on a participant's own
+writing using general writing criteria. The participant authors every revision;
+the coach does not supply replacement wording.
+
+**Lecturer context**:
+The lecturer's description of the chatbot's teaching context, intended audience,
+and learning priorities. It guides the enabled modes within their existing
+behavior and course boundaries.
+
+**Writing criteria**:
+The shared expectations Writing Coach uses to discuss purpose, reasoning,
+organization, clarity, and style. They provide general guidance and do not
+represent a lecturer's official marking scheme.
 
 ### Model classes and budgets
 
@@ -252,8 +323,8 @@ same usage class.
 _Avoid_: lecturer budget, account credits
 
 **Auto model**:
-The automatic model choice, classified as `ADVANCED` for the MVP until every
-routed billable step can be attributed to a usage class.
+The automatic model choice, with an explicit registry usage class. The released
+policy permits `BASE` Auto entries; see ADR 0020's compatibility amendment.
 _Avoid_: base fallback, unclassified model
 
 **Class exhaustion**:
@@ -261,3 +332,127 @@ The state in which one class has reached its monthly budget. It disables only
 that class, never triggers an automatic cross-class switch, and exposes a
 class-specific denial code at the participant API boundary.
 _Avoid_: chatbot exhaustion, global lockout
+
+## Learning analytics, research, and consent
+
+**Account-level Learning Analytics choice**:
+The participant's single global choice for Learning Analytics. It is explicit
+and independent of research participation. Inclusion begins prospectively after
+an affirmative choice; opting out removes personal derived Learning Analytics
+data. Existing aggregate reports are not retroactively recomputed or promised
+to be removed; future aggregates exclude the participant.
+Account creation cannot be submitted without an explicit yes or no. Assessment
+account setup follows the same rule for usability: an account may exist before
+the flags are set, but it cannot be used until the required choices and privacy
+acknowledgement are complete.
+
+**Research participation**:
+A separate voluntary decision about future pseudonymised research datasets.
+It is allowed by default for new accounts and therefore uses an opt-out
+control; it does not imply or control Learning Analytics. The decision can be
+changed repeatedly and is checked when an export is released: an objection
+excludes the participant from later exports, and a later opt-in makes older
+eligible data available again. An account with no recorded decision is not
+eligible. _Avoid_: anonymised research export (participant-level rows remain
+pseudonymised; "anonymous" is reserved for outputs that pass a disclosure
+check).
+
+**Privacy-policy acknowledgement**:
+An acknowledgement that the participant has read the applicable privacy policy
+and accepts the platform terms. It is not consent to research or Learning
+Analytics. _Avoid_: legal confirmation, consent.
+
+**Consent-neutral choice**:
+The interface presents affirmative and negative choices with equal visual
+weight. Neither choice is represented as success, failure, warning, or error.
+
+**German register**:
+The consent and privacy flow uses informal `du` consistently, including the
+surrounding explanation and the confirmation action.
+
+## Personal elements
+
+**Personal element**:
+An element (flashcard, later a question) owned by a Participant and visible
+only to them. It is practiced with the same spaced-repetition scheduling as
+lecturer elements but never appears in another student's practice. _Avoid_:
+student flashcard, user card.
+
+**Lecturer element**:
+An element owned by a lecturer and placed into a course activity. Students
+reach it only through published activities. _Avoid_: course element, official
+element (both blur the distinction between the element and its placement).
+
+**Candidate element**:
+A generated element shown in the chat that the student has not saved yet. It
+becomes a personal element only through an explicit save. Distinct from the
+lecturer-side generated element draft. _Avoid_: draft (that word names
+publication and element editing states).
+
+**Generated element draft**:
+A lecturer-facing generated item inside an element generation build, awaiting
+the lecturer's individual draft decision or save. Saving copies its
+content into an ordinary lecturer element that records its AI origin. Distinct
+from the candidate element in the student chat. _Avoid_: generation candidate,
+candidate (alone — ambiguous with candidate elements and the response-example
+review status).
+
+**Slot**:
+The position in an element generation build's design that a generated element
+draft fills. Duplicates and revisions of a draft fill the same slot. Lecturers
+see the element, not the slot. _Avoid_: position, item.
+
+**Slot specification**:
+What the design asked of one slot, kept with its build so the slot can be
+reworked later without the build's working files: learning objective, topic,
+type, difficulty and the evidence the question was grounded in. Evidence text
+is removed with its knowledge base; the rest lives as long as the build.
+_Avoid_: slot design, blueprint (the blueprint describes the whole build).
+
+**Draft decision**:
+The lecturer's verdict on one generated element draft: open, accepted,
+revision requested or rejected. Revision requested means the draft should be
+reworked; here it starts a revision request at once. The kg pool store uses
+the same values and meaning. Accepting one draft of a revision chain rejects
+the chain's other unsaved drafts. _Avoid_: approval, status.
+
+**Revision request**:
+A lecturer's request to rework one generated element draft, with an optional
+note on what should change. A generation build for that one slot fulfils it
+and produces a new draft for the same slot; the note stays with the request,
+so every rework of a draft keeps its own reason.
+Any element type can use it; questions come first. _Avoid_: slot revision,
+regeneration, rework.
+
+**Card plan**:
+The list of proposed personal elements the chatbot presents after retrieving
+material on the requested topic, which the student approves before any element
+is generated. _Avoid_: outline, proposal (see element proposal).
+
+**Origin**:
+How an element's content came to exist: AI-generated or authored by a person.
+Who owns it is a separate fact. _Avoid_: source (that word names citations).
+
+**Verification**:
+The lecturer review state of a personal element: unverified until a lecturer
+has verified it. Unrelated to account verification. _Avoid_: approval (chatbot
+publication), review (activity review status).
+
+**Element proposal**:
+A student's explicit request that a lecturer verify a personal element and add
+it to the course. _Avoid_: submission (answering), proposal alone (credit
+configuration).
+
+## H5P question content
+
+**H5P Asset**:
+A lecturer-owned, replaceable `.h5p` package used like other media. Replacing
+its file changes what every H5P Embed displays. _Avoid_: H5P Content Revision.
+
+**H5P Embed**:
+The placement of one H5P Asset inside an element's main content. It is
+presentation content, not a question, response, or scoring rule.
+
+**H5P Viewer**:
+The isolated presentation context that renders an H5P Asset with H5P
+Standalone, without participant identity, results, or saved learning state.

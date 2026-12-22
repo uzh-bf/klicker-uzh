@@ -8,6 +8,7 @@ import {
 import { Markdown } from '@klicker-uzh/markdown'
 import {
   AlertCircleIcon,
+  BrainIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CircleStopIcon,
@@ -15,7 +16,13 @@ import {
   RefreshCwIcon,
 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { type FC, type PropsWithChildren, useState } from 'react'
+import {
+  type FC,
+  type PropsWithChildren,
+  type ReactNode,
+  useState,
+} from 'react'
+import { twMerge } from 'tailwind-merge'
 
 import {
   MarkdownText,
@@ -26,13 +33,19 @@ import {
   getPersonalElementToolPresentation,
   isInternalChatTool,
   resolveDisclosureOpen,
-  shouldGroupToolCalls,
 } from './message-parts-state'
 import {
   CandidateCards,
   SavedRevisionCard,
 } from './personal-elements/CandidateCards'
 import { PlanCard } from './personal-elements/PlanCard'
+import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import { isRejectedExplanation } from './explanation-card'
+import { isRejectedFeedback } from './feedback-card'
+import { useChatUi } from './chat-ui-context'
+import { useHasAvailableChatMode } from './mode-options-context'
+import { ResponseExampleCaptureAction } from './response-example-capture-action'
 import { ToolFallback } from './tool-fallback'
 
 type MessageWithCustomMetadata = {
@@ -47,6 +60,7 @@ const GroupedDisclosure: FC<
     autoOpen?: boolean
     contentClassName: string
     dataCy: string
+    icon?: ReactNode
     label: string
   }>
 > = ({
@@ -55,28 +69,36 @@ const GroupedDisclosure: FC<
   children,
   contentClassName,
   dataCy,
+  icon,
   label,
 }) => {
   const [manualOpen, setManualOpen] = useState<boolean | null>(null)
   const isOpen = resolveDisclosureOpen(manualOpen, autoOpen, active)
 
   return (
-    <div className="mt-1">
+    <div>
       <button
         type="button"
         data-cy={dataCy}
         aria-expanded={isOpen}
         onClick={() => setManualOpen(!isOpen)}
-        className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center gap-1 text-xs touch-manipulation fine-pointer:min-h-8"
+        className="text-muted-foreground hover:text-foreground inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs transition-colors touch-manipulation [@media(pointer:coarse)]:min-h-11"
       >
         {isOpen ? (
           <ChevronDownIcon className="size-3" />
         ) : (
           <ChevronRightIcon className="size-3" />
         )}
-        {active ? (
-          <LoaderCircleIcon className="text-primary size-3 animate-spin" />
-        ) : null}
+        <span
+          className="inline-flex size-3 shrink-0 items-center justify-center"
+          aria-hidden
+        >
+          {active ? (
+            <LoaderCircleIcon className="text-primary size-3 animate-spin" />
+          ) : (
+            icon
+          )}
+        </span>
         {label}
       </button>
       {isOpen ? <div className={contentClassName}>{children}</div> : null}
@@ -120,6 +142,7 @@ const ReasoningGroup: FC<
       active={active}
       autoOpen
       dataCy="chat-reasoning-toggle"
+      icon={<BrainIcon className="size-3" aria-hidden />}
       label={`${t('chat.message.reasoningToggle')}${effortLabel}`}
       contentClassName="text-muted-foreground border-border mb-2 border-l-2 pl-3 text-sm"
     >
@@ -149,8 +172,8 @@ const ToolGroup: FC<
 }
 
 type ChatErrorPartData = {
-  errorLabel: string
-  message: string
+  errorLabel?: string
+  message?: string
 }
 
 /**
@@ -161,6 +184,9 @@ type ChatErrorPartData = {
  */
 const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
   const t = useTranslations()
+  const hasAvailableMode = useHasAvailableChatMode()
+  // The exam conversation has no regeneration; the student retypes instead.
+  const { assessment } = useChatUi()
 
   return (
     <div
@@ -174,75 +200,126 @@ const ChatErrorPart: FC<{ data: ChatErrorPartData }> = ({ data }) => {
           aria-hidden
         />
         <p>
-          <span className="font-medium">{data.errorLabel}</span>
-          {`: ${data.message}`}
+          <span className="font-medium">
+            {data.errorLabel ?? t('chat.response.errorLabel')}
+          </span>
+          {`: ${data.message ?? t('chat.response.genericError')}`}
         </p>
       </div>
-      <ActionBarPrimitive.Reload asChild>
-        <button
-          type="button"
-          data-cy="chat-retry-message-button"
-          className="hover:bg-destructive/15 focus-visible:ring-ring inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 font-medium touch-manipulation focus-visible:outline-none focus-visible:ring-1 fine-pointer:min-h-8"
-        >
-          <RefreshCwIcon className="size-4" aria-hidden />
-          {t('chat.message.retry')}
-        </button>
-      </ActionBarPrimitive.Reload>
+      {hasAvailableMode && !assessment && (
+        <ActionBarPrimitive.Reload asChild>
+          <button
+            type="button"
+            data-cy="chat-retry-message-button"
+            className="hover:bg-destructive/15 focus-visible:ring-ring inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 font-medium touch-manipulation focus-visible:outline-none focus-visible:ring-1 fine-pointer:min-h-8"
+          >
+            <RefreshCwIcon className="size-4" aria-hidden />
+            {t('chat.message.retry')}
+          </button>
+        </ActionBarPrimitive.Reload>
+      )}
     </div>
   )
 }
 
+type ChatStoppedPartData = {
+  by?: string
+}
+
 /**
- * Neutral callout for a turn the participant stopped mid-stream (persisted
- * as a `data`/`chat-stopped` marker part). Deliberately not the destructive
- * error treatment: stopping is a normal action, not a failure — but like an
- * error the turn may be incomplete, so it keeps the same retry affordance.
- * All strings come from the client's translations; the marker carries none.
+ * Callout for a turn that ended before the answer finished (persisted as a
+ * `data`/`chat-stopped` marker part). The server stores the same marker for
+ * a deliberate stop and for a dropped connection, because both reach it as
+ * an aborted request. Only the client that pressed stop knows it was
+ * deliberate and says so with `by: 'participant'` on its local marker; that
+ * case keeps the neutral treatment, since stopping is a normal action. A
+ * marker without it (any reloaded turn) has an unknown cause and is shown as
+ * an interruption, which in the exam chat is a failure the student has to
+ * see: there the turn cannot be regenerated, so the notice says to send the
+ * message again. All strings come from the client's translations.
  */
-const ChatStoppedPart: FC = () => {
+export const ChatStoppedPart: FC<{ data?: ChatStoppedPartData }> = ({
+  data,
+}) => {
   const t = useTranslations()
+  const hasAvailableMode = useHasAvailableChatMode()
+  // The exam conversation has no regeneration; the student retypes instead.
+  const { assessment } = useChatUi()
+  const stoppedByParticipant = data?.by === 'participant'
+  const shownAsFailure = assessment && !stoppedByParticipant
 
   return (
     <div
-      data-cy="chat-message-stopped"
-      className="bg-muted text-muted-foreground mt-2 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm"
+      data-cy={
+        stoppedByParticipant
+          ? 'chat-message-stopped'
+          : 'chat-message-interrupted'
+      }
+      role={shownAsFailure ? 'alert' : undefined}
+      className={twMerge(
+        'mt-2 flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm',
+        shownAsFailure
+          ? 'bg-destructive/10 text-foreground'
+          : 'bg-muted text-muted-foreground'
+      )}
     >
       <div className="flex min-w-0 flex-1 items-start gap-2">
-        <CircleStopIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <p>{t('chat.message.stoppedNotice')}</p>
+        {stoppedByParticipant ? (
+          <CircleStopIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        ) : (
+          <AlertCircleIcon
+            className={twMerge(
+              'mt-0.5 size-4 shrink-0',
+              shownAsFailure && 'text-destructive'
+            )}
+            aria-hidden
+          />
+        )}
+        <p>
+          {stoppedByParticipant
+            ? t('chat.message.stoppedNotice')
+            : assessment
+              ? t('chat.message.interruptedNoticeAssessment')
+              : t('chat.message.interruptedNotice')}
+        </p>
       </div>
-      <ActionBarPrimitive.Reload asChild>
-        <button
-          type="button"
-          data-cy="chat-retry-stopped-button"
-          className="hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 font-medium touch-manipulation focus-visible:outline-none focus-visible:ring-1 fine-pointer:min-h-8"
-        >
-          <RefreshCwIcon className="size-4" aria-hidden />
-          {t('chat.message.retry')}
-        </button>
-      </ActionBarPrimitive.Reload>
+      {hasAvailableMode && !assessment && (
+        <ActionBarPrimitive.Reload asChild>
+          <button
+            type="button"
+            data-cy="chat-retry-stopped-button"
+            className="hover:bg-accent hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 font-medium touch-manipulation focus-visible:outline-none focus-visible:ring-1 fine-pointer:min-h-8"
+          >
+            <RefreshCwIcon className="size-4" aria-hidden />
+            {t('chat.message.retry')}
+          </button>
+        </ActionBarPrimitive.Reload>
+      )}
     </div>
   )
 }
 
-/**
- * Server-owned terminal state for a grounded turn whose course search did not
- * return usable evidence. It intentionally contains no model-authored answer.
- */
-const RetrievalUnavailablePart: FC = () => {
-  const t = useTranslations()
+const groupByType = groupPartByType({
+  reasoning: ['group-reasoning'],
+  'tool-call': ['group-tool'],
+})
 
-  return (
-    <div
-      data-cy="chat-retrieval-unavailable"
-      role="status"
-      className="bg-muted text-muted-foreground mt-2 flex items-start gap-2 rounded-md px-3 py-2 text-sm"
-    >
-      <AlertCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p>{t('chat.tools.courseMaterialUnavailable')}</p>
-    </div>
-  )
-}
+// An interactive explanation or a feedback card is the answer itself, so it
+// stays visible instead of collapsing into the tool-call group. A rejected
+// explanation or feedback draft is only a trace of an attempt and joins the
+// group.
+// Personal card tools are interactive results, and the internal response
+// selector renders nothing, so neither joins the group.
+const groupAssistantParts: typeof groupByType = (part, context) =>
+  part.type === 'tool-call' &&
+  (isInternalChatTool(part.toolName) ||
+    getPersonalElementToolPresentation(part.toolName) !== null ||
+    (part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
+      !isRejectedExplanation(part.result, part.isError)) ||
+    (part.toolName === SHOW_FEEDBACK_TOOL_NAME &&
+      !isRejectedFeedback(part.result, part.isError)))
+    ? []
+    : groupByType(part, context)
 
 export const AssistantMessageParts: FC = () => {
   const message = useAuiState((s) => s.message)
@@ -252,19 +329,11 @@ export const AssistantMessageParts: FC = () => {
       getPersonalElementToolPresentation(part.toolName) ===
         'generated-candidates'
   )
-  const hasRetrievalUnavailable = message.content.some(
-    (part) =>
-      part.type === 'tool-call' &&
-      part.toolName === 'course_retrieval_unavailable'
-  )
 
   return (
     <MessagePrimitive.GroupedParts
       indicator="never"
-      groupBy={groupPartByType({
-        reasoning: ['group-reasoning'],
-        'tool-call': ['group-tool'],
-      })}
+      groupBy={groupAssistantParts}
     >
       {({ part, children }) => {
         switch (part.type) {
@@ -276,31 +345,19 @@ export const AssistantMessageParts: FC = () => {
                 </ReasoningGroup>
               </div>
             )
-          case 'group-tool': {
-            const toolNames = part.indices.flatMap((index) => {
-              const groupedPart = message.content[index]
-              return groupedPart?.type === 'tool-call'
-                ? [groupedPart.toolName]
-                : []
-            })
-            const visibleToolCount = toolNames.filter(
-              (toolName) => !isInternalChatTool(toolName)
-            ).length
-            return !shouldGroupToolCalls(toolNames) ? (
+          case 'group-tool':
+            return part.indices.length <= 1 ? (
               children
             ) : (
               <ToolGroup
                 active={part.status.type === 'running'}
-                count={visibleToolCount}
+                count={part.indices.length}
               >
                 {children}
               </ToolGroup>
             )
-          }
           case 'text':
-            return hasGeneratedCards || hasRetrievalUnavailable ? null : (
-              <MarkdownText />
-            )
+            return hasGeneratedCards ? null : <MarkdownText />
           case 'reasoning':
             return <ReasoningPart {...part} />
           case 'tool-call': {
@@ -315,8 +372,6 @@ export const AssistantMessageParts: FC = () => {
                   <CandidateCards part={part} />
                 ) : personalElementPresentation === 'saved-revision' ? (
                   <SavedRevisionCard part={part} />
-                ) : part.toolName === 'course_retrieval_unavailable' ? (
-                  <RetrievalUnavailablePart />
                 ) : (
                   (part.toolUI ?? <ToolFallback {...part} />)
                 )}
@@ -324,13 +379,17 @@ export const AssistantMessageParts: FC = () => {
             )
           }
           case 'data':
-            return part.name === 'chat-error' ? (
+            return part.name === 'response-example-receipt' ? (
+              <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">
+                <ResponseExampleCaptureAction data={part.data} />
+              </div>
+            ) : part.name === 'chat-error' ? (
               <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">
                 <ChatErrorPart data={part.data as ChatErrorPartData} />
               </div>
             ) : part.name === 'chat-stopped' ? (
               <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">
-                <ChatStoppedPart />
+                <ChatStoppedPart data={part.data as ChatStoppedPartData} />
               </div>
             ) : null
           default:

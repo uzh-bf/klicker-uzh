@@ -12,14 +12,14 @@
     "@klicker-uzh/util": "workspace:*",
     "fastmcp": "4.13.1",
     "graphql": "16.11.0",
-    "zod": "3.25.76"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
     "cross-env": "~7.0.3",
     "tsx": "~4.19.4",
     "typescript": "~6.0.3",
-    "vitest": "~3.2.4"
+    "vitest": "3.2.4"
   },
   "scripts": {
     "build": "cross-env NODE_ENV=production tsc -p tsconfig.build.json && node -e \"import('./dist/graphqlClient.js')\"",

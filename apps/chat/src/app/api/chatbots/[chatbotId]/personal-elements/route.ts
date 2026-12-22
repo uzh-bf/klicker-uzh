@@ -10,7 +10,7 @@ import {
 } from '@/src/lib/server/personalElements/cardDecisions'
 
 const linkageSchema = z.object({
-  messageId: z.string().uuid(),
+  messageId: z.string().guid(),
   toolCallId: z.string().min(1).max(128),
 })
 

@@ -12,11 +12,14 @@ import dayjs from 'dayjs'
 import type { ContextWithUser } from '@/lib/context.js'
 import { requireFeatureFlagAccess } from '../lib/featureFlags.js'
 
+import { isLearningAnalyticsEnabled } from '../lib/learningAnalytics.js'
+
 export async function getCourseActivityAnalytics(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
-  requireFeatureFlagAccess(ctx, 'learning-analytics')
+  if (!isLearningAnalyticsEnabled()) return null
+  await requireFeatureFlagAccess(ctx, 'learning-analytics')
 
   const course = await ctx.prisma.course.findUnique({
     where: { id: courseId },
@@ -80,7 +83,8 @@ export async function getCourseWeeklyActivity(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
-  requireFeatureFlagAccess(ctx, 'learning-analytics')
+  if (!isLearningAnalyticsEnabled()) return null
+  await requireFeatureFlagAccess(ctx, 'learning-analytics')
 
   const course = await ctx.prisma.course.findUnique({
     where: { id: courseId },
@@ -479,7 +483,8 @@ export async function getCoursePerformanceAnalytics(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
-  requireFeatureFlagAccess(ctx, 'learning-analytics')
+  if (!isLearningAnalyticsEnabled()) return null
+  await requireFeatureFlagAccess(ctx, 'learning-analytics')
 
   const course = await ctx.prisma.course.findUnique({
     where: { id: courseId },
@@ -570,7 +575,8 @@ export async function getActivityAnalytics(
   { activityId }: { activityId: string },
   ctx: ContextWithUser
 ) {
-  requireFeatureFlagAccess(ctx, 'learning-analytics')
+  if (!isLearningAnalyticsEnabled()) return null
+  await requireFeatureFlagAccess(ctx, 'learning-analytics')
 
   const activityIncludes = {
     stacks: {

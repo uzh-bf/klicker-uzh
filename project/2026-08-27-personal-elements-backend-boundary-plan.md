@@ -1064,7 +1064,7 @@ checkpoint above.
   reference per source material, exact disjoint labelled locator spans, safe
   physical-page or provider-anchor targets, source-body-free snapshots,
   unavailable-source retention, post-reveal practice display, and atomic
-  replacement on generated revision. ADR 0042 records that saved Elements own
+  replacement on generated revision. ADR 0063 records that saved Elements own
   copied references so content-bearing generation records can expire. The S7
   prototype remains PersonalElement-only; the later lecturer migration,
   transfer, export, and cleanup work is mapped but not authorized here.

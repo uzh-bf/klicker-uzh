@@ -9,8 +9,27 @@ let nextConfig = {
   ...getNextBaseConfig({
     BLOB_STORAGE_ACCOUNT_URL: process.env.BLOB_STORAGE_ACCOUNT_URL,
     NODE_ENV: process.env.NODE_ENV,
+    pagesRouterOnly: true,
+    buildTsconfigPath: 'tsconfig.check.json',
     NEXT_PUBLIC_ENV: process.env.NEXT_PUBLIC_ENV,
   }),
+  async rewrites() {
+    return ['development', 'test'].includes(process.env.NODE_ENV) ||
+      process.env.KLICKER_PLAYWRIGHT_FIXTURES === '1'
+      ? [
+          {
+            source: '/__growthbook__/api/features/sdk-test',
+            destination:
+              'http://127.0.0.1:3000/__growthbook__/api/features/sdk-test',
+          },
+          {
+            source: '/__growthbook__/__test/learning-analytics',
+            destination:
+              'http://127.0.0.1:3000/__growthbook__/__test/learning-analytics',
+          },
+        ]
+      : []
+  },
   async redirects() {
     return [
       {
@@ -29,6 +48,13 @@ nextConfig.transpilePackages = Array.from(
     'formik',
   ])
 )
+
+if (process.env.NODE_ENV === 'development') {
+  nextConfig.experimental = {
+    ...nextConfig.experimental,
+    turbopackFileSystemCacheForDev: false,
+  }
+}
 
 if (process.env.NODE_ENV !== 'test') {
   const withPWA = withPWAInit(

@@ -72,7 +72,10 @@ export function validateLaunchTarget(
     }
   }
 
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+  // launch targets receive a bearer token in the URL, so only HTTPS is
+  // accepted, independent of LTI_DEV_MODE (which controls ltijs cookie
+  // validation, not the redirect target)
+  if (target.protocol !== 'https:') {
     return {
       ok: false,
       source,
@@ -169,4 +172,19 @@ function isAllowedHost(host: string, allowedDomains: string[]): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+// Bind chatbot handoffs to the activity selected by the verified LMS launch.
+export function getChatbotLaunchBinding(
+  target: URL
+): { courseId: string; chatbotId: string } | undefined {
+  const legacy = target.pathname.match(
+    /^\/(?:[a-z]{2}\/)?course\/([0-9a-f-]{36})\/chatbot\/([0-9a-f-]{36})\/?$/i
+  )
+  if (legacy) return { courseId: legacy[1]!, chatbotId: legacy[2]! }
+  if (target.pathname !== '/auth/lti') return undefined
+  const courseId = target.searchParams.get('courseId')
+  const chatbotId = target.searchParams.get('chatbotId')
+  if (!courseId || !chatbotId) return undefined
+  return { courseId, chatbotId }
 }

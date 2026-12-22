@@ -1,44 +1,87 @@
 'use client'
 
+import {
+  AssistantRuntimeProvider,
+  CompositeAttachmentAdapter,
+  type ThreadMessageLike,
+  useExternalStoreRuntime,
+} from '@assistant-ui/react'
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from 'next/navigation'
+import { useLocale, useTranslations } from 'next-intl'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useChatResponse } from '@/src/hooks/useChatResponse'
 import { useThreadManagement } from '@/src/hooks/useThreadManagement'
 import {
-  useChatStore,
   type ExtendedThreadMessageLike,
+  useChatStore,
 } from '@/src/stores/chatStore'
-import { useSettingsStore } from '@/src/stores/settingsStore'
 import {
-  AssistantRuntimeProvider,
-  useExternalStoreRuntime,
-  type ThreadMessageLike,
-} from '@assistant-ui/react'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+  selectModelReadsDocumentPages,
+  useSettingsStore,
+} from '@/src/stores/settingsStore'
 import { useChatUi } from '../components/chat-ui-context'
+import {
+  DictationProvider,
+  useOnDeviceDictation,
+} from '../components/dictation-context'
+import { ModeOptionsProvider } from '../components/mode-options-context'
+import {
+  documentAttachmentAdapter,
+  isReadingDocument,
+  pendingDocumentAttachmentAdapter,
+  subscribeDocumentReading,
+  visualDocumentAttachmentAdapter,
+} from '../lib/attachments/documentAttachmentAdapter'
+import { parseMessageDocuments } from '../lib/attachments/documentText'
 import { imageAttachmentAdapter } from '../lib/attachments/imageAttachmentAdapter'
-import { resolveSelectedMode } from '../lib/config/modes'
 import { generateId } from '../lib/utils/chatUtils'
 import {
   type ApprovedPlan,
   getPlanStatusInMessages,
   PersonalElementsProvider,
 } from '../components/personal-elements/runtime-context'
+import { type ChatModeOptions, resolveSelectedMode } from '../lib/config/modes'
+import { useLocalSpeechSynthesis } from '../lib/speech/localSpeechSynthesis'
 
 const EMPTY_MESSAGES: ExtendedThreadMessageLike[] = []
+
+const getPlainText = (content: ThreadMessageLike['content']): string =>
+  typeof content === 'string'
+    ? content
+    : content.map((part) => (part.type === 'text' ? part.text : '')).join('')
 
 export function RuntimeProvider({
   chatbotId,
   initialModeOptions,
-  initialModeOptionsAreFallback,
   children,
 }: Readonly<{
   chatbotId: string
-  initialModeOptions: Record<string, string>
-  initialModeOptionsAreFallback: boolean
+  initialModeOptions: ChatModeOptions
   children: React.ReactNode
 }>) {
-  const { embedded } = useChatUi()
-  const { threadId } = useParams<{ chatbotId: string; threadId?: string }>()
+  const { embedded, assessment } = useChatUi()
+  const { threadId: routeThreadId } = useParams<{
+    chatbotId: string
+    threadId?: string
+  }>()
+  const pathname = usePathname()
+  // Native history changes keep the authenticated embed mounted. Dynamic
+  // route params still describe its original server route, so read the path.
+  const threadId = embedded
+    ? pathname.match(/^\/[^/]+\/threads\/([^/]+)\/?$/)?.[1]
+    : routeThreadId
   const activeThreadId = useChatStore((state) => state.activeThreadId)
   const activeThread = useChatStore((state) =>
     state.threads.find((thread) => thread.id === state.activeThreadId)
@@ -70,11 +113,11 @@ export function RuntimeProvider({
       state.modelOptions.find((model) => model.id === selectedModel)
         ?.supportsImageAttachments !== false
   )
+  const readsDocumentPages = useSettingsStore((state) =>
+    selectModelReadsDocumentPages(state, selectedModel)
+  )
   const activeModeOptions =
-    modeOptionsChatbotId === chatbotId &&
-    Object.keys(loadedModeOptions).length > 0
-      ? loadedModeOptions
-      : initialModeOptions
+    modeOptionsChatbotId === chatbotId ? loadedModeOptions : initialModeOptions
   const effectiveSelectedMode = resolveSelectedMode(
     activeModeOptions,
     selectedMode
@@ -120,11 +163,7 @@ export function RuntimeProvider({
       // (mode options, credits) are still needed for the embedded chrome.
       previousRuntimeContext.current = { chatbotId, embedded, threadId }
       void (async () => {
-        await loadModeOptions(
-          chatbotId,
-          initialModeOptions,
-          initialModeOptionsAreFallback
-        )
+        await loadModeOptions(chatbotId, initialModeOptions)
         await loadCredits(chatbotId)
       })()
       return
@@ -143,6 +182,13 @@ export function RuntimeProvider({
     previousRuntimeContext.current = { chatbotId, embedded, threadId }
 
     if (!shouldLoadRuntimeData) return
+    if (
+      embeddedThreadBecameAvailable &&
+      useChatStore.getState().activeThreadId === threadId
+    ) {
+      setThreadsLoaded(true)
+      return
+    }
 
     const currentGen = ++loadGeneration.current
 
@@ -160,18 +206,13 @@ export function RuntimeProvider({
     })()
 
     void (async () => {
-      await loadModeOptions(
-        chatbotId,
-        initialModeOptions,
-        initialModeOptionsAreFallback
-      )
+      await loadModeOptions(chatbotId, initialModeOptions)
       await loadCredits(chatbotId)
     })()
   }, [
     chatbotId,
     embedded,
     initialModeOptions,
-    initialModeOptionsAreFallback,
     loadCredits,
     loadModeOptions,
     loadThreads,
@@ -183,6 +224,16 @@ export function RuntimeProvider({
     if (!threadsLoaded) return
 
     if (!threadId) {
+      // The exam conversation is the student's only thread: reopen it.
+      const examThread = assessment
+        ? useChatStore.getState().threads[0]
+        : undefined
+      if (examThread) {
+        router.replace(
+          `/${chatbotId}/threads/${examThread.id}${queryString ? `?${queryString}` : ''}`
+        )
+        return
+      }
       if (activeThreadId !== null) {
         useChatStore.setState({ activeThreadId: null })
       }
@@ -222,7 +273,8 @@ export function RuntimeProvider({
         return
       }
 
-      if (lastSyncedThreadId.current === threadId) {
+      if (embedded || lastSyncedThreadId.current === threadId) {
+        lastSyncedThreadId.current = threadId
         return
       }
     }
@@ -257,8 +309,10 @@ export function RuntimeProvider({
     })
   }, [
     activeThreadId,
+    assessment,
     chatbotId,
     missingThreadRedirectPath,
+    queryString,
     resyncModeFromThread,
     router,
     switchToThread,
@@ -307,7 +361,9 @@ export function RuntimeProvider({
           .getState()
           .threads.find((candidate) => candidate.id === threadId)?.messages ??
         []
-      await generateChatResponse(messagesForRequest, threadId, plan)
+      await generateChatResponse(messagesForRequest, threadId, {
+        approvedPlan: plan,
+      })
     },
     [
       addMessage,
@@ -335,22 +391,38 @@ export function RuntimeProvider({
         modelId,
         reasoningEffort,
         creditsUsed,
+        learningContext,
         imageAttachments,
+        meetingClock,
         metadata,
         ...rest
       } = message
       delete rest.rating
+      // A user message stores attached documents as text after the question.
+      // The runtime only sees the question, so the bubble, copy and the edit
+      // composer work on what the student typed; the documents become chips.
+      const { question, documents } =
+        rest.role === 'user'
+          ? parseMessageDocuments(getPlainText(rest.content))
+          : { question: '', documents: [] }
       const custom = {
         ...(metadata?.custom ?? {}),
         chatMode: chatMode ?? null,
         modelId: modelId ?? null,
         reasoningEffort: reasoningEffort ?? null,
         creditsUsed: creditsUsed ?? null,
+        learningContext: learningContext ?? null,
         imageAttachments: imageAttachments ?? [],
+        // The text stays with the chip for the document preview.
+        documentAttachments: documents,
+        meetingClock: meetingClock ?? null,
       }
 
       return {
         ...rest,
+        ...(documents.length > 0
+          ? { content: [{ type: 'text' as const, text: question }] }
+          : {}),
         metadata: {
           ...metadata,
           custom,
@@ -368,16 +440,51 @@ export function RuntimeProvider({
     [setMessagesInternal]
   )
 
+  const dictation = useOnDeviceDictation({ disabled: embedded })
+  const t = useTranslations()
+  const locale = useLocale()
+  const speechAdapter = useLocalSpeechSynthesis({
+    locale,
+    formulaLabel: t('chat.message.readAloudFormula'),
+    disabled: embedded,
+  })
+  // Documents are read as text in the browser, so they work with every model;
+  // images, and PDF pages rendered as images, only join when the selected
+  // model accepts them.
   const adapters = useMemo(
-    () =>
-      supportsImageAttachments ? { attachments: imageAttachmentAdapter } : {},
-    [supportsImageAttachments]
+    () => ({
+      attachments: supportsImageAttachments
+        ? new CompositeAttachmentAdapter([
+            imageAttachmentAdapter,
+            readsDocumentPages
+              ? visualDocumentAttachmentAdapter
+              : readsDocumentPages === false
+                ? documentAttachmentAdapter
+                : pendingDocumentAttachmentAdapter,
+          ])
+        : documentAttachmentAdapter,
+      ...(dictation.adapter ? { dictation: dictation.adapter } : {}),
+      ...(speechAdapter ? { speech: speechAdapter } : {}),
+    }),
+    [
+      supportsImageAttachments,
+      readsDocumentPages,
+      dictation.adapter,
+      speechAdapter,
+    ]
+  )
+
+  const readingDocument = useSyncExternalStore(
+    subscribeDocumentReading,
+    isReadingDocument,
+    () => false
   )
 
   // runtime config for assistant UI
   const runtime = useExternalStoreRuntime({
     messages,
     isRunning,
+    isSendDisabled: readingDocument,
     setMessages,
     onNew,
     onEdit,
@@ -387,13 +494,25 @@ export function RuntimeProvider({
     adapters,
   })
 
+  // A new answer, a thread switch, or leaving the chat stops read-aloud;
+  // otherwise the voice keeps talking with no stop button in view.
+  useEffect(() => {
+    const stopSpeaking = () => {
+      if (runtime.thread.getState().speech) runtime.thread.stopSpeaking()
+    }
+    if (isRunning) stopSpeaking()
+    return stopSpeaking
+  }, [runtime, isRunning, activeThreadId])
+
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <PersonalElementsProvider
-        value={{ approvePlan, getPlanStatus, isThreadRunning: isRunning }}
-      >
-        {children}
-      </PersonalElementsProvider>
-    </AssistantRuntimeProvider>
+    <ModeOptionsProvider modeOptions={activeModeOptions}>
+      <AssistantRuntimeProvider runtime={runtime}>
+        <PersonalElementsProvider
+          value={{ approvePlan, getPlanStatus, isThreadRunning: isRunning }}
+        >
+          <DictationProvider value={dictation}>{children}</DictationProvider>
+        </PersonalElementsProvider>
+      </AssistantRuntimeProvider>
+    </ModeOptionsProvider>
   )
 }

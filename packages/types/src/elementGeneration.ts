@@ -16,7 +16,15 @@ export type ElementGenerationBloomLevel =
   | 'apply'
   | 'analyze'
   | 'evaluate'
-export type ElementGenerationDifficultyPreset = 'EASY' | 'MIXED' | 'HARD'
+export type ElementGenerationDifficultyPreset =
+  | 'D1'
+  | 'D2'
+  | 'D3'
+  | 'D4'
+  | 'D5'
+  | 'EASY'
+  | 'MIXED'
+  | 'HARD'
 export type ElementGenerationDifficultyCounts = {
   d1: number
   d2: number
@@ -33,6 +41,11 @@ const ELEMENT_GENERATION_DIFFICULTY_KEYS = [
   'd5',
 ] as const
 const ELEMENT_GENERATION_DIFFICULTY_WEIGHTS = {
+  D1: [100, 0, 0, 0, 0],
+  D2: [0, 100, 0, 0, 0],
+  D3: [0, 0, 100, 0, 0],
+  D4: [0, 0, 0, 100, 0],
+  D5: [0, 0, 0, 0, 100],
   EASY: [40, 40, 20, 0, 0],
   MIXED: [10, 25, 30, 25, 10],
   HARD: [0, 0, 20, 40, 40],
@@ -85,6 +98,7 @@ export type ElementGenerationObjective = {
   id: string
   text: string
   bloomLevel: ElementGenerationBloomLevel | null
+  objectiveSource?: 'provided' | 'neutral'
 }
 
 export type AssessmentElementGenerationConfiguration = {
@@ -208,6 +222,27 @@ export type ElementGenerationReviewSourceSummary = {
   pageTo: number | null
 }
 
+export type ElementGenerationFailureClass =
+  | 'user_input'
+  | 'self_repairable'
+  | 'system'
+
+// Structured per-slot failure reason surfaced on an element-generation build.
+// The reason code stays an open string so a newer worker release cannot break
+// the client; the failure class selects the rendering contract.
+export type ElementGenerationSlotFailure = {
+  slotId: string
+  moduleId: string | null
+  objective: string | null
+  objectiveSource: 'provided' | 'neutral' | null
+  requestedLevel: ElementGenerationBloomLevel | null
+  evidenceTarget: string | null
+  reasonCode: string
+  failureClass: ElementGenerationFailureClass
+  detail: string | null
+  suggestions: string[]
+}
+
 export type ElementGenerationDesignSummary = {
   title: string
   elementCount: number
@@ -224,6 +259,9 @@ export type ElementGenerationDesignSummary = {
     objectiveId: string | null
     bloomLevel: ElementGenerationBloomLevel | null
     targetDifficulty: number | null
+    // Evidence entity ids the worker resolved for this slot; empty when the
+    // artifact predates the evidence surface or carries none.
+    evidenceEntityIds: string[]
   }>
   warnings: ElementGenerationWarning[]
 }
@@ -240,6 +278,56 @@ export type ElementGenerationPlanSummary = {
     sources: ElementGenerationReviewSourceSummary[]
   }>
   warnings: ElementGenerationWarning[]
+}
+
+// The self-contained inputs a slot needs to be reworked after the build's
+// blob artifacts are gone (ADR 0057), stored as the worker emitted them
+// (slot specification v1). Everything except `evidence` and the assertion text
+// is ids and design settings; those two follow their knowledge base.
+export type ElementGenerationSlotSpecification = {
+  question_id: string
+  design_slot_id: string
+  module_id: string
+  module_name: string
+  objective_id: string | null
+  objective_source: string | null
+  learning_objective: string
+  topic_targets: unknown[]
+  item_format: string
+  bloom_level: string
+  content_type: string
+  difficulty_scale: number
+  difficulty_mechanism: string | null
+  planned_true_count: number | null
+  permitted_aids: unknown
+  evidence_target: string | null
+  focus_topic?: string | null
+  points?: number | null
+  question_kind: string
+  difficulty_label: string
+  graph_resolution: Record<string, unknown>
+  evidence: Array<Record<string, unknown>>
+  assertions: Array<{
+    id: string
+    version: number | string
+    statement: string | null
+    rationale: string | null
+  }>
+}
+
+// Drops the evidence records and the assertion text, keeping assertion ids.
+export function clearSlotSpecificationEvidence(
+  specification: ElementGenerationSlotSpecification
+): ElementGenerationSlotSpecification {
+  return {
+    ...specification,
+    evidence: [],
+    assertions: specification.assertions.map((assertion) => ({
+      ...assertion,
+      statement: null,
+      rationale: null,
+    })),
+  }
 }
 
 export const ELEMENT_GENERATION_CAPABILITIES = {

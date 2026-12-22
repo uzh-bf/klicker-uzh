@@ -11,10 +11,10 @@ podSecurityContext: {}
 securityContext: {}
 
 # Database migration hook (prisma migrate deploy), run as an ArgoCD PreSync hook.
-# The image tag is NOT pinned here: it defaults to backendGraphql.image.tag (falling
-# back to the chart appVersion), so the migrator always follows the app release. Each
-# env therefore pins only the repository. A tag with no matching migrator image makes
-# the hook fail and blocks the whole sync — see docs/data-and-migrations.md.
+# The image tag defaults to the app-specific tag below, unless global.imageTag is set
+# by the deployment controller. Each env therefore pins only the repositories. A tag
+# with no matching migrator image makes the hook fail and blocks the whole sync — see
+# docs/data-and-migrations.md.
 # The hook-delete-policy uses only BeforeHookCreation: successful Jobs persist
 # until the next sync so ArgoCD can settle their finalizers without racing the
 # running sync (upstream argo-cd#24187 / #27507).
@@ -69,6 +69,8 @@ vapid:
 
 global:
   deploymentEnvironment: development
+  # Optional release-wide tag; unset keeps the per-image tag fallbacks below.
+  imageTag: ''
   appOrigins:
     # Canonical origins per app (scheme + host[:port])
     api: ''
@@ -79,6 +81,7 @@ global:
     control: ''
     assessmentApi: ''
     assessmentPwa: ''
+    assessmentChat: ''
 
 hatchet:
   client:
@@ -92,6 +95,10 @@ hatchet:
     projectId: "klicker-course-materials"
     sourceGatewayUrl: ""
     workerDisabled: false
+    # Bound on a KB ingestion operation that the provider never reports as
+    # terminal, applied by monitor-kb-ingestions. Empty keeps the worker
+    # default of six hours.
+    timeoutSeconds: ""
   kbGraph:
     disabled: false
     hostPort: ""
@@ -106,7 +113,15 @@ hatchet:
   workers:
     general:
       replicaCount: 1
+      podDisruptionBudget:
+        minAvailable: 1
       priorityClassName: production-workload
+      workerName: hatchet-worker-general
+      nonDurableSlots: 100
+      durableSlots: 1000
+      healthPort: 8001
+      startupTimeoutMs: 30000
+      terminationGracePeriodSeconds: 90
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-general
         pullPolicy: Always
@@ -116,19 +131,22 @@ hatchet:
           memory: 64Mi
         limits:
           memory: 256Mi
-      autoscaling:
-        enabled: false
-        minReplicas: 1
-        maxReplicas: 3
-        targetCPUUtilizationPercentage: 80
-        targetMemoryUtilizationPercentage: 80
       nodeSelector: {}
       tolerations: []
       affinity: {}
+      topologySpreadConstraints: []
 
     responseProcessor:
       replicaCount: 1
+      podDisruptionBudget:
+        minAvailable: 1
       priorityClassName: production-workload
+      workerName: hatchet-worker-response-processor
+      nonDurableSlots: 100
+      durableSlots: 1000
+      healthPort: 8002
+      startupTimeoutMs: 30000
+      terminationGracePeriodSeconds: 90
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor
         pullPolicy: Always
@@ -138,19 +156,22 @@ hatchet:
           memory: 64Mi
         limits:
           memory: 256Mi
-      autoscaling:
-        enabled: false
-        minReplicas: 1
-        maxReplicas: 3
-        targetCPUUtilizationPercentage: 80
-        targetMemoryUtilizationPercentage: 80
       nodeSelector: {}
       tolerations: []
       affinity: {}
+      topologySpreadConstraints: []
 
     responseProcessorAssessment:
       replicaCount: 1
+      podDisruptionBudget:
+        minAvailable: 1
       priorityClassName: production-workload
+      workerName: hatchet-worker-response-processor-assessment
+      nonDurableSlots: 100
+      durableSlots: 1000
+      healthPort: 8003
+      startupTimeoutMs: 30000
+      terminationGracePeriodSeconds: 90
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor
         pullPolicy: Always
@@ -160,15 +181,10 @@ hatchet:
           memory: 64Mi
         limits:
           memory: 256Mi
-      autoscaling:
-        enabled: false
-        minReplicas: 1
-        maxReplicas: 3
-        targetCPUUtilizationPercentage: 80
-        targetMemoryUtilizationPercentage: 80
       nodeSelector: {}
       tolerations: []
       affinity: {}
+      topologySpreadConstraints: []
 
 auth:
   priorityClassName: production-workload
@@ -196,12 +212,6 @@ auth:
     limits:
       memory: 400Mi
 
-  autoscaling:
-    enabled: false
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -212,6 +222,10 @@ auth:
 chat:
   priorityClassName: production-workload
   accountUsageEnforcementEnabled: false
+  lifecycleWritersEnabled: false
+  # Allows active requests (up to the 120s assessment turn deadline) and
+  # pending trace exports time to drain on shutdown.
+  terminationGracePeriodSeconds: 150
 
   replicaCount: 1
 
@@ -220,15 +234,50 @@ chat:
     storeResponses: false
 
   telemetry:
-    enabled: true
+    enabled: false
+    baseUrl: ''
+    environment: ''
 
   mcp:
     key: ''
+
+  mediaWorkloadIdentity:
+    enabled: false
+    # The infrastructure stack owns the ServiceAccount and same-named storage ConfigMap.
+    serviceAccountName: ''
+
+  videoBlob:
+    accountName: ''
+    container: ''
+    existingSecret: ''
+    accessKeyKey: BLOB_STORAGE_ACCESS_KEY
+
+  courseImages:
+    existingSecret: ''
+    connectionStringKey: connectionString
+    container: doc-processing
+    prefix: projection
 
   docQueryScope:
     issuer: ''
     audience: ''
     keyId: ''
+
+  responseExampleReceipt:
+    issuer: ''
+    audience: ''
+    keyId: ''
+
+  # Interactive explanations (the show_explanation tool). serviceUrl is the
+  # explainer API; the chat reads EXPLAINER_SERVICE_TOKEN from its Secret.
+  explainer:
+    enabled: false
+    serviceUrl: ''
+
+  # Structured feedback cards (the show_feedback tool) in Tutor, Quizzer and
+  # Writing Coach.
+  feedback:
+    enabled: false
 
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/chat
@@ -251,18 +300,55 @@ chat:
     limits:
       memory: 400Mi
 
-  autoscaling:
-    enabled: false
-    minReplicas: 3
-    maxReplicas: 10
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
   tolerations: []
 
   affinity: {}
+
+# Separate chat deployment for exams. It runs the regular chat image (and tag)
+# with CHAT_ASSESSMENT_MODE, so students sign in through the assessment PWA and
+# only assessment-enabled courses are served. Secrets, probes, course images
+# and the shared model gateway come from the regular `chat` settings.
+chatAssessment:
+  enabled: false
+  priorityClassName: production-workload
+  replicaCount: 1
+
+  service:
+    type: ClusterIP
+    port: 3000
+
+  ingress:
+    enabled: true
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: 256m
+      cert-manager.io/cluster-issuer: letsencrypt
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 200Mi
+    limits:
+      memory: 400Mi
+
+  nodeSelector: {}
+
+  tolerations: []
+
+  affinity: {}
+
+# Deployment-controlled binding for the scoped KB route of Doc Query. All three
+# values together switch Chat and the GraphQL backend to scope-token transport
+# authentication for the modern KB server, which then ignores the stored
+# bearer. Leaving them empty keeps the legacy transport bearer. Partial
+# configuration fails chart rendering.
+docQuery:
+  scopedMcp:
+    serverId: ''
+    legacyUrl: ''
+    url: ''
 
 mcpStudent:
   enabled: true
@@ -402,13 +488,52 @@ frontendPWA:
     minReplicas: 3
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
+
+  # Optional HPA-scaled PWA tier on spot nodes, added next to the static
+  # baseline replicas. It requires the baseline HPA to stay disabled and ignores
+  # the nodeSelector, affinity and tolerations below.
+  burst:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    # Merged over frontendPWA.resources for burst pods only. A request near
+    # the CPU a pod uses under load makes the HPA target meaningful and
+    # reserves that CPU on the spot node.
+    resources:
+      requests:
+        cpu: 150m
+    # Kept below the roughly 30-second spot eviction notice.
+    terminationGracePeriodSeconds: 25
+    # Burst pod spread. Empty renders no field.
+    topologySpreadConstraints: []
+
+  # Optional delay before SIGTERM on both PWA tiers, so Service endpoints drop a
+  # terminating pod before the server stops. It counts against the termination
+  # grace period. Unset renders no preStop hook.
+  preStopSleepSeconds: null
 
   nodeSelector: {}
 
   tolerations: []
 
   affinity: {}
+
+  # Serves /_next/static from a separate Deployment of the same image, which
+  # keeps the static files of the retained earlier releases (see
+  # docs/ci-and-deployment.md). The image must carry release history (PREVIOUS_IMAGE build input).
+  releaseAssets:
+    enabled: false
+    replicaCount: 2
+    resources:
+      requests:
+        cpu: 20m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
 
 frontendManage:
   priorityClassName: production-workload
@@ -438,10 +563,9 @@ frontendManage:
 
   autoscaling:
     enabled: false
-    minReplicas: 1
+    minReplicas: 2
     maxReplicas: 4
     targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -475,13 +599,6 @@ frontendControl:
     limits:
       memory: 1000Mi
 
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 4
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
-
   nodeSelector: {}
 
   tolerations: []
@@ -491,14 +608,17 @@ frontendControl:
 backendGraphql:
   priorityClassName: production-workload
 
-  kbIngestionDisabled: false
-  kbGraphDisabled: false
-
   knowledgeGraph:
     host: ''
     port: '6379'
     tls: 'false'
     queryTimeoutMs: '5000'
+    # Non-secret capability gate for explicit domain selection. Leaving this
+    # empty keeps the legacy provider default policy as the only offered route.
+    # Setting it to the revision of the catalog shipped by the deployment
+    # enables the explicit domain options in the backend and the dispatch
+    # re-validation in the worker; both must agree.
+    domainCatalogRevision: ''
     # One shared semester ledger covers graph builds and element-generation
     # dispatches. These values are non-secret and must be explicit before either
     # producer is enabled.
@@ -525,16 +645,14 @@ backendGraphql:
     inputContainer: 'question-inputs'
     outputContainer: 'question-results'
     outputPrefix: 'question-builds'
+    # Lecturers can request a revision of one generated question only when the
+    # deployed question worker supports slot specifications.
+    revisionWorkerEnabled: false
     cost:
       questionMinorUnits: ''
       flashcardMinorUnits: ''
       flashcardRetryMinorUnits: ''
       pricingVersion: ''
-
-  # Id of the GrowthBook saved group backing the lecturer beta opt-in. Leave
-  # empty to disable the opt-in switch entirely: the setting hides itself when
-  # the backend cannot resolve a group.
-  betaSavedGroupId: ''
 
   replicaCount: 3
 
@@ -561,10 +679,9 @@ backendGraphql:
 
   autoscaling:
     enabled: false
-    minReplicas: 1
+    minReplicas: 2
     maxReplicas: 4
     targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -623,12 +740,6 @@ lti:
     limits:
       memory: 500Mi
 
-  autoscaling:
-    enabled: true
-    minReplicas: 1
-    maxReplicas: 4
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -663,12 +774,6 @@ olatApi:
     limits:
       memory: 1000Mi
 
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 4
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -704,12 +809,6 @@ responseApi:
     limits:
       memory: 256Mi
 
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 4
-    targetCPUUtilizationPercentage: 70
-    targetMemoryUtilizationPercentage: 80
 
   nodeSelector: {}
 
@@ -747,18 +846,30 @@ assessment:
       limits:
         memory: 1000Mi
 
-    autoscaling:
-      enabled: false
-      minReplicas: 3
-      maxReplicas: 10
-      targetCPUUtilizationPercentage: 70
-      targetMemoryUtilizationPercentage: 80
 
     nodeSelector: {}
 
     tolerations: []
 
     affinity: {}
+
+    topologySpreadConstraints: []
+
+    # Serves /_next/static from a separate Deployment of the same image, which
+    # keeps the static files of the retained earlier releases (see
+    # docs/ci-and-deployment.md). The image must carry release history (PREVIOUS_IMAGE build input).
+    releaseAssets:
+      enabled: false
+      replicaCount: 2
+      resources:
+        requests:
+          cpu: 20m
+          memory: 128Mi
+        limits:
+          memory: 256Mi
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
 
   backendGraphql:
     priorityClassName: production-workload
@@ -786,18 +897,14 @@ assessment:
       limits:
         memory: 1000Mi
 
-    autoscaling:
-      enabled: false
-      minReplicas: 1
-      maxReplicas: 4
-      targetCPUUtilizationPercentage: 70
-      targetMemoryUtilizationPercentage: 80
 
     nodeSelector: {}
 
     tolerations: []
 
     affinity: {}
+
+    topologySpreadConstraints: []
 
   responseApi:
     corsAllowedOrigins: ''
@@ -827,12 +934,6 @@ assessment:
       limits:
         memory: 256Mi
 
-    autoscaling:
-      enabled: false
-      minReplicas: 1
-      maxReplicas: 4
-      targetCPUUtilizationPercentage: 70
-      targetMemoryUtilizationPercentage: 80
 
     nodeSelector: {}
 

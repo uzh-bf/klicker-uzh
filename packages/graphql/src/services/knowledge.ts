@@ -4,15 +4,24 @@ import {
   generateBlobSASQueryParameters,
   StorageSharedKeyCredential,
 } from '@azure/storage-blob'
+import { Priority } from '@hatchet-dev/typescript-sdk'
 import {
   computeKBContentDigest,
+  getDefaultKBGraphDomainCatalog,
   getKnowledgeGraphName,
   getPublishedKnowledgeGraph,
   hashKBContentDigestEntries,
+  isKBGraphDomainCapabilityEnabled,
+  KB_GRAPH_DOMAIN_ERROR_CODES,
+  type KBGraphDomainCategory,
+  type KBGraphDomainSelection,
+  type KBGraphDomainSelectionRejectionReason,
+  type KBGraphDomainSelectionRequest,
   KnowledgeGraphNotPublishedError,
   type PublishedKnowledgeGraph,
   readKnowledgeGraphNeighbors,
   readKnowledgeGraphOverview,
+  resolveKBGraphDomainSelection,
   searchKnowledgeGraph,
 } from '@klicker-uzh/knowledge-graph'
 import * as DB from '@klicker-uzh/prisma/client'
@@ -25,16 +34,33 @@ import {
   MAX_KB_RESOURCE_COUNT,
   MAX_KB_SOURCE_SIZE_BYTES,
   MAX_KB_TOTAL_SIZE_BYTES,
+  resolveKBStorageLimitBytes,
 } from '@klicker-uzh/types'
-import { getBlobStorageAccountUrl } from '@klicker-uzh/util'
+import {
+  CHATBOT_KB_RETRIEVAL_MODE_KEYS,
+  getBlobStorageAccountUrl,
+  isChatbotStandardModeKey,
+  normalizeChatbotCustomModeConfig,
+} from '@klicker-uzh/util'
 import { normalizePublicHttpUrl } from '@klicker-uzh/util/public-url'
 import { createHash, randomUUID } from 'crypto'
 import { GraphQLError } from 'graphql'
 import { validate as validateUuid } from 'uuid'
-import type { ContextWithUser } from '../lib/context.js'
-import { assertManageAiEnabled } from '../lib/manageAiFeatureGate.js'
+import type { Context, ContextWithUser } from '../lib/context.js'
+import { isFeatureFlagEnabled } from '../lib/featureFlags.js'
+import {
+  assertManageAiCapability,
+  assertManageAiEnabled,
+  getAccountManageAiCapability,
+  type ManageAiCapabilityState,
+} from '../lib/manageAiFeatureGate.js'
+import {
+  fetchKbSourceInventory,
+  type KbSourceInventoryDeps,
+} from './docQuerySources.js'
 import { isElementGenerationGraphBundleReady } from './elementGenerationGraphReadiness.js'
 import { getKBGraphBundleCoordinates } from './kbGraphBundleCoordinates.js'
+import { lockKBGraphQuota, resolveKBGraphQuotaLimit } from './kbGraphQuota.js'
 import {
   getKBGraphRemainingQuota,
   releaseKBGraphCostReservation,
@@ -46,15 +72,23 @@ import {
   getKBGraphCostConfiguration,
   requireKBGraphCostConfiguration,
 } from './knowledgeGraphCost.js'
+import {
+  exportKBGraphImportedSources,
+  type KBGraphImportedSnapshot,
+} from './knowledgeGraphImportedSources.js'
 
 const MAX_KB_FILE_SIZE_BYTES = MAX_KB_SOURCE_SIZE_BYTES
 const KB_DELETE_QUEUE_CONCURRENCY = 8
 const KB_DEFAULT_PAGE_SIZE = 20
 const KB_MAX_PAGE_SIZE = 50
 const KB_BULK_DELETE_LIMIT = 50
+const KB_BULK_INGEST_DISPATCH_CONCURRENCY = 8
 const KB_CURSOR_VERSION = 1
+// Mirrors the provider's CourseKGInput.focus_topic bound. The provider rejects
+// longer values, so the request is refused before a cost reservation exists
+// rather than failing after dispatch.
+const KB_GRAPH_FOCUS_TOPIC_MAX_LENGTH = 300
 const KB_MCP_SERVER_NAME = 'KB'
-const KB_MCP_CHAT_MODES = ['tutor', 'explainer'] as const
 const KB_FILE_TYPES: Record<string, readonly string[]> = {
   pdf: ['application/pdf'],
   txt: ['text/plain'],
@@ -89,6 +123,10 @@ export interface KBMetrics {
   reservedResourceCount: number
   reservedSizeBytes: number
   linkedConsumerCount: number
+  servingResourceCount: number
+  processingResourceCount: number
+  failedResourceCount: number
+  lastChangedAt: Date | null
 }
 
 export interface KBWithMetrics extends DB.KB {
@@ -105,6 +143,99 @@ export interface KBResourceConnection {
   items: Array<DB.KBResource & { ingestionRuns: DB.KBIngestionRun[] }>
   pageInfo: KBPageInfo
   totalCount: number
+  needsIngestionCount: number
+  failedIngestionCount: number
+  inProgressCount: number
+}
+
+export interface KBImportedSource {
+  id: string
+  title: string
+  sourceType: string | null
+  sourceUrl: string | null
+  ingestedAt: Date | null
+  observedAt: Date | null
+  chunkCount: number
+  origin: KBSourceOrigin
+}
+
+/**
+ * Where an indexed source came from. ``MANAGED`` is a resource added through
+ * the app, ``IMPORTED`` is content written straight into the vector store by
+ * an operator import.
+ */
+export const KB_SOURCE_ORIGINS = ['MANAGED', 'IMPORTED'] as const
+export type KBSourceOrigin = (typeof KB_SOURCE_ORIGINS)[number]
+
+export interface KBImportedSourceConnection {
+  items: KBImportedSource[]
+  pageInfo: KBPageInfo
+  totalSourcesInScan: number
+  incomplete: boolean
+  unidentifiedChunks: number
+}
+
+export interface KBIngestAllResult {
+  queuedCount: number
+  retriedFailedCount: number
+  alreadyCurrentCount: number
+  alreadyInProgressCount: number
+  queueFailureCount: number
+}
+
+type KBResourceReconciliationRecord = Pick<
+  DB.KBResource,
+  | 'status'
+  | 'resourceVersion'
+  | 'contentSha256'
+  | 'activeResourceVersion'
+  | 'activeContentSha256'
+  | 'ingestionAttemptId'
+>
+
+function hasCurrentServingIdentity(resource: KBResourceReconciliationRecord) {
+  return (
+    resource.activeResourceVersion !== null &&
+    resource.activeContentSha256 !== null &&
+    resource.contentSha256 !== null &&
+    resource.activeResourceVersion === resource.resourceVersion &&
+    resource.activeContentSha256 === resource.contentSha256
+  )
+}
+
+function getResourceReconciliationState(
+  resource: KBResourceReconciliationRecord,
+  currentRun?: Pick<DB.KBIngestionRun, 'status'>
+) {
+  if (
+    resource.status === DB.KBResourceStatus.QUEUED ||
+    resource.status === DB.KBResourceStatus.PROCESSING ||
+    currentRun?.status === DB.KBIngestionStatus.QUEUED ||
+    currentRun?.status === DB.KBIngestionStatus.PROCESSING
+  ) {
+    return 'in-progress' as const
+  }
+
+  // A newer platform serving revision is authoritative. Never create a
+  // lecturer attempt that would move this resource backwards.
+  if (
+    resource.activeResourceVersion !== null &&
+    resource.activeResourceVersion > resource.resourceVersion
+  ) {
+    return 'current' as const
+  }
+
+  if (
+    resource.status === DB.KBResourceStatus.ADDED ||
+    (resource.status === DB.KBResourceStatus.FAILED &&
+      !hasCurrentServingIdentity(resource)) ||
+    (resource.status === DB.KBResourceStatus.READY &&
+      !hasCurrentServingIdentity(resource))
+  ) {
+    return 'needs-ingestion' as const
+  }
+
+  return 'current' as const
 }
 
 function invalidPaginationInput(message: string): never {
@@ -267,28 +398,37 @@ function validateKbResourceTitle(title: string) {
   return normalizedTitle
 }
 
+function normalizeKbResourceMaterialType(
+  materialType: DB.KBResourceMaterialType | null | undefined
+) {
+  return materialType ?? DB.KBResourceMaterialType.UNCLASSIFIED
+}
+
 async function getKbQuotaUsage(
   prisma: DB.Prisma.TransactionClient,
   kbId: string
 ) {
-  const [resources, unknownSizeResources, uploadTickets] = await Promise.all([
-    prisma.kBResource.aggregate({
-      where: { kbId },
-      _count: { _all: true },
-      _sum: { sizeBytes: true },
-    }),
-    prisma.kBResource.count({
-      where: { kbId, sizeBytes: null },
-    }),
-    prisma.kBUploadTicket.aggregate({
-      where: { kbId },
-      _count: { _all: true },
-      _sum: { sizeBytes: true },
-    }),
-  ])
+  const [resources, unknownSizeResources, uploadTickets, createUploadTickets] =
+    await Promise.all([
+      prisma.kBResource.aggregate({
+        where: { kbId },
+        _count: { _all: true },
+        _sum: { sizeBytes: true },
+      }),
+      prisma.kBResource.count({
+        where: { kbId, sizeBytes: null },
+      }),
+      prisma.kBUploadTicket.aggregate({
+        where: { kbId },
+        _sum: { sizeBytes: true },
+      }),
+      prisma.kBUploadTicket.count({
+        where: { kbId, replacementResourceId: null },
+      }),
+    ])
 
   return {
-    resourceCount: resources._count._all + uploadTickets._count._all,
+    resourceCount: resources._count._all + createUploadTickets,
     sizeBytes:
       (resources._sum.sizeBytes ?? 0) +
       unknownSizeResources * MAX_KB_FILE_SIZE_BYTES +
@@ -308,33 +448,63 @@ async function assertKbQuotaAvailable(
     sizeBytes?: number
   }
 ) {
-  const usage = await getKbQuotaUsage(prisma, kbId)
+  const [usage, kb] = await Promise.all([
+    getKbQuotaUsage(prisma, kbId),
+    prisma.kB.findUniqueOrThrow({
+      where: { id: kbId },
+      select: { storageLimitMiB: true },
+    }),
+  ])
   if (usage.resourceCount + resourceCount > MAX_KB_RESOURCE_COUNT) {
     throw new GraphQLError('KB resource limit reached', {
       extensions: { code: 'KB_RESOURCE_LIMIT_REACHED' },
     })
   }
-  if (usage.sizeBytes + sizeBytes > MAX_KB_TOTAL_SIZE_BYTES) {
+  if (
+    usage.sizeBytes + sizeBytes >
+    resolveKBStorageLimitBytes(kb.storageLimitMiB)
+  ) {
     throw new GraphQLError('KB storage limit reached', {
       extensions: { code: 'KB_STORAGE_LIMIT_REACHED' },
     })
   }
 }
 
-function assertKbIngestionEnabled() {
-  if (process.env.KB_INGESTION_DISABLED === 'true') {
+/**
+ * Admission for new ingestion work. The actor's rollout decides whether an
+ * upload ticket, URL resource, or ingestion attempt may start; an absent,
+ * unregistered, or unusable evaluation refuses one rather than admitting work
+ * the deployment cannot honor. Upload confirmation starts ingestion and is
+ * gated here as well, but only where it creates the resource: repeating a
+ * confirmation that already succeeded returns the existing resource without
+ * consulting the rollout. Reads, deletion, cleanup and already queued
+ * reconciliation stay available, and the general worker keeps its separate
+ * startup gate.
+ */
+async function assertKbIngestionEnabled(ctx: ContextWithUser) {
+  if (!(await isFeatureFlagEnabled(ctx, 'ai-beta'))) {
     throw new GraphQLError('KB ingestion is currently disabled', {
       extensions: { code: 'KB_INGESTION_DISABLED' },
     })
   }
 }
 
-function assertKbGraphGenerationEnabled() {
-  if (process.env.KB_GRAPH_DISABLED === 'true') {
-    throw new GraphQLError('KB graph generation is currently disabled', {
-      extensions: { code: 'KB_GRAPH_DISABLED' },
-    })
+/**
+ * Admission for new graph builds. Opting a KB in and rebuilding both start
+ * work, so both consult the actor's rollout before any cost reservation. A
+ * published graph keeps being served, and an accepted build keeps running,
+ * settling and publishing on the gates it passed.
+ */
+async function assertKbGraphGenerationEnabled(ctx: ContextWithUser) {
+  if (!(await isFeatureFlagEnabled(ctx, 'ai-beta'))) {
+    throwKbGraphGenerationDisabled()
   }
+}
+
+function throwKbGraphGenerationDisabled(): never {
+  throw new GraphQLError('KB graph generation is currently disabled', {
+    extensions: { code: 'KB_GRAPH_DISABLED' },
+  })
 }
 
 async function getOwnedKbOrThrow(ctx: ContextWithUser, id: string) {
@@ -458,7 +628,13 @@ async function lockOwnedChatbotOrThrow(
 async function getKbMcpServerOrThrow(prisma: DB.Prisma.TransactionClient) {
   const mcpServer = await prisma.chatbotMCPServer.findUnique({
     where: { name: KB_MCP_SERVER_NAME },
-    select: { id: true, isActive: true },
+    select: {
+      id: true,
+      isActive: true,
+      url: true,
+      authType: true,
+      authSecret: true,
+    },
   })
   if (!mcpServer || !mcpServer.isActive) {
     throw new GraphQLError('Knowledge base retrieval is not configured')
@@ -467,6 +643,7 @@ async function getKbMcpServerOrThrow(prisma: DB.Prisma.TransactionClient) {
 }
 
 function createKbMetrics({
+  storageLimitBytes = MAX_KB_TOTAL_SIZE_BYTES,
   visibleResourceCount = 0,
   visibleSizeBytes = 0,
   visibleUnknownSizeCount = 0,
@@ -476,7 +653,12 @@ function createKbMetrics({
   reservedResourceCount = 0,
   reservedSizeBytes = 0,
   linkedConsumerCount = 0,
+  servingResourceCount = 0,
+  processingResourceCount = 0,
+  failedResourceCount = 0,
+  lastChangedAt = null,
 }: Partial<{
+  storageLimitBytes: number
   visibleResourceCount: number
   visibleSizeBytes: number
   visibleUnknownSizeCount: number
@@ -486,6 +668,10 @@ function createKbMetrics({
   reservedResourceCount: number
   reservedSizeBytes: number
   linkedConsumerCount: number
+  servingResourceCount: number
+  processingResourceCount: number
+  failedResourceCount: number
+  lastChangedAt: Date | null
 }> = {}): KBMetrics {
   const quotaRetainedSizeBytes =
     retainedSizeBytes + retainedUnknownSizeCount * MAX_KB_FILE_SIZE_BYTES
@@ -499,16 +685,20 @@ function createKbMetrics({
     quotaResourceCount: retainedResourceCount + reservedResourceCount,
     quotaSizeBytes: quotaRetainedSizeBytes + reservedSizeBytes,
     resourceLimit: MAX_KB_RESOURCE_COUNT,
-    storageLimitBytes: MAX_KB_TOTAL_SIZE_BYTES,
+    storageLimitBytes,
     pendingCleanupCount: retainedResourceCount - visibleResourceCount,
     pendingCleanupSizeBytes: quotaRetainedSizeBytes - quotaVisibleSizeBytes,
     reservedResourceCount,
     reservedSizeBytes,
     linkedConsumerCount,
+    servingResourceCount,
+    processingResourceCount,
+    failedResourceCount,
+    lastChangedAt,
   }
 }
 
-async function getKbMetricsMap(
+export async function getKbMetricsMap(
   prisma: DB.Prisma.TransactionClient | ContextWithUser['prisma'],
   kbIds: string[]
 ) {
@@ -520,13 +710,17 @@ async function getKbMetricsMap(
     retainedResources,
     retainedUnknownSizes,
     uploadTickets,
+    createUploadTickets,
     linkedConsumers,
+    knowledgeBases,
+    resourceStatuses,
   ] = await Promise.all([
     prisma.kBResource.groupBy({
       by: ['kbId'],
       where: { kbId: { in: kbIds }, deletedAt: null },
       _count: { _all: true },
       _sum: { sizeBytes: true },
+      _max: { updatedAt: true },
     }),
     prisma.kBResource.groupBy({
       by: ['kbId'],
@@ -547,16 +741,41 @@ async function getKbMetricsMap(
     prisma.kBUploadTicket.groupBy({
       by: ['kbId'],
       where: { kbId: { in: kbIds } },
-      _count: { _all: true },
       _sum: { sizeBytes: true },
+    }),
+    prisma.kBUploadTicket.groupBy({
+      by: ['kbId'],
+      where: {
+        kbId: { in: kbIds },
+        replacementResourceId: null,
+      },
+      _count: { _all: true },
     }),
     prisma.kBChatbot.groupBy({
       by: ['kbId'],
       where: { kbId: { in: kbIds }, isEnabled: true },
       _count: { _all: true },
     }),
+    prisma.kB.findMany({
+      where: { id: { in: kbIds } },
+      select: { id: true, storageLimitMiB: true },
+    }),
+    // Counting the serving revision per status lets a resource whose
+    // replacement is still processing or has failed keep counting as
+    // retrievable through the revision it already serves.
+    prisma.kBResource.groupBy({
+      by: ['kbId', 'status'],
+      where: { kbId: { in: kbIds }, deletedAt: null },
+      _count: { _all: true, activeResourceVersion: true },
+    }),
   ])
 
+  const storageLimitsByKb = new Map(
+    knowledgeBases.map((kb) => [
+      kb.id,
+      resolveKBStorageLimitBytes(kb.storageLimitMiB),
+    ])
+  )
   const visibleByKb = new Map(visibleResources.map((row) => [row.kbId, row]))
   const visibleUnknownByKb = new Map(
     visibleUnknownSizes.map((row) => [row.kbId, row._count._all])
@@ -566,27 +785,58 @@ async function getKbMetricsMap(
     retainedUnknownSizes.map((row) => [row.kbId, row._count._all])
   )
   const ticketsByKb = new Map(uploadTickets.map((row) => [row.kbId, row]))
+  const createTicketsByKb = new Map(
+    createUploadTickets.map((row) => [row.kbId, row._count._all])
+  )
   const consumersByKb = new Map(
     linkedConsumers.map((row) => [row.kbId, row._count._all])
   )
+  const readinessByKb = new Map<
+    string,
+    { serving: number; processing: number; failed: number }
+  >()
+  for (const row of resourceStatuses) {
+    const readiness = readinessByKb.get(row.kbId) ?? {
+      serving: 0,
+      processing: 0,
+      failed: 0,
+    }
+    readiness.serving += row._count.activeResourceVersion
+    if (
+      row.status === DB.KBResourceStatus.QUEUED ||
+      row.status === DB.KBResourceStatus.PROCESSING
+    ) {
+      readiness.processing += row._count._all
+    }
+    if (row.status === DB.KBResourceStatus.FAILED) {
+      readiness.failed += row._count._all
+    }
+    readinessByKb.set(row.kbId, readiness)
+  }
 
   return new Map(
     kbIds.map((kbId) => {
       const visible = visibleByKb.get(kbId)
       const retained = retainedByKb.get(kbId)
       const tickets = ticketsByKb.get(kbId)
+      const readiness = readinessByKb.get(kbId)
       return [
         kbId,
         createKbMetrics({
+          storageLimitBytes: storageLimitsByKb.get(kbId),
           visibleResourceCount: visible?._count._all,
           visibleSizeBytes: visible?._sum.sizeBytes ?? 0,
           visibleUnknownSizeCount: visibleUnknownByKb.get(kbId),
           retainedResourceCount: retained?._count._all,
           retainedSizeBytes: retained?._sum.sizeBytes ?? 0,
           retainedUnknownSizeCount: retainedUnknownByKb.get(kbId),
-          reservedResourceCount: tickets?._count._all,
+          reservedResourceCount: createTicketsByKb.get(kbId),
           reservedSizeBytes: tickets?._sum.sizeBytes ?? 0,
           linkedConsumerCount: consumersByKb.get(kbId),
+          servingResourceCount: readiness?.serving,
+          processingResourceCount: readiness?.processing,
+          failedResourceCount: readiness?.failed,
+          lastChangedAt: visible?._max.updatedAt ?? null,
         }),
       ]
     })
@@ -716,6 +966,7 @@ export async function getKbResourcesConnection(
     search,
     type,
     status,
+    materialType,
   }: {
     kbId: string
     first?: number | null
@@ -723,6 +974,7 @@ export async function getKbResourcesConnection(
     search?: string | null
     type?: DB.KBResourceType | null
     status?: DB.KBIngestionStatus | null
+    materialType?: DB.KBResourceMaterialType | null
   },
   ctx: ContextWithUser
 ): Promise<KBResourceConnection> {
@@ -736,6 +988,7 @@ export async function getKbResourcesConnection(
     search: normalizedSearch,
     type: type ?? null,
     status: status ?? null,
+    materialType: materialType ?? null,
   })
   const cursor = decodePaginationCursor(after, 'resources', filterHash)
   const operationStatusResourceIds = status
@@ -777,6 +1030,7 @@ export async function getKbResourcesConnection(
     },
     deletedAt: null,
     ...(type ? { type } : {}),
+    ...(materialType ? { materialType } : {}),
     ...(operationStatusResourceIds
       ? { id: { in: operationStatusResourceIds.map(({ id }) => id) } }
       : {}),
@@ -799,16 +1053,36 @@ export async function getKbResourcesConnection(
       }
     : baseWhere
 
-  const [items, totalCount] = await Promise.all([
+  const [items, totalCount, summaryResources] = await Promise.all([
     ctx.prisma.kBResource.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: pageSize + 1,
     }),
     ctx.prisma.kBResource.count({ where: baseWhere }),
+    ctx.prisma.kBResource.findMany({
+      where: {
+        kbId,
+        kb: {
+          is: {
+            ownerId: ctx.user.sub,
+            deletedAt: null,
+          },
+        },
+        deletedAt: null,
+      },
+      select: {
+        status: true,
+        resourceVersion: true,
+        contentSha256: true,
+        activeResourceVersion: true,
+        activeContentSha256: true,
+        ingestionAttemptId: true,
+      },
+    }),
   ])
-  const currentAttemptIds = items.flatMap(({ ingestionAttemptId }) =>
-    ingestionAttemptId ? [ingestionAttemptId] : []
+  const currentAttemptIds = summaryResources.flatMap(
+    ({ ingestionAttemptId }) => (ingestionAttemptId ? [ingestionAttemptId] : [])
   )
   const currentRuns =
     currentAttemptIds.length === 0
@@ -817,6 +1091,28 @@ export async function getKbResourcesConnection(
           where: { id: { in: currentAttemptIds } },
         })
   const currentRunsById = new Map(currentRuns.map((run) => [run.id, run]))
+  const summary = summaryResources.reduce(
+    (counts, resource) => {
+      const currentRun = resource.ingestionAttemptId
+        ? currentRunsById.get(resource.ingestionAttemptId)
+        : undefined
+      const state = getResourceReconciliationState(resource, currentRun)
+      if (state === 'needs-ingestion') counts.needsIngestionCount += 1
+      if (state === 'in-progress') counts.inProgressCount += 1
+      if (
+        resource.status === DB.KBResourceStatus.FAILED ||
+        currentRun?.status === DB.KBIngestionStatus.FAILED
+      ) {
+        counts.failedIngestionCount += 1
+      }
+      return counts
+    },
+    {
+      needsIngestionCount: 0,
+      failedIngestionCount: 0,
+      inProgressCount: 0,
+    }
+  )
   const itemsWithCurrentRuns = items.map((resource) => {
     const currentRun = resource.ingestionAttemptId
       ? currentRunsById.get(resource.ingestionAttemptId)
@@ -830,18 +1126,94 @@ export async function getKbResourcesConnection(
     }
   })
 
-  return createPaginationResult(
-    itemsWithCurrentRuns,
-    pageSize,
-    (resource) => ({
-      version: KB_CURSOR_VERSION,
-      kind: 'resources',
-      filterHash,
-      timestamp: resource.createdAt.toISOString(),
-      id: resource.id,
-    }),
-    totalCount
-  )
+  return {
+    ...createPaginationResult(
+      itemsWithCurrentRuns,
+      pageSize,
+      (resource) => ({
+        version: KB_CURSOR_VERSION,
+        kind: 'resources',
+        filterHash,
+        timestamp: resource.createdAt.toISOString(),
+        id: resource.id,
+      }),
+      totalCount
+    ),
+    ...summary,
+  }
+}
+
+export async function getKbImportedSourcesConnection(
+  {
+    kbId,
+    first,
+    after,
+  }: {
+    kbId: string
+    first?: number | null
+    after?: string | null
+  },
+  ctx: ContextWithUser,
+  deps: KbSourceInventoryDeps = {}
+): Promise<KBImportedSourceConnection> {
+  await assertManageAiEnabled(ctx)
+  await getOwnedKbOrThrow(ctx, kbId)
+  const pageSize = normalizePageSize(first)
+  const mcpServer = await getKbMcpServerOrThrow(ctx.prisma)
+
+  try {
+    const inventory = await fetchKbSourceInventory(
+      {
+        server: mcpServer,
+        kbId,
+        limit: pageSize,
+        after,
+      },
+      deps
+    )
+    // A source is app-managed exactly when its recorded external resource id
+    // belongs to this knowledge base; everything else was written into the
+    // vector scope by an operator import. Only the ids on this page are looked
+    // up, and only the UUID-shaped ones, so one bounded indexed read answers the
+    // whole page without touching the import lane's non-UUID markers.
+    const candidateResourceIds = inventory.items
+      .map((item) => item.externalResourceId)
+      .filter((value): value is string => value !== null && validateUuid(value))
+    const resourceIds = new Set(
+      candidateResourceIds.length === 0
+        ? []
+        : (
+            await ctx.prisma.kBResource.findMany({
+              where: { kbId, id: { in: candidateResourceIds } },
+              select: { id: true },
+            })
+          ).map((resource) => resource.id)
+    )
+    return {
+      items: inventory.items.map(
+        ({ externalResourceId, ...item }): KBImportedSource => ({
+          ...item,
+          origin:
+            externalResourceId !== null && resourceIds.has(externalResourceId)
+              ? 'MANAGED'
+              : 'IMPORTED',
+        })
+      ),
+      pageInfo: {
+        hasNextPage: inventory.nextCursor !== null,
+        endCursor: inventory.nextCursor,
+      },
+      totalSourcesInScan: inventory.totalSourcesInScan,
+      incomplete: inventory.incomplete,
+      unidentifiedChunks: inventory.unidentifiedChunks,
+    }
+  } catch (error) {
+    console.error('Failed to load imported KB sources', {
+      kbId,
+      error,
+    })
+    throw new GraphQLError('Imported sources could not be loaded')
+  }
 }
 
 export async function getKbChatbotBindings(
@@ -856,12 +1228,12 @@ export async function getKbChatbotBindings(
     select: {
       id: true,
       name: true,
+      status: true,
       knowledgeBases: {
-        where: { isEnabled: true },
+        where: { isEnabled: true, kb: { deletedAt: null } },
         select: {
           kb: { select: { id: true, name: true } },
         },
-        take: 1,
       },
     },
     orderBy: { name: 'asc' },
@@ -870,8 +1242,16 @@ export async function getKbChatbotBindings(
   return chatbots.map((chatbot) => ({
     chatbotId: chatbot.id,
     chatbotName: chatbot.name,
-    enabledKbId: chatbot.knowledgeBases[0]?.kb.id ?? null,
-    enabledKbName: chatbot.knowledgeBases[0]?.kb.name ?? null,
+    chatbotStatus: chatbot.status,
+    enabledKbs: chatbot.knowledgeBases.map(({ kb }) => kb),
+    enabledKbId:
+      chatbot.knowledgeBases.length === 1
+        ? (chatbot.knowledgeBases[0]?.kb.id ?? null)
+        : null,
+    enabledKbName:
+      chatbot.knowledgeBases.length === 1
+        ? (chatbot.knowledgeBases[0]?.kb.name ?? null)
+        : null,
   }))
 }
 
@@ -884,6 +1264,10 @@ export async function attachKbToChatbot(
     await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
     await lockOwnedChatbotOrThrow(prisma, chatbotId, ctx.user.sub)
     const mcpServer = await getKbMcpServerOrThrow(prisma)
+    const { customModeConfig } = await prisma.chatbot.findUniqueOrThrow({
+      where: { id: chatbotId },
+      select: { customModeConfig: true },
+    })
 
     await prisma.kBChatbot.updateMany({
       where: {
@@ -899,7 +1283,36 @@ export async function attachKbToChatbot(
       update: { isEnabled: true },
     })
 
-    for (const chatMode of KB_MCP_CHAT_MODES) {
+    // Approved custom modes inherit the required standard retrieval binding.
+    // Existing exact rows stay eligible only while their approved keys remain.
+    const exactModeKeys = [
+      ...(normalizeChatbotCustomModeConfig(customModeConfig)?.modes ?? [])
+        .map(({ key }) => key)
+        .filter((mode) => !isChatbotStandardModeKey(mode)),
+      'quizzer',
+    ]
+
+    // A binding for a mode the chatbot no longer declares would keep grounding
+    // retrieval that the owner removed. An exact Quizzer row is exempt, because
+    // it overrides Tutor inheritance whether or not it is enabled.
+    await prisma.chatbotMCPConfig.updateMany({
+      where: {
+        chatbotId,
+        mcpServerId: mcpServer.id,
+        isEnabled: true,
+        chatMode: {
+          notIn: [...CHATBOT_KB_RETRIEVAL_MODE_KEYS, ...exactModeKeys],
+        },
+      },
+      data: { isEnabled: false },
+    })
+
+    const retrievalBinding = {
+      allowedTools: ['doc_query'],
+      parameters: { required: true, toolAlias: 'doc_query', kb_id: kbId },
+      priority: 0,
+    }
+    for (const chatMode of CHATBOT_KB_RETRIEVAL_MODE_KEYS) {
       await prisma.chatbotMCPConfig.upsert({
         where: {
           chatbotId_mcpServerId_chatMode: {
@@ -912,22 +1325,32 @@ export async function attachKbToChatbot(
           chatbotId,
           mcpServerId: mcpServer.id,
           chatMode,
-          allowedTools: ['doc_query'],
-          priority: 0,
+          ...retrievalBinding,
           isEnabled: true,
         },
         update: {
-          allowedTools: ['doc_query'],
-          priority: 0,
+          ...retrievalBinding,
           isEnabled: true,
         },
       })
     }
 
+    // Enabled exact custom and Quizzer bindings follow the replacement KB, so
+    // none retain an old scope. Disabled overrides stay untouched.
+    await prisma.chatbotMCPConfig.updateMany({
+      where: {
+        chatbotId,
+        mcpServerId: mcpServer.id,
+        chatMode: { in: exactModeKeys },
+        isEnabled: true,
+      },
+      data: retrievalBinding,
+    })
+
     const [chatbot, kb] = await Promise.all([
       prisma.chatbot.findUniqueOrThrow({
         where: { id: chatbotId },
-        select: { name: true },
+        select: { name: true, status: true },
       }),
       prisma.kB.findUniqueOrThrow({
         where: { id: kbId },
@@ -937,8 +1360,10 @@ export async function attachKbToChatbot(
     return {
       chatbotId,
       chatbotName: chatbot.name,
+      chatbotStatus: chatbot.status,
       enabledKbId: kbId,
       enabledKbName: kb.name,
+      enabledKbs: [{ id: kbId, name: kb.name }],
     }
   })
 }
@@ -998,9 +1423,15 @@ export async function createKb(
   {
     name,
     description,
+    domainPolicyId,
+    domainPolicyVersion,
+    domainPolicyLanguage,
   }: {
     name: string
     description?: string | null
+    domainPolicyId?: string | null
+    domainPolicyVersion?: number | null
+    domainPolicyLanguage?: string | null
   },
   ctx: ContextWithUser
 ) {
@@ -1009,13 +1440,110 @@ export async function createKb(
   if (!normalizedName) {
     throw new GraphQLError('KB name is required')
   }
+  // A suggested subject and language reach the server only because the
+  // lecturer accepted them, so an omitted selection stays absent rather than
+  // being filled in here.
+  const domain = await resolveRequestedKBGraphDomainSelection(
+    {
+      domainPolicyId,
+      domainPolicyVersion,
+      language: domainPolicyLanguage,
+    },
+    ctx
+  )
+
+  // Scheduled preparation needs the per-KB opt-in, so an owner admitted to it
+  // starts enabled instead of having to switch the graph on.
+  const knowledgeGraphEnabled = await isFeatureFlagEnabled(ctx, 'ai-beta')
 
   return ctx.prisma.kB.create({
     data: {
       name: normalizedName,
       description,
       ownerId: ctx.user.sub,
+      domainPolicyId: domain?.domainPolicyId ?? null,
+      domainPolicyVersion: domain?.domainPolicyVersion ?? null,
+      domainPolicyLanguage: domain?.language ?? null,
+      knowledgeGraphEnabled,
     },
+  })
+}
+
+/**
+ * Owner-scoped edit of the settings a lecturer controls on a knowledge base.
+ * An omitted argument leaves its field alone, so a caller that only renames the
+ * knowledge base cannot drop its subject area. A graph build snapshots the
+ * subject and language it ran with, so changing them here leaves every existing
+ * build, published chatbot and generated question exactly as it was.
+ */
+export async function updateKb(
+  {
+    id,
+    name,
+    description,
+    domainPolicyId,
+    domainPolicyVersion,
+    domainPolicyLanguage,
+  }: {
+    id: string
+    name?: string | null
+    description?: string | null
+    domainPolicyId?: string | null
+    domainPolicyVersion?: number | null
+    domainPolicyLanguage?: string | null
+  },
+  ctx: ContextWithUser
+) {
+  await assertManageAiEnabled(ctx)
+  const normalizedName = name === undefined ? undefined : (name ?? '').trim()
+  if (normalizedName !== undefined && !normalizedName) {
+    throw new GraphQLError('KB name is required')
+  }
+  // Reject an unsupported or half-specified selection before the row is locked.
+  const domain = await resolveRequestedKBGraphDomainSelection(
+    {
+      domainPolicyId,
+      domainPolicyVersion,
+      language: domainPolicyLanguage,
+    },
+    ctx
+  )
+
+  return ctx.prisma.$transaction(async (prisma) => {
+    await lockOwnedKbOrThrow(prisma, id, ctx.user.sub)
+    const stored = domain
+      ? await prisma.kB.findUniqueOrThrow({
+          where: { id },
+          select: {
+            domainPolicyId: true,
+            domainPolicyVersion: true,
+            domainPolicyLanguage: true,
+          },
+        })
+      : null
+    // Resaving the same subject and language must not restart the wait of
+    // scheduled graph preparation.
+    const domainChanged =
+      domain !== null &&
+      stored !== null &&
+      (stored.domainPolicyId !== domain.domainPolicyId ||
+        stored.domainPolicyVersion !== domain.domainPolicyVersion ||
+        stored.domainPolicyLanguage !== domain.language)
+    return prisma.kB.update({
+      where: { id },
+      data: {
+        ...(normalizedName !== undefined ? { name: normalizedName } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(domain
+          ? {
+              domainPolicyId: domain.domainPolicyId,
+              domainPolicyVersion: domain.domainPolicyVersion,
+              domainPolicyLanguage: domain.language,
+            }
+          : {}),
+        ...(domainChanged ? { graphSettingsChangedAt: new Date() } : {}),
+      },
+    })
   })
 }
 
@@ -1243,7 +1771,7 @@ export async function requestKbFileUpload(
   ctx: ContextWithUser
 ) {
   await assertManageAiEnabled(ctx)
-  assertKbIngestionEnabled()
+  await assertKbIngestionEnabled(ctx)
   await getOwnedKbOrThrow(ctx, kbId)
   const validated = validateKbFile({ fileName, contentType, sizeBytes })
   const { accountUrl, containerClient, credential } = getKbBlobContainer(
@@ -1326,6 +1854,43 @@ function assertMatchingConfirmedBlob(
   }
 }
 
+async function getReplaceableKbResourceOrThrow(
+  prisma: DB.Prisma.TransactionClient,
+  {
+    kbId,
+    resourceId,
+    ownerId,
+  }: { kbId: string; resourceId: string; ownerId: string }
+) {
+  await lockOwnedKbOrThrow(prisma, kbId, ownerId)
+  const resource = await prisma.kBResource.findFirst({
+    where: {
+      id: resourceId,
+      kbId,
+      deletedAt: null,
+      kb: { ownerId, deletedAt: null },
+    },
+  })
+  if (!resource) {
+    throw new GraphQLError('KB resource not found')
+  }
+  if (resource.type !== DB.KBResourceType.BLOB) {
+    throw new GraphQLError('KB resource is not a file')
+  }
+  if (
+    resource.status === DB.KBResourceStatus.QUEUED ||
+    resource.status === DB.KBResourceStatus.PROCESSING
+  ) {
+    throw new GraphQLError('KB resource cannot be replaced', {
+      extensions: { code: 'KB_RESOURCE_ACTIVE' },
+    })
+  }
+  if (resource.resourceVersion >= 2_147_483_647) {
+    throw new GraphQLError('KB resource version limit reached')
+  }
+  return resource
+}
+
 export async function confirmKbFileUpload(
   {
     kbId,
@@ -1334,6 +1899,7 @@ export async function confirmKbFileUpload(
     originalFilename,
     mimeType,
     sizeBytes,
+    materialType,
   }: {
     kbId: string
     blobName: string
@@ -1341,6 +1907,7 @@ export async function confirmKbFileUpload(
     originalFilename: string
     mimeType: string
     sizeBytes: number
+    materialType?: DB.KBResourceMaterialType | null
   },
   ctx: ContextWithUser
 ) {
@@ -1384,6 +1951,13 @@ export async function confirmKbFileUpload(
     return existingResource
   }
 
+  // Only genuinely new content is subject to the ingestion rollout. The
+  // repeated-confirmation return above stays reachable with the rollout
+  // closed so that a client retrying a call that already succeeded is
+  // answered with its resource instead of a refusal for work it is not
+  // asking to start.
+  await assertKbIngestionEnabled(ctx)
+
   const { accountUrl, containerClient } = getKbBlobContainer(ctx.user.sub)
   const blobClient = containerClient.getBlobClient(blobName)
   if (!(await blobClient.exists())) {
@@ -1399,7 +1973,8 @@ export async function confirmKbFileUpload(
     throw new GraphQLError('KB blob metadata is invalid')
   }
 
-  return ctx.prisma.$transaction(async (prisma) => {
+  const ingestionAttemptId = randomUUID()
+  const result = await ctx.prisma.$transaction(async (prisma) => {
     await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
     const racedResource = await prisma.kBResource.findFirst({
       where: { id: blobId, deletedAt: null },
@@ -1413,7 +1988,7 @@ export async function confirmKbFileUpload(
         mimeType: validated.contentType,
         sizeBytes,
       })
-      return racedResource
+      return { resource: racedResource, payload: null }
     }
 
     const ticket = await prisma.kBUploadTicket.findFirst({
@@ -1421,6 +1996,7 @@ export async function confirmKbFileUpload(
         id: blobId,
         kbId,
         blobName,
+        replacementResourceId: null,
         expiresAt: { gt: new Date() },
       },
       select: { id: true, sizeBytes: true },
@@ -1439,18 +2015,319 @@ export async function confirmKbFileUpload(
         id: blobId,
         kbId,
         type: DB.KBResourceType.BLOB,
+        materialType: normalizeKbResourceMaterialType(materialType),
         title: normalizedTitle,
         originalFilename,
         mimeType: validated.contentType,
         sizeBytes,
         blobName,
         blobHref: `${accountUrl}/${containerClient.containerName}/${blobName}`,
-        status: DB.KBResourceStatus.ADDED,
+        status: DB.KBResourceStatus.QUEUED,
+        ingestionAttemptId,
+        resourceVersion: 1,
+        ingestionOperation: DB.KBIngestionOperation.UPSERT,
+      },
+    })
+    await prisma.kBIngestionRun.create({
+      data: {
+        id: ingestionAttemptId,
+        resourceId: resource.id,
+        operation: DB.KBIngestionOperation.UPSERT,
+        resourceVersion: 1,
       },
     })
     await prisma.kBUploadTicket.delete({ where: { id: ticket.id } })
-    return resource
+    return {
+      resource,
+      payload: buildKbIngestionPayload(
+        resource,
+        ingestionAttemptId,
+        1,
+        ctx.user.sub
+      ),
+    }
   })
+
+  if (result.payload) {
+    try {
+      await ctx.tasks.ingestKBResource.runNoWait(result.payload)
+    } catch {
+      await markKbIngestionQueueFailure(
+        ctx,
+        result.resource.id,
+        ingestionAttemptId
+      )
+      throw new GraphQLError('KB ingestion could not be queued', {
+        extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+      })
+    }
+  }
+
+  return result.resource
+}
+
+export async function requestKbFileReplacement(
+  {
+    kbId,
+    resourceId,
+    fileName,
+    contentType,
+    sizeBytes,
+  }: {
+    kbId: string
+    resourceId: string
+    fileName: string
+    contentType: string
+    sizeBytes: number
+  },
+  ctx: ContextWithUser
+) {
+  await assertManageAiEnabled(ctx)
+  await assertKbIngestionEnabled(ctx)
+  const validated = validateKbFile({ fileName, contentType, sizeBytes })
+  const { accountUrl, containerClient, credential } = getKbBlobContainer(
+    ctx.user.sub
+  )
+  await containerClient.createIfNotExists()
+
+  const blobId = randomUUID()
+  const blobName = `${blobId}.${validated.extension}`
+  const expiresOn = new Date(Date.now() + 15 * 60 * 1000)
+  await ctx.prisma.$transaction(async (prisma) => {
+    const resource = await getReplaceableKbResourceOrThrow(prisma, {
+      kbId,
+      resourceId,
+      ownerId: ctx.user.sub,
+    })
+    await assertKbQuotaAvailable(prisma, { kbId, sizeBytes })
+    await prisma.kBUploadTicket.create({
+      data: {
+        id: blobId,
+        kbId,
+        blobName,
+        sizeBytes,
+        expiresAt: expiresOn,
+        replacementResourceId: resource.id,
+        expectedResourceVersion: resource.resourceVersion,
+      },
+    })
+  })
+
+  const permissions = BlobSASPermissions.parse('cw')
+  const queryParams = generateBlobSASQueryParameters(
+    {
+      containerName: containerClient.containerName,
+      blobName,
+      permissions,
+      expiresOn,
+    },
+    credential
+  )
+  return {
+    uploadSasURL: `${accountUrl}?${queryParams.toString()}`,
+    containerName: containerClient.containerName,
+    blobName,
+  }
+}
+
+export async function confirmKbFileReplacement(
+  {
+    kbId,
+    resourceId,
+    blobName,
+    originalFilename,
+    mimeType,
+    sizeBytes,
+  }: {
+    kbId: string
+    resourceId: string
+    blobName: string
+    originalFilename: string
+    mimeType: string
+    sizeBytes: number
+  },
+  ctx: ContextWithUser
+) {
+  await assertManageAiEnabled(ctx)
+  await assertKbIngestionEnabled(ctx)
+  const validated = validateKbFile({
+    fileName: originalFilename,
+    contentType: mimeType,
+    sizeBytes,
+  })
+  const separator = blobName.lastIndexOf('.')
+  const blobId = blobName.slice(0, separator)
+  const blobExtension = blobName.slice(separator + 1).toLowerCase()
+  if (
+    separator <= 0 ||
+    !validateUuid(blobId) ||
+    blobExtension !== validated.extension
+  ) {
+    throw new GraphQLError('KB blob name is invalid')
+  }
+
+  const confirmedReplacement = await ctx.prisma.kBResource.findFirst({
+    where: {
+      id: resourceId,
+      kbId,
+      blobName,
+      deletedAt: null,
+      kb: { ownerId: ctx.user.sub, deletedAt: null },
+    },
+  })
+  if (confirmedReplacement) {
+    assertMatchingConfirmedBlob(confirmedReplacement, {
+      kbId,
+      blobName,
+      title: confirmedReplacement.title,
+      originalFilename,
+      mimeType: validated.contentType,
+      sizeBytes,
+    })
+    return confirmedReplacement
+  }
+
+  const ticket = await ctx.prisma.kBUploadTicket.findFirst({
+    where: {
+      id: blobId,
+      kbId,
+      blobName,
+      replacementResourceId: resourceId,
+      expiresAt: { gt: new Date() },
+      kb: { ownerId: ctx.user.sub, deletedAt: null },
+    },
+    select: { id: true },
+  })
+  if (!ticket) {
+    throw new GraphQLError('KB upload ticket is invalid', {
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
+  }
+
+  const { accountUrl, containerClient } = getKbBlobContainer(ctx.user.sub)
+  const blobClient = containerClient.getBlobClient(blobName)
+  if (!(await blobClient.exists())) {
+    throw new GraphQLError('KB blob was not found')
+  }
+
+  const properties = await blobClient.getProperties()
+  if (
+    properties.contentLength !== sizeBytes ||
+    properties.contentType?.trim().toLowerCase() !== validated.contentType
+  ) {
+    await blobClient.deleteIfExists()
+    throw new GraphQLError('KB blob metadata is invalid')
+  }
+
+  const ingestionAttemptId = randomUUID()
+  const result = await ctx.prisma.$transaction(async (prisma) => {
+    const resource = await getReplaceableKbResourceOrThrow(prisma, {
+      kbId,
+      resourceId,
+      ownerId: ctx.user.sub,
+    })
+
+    const currentTicket = await prisma.kBUploadTicket.findFirst({
+      where: {
+        id: blobId,
+        kbId,
+        blobName,
+        replacementResourceId: resource.id,
+        expectedResourceVersion: resource.resourceVersion,
+        expiresAt: { gt: new Date() },
+      },
+    })
+    if (!currentTicket || currentTicket.sizeBytes !== sizeBytes) {
+      throw new GraphQLError('KB upload ticket is invalid', {
+        extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+      })
+    }
+
+    const resourceVersion = resource.resourceVersion + 1
+    const claim = await prisma.kBResource.updateMany({
+      where: {
+        id: resource.id,
+        status: resource.status,
+        ingestionAttemptId: resource.ingestionAttemptId,
+        resourceVersion: resource.resourceVersion,
+        deletedAt: null,
+      },
+      data: {
+        blobName,
+        blobHref: `${accountUrl}/${containerClient.containerName}/${blobName}`,
+        originalFilename,
+        mimeType: validated.contentType,
+        sizeBytes,
+        status: DB.KBResourceStatus.QUEUED,
+        statusMessage: null,
+        errorCode: null,
+        ingestionOperation: DB.KBIngestionOperation.UPSERT,
+        ingestionAttemptId,
+        resourceVersion,
+        contentSha256: null,
+        externalOperationId: null,
+        externalOperationStartedAt: null,
+      },
+    })
+    if (claim.count !== 1) {
+      throw new GraphQLError('KB resource cannot be replaced')
+    }
+
+    await prisma.kBIngestionRun.create({
+      data: {
+        id: ingestionAttemptId,
+        resourceId: resource.id,
+        operation: DB.KBIngestionOperation.UPSERT,
+        resourceVersion,
+      },
+    })
+    await prisma.kBUploadTicket.delete({ where: { id: currentTicket.id } })
+
+    const updated = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: resource.id },
+    })
+    return {
+      resource: updated,
+      payload: buildKbIngestionPayload(
+        updated,
+        ingestionAttemptId,
+        resourceVersion,
+        ctx.user.sub
+      ),
+      previousBlobName: resource.blobName,
+    }
+  })
+
+  let queueFailed = false
+  try {
+    await ctx.tasks.ingestKBResource.runNoWait(result.payload)
+  } catch {
+    await markKbIngestionQueueFailure(
+      ctx,
+      result.resource.id,
+      ingestionAttemptId
+    )
+    queueFailed = true
+  }
+
+  if (result.previousBlobName && result.previousBlobName !== blobName) {
+    try {
+      await containerClient
+        .getBlobClient(result.previousBlobName)
+        .deleteIfExists()
+    } catch {
+      // Blob cleanup is best-effort. The canonical replacement and its
+      // ingestion state must remain committed when storage cleanup fails.
+    }
+  }
+
+  if (queueFailed) {
+    throw new GraphQLError('KB ingestion could not be queued', {
+      extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+    })
+  }
+
+  return result.resource
 }
 
 export async function createKbUrlResource(
@@ -1458,15 +2335,17 @@ export async function createKbUrlResource(
     kbId,
     url,
     title,
+    materialType,
   }: {
     kbId: string
     url: string
     title: string
+    materialType?: DB.KBResourceMaterialType | null
   },
   ctx: ContextWithUser
 ) {
   await assertManageAiEnabled(ctx)
-  assertKbIngestionEnabled()
+  await assertKbIngestionEnabled(ctx)
   await getOwnedKbOrThrow(ctx, kbId)
 
   let sourceUrl: string
@@ -1476,21 +2355,78 @@ export async function createKbUrlResource(
     throw new GraphQLError('KB resource URL is invalid')
   }
 
-  return ctx.prisma.$transaction(async (prisma) => {
+  const ingestionAttemptId = randomUUID()
+  const result = await ctx.prisma.$transaction(async (prisma) => {
     await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
     await assertKbQuotaAvailable(prisma, {
       kbId,
       resourceCount: 1,
       sizeBytes: MAX_KB_FILE_SIZE_BYTES,
     })
-    return prisma.kBResource.create({
+    const resource = await prisma.kBResource.create({
       data: {
         kbId,
         type: DB.KBResourceType.URL,
+        materialType: normalizeKbResourceMaterialType(materialType),
         title: validateKbResourceTitle(title),
         sourceUrl,
-        status: DB.KBResourceStatus.ADDED,
+        status: DB.KBResourceStatus.QUEUED,
+        ingestionAttemptId,
+        resourceVersion: 1,
+        ingestionOperation: DB.KBIngestionOperation.UPSERT,
       },
+    })
+    await prisma.kBIngestionRun.create({
+      data: {
+        id: ingestionAttemptId,
+        resourceId: resource.id,
+        operation: DB.KBIngestionOperation.UPSERT,
+        resourceVersion: 1,
+      },
+    })
+    return {
+      resource,
+      payload: buildKbIngestionPayload(
+        resource,
+        ingestionAttemptId,
+        1,
+        ctx.user.sub
+      ),
+    }
+  })
+
+  try {
+    await ctx.tasks.ingestKBResource.runNoWait(result.payload)
+  } catch {
+    await markKbIngestionQueueFailure(
+      ctx,
+      result.resource.id,
+      ingestionAttemptId
+    )
+    throw new GraphQLError('KB ingestion could not be queued', {
+      extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+    })
+  }
+
+  return result.resource
+}
+
+export async function updateKbResourceMaterialType(
+  {
+    id,
+    materialType,
+  }: {
+    id: string
+    materialType: DB.KBResourceMaterialType
+  },
+  ctx: ContextWithUser
+) {
+  await assertManageAiEnabled(ctx)
+  return ctx.prisma.$transaction(async (prisma) => {
+    await lockOwnedKbResourceOrThrow(prisma, id, ctx.user.sub)
+    return prisma.kBResource.update({
+      where: { id },
+      data: { materialType },
     })
   })
 }
@@ -1657,12 +2593,89 @@ export async function deleteKbResources(
   return resources
 }
 
+function buildKbIngestionPayload(
+  resource: DB.KBResource,
+  ingestionAttemptId: string,
+  resourceVersion: number,
+  ownerId: string
+): IngestKBResourceInput {
+  const basePayload = {
+    resourceId: resource.id,
+    kbId: resource.kbId,
+    title: resource.title,
+    ingestionAttemptId,
+    resourceVersion,
+  }
+  if (resource.type === DB.KBResourceType.BLOB) {
+    if (
+      !resource.blobName ||
+      !resource.mimeType ||
+      resource.sizeBytes === null
+    ) {
+      throw new GraphQLError('KB blob metadata is invalid')
+    }
+    return {
+      ...basePayload,
+      type: DB.KBResourceType.BLOB,
+      blobName: resource.blobName,
+      containerName: getKbContainerName(ownerId),
+      mimeType: resource.mimeType,
+      sizeBytes: resource.sizeBytes,
+    }
+  }
+  if (!resource.sourceUrl) {
+    throw new GraphQLError('KB resource URL is invalid')
+  }
+  return {
+    ...basePayload,
+    type: DB.KBResourceType.URL,
+    sourceUrl: resource.sourceUrl,
+  }
+}
+
+async function markKbIngestionQueueFailure(
+  ctx: ContextWithUser,
+  resourceId: string,
+  ingestionAttemptId: string
+) {
+  const finishedAt = new Date()
+  await ctx.prisma.$transaction(async (prisma) => {
+    const failed = await prisma.kBResource.updateMany({
+      where: {
+        id: resourceId,
+        status: DB.KBResourceStatus.QUEUED,
+        ingestionAttemptId,
+      },
+      data: {
+        status: DB.KBResourceStatus.FAILED,
+        statusMessage: 'The ingestion operation could not be queued.',
+        errorCode: 'QUEUE_DISPATCH_FAILED',
+      },
+    })
+    if (failed.count === 1) {
+      await prisma.kBIngestionRun.updateMany({
+        where: {
+          id: ingestionAttemptId,
+          resourceId,
+          status: DB.KBIngestionStatus.QUEUED,
+        },
+        data: {
+          status: DB.KBIngestionStatus.FAILED,
+          statusMessage: 'The ingestion operation could not be queued.',
+          errorCode: 'QUEUE_DISPATCH_FAILED',
+          finishedAt,
+        },
+      })
+    }
+  })
+}
+
 export async function ingestKbResource(
   { id }: { id: string },
   ctx: ContextWithUser
 ) {
   await assertManageAiEnabled(ctx)
-  assertKbIngestionEnabled()
+  await assertKbIngestionEnabled(ctx)
   const resource = await getOwnedKbResourceOrThrow(ctx, id)
   if (
     resource.status !== DB.KBResourceStatus.ADDED &&
@@ -1677,40 +2690,12 @@ export async function ingestKbResource(
 
   const ingestionAttemptId = randomUUID()
   const resourceVersion = resource.resourceVersion + 1
-  const basePayload = {
-    resourceId: resource.id,
-    kbId: resource.kbId,
-    title: resource.title,
+  const payload = buildKbIngestionPayload(
+    resource,
     ingestionAttemptId,
     resourceVersion,
-  }
-  let payload: IngestKBResourceInput
-  if (resource.type === DB.KBResourceType.BLOB) {
-    if (
-      !resource.blobName ||
-      !resource.mimeType ||
-      resource.sizeBytes === null
-    ) {
-      throw new GraphQLError('KB blob metadata is invalid')
-    }
-    payload = {
-      ...basePayload,
-      type: DB.KBResourceType.BLOB,
-      blobName: resource.blobName,
-      containerName: getKbContainerName(ctx.user.sub),
-      mimeType: resource.mimeType,
-      sizeBytes: resource.sizeBytes,
-    }
-  } else {
-    if (!resource.sourceUrl) {
-      throw new GraphQLError('KB resource URL is invalid')
-    }
-    payload = {
-      ...basePayload,
-      type: DB.KBResourceType.URL,
-      sourceUrl: resource.sourceUrl,
-    }
-  }
+    ctx.user.sub
+  )
 
   await ctx.prisma.$transaction(async (prisma) => {
     const claim = await prisma.kBResource.updateMany({
@@ -1749,32 +2734,7 @@ export async function ingestKbResource(
   try {
     await ctx.tasks.ingestKBResource.runNoWait(payload)
   } catch {
-    const finishedAt = new Date()
-    await ctx.prisma.$transaction(async (prisma) => {
-      const failed = await prisma.kBResource.updateMany({
-        where: {
-          id: resource.id,
-          status: DB.KBResourceStatus.QUEUED,
-          ingestionAttemptId,
-        },
-        data: {
-          status: DB.KBResourceStatus.FAILED,
-          statusMessage: 'The ingestion operation could not be queued.',
-          errorCode: 'QUEUE_DISPATCH_FAILED',
-        },
-      })
-      if (failed.count === 1) {
-        await prisma.kBIngestionRun.update({
-          where: { id: ingestionAttemptId },
-          data: {
-            status: DB.KBIngestionStatus.FAILED,
-            statusMessage: 'The ingestion operation could not be queued.',
-            errorCode: 'QUEUE_DISPATCH_FAILED',
-            finishedAt,
-          },
-        })
-      }
-    })
+    await markKbIngestionQueueFailure(ctx, resource.id, ingestionAttemptId)
     throw new GraphQLError('KB ingestion could not be queued')
   }
 
@@ -1783,13 +2743,196 @@ export async function ingestKbResource(
   })
 }
 
+type QueuedKbIngestion = {
+  payload: IngestKBResourceInput
+  resourceId: string
+  ingestionAttemptId: string
+  retriedFailed: boolean
+}
+
+export async function ingestAllKbResources(
+  { kbId }: { kbId: string },
+  ctx: ContextWithUser
+): Promise<KBIngestAllResult> {
+  await assertManageAiEnabled(ctx)
+  await assertKbIngestionEnabled(ctx)
+  await getOwnedKbOrThrow(ctx, kbId)
+
+  const { queued, alreadyCurrentCount, alreadyInProgressCount } =
+    await ctx.prisma.$transaction(async (prisma) => {
+      await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
+      const resources = await prisma.kBResource.findMany({
+        where: { kbId, deletedAt: null },
+        orderBy: { id: 'asc' },
+      })
+      const currentAttemptIds = resources.flatMap(({ ingestionAttemptId }) =>
+        ingestionAttemptId ? [ingestionAttemptId] : []
+      )
+      const currentRuns =
+        currentAttemptIds.length === 0
+          ? []
+          : await prisma.kBIngestionRun.findMany({
+              where: { id: { in: currentAttemptIds } },
+              select: { id: true, status: true },
+            })
+      const currentRunsById = new Map(currentRuns.map((run) => [run.id, run]))
+      const queued: QueuedKbIngestion[] = []
+      let alreadyCurrentCount = 0
+      let alreadyInProgressCount = 0
+
+      for (const resource of resources) {
+        const currentRun = resource.ingestionAttemptId
+          ? currentRunsById.get(resource.ingestionAttemptId)
+          : undefined
+        const state = getResourceReconciliationState(resource, currentRun)
+        if (state === 'current') {
+          alreadyCurrentCount += 1
+          continue
+        }
+        if (state === 'in-progress') {
+          alreadyInProgressCount += 1
+          continue
+        }
+        if (resource.resourceVersion >= 2_147_483_647) {
+          throw new GraphQLError('KB resource version limit reached')
+        }
+
+        const ingestionAttemptId = randomUUID()
+        const resourceVersion = resource.resourceVersion + 1
+        const claim = await prisma.kBResource.updateMany({
+          where: {
+            id: resource.id,
+            status: resource.status,
+            ingestionAttemptId: resource.ingestionAttemptId,
+            resourceVersion: resource.resourceVersion,
+            deletedAt: null,
+          },
+          data: {
+            status: DB.KBResourceStatus.QUEUED,
+            statusMessage: null,
+            ingestionOperation: DB.KBIngestionOperation.UPSERT,
+            ingestionAttemptId,
+            resourceVersion,
+            contentSha256: null,
+            externalOperationId: null,
+            externalOperationStartedAt: null,
+            errorCode: null,
+          },
+        })
+        if (claim.count !== 1) {
+          const claimedResource = await prisma.kBResource.findFirst({
+            where: { id: resource.id, kbId, deletedAt: null },
+          })
+          if (!claimedResource) {
+            throw new GraphQLError('KB resource changed during ingestion')
+          }
+          const claimedRun = claimedResource.ingestionAttemptId
+            ? await prisma.kBIngestionRun.findUnique({
+                where: { id: claimedResource.ingestionAttemptId },
+                select: { status: true },
+              })
+            : undefined
+          const claimedState = getResourceReconciliationState(
+            claimedResource,
+            claimedRun ?? undefined
+          )
+          if (claimedState === 'current') {
+            alreadyCurrentCount += 1
+            continue
+          }
+          if (claimedState === 'in-progress') {
+            alreadyInProgressCount += 1
+            continue
+          }
+          throw new GraphQLError('KB resource changed during ingestion')
+        }
+
+        await prisma.kBIngestionRun.create({
+          data: {
+            id: ingestionAttemptId,
+            resourceId: resource.id,
+            operation: DB.KBIngestionOperation.UPSERT,
+            resourceVersion,
+          },
+        })
+        queued.push({
+          payload: buildKbIngestionPayload(
+            resource,
+            ingestionAttemptId,
+            resourceVersion,
+            ctx.user.sub
+          ),
+          resourceId: resource.id,
+          ingestionAttemptId,
+          retriedFailed: resource.status === DB.KBResourceStatus.FAILED,
+        })
+      }
+
+      return { queued, alreadyCurrentCount, alreadyInProgressCount }
+    })
+
+  let queuedCount = 0
+  let retriedFailedCount = 0
+  let queueFailureCount = 0
+  for (
+    let index = 0;
+    index < queued.length;
+    index += KB_BULK_INGEST_DISPATCH_CONCURRENCY
+  ) {
+    const batch = queued.slice(
+      index,
+      index + KB_BULK_INGEST_DISPATCH_CONCURRENCY
+    )
+    await Promise.all(
+      batch.map(
+        async ({ payload, resourceId, ingestionAttemptId, retriedFailed }) => {
+          try {
+            await ctx.tasks.ingestKBResource.runNoWait(payload)
+            queuedCount += 1
+            if (retriedFailed) retriedFailedCount += 1
+          } catch {
+            queueFailureCount += 1
+            await markKbIngestionQueueFailure(
+              ctx,
+              resourceId,
+              ingestionAttemptId
+            )
+          }
+        }
+      )
+    )
+  }
+
+  return {
+    queuedCount,
+    retriedFailedCount,
+    alreadyCurrentCount,
+    alreadyInProgressCount,
+    queueFailureCount,
+  }
+}
+
 export interface KBKnowledgeGraphConfig {
   kbId: string
   isEnabled: boolean
+  /** The next lecturer-requested build reads imported recordings and documents. */
+  includesImportedContent: boolean
   buildId: string | null
   status: DB.KBGraphBuildStatus | null
   statusMessage: string | null
   qualityTier: DB.KBGraphQualityTier | null
+  /** Frozen domain selection of the reported build; null is the legacy policy. */
+  domainPolicyId: string | null
+  domainPolicyVersion: number | null
+  domainPolicyLanguage: string | null
+  /** Lecturer focus recorded on the reported build; null means no focus. */
+  focusTopic: string | null
+  /** Domain selection frozen on the currently published build, when it has one. */
+  publishedDomainPolicyId: string | null
+  publishedDomainPolicyVersion: number | null
+  publishedDomainPolicyLanguage: string | null
+  /** Categories of the selected policy, so the panel never restates catalog prose. */
+  domainCategories: KBGraphDomainCategory[] | null
   sourceContentDigest: string | null
   activeBuildId: string | null
   publishedBuildId: string | null
@@ -1830,6 +2973,10 @@ const KB_GRAPH_BUILD_CONFIG_SELECT = {
   status: true,
   statusMessage: true,
   qualityTier: true,
+  domainPolicyId: true,
+  domainPolicyVersion: true,
+  domainPolicyLanguage: true,
+  focusTopic: true,
   sourceContentDigest: true,
   startedAt: true,
   finishedAt: true,
@@ -1855,10 +3002,219 @@ const KB_GRAPH_BUILD_CONFIG_SELECT = {
   },
 } satisfies DB.Prisma.KBGraphBuildSelect
 
+export interface KbGraphDomainConfigLanguage {
+  language: string
+  categories: KBGraphDomainCategory[]
+}
+
+export interface KbGraphDomainConfigOption {
+  id: string
+  version: number
+  labelKey: string
+  languages: KbGraphDomainConfigLanguage[]
+}
+
+export interface KbGraphDomainConfig {
+  capabilityEnabled: boolean
+  catalogRevision: string | null
+  catalogDigest: string | null
+  options: KbGraphDomainConfigOption[]
+}
+
+type KBGraphDomainPersistedFields = {
+  domainPolicyId?: string | null
+  domainPolicyVersion?: number | null
+  domainPolicyLanguage?: string | null
+} | null
+
+/**
+ * Categories of a persisted explicit domain selection, resolved through the
+ * shipped catalog. A legacy all-null build has no explicit selection, and a
+ * selection the current catalog no longer describes returns null rather than
+ * inventing category labels.
+ */
+function resolvePersistedKBGraphDomainCategories(
+  build: KBGraphDomainPersistedFields
+): KBGraphDomainCategory[] | null {
+  if (!build) {
+    return null
+  }
+  const catalog = getDefaultKBGraphDomainCatalog()
+  const resolution = resolveKBGraphDomainSelection(
+    {
+      domainPolicyId: build.domainPolicyId ?? null,
+      domainPolicyVersion: build.domainPolicyVersion ?? null,
+      language: build.domainPolicyLanguage ?? null,
+    },
+    { catalog, capabilityEnabled: true }
+  )
+  return resolution.ok ? (resolution.selection?.categories ?? null) : null
+}
+
+/**
+ * Explicit domain selection and the graph build focus share one admission
+ * decision: the deployment must declare the catalog revision its provider
+ * pipeline supports, and the actor's rollout must admit the request. The
+ * rollout narrows that contract and never widens it, so no flag can offer a
+ * selection the shipped catalog does not cover.
+ */
+async function isKBGraphDomainSelectionAdmitted(
+  ctx: ContextWithUser
+): Promise<boolean> {
+  const catalog = getDefaultKBGraphDomainCatalog()
+  return (
+    isKBGraphDomainCapabilityEnabled(catalog.revision, process.env) &&
+    (await isFeatureFlagEnabled(ctx, 'ai-beta'))
+  )
+}
+
+/**
+ * Domain-selection capability handshake for the lecturer panel. Category prose
+ * is only advertised while the configured catalog revision matches the shipped
+ * export and the requesting actor's rollout admits explicit selection, so the
+ * client never offers a selection this deployment or this actor would reject.
+ */
+export async function getKbKnowledgeGraphDomainConfig(
+  { kbId }: { kbId?: string | null },
+  ctx: ContextWithUser
+): Promise<KbGraphDomainConfig> {
+  await assertManageAiEnabled(ctx)
+  // Knowledge-base creation offers the same subjects before a knowledge base
+  // exists, so an omitted id asks what this deployment supports at all rather
+  // than what one knowledge base may use.
+  if (kbId) {
+    await getOwnedKbOrThrow(ctx, kbId)
+  }
+  const catalog = getDefaultKBGraphDomainCatalog()
+  const capabilityEnabled = await isKBGraphDomainSelectionAdmitted(ctx)
+  return {
+    capabilityEnabled,
+    catalogRevision: catalog.revision,
+    catalogDigest: catalog.digest,
+    options: capabilityEnabled
+      ? catalog.policies.map((policy) => ({
+          id: policy.id,
+          version: policy.version,
+          labelKey: policy.labelKey,
+          languages: policy.languages.map((language) => ({
+            language: language.language,
+            categories: language.categories,
+          })),
+        }))
+      : [],
+  }
+}
+
+function kbGraphDomainRejectionMessage(
+  reason: KBGraphDomainSelectionRejectionReason
+): string {
+  switch (reason) {
+    case 'INCOMPLETE':
+      return 'A domain selection requires a policy, a positive version, and a language.'
+    case 'CAPABILITY_DISABLED':
+      return 'This deployment does not support explicit domain selection.'
+    case 'UNKNOWN_POLICY':
+      return 'The requested domain policy is not part of this deployment catalog.'
+    case 'UNSUPPORTED_VERSION':
+      return 'The requested domain policy version is not supported.'
+    case 'UNSUPPORTED_LANGUAGE':
+      return 'The requested domain language is not provided by this policy.'
+  }
+}
+
+/**
+ * Resolves a lecturer-supplied domain selection, rejecting anything the catalog
+ * or the capability gate does not support before any cost reservation is made.
+ * An entirely omitted request is the legacy path and resolves to null.
+ */
+async function resolveRequestedKBGraphDomainSelection(
+  request: KBGraphDomainSelectionRequest,
+  ctx: ContextWithUser
+): Promise<KBGraphDomainSelection | null> {
+  const catalog = getDefaultKBGraphDomainCatalog()
+  const capabilityEnabled = await isKBGraphDomainSelectionAdmitted(ctx)
+  const resolution = resolveKBGraphDomainSelection(request, {
+    catalog,
+    capabilityEnabled,
+  })
+  if (!resolution.ok) {
+    throw new GraphQLError(kbGraphDomainRejectionMessage(resolution.reason), {
+      extensions: { code: KB_GRAPH_DOMAIN_ERROR_CODES[resolution.reason] },
+    })
+  }
+  return resolution.selection
+}
+
+/**
+ * Resolves the selection a build runs with from the knowledge base itself. The
+ * knowledge base owns the choice, so a build never carries one in its request:
+ * every caller, including the batch scheduler, reads the same stored columns.
+ *
+ * A stored pair this deployment cannot honor falls back to the provider default
+ * instead of refusing the build. The capability gate means "the catalog shipped
+ * here is the one this pair was chosen against", so a deployment that ships a
+ * different catalog cannot honor the pair and has nothing better to offer than
+ * the default the graph provider already applies. Refusing instead would leave
+ * a lecturer with a graph they can neither rebuild nor reconfigure, because the
+ * same closed gate also hides the controls that would replace the pair.
+ */
+function resolveStoredKBGraphDomainSelection(
+  kb: {
+    domainPolicyId: string | null
+    domainPolicyVersion: number | null
+    domainPolicyLanguage: string | null
+  },
+  options: { capabilityEnabled: boolean }
+): KBGraphDomainSelection | null {
+  const resolution = resolveKBGraphDomainSelection(
+    {
+      domainPolicyId: kb.domainPolicyId,
+      domainPolicyVersion: kb.domainPolicyVersion,
+      language: kb.domainPolicyLanguage,
+    },
+    {
+      catalog: getDefaultKBGraphDomainCatalog(),
+      capabilityEnabled: options.capabilityEnabled,
+    }
+  )
+  return resolution.ok ? resolution.selection : null
+}
+
+/**
+ * Normalizes a lecturer-supplied build focus. The focus is prompt guidance, so
+ * a blank value is the same as no focus. It rides the same provider contract as
+ * the explicit domain selection, so a deployment or actor this rollout does not
+ * admit refuses one it cannot honor instead of recording guidance that is
+ * dropped later.
+ */
+async function resolveRequestedKBGraphFocusTopic(
+  focusTopic: string | null | undefined,
+  ctx: ContextWithUser
+): Promise<string | null> {
+  const normalized = focusTopic?.trim()
+  if (!normalized) {
+    return null
+  }
+  if (normalized.length > KB_GRAPH_FOCUS_TOPIC_MAX_LENGTH) {
+    throw new GraphQLError(
+      `A graph build focus may contain at most ${KB_GRAPH_FOCUS_TOPIC_MAX_LENGTH} characters.`,
+      { extensions: { code: 'KB_GRAPH_FOCUS_TOPIC_TOO_LONG' } }
+    )
+  }
+  if (!(await isKBGraphDomainSelectionAdmitted(ctx))) {
+    throw new GraphQLError(
+      'This deployment does not support a graph build focus.',
+      { extensions: { code: KB_GRAPH_DOMAIN_ERROR_CODES.CAPABILITY_DISABLED } }
+    )
+  }
+  return normalized
+}
+
 export function getKBGraphBuildConfig(
   kb: {
     id: string
     knowledgeGraphEnabled: boolean
+    graphIncludesImportedContent: boolean
     activeGraphBuildId: string | null
     publishedGraphBuildId: string | null
   },
@@ -1867,6 +3223,10 @@ export function getKBGraphBuildConfig(
     status: DB.KBGraphBuildStatus
     statusMessage: string | null
     qualityTier: DB.KBGraphQualityTier
+    domainPolicyId?: string | null
+    domainPolicyVersion?: number | null
+    domainPolicyLanguage?: string | null
+    focusTopic?: string | null
     sourceContentDigest: string
     startedAt: Date | null
     finishedAt: Date | null
@@ -1896,16 +3256,30 @@ export function getKBGraphBuildConfig(
     settledMinorUnits: number
   } | null,
   costConfiguration: ReturnType<typeof getKBGraphCostConfiguration>,
-  elementGenerationReady: boolean
+  elementGenerationReady: boolean,
+  publishedDomain?: {
+    domainPolicyId: string | null
+    domainPolicyVersion: number | null
+    domainPolicyLanguage: string | null
+  } | null
 ): KBKnowledgeGraphConfig {
-  const quotaConfigurationMatches =
-    quota === null ||
-    (quota.currency === costConfiguration.currency &&
-      quota.limitMinorUnits === costConfiguration.semesterQuotaMinorUnits)
-  const costConfigurationReady =
-    costConfiguration.ready && quotaConfigurationMatches
+  const quotaCurrencyMatches =
+    quota === null || quota.currency === costConfiguration.currency
+  const costConfigurationReady = costConfiguration.ready && quotaCurrencyMatches
+  // Report the limit the next admission will apply, so a configured raise is
+  // visible before any build writes it to the ledger row.
+  const effectiveQuota =
+    quota !== null && quotaCurrencyMatches
+      ? {
+          ...quota,
+          limitMinorUnits: resolveKBGraphQuotaLimit(
+            quota.limitMinorUnits,
+            costConfiguration.semesterQuotaMinorUnits
+          ).limitMinorUnits,
+        }
+      : quota
   const remainingSemesterQuotaMinorUnits = getKBGraphRemainingQuota(
-    quota,
+    effectiveQuota,
     costConfiguration
   )
   const worstCaseRemainingMinorUnits =
@@ -1916,10 +3290,20 @@ export function getKBGraphBuildConfig(
   return {
     kbId: kb.id,
     isEnabled: kb.knowledgeGraphEnabled,
+    includesImportedContent: kb.graphIncludesImportedContent,
     buildId: build?.id ?? null,
     status: build?.status ?? null,
     statusMessage: build?.statusMessage ?? null,
     qualityTier: build?.qualityTier ?? null,
+    domainPolicyId: build?.domainPolicyId ?? null,
+    domainPolicyVersion: build?.domainPolicyVersion ?? null,
+    domainPolicyLanguage: build?.domainPolicyLanguage ?? null,
+    focusTopic: build?.focusTopic ?? null,
+    publishedDomainPolicyId: publishedDomain?.domainPolicyId ?? null,
+    publishedDomainPolicyVersion: publishedDomain?.domainPolicyVersion ?? null,
+    publishedDomainPolicyLanguage:
+      publishedDomain?.domainPolicyLanguage ?? null,
+    domainCategories: resolvePersistedKBGraphDomainCategories(build),
     sourceContentDigest: build?.sourceContentDigest ?? null,
     activeBuildId: kb.activeGraphBuildId,
     publishedBuildId: kb.publishedGraphBuildId,
@@ -1947,7 +3331,8 @@ export function getKBGraphBuildConfig(
     costStatus: build?.costStatus ?? null,
     semesterKey: costConfiguration.semesterKey,
     semesterQuotaMinorUnits:
-      quota?.limitMinorUnits ?? costConfiguration.semesterQuotaMinorUnits,
+      effectiveQuota?.limitMinorUnits ??
+      costConfiguration.semesterQuotaMinorUnits,
     semesterReservedMinorUnits: quota?.reservedMinorUnits ?? 0,
     semesterSettledMinorUnits: quota?.settledMinorUnits ?? 0,
     remainingSemesterQuotaMinorUnits,
@@ -1976,7 +3361,11 @@ export async function getKbKnowledgeGraphConfig(
             status: DB.KBGraphBuildStatus.SUCCEEDED,
           },
           select: {
+            id: true,
             sourceContentDigest: true,
+            domainPolicyId: true,
+            domainPolicyVersion: true,
+            domainPolicyLanguage: true,
             status: true,
             graphBundleContainerName: true,
             graphBundleBlobPrefix: true,
@@ -2006,7 +3395,7 @@ export async function getKbKnowledgeGraphConfig(
   const isStale =
     publishedBuild !== null
       ? publishedBuild.sourceContentDigest !==
-        (await computeKBContentDigest(ctx.prisma, kb.id))
+        (await computeKBContentDigest(ctx.prisma, kb.id, publishedBuild.id))
       : false
   return getKBGraphBuildConfig(
     kb,
@@ -2014,7 +3403,8 @@ export async function getKbKnowledgeGraphConfig(
     isStale,
     quota,
     costConfiguration,
-    isElementGenerationGraphBundleReady(publishedBuild)
+    isElementGenerationGraphBundleReady(publishedBuild),
+    publishedBuild
   )
 }
 
@@ -2068,18 +3458,54 @@ export async function setKbKnowledgeGraphEnabled(
 ): Promise<KBKnowledgeGraphConfig> {
   await assertManageAiEnabled(ctx)
   if (enabled) {
-    assertKbGraphGenerationEnabled()
+    await assertKbGraphGenerationEnabled(ctx)
     requireKBGraphCostConfiguration()
   }
 
   await ctx.prisma.$transaction(async (prisma) => {
     await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
-    await prisma.kB.update({
-      where: { id: kbId },
-      data: { knowledgeGraphEnabled: enabled },
-    })
+    // Turning the opt-in on makes the KB eligible for scheduled preparation,
+    // which then waits a full quiet period from this moment.
+    const turnedOn = enabled
+      ? await prisma.kB.updateMany({
+          where: { id: kbId, knowledgeGraphEnabled: false },
+          data: {
+            knowledgeGraphEnabled: true,
+            graphSettingsChangedAt: new Date(),
+          },
+        })
+      : { count: 0 }
+    if (turnedOn.count === 0) {
+      await prisma.kB.update({
+        where: { id: kbId },
+        data: { knowledgeGraphEnabled: enabled },
+      })
+    }
   })
 
+  return getKbKnowledgeGraphConfig({ kbId }, ctx)
+}
+
+/**
+ * Chooses whether the lecturer's next graph build reads imported recordings and
+ * documents. The setting alone changes neither the published graph nor what
+ * scheduled preparation considers due.
+ */
+export async function setKbKnowledgeGraphImportedContent(
+  { kbId, included }: { kbId: string; included: boolean },
+  ctx: ContextWithUser
+): Promise<KBKnowledgeGraphConfig> {
+  await assertManageAiEnabled(ctx)
+  if (included) {
+    await assertKbGraphGenerationEnabled(ctx)
+  }
+  await ctx.prisma.$transaction(async (prisma) => {
+    await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
+    await prisma.kB.update({
+      where: { id: kbId },
+      data: { graphIncludesImportedContent: included },
+    })
+  })
   return getKbKnowledgeGraphConfig({ kbId }, ctx)
 }
 
@@ -2126,35 +3552,539 @@ function validateGraphBuildSnapshotResource(
   return resource.activeContentSha256
 }
 
-export async function rebuildKbKnowledgeGraph(
-  {
-    kbId,
-    qualityTier: requestedQualityTier,
-  }: {
-    kbId: string
-    qualityTier?: DB.KBGraphQualityTier | null
-  },
-  ctx: ContextWithUser
-): Promise<KBKnowledgeGraphConfig> {
-  const qualityTier = requestedQualityTier ?? DB.KBGraphQualityTier.STANDARD
-  await assertManageAiEnabled(ctx)
-  assertKbGraphGenerationEnabled()
-  const result = await ctx.prisma.$transaction(async (prisma) => {
-    await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
+/**
+ * Quality tier of automatic graph preparation. Scheduled builds always use it;
+ * the higher tier and provider tuning stay an explicit interactive choice.
+ */
+export const KB_GRAPH_PREPARATION_QUALITY_TIER = DB.KBGraphQualityTier.STANDARD
+
+const KB_GRAPH_QUALITY_TIER_RANK: Record<DB.KBGraphQualityTier, number> = {
+  [DB.KBGraphQualityTier.STANDARD]: 0,
+  [DB.KBGraphQualityTier.HIGH]: 1,
+}
+
+/**
+ * Everything a graph build represents: the frozen domain triple, the quality
+ * tier and the source-only `sourceContentDigest`. The domain triple is the
+ * selection a build would actually freeze, so a deployment or rollout that
+ * cannot honor the stored KB choice yields the legacy all-null triple.
+ */
+export interface KBGraphPreparationIdentity {
+  domainPolicyId: string | null
+  domainPolicyVersion: number | null
+  domainPolicyLanguage: string | null
+  qualityTier: DB.KBGraphQualityTier
+  sourceContentDigest: string
+}
+
+/**
+ * Stable identity of a desired or published preparation. It extends the
+ * source-only digest with the settings that change what a build produces, so
+ * a language change alone produces a different fingerprint.
+ */
+export function getKBGraphPreparationFingerprint(
+  identity: KBGraphPreparationIdentity
+): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        'kb-graph-preparation/v1',
+        identity.sourceContentDigest,
+        identity.domainPolicyId,
+        identity.domainPolicyVersion,
+        identity.domainPolicyLanguage,
+        identity.qualityTier,
+      ])
+    )
+    .digest('hex')
+}
+
+export type KBGraphPreparationPendingReason =
+  | 'NO_PUBLISHED_GRAPH'
+  | 'SETTINGS_CHANGED'
+  | 'SOURCES_CHANGED'
+
+/**
+ * Timing policy of scheduled preparation. The quiet period coalesces bursts of
+ * changes, the maximum deferral bounds how long continuous changes can keep
+ * postponing a pending preparation, and the backoff spaces failed attempts.
+ */
+export interface KBGraphPreparationTiming {
+  now: Date
+  /** Latest serving-source or settings change. */
+  lastChangeAt: Date | null
+  quietPeriodMs: number
+  /** When the currently unmet preparation first became pending. */
+  pendingSinceAt: Date | null
+  maxDeferralMs: number
+  lastFailedAt: Date | null
+  backoffMs: number
+}
+
+export interface KBGraphPreparationStatus {
+  /** The published graph does not represent the desired preparation. */
+  pending: boolean
+  /** Pending, and the timing policy (when supplied) admits a build now. */
+  due: boolean
+  reason: KBGraphPreparationPendingReason | null
+  desiredFingerprint: string
+  /** Earliest time a pending preparation becomes due; null when due or current. */
+  deferredUntil: Date | null
+}
+
+/**
+ * The due check shared by build admission and generation readiness. A
+ * preparation is pending when no graph is published, when the published build
+ * froze a different domain or language or a lower tier than the KB asks for,
+ * or when the serving sources moved on. Without a timing policy a pending
+ * preparation is due immediately.
+ */
+export function getKBGraphPreparationStatus({
+  desired,
+  published,
+  domainSelectionAvailable = true,
+  timing,
+}: {
+  desired: KBGraphPreparationIdentity
+  published: KBGraphPreparationIdentity | null
+  /**
+   * Whether a build could honor a domain choice right now. When the rollout or
+   * catalog configuration is closed, a published graph's frozen domain still
+   * counts as current, so an unavailable capability never triggers rebuilds
+   * with provider defaults.
+   */
+  domainSelectionAvailable?: boolean
+  timing?: KBGraphPreparationTiming
+}): KBGraphPreparationStatus {
+  const desiredFingerprint = getKBGraphPreparationFingerprint(desired)
+  const domainChanged =
+    domainSelectionAvailable &&
+    published !== null &&
+    (published.domainPolicyId !== desired.domainPolicyId ||
+      published.domainPolicyVersion !== desired.domainPolicyVersion ||
+      published.domainPolicyLanguage !== desired.domainPolicyLanguage)
+  // A published graph at a higher tier than requested already satisfies the
+  // request; only a lower tier is a settings change.
+  const tierBelowDesired =
+    published !== null &&
+    KB_GRAPH_QUALITY_TIER_RANK[published.qualityTier] <
+      KB_GRAPH_QUALITY_TIER_RANK[desired.qualityTier]
+  let reason: KBGraphPreparationPendingReason | null = null
+  if (!published) {
+    reason = 'NO_PUBLISHED_GRAPH'
+  } else if (domainChanged || tierBelowDesired) {
+    reason = 'SETTINGS_CHANGED'
+  } else if (published.sourceContentDigest !== desired.sourceContentDigest) {
+    reason = 'SOURCES_CHANGED'
+  }
+
+  if (reason === null) {
+    return {
+      pending: false,
+      due: false,
+      reason,
+      desiredFingerprint,
+      deferredUntil: null,
+    }
+  }
+  if (!timing) {
+    return {
+      pending: true,
+      due: true,
+      reason,
+      desiredFingerprint,
+      deferredUntil: null,
+    }
+  }
+
+  const now = timing.now.getTime()
+  const waits: number[] = []
+  const deferralExhausted =
+    timing.pendingSinceAt !== null &&
+    timing.pendingSinceAt.getTime() + timing.maxDeferralMs <= now
+  if (timing.lastChangeAt && !deferralExhausted) {
+    waits.push(timing.lastChangeAt.getTime() + timing.quietPeriodMs)
+  }
+  // The age bound only overrides the quiet period; a failed attempt always
+  // waits out its backoff so a failing build is never retried in a loop.
+  if (timing.lastFailedAt) {
+    waits.push(timing.lastFailedAt.getTime() + timing.backoffMs)
+  }
+  const readyAt = Math.max(now, ...waits)
+  return {
+    pending: true,
+    due: readyAt <= now,
+    reason,
+    desiredFingerprint,
+    deferredUntil: readyAt <= now ? null : new Date(readyAt),
+  }
+}
+
+export type KBQuestionPreparationState =
+  | 'WAITING_FOR_MATERIALS'
+  | 'QUEUED'
+  | 'PROCESSING'
+  | 'READY'
+  | 'DELAYED'
+  | 'NEEDS_ATTENTION'
+  | 'UNAVAILABLE'
+  | 'NO_ELIGIBLE_MATERIALS'
+
+export interface KBQuestionPreparationInput {
+  /**
+   * AI entitlement, the per-KB opt-in and the cost
+   * configuration all admit a new build for the owner.
+   */
+  buildAdmitted: boolean
+  /** Scheduled preparation admits this KB, so no lecturer action is needed. */
+  automaticPreparationAdmitted: boolean
+  /** Course-content resources only; administrative material never counts. */
+  courseContent: { serving: number; processing: number; failed: number }
+  /**
+   * Build holding the KB's single slot while it is still queued or running,
+   * the same filter build admission applies; any other slot holder is null.
+   */
+  activeBuild: {
+    status:
+      | typeof DB.KBGraphBuildStatus.QUEUED
+      | typeof DB.KBGraphBuildStatus.PROCESSING
+  } | null
+  /** The published build carries a bundle question generation can use. */
+  publishedGraphReady: boolean
+  preparation: Pick<KBGraphPreparationStatus, 'pending' | 'reason'>
+  /** Start of the currently unmet preparation, kept through retries. */
+  pendingSinceAt: Date | null
+  now: Date
+  delayedAfterMs: number
+}
+
+/**
+ * Lecturers are told preparation runs overnight and is usually ready the next
+ * morning; a preparation pending longer reports delayed instead of queued or
+ * processing.
+ */
+export const KB_QUESTION_PREPARATION_DELAYED_AFTER_MS = 36 * 60 * 60_000
+
+export interface KBQuestionPreparation {
+  state: KBQuestionPreparationState
+  pendingReason: KBGraphPreparationPendingReason | null
+}
+
+/**
+ * Generation readiness of a KB, derived from the resource and build ledgers
+ * rather than persisted. Queued or processing is reported only while a build
+ * holds the slot or scheduled preparation will admit one, and a preparation
+ * pending longer than the delay window reports delayed instead.
+ */
+export function deriveKBQuestionPreparation(
+  input: KBQuestionPreparationInput
+): KBQuestionPreparation {
+  const pendingReason = input.preparation.pending
+    ? input.preparation.reason
+    : null
+  const result = (state: KBQuestionPreparationState) => ({
+    state,
+    pendingReason,
+  })
+  const isOverdue =
+    input.pendingSinceAt !== null &&
+    input.now.getTime() - input.pendingSinceAt.getTime() > input.delayedAfterMs
+  const inFlight = (state: 'QUEUED' | 'PROCESSING') =>
+    result(isOverdue ? 'DELAYED' : state)
+
+  // An accepted build keeps running when admission later closes.
+  if (input.activeBuild) {
+    return inFlight(
+      input.activeBuild.status === DB.KBGraphBuildStatus.QUEUED
+        ? 'QUEUED'
+        : 'PROCESSING'
+    )
+  }
+
+  const { serving, processing, failed } = input.courseContent
+  if (serving + processing + failed === 0) {
+    return result('NO_ELIGIBLE_MATERIALS')
+  }
+  if (!input.preparation.pending) {
+    // A current graph without a usable bundle cannot be repaired by waiting.
+    return result(input.publishedGraphReady ? 'READY' : 'NEEDS_ATTENTION')
+  }
+  if (!input.buildAdmitted || !input.automaticPreparationAdmitted) {
+    return result('UNAVAILABLE')
+  }
+  if (serving === 0) {
+    return result(
+      processing === 0 ? 'NEEDS_ATTENTION' : 'WAITING_FOR_MATERIALS'
+    )
+  }
+  return inFlight('QUEUED')
+}
+
+/**
+ * Who starts a graph build. An interactive trigger acts as the signed-in
+ * lecturer and may choose the tier and focus. A system trigger is a trusted
+ * scheduler acting for the KB owner named explicitly; it carries no session,
+ * always uses the fixed preparation recipe, and passes the owner's own
+ * entitlement and rollout.
+ */
+export type KBGraphBuildTrigger =
+  | {
+      kind: 'user'
+      ctx: ContextWithUser
+      qualityTier?: DB.KBGraphQualityTier | null
+      focusTopic?: string | null
+    }
+  | { kind: 'system'; ownerId: string }
+
+export type KBGraphBuildServiceContext = Pick<
+  Context,
+  'prisma' | 'tasks' | 'featureFlags'
+>
+
+/** Owner attributes a system trigger evaluates without a session. */
+export const KB_GRAPH_SYSTEM_OWNER_SELECT = {
+  id: true,
+  role: true,
+  catalystInstitutional: true,
+  catalystIndividual: true,
+  aiFeaturesEnabled: true,
+  betaEnabled: true,
+} satisfies DB.Prisma.UserSelect
+
+export type KBGraphSystemOwner = DB.Prisma.UserGetPayload<{
+  select: typeof KB_GRAPH_SYSTEM_OWNER_SELECT
+}>
+
+export interface KBGraphSystemOwnerAdmission {
+  /** The owner's AI entitlement; anything but enabled refuses the build. */
+  capability: ManageAiCapabilityState
+  /** The owner's AI entitlement admits system-triggered graph builds. */
+  graphBuildsAdmitted: boolean
+  /** A build for this owner could freeze an explicit domain selection. */
+  domainCapabilityEnabled: boolean
+}
+
+/**
+ * Admission of a KB owner to system-triggered graph builds. The system
+ * trigger enforces it before every build; the scheduler evaluates it once per
+ * owner and sweep to skip refused owners without touching their KBs. The
+ * entitlement already covers the `ai-beta` rollout, so nothing else is
+ * consulted.
+ */
+export function evaluateKBGraphSystemOwner(
+  featureFlags: KBGraphBuildServiceContext['featureFlags'],
+  owner: KBGraphSystemOwner | null
+): KBGraphSystemOwnerAdmission {
+  const capability = getAccountManageAiCapability(featureFlags, owner)
+  if (!owner || capability !== 'enabled') {
+    return {
+      capability,
+      graphBuildsAdmitted: false,
+      domainCapabilityEnabled: false,
+    }
+  }
+  const catalog = getDefaultKBGraphDomainCatalog()
+  return {
+    capability,
+    graphBuildsAdmitted: true,
+    domainCapabilityEnabled: isKBGraphDomainCapabilityEnabled(
+      catalog.revision,
+      process.env
+    ),
+  }
+}
+
+type KBGraphBuildAdmission = {
+  ownerId: string
+  qualityTier: DB.KBGraphQualityTier
+  focusTopic: string | null
+  domainCapabilityEnabled: boolean
+}
+
+/**
+ * Admission decided before the KB lock is taken, so no lock is held across a
+ * feature-flag lookup: AI entitlement, then `ai-beta`, then the
+ * domain-selection capability and focus the build may use.
+ */
+async function admitKBGraphBuildTrigger(
+  trigger: KBGraphBuildTrigger,
+  deps: KBGraphBuildServiceContext
+): Promise<KBGraphBuildAdmission> {
+  if (trigger.kind === 'user') {
+    const { ctx } = trigger
+    await assertManageAiEnabled(ctx)
+    await assertKbGraphGenerationEnabled(ctx)
+    const domainCapabilityEnabled = await isKBGraphDomainSelectionAdmitted(ctx)
+    const focusTopic = await resolveRequestedKBGraphFocusTopic(
+      trigger.focusTopic,
+      ctx
+    )
+    return {
+      ownerId: ctx.user.sub,
+      qualityTier: trigger.qualityTier ?? DB.KBGraphQualityTier.STANDARD,
+      focusTopic,
+      domainCapabilityEnabled,
+    }
+  }
+
+  const owner = await deps.prisma.user.findUnique({
+    where: { id: trigger.ownerId },
+    select: KB_GRAPH_SYSTEM_OWNER_SELECT,
+  })
+  const admission = evaluateKBGraphSystemOwner(deps.featureFlags, owner)
+  assertManageAiCapability(admission.capability)
+  if (!owner || !admission.graphBuildsAdmitted) {
+    throwKbGraphGenerationDisabled()
+  }
+  return {
+    ownerId: owner.id,
+    qualityTier: KB_GRAPH_PREPARATION_QUALITY_TIER,
+    focusTopic: null,
+    domainCapabilityEnabled: admission.domainCapabilityEnabled,
+  }
+}
+
+export type KBGraphBuildStart = {
+  /**
+   * QUEUED dispatched a new build, ALREADY_ACTIVE returned the build holding
+   * the slot, and NOT_DUE means a system trigger found the published graph
+   * already matching the desired preparation and reserved nothing.
+   * UNSUPPORTED_SETTINGS means a system trigger found no explicit subject and
+   * language it can honor and reserved nothing: scheduled preparation never
+   * builds with provider defaults.
+   */
+  outcome: 'QUEUED' | 'ALREADY_ACTIVE' | 'NOT_DUE' | 'UNSUPPORTED_SETTINGS'
+  kb: {
+    id: string
+    knowledgeGraphEnabled: boolean
+    graphIncludesImportedContent: boolean
+    activeGraphBuildId: string | null
+    publishedGraphBuildId: string | null
+  }
+  build: DB.Prisma.KBGraphBuildGetPayload<{
+    select: typeof KB_GRAPH_BUILD_CONFIG_SELECT
+  }> | null
+}
+
+/**
+ * Reads the imported content a lecturer asked this KB's graph to include. It
+ * runs before the build transaction because it calls the retrieval service. Null
+ * means the KB does not include imported content, or a build is already active.
+ */
+async function prepareKBGraphImportedSnapshots(
+  prisma: KBGraphBuildServiceContext['prisma'],
+  kbId: string,
+  ownerId: string
+): Promise<KBGraphImportedSnapshot[] | null> {
+  const kb = await prisma.kB.findFirst({
+    where: { id: kbId, ownerId, deletedAt: null },
+    select: {
+      knowledgeGraphEnabled: true,
+      graphIncludesImportedContent: true,
+      activeGraphBuildId: true,
+    },
+  })
+  if (!kb?.knowledgeGraphEnabled || !kb.graphIncludesImportedContent) {
+    return null
+  }
+  if (kb.activeGraphBuildId) {
+    const active = await prisma.kBGraphBuild.count({
+      where: {
+        id: kb.activeGraphBuildId,
+        kbId,
+        status: {
+          in: [DB.KBGraphBuildStatus.QUEUED, DB.KBGraphBuildStatus.PROCESSING],
+        },
+      },
+    })
+    if (active > 0) return null
+  }
+
+  const server = await getKbMcpServerOrThrow(prisma)
+  try {
+    return await exportKBGraphImportedSources(prisma, { server, kbId })
+  } catch (error) {
+    if (error instanceof GraphQLError) throw error
+    console.error('Failed to export imported KB graph sources', { kbId, error })
+    throw new GraphQLError('Imported content could not be read', {
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+    })
+  }
+}
+
+/**
+ * Stores the text files an accepted build pinned. Only an accepted build writes
+ * them, so every file belongs to a build that maintenance can clean up.
+ */
+async function uploadKBGraphImportedSnapshots(
+  ownerId: string,
+  snapshots: KBGraphImportedSnapshot[]
+): Promise<void> {
+  if (snapshots.length === 0) return
+  const { containerClient } = getKbBlobContainer(ownerId)
+  await containerClient.createIfNotExists()
+  for (const { blobName, markdown } of snapshots) {
+    await containerClient
+      .getBlockBlobClient(blobName)
+      .uploadData(Buffer.from(markdown, 'utf8'), {
+        blobHTTPHeaders: { blobContentType: 'text/markdown' },
+      })
+  }
+}
+
+/**
+ * Starts a graph build for one KB. Admission order: AI entitlement,
+ * `ai-beta`, the per-KB opt-in, serving course-content sources, the
+ * cost configuration and quota reservation, then a compare-and-swap on the
+ * KB's single build slot. A system trigger additionally refuses a KB whose
+ * stored subject and language do not resolve to an explicit selection, and
+ * skips one whose published graph already matches the desired preparation,
+ * so neither provider defaults nor unchanged inputs ever reserve cost.
+ */
+export async function startKbKnowledgeGraphBuild(
+  { kbId }: { kbId: string },
+  trigger: KBGraphBuildTrigger,
+  deps: KBGraphBuildServiceContext
+): Promise<KBGraphBuildStart> {
+  const { ownerId, qualityTier, focusTopic, domainCapabilityEnabled } =
+    await admitKBGraphBuildTrigger(trigger, deps)
+  // Only a lecturer's request reads imported content anew, so an import alone
+  // can neither start a build nor spend quota.
+  const importedSnapshots =
+    trigger.kind === 'user'
+      ? await prepareKBGraphImportedSnapshots(deps.prisma, kbId, ownerId)
+      : null
+  const result = await deps.prisma.$transaction(async (prisma) => {
+    await lockOwnedKbOrThrow(prisma, kbId, ownerId)
     const kb = await prisma.kB.findUniqueOrThrow({
       where: { id: kbId },
       select: {
         id: true,
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: true,
         activeGraphBuildId: true,
         publishedGraphBuildId: true,
+        domainPolicyId: true,
+        domainPolicyVersion: true,
+        domainPolicyLanguage: true,
       },
+    })
+    const storedDomain = resolveStoredKBGraphDomainSelection(kb, {
+      capabilityEnabled: domainCapabilityEnabled,
     })
 
     if (!kb.knowledgeGraphEnabled) {
       throw new GraphQLError('KB knowledge graph is not enabled', {
         extensions: { code: 'KB_GRAPH_NOT_ENABLED' },
       })
+    }
+    if (trigger.kind === 'system' && !storedDomain) {
+      return {
+        outcome: 'UNSUPPORTED_SETTINGS' as const,
+        kb,
+        build: null,
+        queueBuildId: null,
+      }
     }
 
     if (kb.activeGraphBuildId) {
@@ -2167,7 +4097,12 @@ export async function rebuildKbKnowledgeGraph(
         (activeBuild.status === DB.KBGraphBuildStatus.QUEUED ||
           activeBuild.status === DB.KBGraphBuildStatus.PROCESSING)
       ) {
-        return { kb, build: activeBuild, queueBuildId: null }
+        return {
+          outcome: 'ALREADY_ACTIVE' as const,
+          kb,
+          build: activeBuild,
+          queueBuildId: null,
+        }
       }
       if (activeBuild?.errorCode === 'KB_GRAPH_DISPATCH_AMBIGUOUS') {
         throw new GraphQLError(
@@ -2181,11 +4116,50 @@ export async function rebuildKbKnowledgeGraph(
       })
     }
 
+    // The setting or the active build can change between the export and the
+    // lock. Building without the requested content would go unnoticed.
+    if (
+      trigger.kind === 'user' &&
+      kb.graphIncludesImportedContent &&
+      importedSnapshots === null
+    ) {
+      throw new GraphQLError('Imported content was not read for this build', {
+        extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+      })
+    }
+
+    // A lecturer's build takes the sources it just exported, or none when the
+    // setting is off. Any other build keeps those of the published graph.
+    const importedSources =
+      trigger.kind === 'user'
+        ? kb.graphIncludesImportedContent
+          ? (importedSnapshots ?? [])
+          : []
+        : kb.publishedGraphBuildId
+          ? await prisma.kBGraphBuildSource.findMany({
+              where: {
+                buildId: kb.publishedGraphBuildId,
+                isImported: true,
+                build: { kbId, status: DB.KBGraphBuildStatus.SUCCEEDED },
+              },
+              select: {
+                resourceId: true,
+                title: true,
+                blobName: true,
+                contentSha256: true,
+              },
+            })
+          : []
+
     const resources = await prisma.kBResource.findMany({
       where: {
         kbId,
         deletedAt: null,
         activeContentSha256: { not: null },
+        // Graph builds intentionally cover only lecturer-curated course
+        // material: administrative uploads (tutorials, syllabi, rules) must
+        // not leak into graph nodes and generated questions.
+        materialType: DB.KBResourceMaterialType.COURSE_CONTENT,
       },
       select: {
         id: true,
@@ -2197,34 +4171,103 @@ export async function rebuildKbKnowledgeGraph(
       },
       orderBy: { id: 'asc' },
     })
-    if (resources.length === 0) {
-      throw new GraphQLError('KB has no active graph sources', {
-        extensions: { code: 'KB_GRAPH_EMPTY' },
-      })
+    if (resources.length === 0 && importedSources.length === 0) {
+      throw new GraphQLError(
+        'KB has no course-content resources with served content',
+        {
+          extensions: { code: 'KB_GRAPH_NO_COURSE_CONTENT' },
+        }
+      )
     }
 
-    const validatedResources = resources.map((resource) => ({
-      resource,
-      contentSha256: validateGraphBuildSnapshotResource(resource),
-    }))
+    const validatedResources = [
+      ...resources.map((resource) => ({
+        resource,
+        contentSha256: validateGraphBuildSnapshotResource(resource),
+        isImported: false,
+      })),
+      ...importedSources.map((source) => ({
+        resource: {
+          id: source.resourceId,
+          title: source.title,
+          type: DB.KBResourceType.BLOB,
+          sourceUrl: null,
+          blobName: source.blobName,
+        },
+        contentSha256: source.contentSha256,
+        isImported: true,
+      })),
+    ]
     const sourceContentDigest = hashKBContentDigestEntries(
       validatedResources.map(({ resource, contentSha256 }) => ({
         resourceId: resource.id,
         contentSha256,
       }))
     )
+    if (trigger.kind === 'system') {
+      const publishedBuild = kb.publishedGraphBuildId
+        ? await prisma.kBGraphBuild.findFirst({
+            where: {
+              id: kb.publishedGraphBuildId,
+              kbId,
+              status: DB.KBGraphBuildStatus.SUCCEEDED,
+            },
+            select: {
+              domainPolicyId: true,
+              domainPolicyVersion: true,
+              domainPolicyLanguage: true,
+              qualityTier: true,
+              sourceContentDigest: true,
+            },
+          })
+        : null
+      const preparation = getKBGraphPreparationStatus({
+        desired: {
+          domainPolicyId: storedDomain?.domainPolicyId ?? null,
+          domainPolicyVersion: storedDomain?.domainPolicyVersion ?? null,
+          domainPolicyLanguage: storedDomain?.language ?? null,
+          qualityTier,
+          sourceContentDigest,
+        },
+        published: publishedBuild,
+        domainSelectionAvailable: domainCapabilityEnabled,
+      })
+      if (!preparation.pending) {
+        return {
+          outcome: 'NOT_DUE' as const,
+          kb,
+          build: null,
+          queueBuildId: null,
+        }
+      }
+    }
     const buildId = randomUUID()
     const graphBundleCoordinates = getKBGraphBundleCoordinates(buildId)
     const reservation = await reserveKBGraphCost(prisma, {
-      ownerId: ctx.user.sub,
+      ownerId,
       qualityTier,
     })
+    // Only an explicit, validated selection is frozen onto the build; the
+    // legacy path writes nothing so established provider defaults stay implicit.
+    const domainFields = storedDomain
+      ? {
+          domainPolicyId: storedDomain.domainPolicyId,
+          domainPolicyVersion: storedDomain.domainPolicyVersion,
+          domainPolicyLanguage: storedDomain.language,
+        }
+      : {}
     const build = await prisma.kBGraphBuild.create({
       data: {
         id: buildId,
         kbId,
-        requestedById: ctx.user.sub,
+        requestedById: ownerId,
+        origin:
+          trigger.kind === 'system'
+            ? DB.KBGraphBuildOrigin.SYSTEM
+            : DB.KBGraphBuildOrigin.USER,
         qualityTier,
+        ...domainFields,
+        focusTopic,
         sourceContentDigest,
         graphName: getKnowledgeGraphName(kbId, buildId),
         graphmlBlobName: getKBGraphArtifactBlobName(buildId),
@@ -2237,14 +4280,17 @@ export async function rebuildKbKnowledgeGraph(
         semesterKey: reservation.semesterKey,
         quotaId: reservation.quotaId,
         sources: {
-          create: validatedResources.map(({ resource, contentSha256 }) => ({
-            resourceId: resource.id,
-            title: resource.title,
-            type: resource.type,
-            sourceUrl: resource.sourceUrl,
-            blobName: resource.blobName,
-            contentSha256,
-          })),
+          create: validatedResources.map(
+            ({ resource, contentSha256, isImported }) => ({
+              resourceId: resource.id,
+              title: resource.title,
+              type: resource.type,
+              sourceUrl: resource.sourceUrl,
+              blobName: resource.blobName,
+              contentSha256,
+              isImported,
+            })
+          ),
         },
       },
       select: KB_GRAPH_BUILD_CONFIG_SELECT,
@@ -2257,6 +4303,7 @@ export async function rebuildKbKnowledgeGraph(
       throw new Error('KB graph build slot could not be claimed')
     }
     return {
+      outcome: 'QUEUED' as const,
       kb: { ...kb, activeGraphBuildId: buildId },
       build,
       queueBuildId: buildId,
@@ -2265,10 +4312,27 @@ export async function rebuildKbKnowledgeGraph(
 
   if (result.queueBuildId) {
     try {
-      await ctx.tasks.buildKBGraph.runNoWait({ buildId: result.queueBuildId })
+      await uploadKBGraphImportedSnapshots(
+        ownerId,
+        result.kb.graphIncludesImportedContent ? (importedSnapshots ?? []) : []
+      )
+      const input = { buildId: result.queueBuildId }
+      // Scheduled preparation yields worker slots to lecturer requests and
+      // ingestion work queued at the default priority.
+      await (trigger.kind === 'system'
+        ? deps.tasks.buildKBGraph.runNoWait(input, { priority: Priority.LOW })
+        : deps.tasks.buildKBGraph.runNoWait(input))
     } catch {
       const finishedAt = new Date()
-      await ctx.prisma.$transaction(async (prisma) => {
+      await deps.prisma.$transaction(async (prisma) => {
+        await prisma.$queryRaw`SELECT "id" FROM "public"."KB" WHERE "id" = CAST(${kbId} AS UUID) FOR UPDATE`
+        const reservation = await prisma.kBGraphBuild.findUnique({
+          where: { id: result.queueBuildId! },
+          select: { quotaId: true },
+        })
+        if (reservation?.quotaId) {
+          await lockKBGraphQuota(prisma, reservation.quotaId)
+        }
         const failed = await prisma.kBGraphBuild.updateMany({
           where: {
             id: result.queueBuildId!,
@@ -2296,10 +4360,31 @@ export async function rebuildKbKnowledgeGraph(
     }
   }
 
+  return { outcome: result.outcome, kb: result.kb, build: result.build }
+}
+
+export async function rebuildKbKnowledgeGraph(
+  {
+    kbId,
+    qualityTier,
+    focusTopic,
+  }: {
+    kbId: string
+    qualityTier?: DB.KBGraphQualityTier | null
+    focusTopic?: string | null
+  },
+  ctx: ContextWithUser
+): Promise<KBKnowledgeGraphConfig> {
+  const result = await startKbKnowledgeGraphBuild(
+    { kbId },
+    { kind: 'user', ctx, qualityTier, focusTopic },
+    ctx
+  )
+
   const isStale =
-    result.build.status === DB.KBGraphBuildStatus.SUCCEEDED
+    result.build?.status === DB.KBGraphBuildStatus.SUCCEEDED
       ? result.build.sourceContentDigest !==
-        (await computeKBContentDigest(ctx.prisma, kbId))
+        (await computeKBContentDigest(ctx.prisma, kbId, result.build.id))
       : false
   const costConfiguration = getKBGraphCostConfiguration()
   const quota = await ctx.prisma.kBGraphQuota.findUnique({
@@ -2325,6 +4410,9 @@ export async function rebuildKbKnowledgeGraph(
         },
         select: {
           status: true,
+          domainPolicyId: true,
+          domainPolicyVersion: true,
+          domainPolicyLanguage: true,
           graphBundleContainerName: true,
           graphBundleBlobPrefix: true,
           graphBundleStorageName: true,
@@ -2341,6 +4429,7 @@ export async function rebuildKbKnowledgeGraph(
     isStale,
     quota,
     costConfiguration,
-    isElementGenerationGraphBundleReady(publishedBuild)
+    isElementGenerationGraphBundleReady(publishedBuild),
+    publishedBuild
   )
 }

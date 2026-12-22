@@ -1,11 +1,18 @@
 // basic structure according to https://github.com/hatchet-dev/hatchet-typescript-quickstart/tree/main/monorepo
 
 import { createRedisEventTarget } from '@graphql-yoga/redis-event-target'
-import { handlers, settleKbKnowledgeGraphResult } from '@klicker-uzh/graphql'
+import { NodeFeatureFlagClient } from '@klicker-uzh/feature-flags/node'
 import {
+  handlers,
+  settleKbKnowledgeGraphResult,
+  sweepKbGraphPreparation,
+} from '@klicker-uzh/graphql'
+import {
+  createHatchetWorkerRuntime,
   getKBGraphTerminalResult,
   hatchetClient,
   prepareHatchetTasks,
+  resolveWorkerRuntimeConfig,
 } from '@klicker-uzh/hatchet'
 import { prisma } from '@klicker-uzh/prisma'
 import EventEmitter from 'events'
@@ -17,13 +24,11 @@ import {
   validateKBWorkerConfiguration,
 } from './workflowSelection.js'
 
-const HATCHET_WORKER_NAME =
-  process.env.HATCHET_WORKER_NAME ?? 'hatchet-worker-general'
-
 async function main() {
   const integrationState = validateKBWorkerConfiguration()
+  const runtimeConfig = resolveWorkerRuntimeConfig('general')
   logger.info(
-    { workerName: HATCHET_WORKER_NAME, ...integrationState },
+    { workerName: runtimeConfig.name, ...integrationState },
     'Starting Hatchet worker'
   )
 
@@ -76,6 +81,21 @@ async function main() {
 
   const emitter = new EventEmitter()
 
+  // Scheduled graph preparation evaluates each KB owner's rollout without a
+  // request session; evaluation fails closed while GrowthBook is unavailable.
+  const featureFlags = new NodeFeatureFlagClient({
+    apiHost: process.env.GROWTHBOOK_API_HOST,
+    clientKey: process.env.GROWTHBOOK_CLIENT_KEY,
+    environment: process.env.GROWTHBOOK_ENV ?? process.env.NODE_ENV,
+    forcedOn: process.env.FEATURE_FLAGS_FORCED_ON,
+  })
+  process.once('exit', () => featureFlags.destroy())
+  const featureFlagsReady = await featureFlags.initialize()
+  logger.info(
+    { featureFlagsReady, featureFlagStatus: featureFlags.getStatus() },
+    'Feature flag evaluator initialized'
+  )
+
   logger.info('Connecting to Hatchet...')
 
   const preparedWorkflows = prepareHatchetTasks({
@@ -100,6 +120,14 @@ async function main() {
         { buildId, result, allowLateSuccess },
         finishedAt
       ),
+    runKBGraphPreparationSweep: async ({ tasks, logger: taskLogger }) => ({
+      ...(await sweepKbGraphPreparation({
+        prisma,
+        tasks,
+        featureFlags,
+        logger: taskLogger,
+      })),
+    }),
   })
 
   const selection = selectWorkflows(preparedWorkflows, {
@@ -125,18 +153,24 @@ async function main() {
   logger.info({ selectedKeys }, 'Selected workflows')
 
   logger.info(
-    { workerName: HATCHET_WORKER_NAME, workflowCount: workflows.length },
+    { workerName: runtimeConfig.name, workflowCount: workflows.length },
     'Creating Hatchet worker'
   )
 
-  const worker = await hatchetClient.worker(HATCHET_WORKER_NAME, {
+  const runtime = createHatchetWorkerRuntime({
+    config: runtimeConfig,
     workflows,
+    workerFactory: (name, options) => hatchetClient.worker(name, options),
   })
 
   logger.info('Starting worker to process jobs...')
-  await worker.start()
+  await runtime.start()
 
-  logger.info('Worker started successfully and ready to process jobs')
+  logger.info('Worker runtime stopped after termination')
+  // The drain is complete here, but the Redis and Prisma clients opened above
+  // keep the event loop alive and node runs as PID 1, so exit explicitly
+  // instead of waiting for the kubelet's SIGKILL at the end of the grace period.
+  process.exit(0)
 }
 
 process.on('unhandledRejection', (reason) => {

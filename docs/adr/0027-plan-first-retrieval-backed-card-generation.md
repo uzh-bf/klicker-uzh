@@ -119,5 +119,16 @@ publisher-labelled endpoints for documents, or provider-supplied anchors for
 web sources. Display metadata and locators are copied onto the saved personal
 element, while excerpts and source bodies are not copied into the generated
 tool result or saved element. Missing current access disables the link but does
-not delete the saved reference. See ADR 0042 for the corresponding
+not delete the saved reference. See ADR 0063 for the corresponding
 lecturer-element ownership boundary.
+
+## Amendment — 2026-12-22
+
+The feature is additive to the chat turn. While the flag is off, or the turn
+is not eligible, no card tool, prompt text or forced step exists. The earlier
+rule that every turn with a retrieval tool must retrieve first, and the
+terminal answer for empty retrieval, are withdrawn; the chat platform's own
+retrieval and citation contract applies. Cards are offered only in standard
+modes, outside assessment chats, and the list and revise tools follow the same
+gate. The nested request uses the `question` or `query` field that the
+discovered retrieval tool declares.

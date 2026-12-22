@@ -75,15 +75,3 @@ export function getPersonalElementToolPresentation(
 export function isInternalChatTool(toolName: string): boolean {
   return toolName === 'select_response_type'
 }
-
-export function shouldGroupToolCalls(toolNames: readonly string[]): boolean {
-  const visibleToolNames = toolNames.filter(
-    (toolName) => !isInternalChatTool(toolName)
-  )
-  return (
-    visibleToolNames.length > 1 &&
-    !visibleToolNames.some(
-      (toolName) => getPersonalElementToolPresentation(toolName) !== null
-    )
-  )
-}

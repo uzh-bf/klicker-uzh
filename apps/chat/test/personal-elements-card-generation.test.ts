@@ -62,7 +62,7 @@ vi.mock('../src/lib/server/personalElements/tools', () => ({
   }),
 }))
 
-vi.mock('../src/lib/server/personalElements/featureFlag', () => ({
+vi.mock('../src/lib/server/featureFlags', () => ({
   isPersonalCardGenerationEnabled: mocks.isPersonalCardGenerationEnabled,
 }))
 
@@ -134,11 +134,7 @@ function createSetupOptions(
   calculateNestedCost: (usage: {
     inputTokens?: number
     outputTokens?: number
-  }) => number = () => 0,
-  evaluateCardGeneration?: (target: {
-    participantId: string
-    chatbotId: string
-  }) => boolean | Promise<boolean>
+  }) => number = () => 0
 ) {
   return {
     prisma: createPrisma(),
@@ -162,12 +158,10 @@ function createSetupOptions(
       },
     },
     model: {} as never,
-    systemPrompt: 'Use course material.',
+    offered: true,
     latestUserContent: 'Generate the accepted cards.',
-    hasImage: false,
-    hasGenerationCredits: true,
+    hasGenerationCredits: async () => true,
     calculateNestedCost,
-    evaluateCardGeneration,
   }
 }
 
@@ -175,31 +169,18 @@ async function createSetupResult(
   calculateNestedCost: (usage: {
     inputTokens?: number
     outputTokens?: number
-  }) => number = () => 0,
-  evaluateCardGeneration?: (target: {
-    participantId: string
-    chatbotId: string
-  }) => boolean | Promise<boolean>
+  }) => number = () => 0
 ) {
-  return createCardGeneration(
-    createSetupOptions(calculateNestedCost, evaluateCardGeneration)
-  )
+  return createCardGeneration(createSetupOptions(calculateNestedCost))
 }
 
 async function createSetup(
   calculateNestedCost: (usage: {
     inputTokens?: number
     outputTokens?: number
-  }) => number = () => 0,
-  evaluateCardGeneration?: (target: {
-    participantId: string
-    chatbotId: string
-  }) => boolean | Promise<boolean>
+  }) => number = () => 0
 ) {
-  const result = await createSetupResult(
-    calculateNestedCost,
-    evaluateCardGeneration
-  )
+  const result = await createSetupResult(calculateNestedCost)
   if (!result.ok) throw new Error(result.error)
   return result
 }
@@ -403,10 +384,8 @@ describe('personal card generation orchestration', () => {
   })
 
   test('does not generate after the creation capability is disabled', async () => {
-    const result = await createSetupResult(
-      () => 0,
-      vi.fn().mockResolvedValue(false)
-    )
+    mocks.isPersonalCardGenerationEnabled.mockResolvedValue(false)
+    const result = await createSetupResult()
 
     expect(result).toEqual({
       ok: false,

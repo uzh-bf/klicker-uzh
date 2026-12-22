@@ -24,7 +24,7 @@ Participant-owned content lives in its own `PersonalElement` table with its
 own spaced-repetition fields, keyed by participant and course, and is never
 written to `Element`, `ElementInstance`, `ElementStack`, `PracticeQuiz`, or
 `QuestionResponse`. It reuses the element content shape, the shared
-`Flashcard` component, the `updateSpacedRepetition` function, and the normal
+`Flashcard` component, the shared spaced-repetition scheduler, and the normal
 practice-session interaction shell through an adapter, but runs with its own
 personal-element response mutation and storage. The shell's overview,
 progress, navigation, Continue, Finish, error, and reload behavior therefore

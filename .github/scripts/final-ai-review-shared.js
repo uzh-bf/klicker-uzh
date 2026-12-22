@@ -31,6 +31,30 @@ async function listCheckRunsForRef({ github, context, ref }) {
   return Array.isArray(checkRuns) ? checkRuns : []
 }
 
+// Consolidation branches are long-lived integration branches named after the
+// default branch with a dash-separated suffix (for example, v3-ai or
+// v3-polls). Staging deployments are cut from them, so pull requests and
+// native stack roots that target one are reviewed exactly like pull requests
+// that target the default branch itself.
+function isConsolidationBaseBranch({ baseRef, defaultBranch }) {
+  if (typeof baseRef !== 'string' || typeof defaultBranch !== 'string') {
+    return false
+  }
+  const prefix = `${defaultBranch}-`
+  return (
+    baseRef.startsWith(prefix) &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(baseRef.slice(prefix.length))
+  )
+}
+
+function isEligibleBaseBranch({ baseRef, context }) {
+  const defaultBranch = context.payload.repository.default_branch
+  return (
+    baseRef === defaultBranch ||
+    isConsolidationBaseBranch({ baseRef, defaultBranch })
+  )
+}
+
 function repositoryName(context) {
   return `${context.repo.owner}/${context.repo.repo}`
 }
@@ -66,8 +90,23 @@ function workflowRunUrl(context, runId = context.runId) {
   return `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${runId}`
 }
 
+function isWorkflowCheckUrl(context, check, workflowRunId) {
+  if (check.details_url === workflowRunUrl(context, workflowRunId)) return true
+  // Checks created with GITHUB_TOKEN use their own GitHub URL even when
+  // the publisher supplies the workflow URL as details_url.
+  return (
+    Number.isSafeInteger(check.id) &&
+    check.id > 0 &&
+    check.details_url ===
+      `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/runs/${check.id}`
+  )
+}
+
 module.exports = {
   getPermission,
+  isConsolidationBaseBranch,
+  isEligibleBaseBranch,
+  isWorkflowCheckUrl,
   listCheckRunsForRef,
   repositoryName,
   safeFence,

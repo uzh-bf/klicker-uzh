@@ -286,8 +286,6 @@ export const PersonalElement = builder.objectType(PersonalElementRef, {
     sourceMessageId: t.exposeString('sourceMessageId', { nullable: true }),
     sourceToolCallId: t.exposeString('sourceToolCallId', { nullable: true }),
     candidateId: t.exposeString('candidateId'),
-    eFactor: t.exposeFloat('eFactor'),
-    interval: t.exposeInt('interval'),
     correctCountStreak: t.exposeInt('correctCountStreak'),
     correctCount: t.exposeInt('correctCount'),
     partialCorrectCount: t.exposeInt('partialCorrectCount'),

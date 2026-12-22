@@ -9,7 +9,8 @@ import {
   ElementType,
   PublicationStatus,
 } from '@klicker-uzh/prisma/client'
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page, type Request } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { getPrisma } from '../../global-setup.js'
 import { openActivityActionMenu, openCourseActionMenu } from '../actions.js'
 import {
@@ -54,22 +55,263 @@ const growthbookClientKey =
   process.env.NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY ?? 'sdk-test'
 const GROWTHBOOK_FEATURES_URL = `${growthbookApiHost.replace(/\/$/, '')}/api/features/${growthbookClientKey}*`
 
+export type ManageAiCapabilityWireState =
+  | 'ENABLED'
+  | 'DISABLED'
+  | 'TEMPORARILY_UNAVAILABLE'
+
+function getGraphqlOperationName(request: Request) {
+  const operationName = new URL(request.url()).searchParams.get('operationName')
+  if (operationName) return operationName
+
+  const postData = request.postData()
+  if (!postData) return undefined
+
+  try {
+    return (JSON.parse(postData) as { operationName?: string }).operationName
+  } catch {
+    return undefined
+  }
+}
+
+export async function mockManageAiCapability(
+  page: Page,
+  initialState: ManageAiCapabilityWireState
+) {
+  let state = initialState
+  let requestCount = 0
+
+  await page.route('**/api/graphql*', async (route) => {
+    if (getGraphqlOperationName(route.request()) !== 'ManageAiCapability') {
+      await route.fallback()
+      return
+    }
+
+    requestCount++
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ data: { manageAiCapability: state } }),
+    })
+  })
+
+  return {
+    get requestCount() {
+      return requestCount
+    },
+    setState(nextState: ManageAiCapabilityWireState) {
+      state = nextState
+    },
+  }
+}
+
+export async function mockManageUserProfileUnavailable(page: Page) {
+  let markFulfilled!: () => void
+  const fulfilled = new Promise<void>((resolve) => {
+    markFulfilled = resolve
+  })
+  await page.route('**/api/graphql*', async (route) => {
+    if (
+      getGraphqlOperationName(route.request()) !== 'ManageFeatureFlagProfile'
+    ) {
+      await route.fallback()
+      return
+    }
+
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ errors: [{ message: 'Profile unavailable' }] }),
+    })
+    markFulfilled()
+  })
+  return { fulfilled }
+}
+
+// The lecturer's simple/advanced settings choice is a browser preference, so
+// tests seed it before the page loads.
+export async function setAiSettingsMode(
+  page: Page,
+  mode: 'simple' | 'advanced'
+) {
+  await page.addInitScript((value) => {
+    localStorage.setItem('klicker-manage-ai-settings-mode', value)
+  }, mode)
+}
+
+export async function mockGrowthBookFeatureFlags(
+  page: Page,
+  {
+    aiBeta = false,
+    questionGeneration = true,
+    aiSettingsMode = 'advanced',
+    responseExamples = false,
+    failRefresh = false,
+    learningAnalytics = true,
+  }: {
+    aiBeta?: boolean
+    questionGeneration?: boolean
+    aiSettingsMode?: 'simple' | 'advanced'
+    responseExamples?: boolean
+    failRefresh?: boolean
+    learningAnalytics?: boolean
+  } = {}
+) {
+  let requestCount = 0
+  await setAiSettingsMode(page, aiSettingsMode)
+  await page.unroute(GROWTHBOOK_FEATURES_URL)
+  await page.route(GROWTHBOOK_FEATURES_URL, (route) => {
+    requestCount += 1
+    if (failRefresh && requestCount > 1) {
+      return route.abort('failed')
+    }
+
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        features: {
+          'ai-beta': { defaultValue: aiBeta },
+          'question-generation': { defaultValue: questionGeneration },
+          'chatbot-response-examples': { defaultValue: responseExamples },
+          'learning-analytics': { defaultValue: learningAnalytics },
+        },
+      }),
+    })
+  })
+}
+
 export async function mockGrowthBookLearningAnalytics(
   page: Page,
   enabled: boolean
 ) {
-  await page.unroute(GROWTHBOOK_FEATURES_URL)
-  await page.route(GROWTHBOOK_FEATURES_URL, (route) =>
-    route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify({
-        features: {
-          'ai-beta': { defaultValue: true },
-          'learning-analytics': { defaultValue: enabled },
-        },
-      }),
-    })
+  await mockGrowthBookFeatureFlags(page, {
+    aiBeta: true,
+    learningAnalytics: enabled,
+  })
+}
+
+// Opens a section of the chatbot setup page unless it is already open.
+export async function openChatbotSection(
+  page: Page,
+  id: 'materials' | 'students' | 'modes' | 'model' | 'usage' | 'graph'
+) {
+  const toggle = page.getByTestId(`chatbot-section-${id}-toggle`)
+  await expect(toggle).toBeVisible()
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click()
+  }
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
+export async function mockBetaEnrollmentGraphQL(
+  page: Page,
+  {
+    beforeSetResponse,
+    failPreferenceRefresh = false,
+    membership: initialMembership,
+    mayChange: initialMayChange,
+    onSet,
+    signupAvailable,
+  }: {
+    beforeSetResponse?: () => Promise<void>
+    failPreferenceRefresh?: boolean
+    membership: boolean | null
+    mayChange: boolean
+    onSet?: (enabled: boolean) => void
+    signupAvailable: boolean
+  }
+) {
+  const persistedOperations = JSON.parse(
+    await readFile(
+      new URL(
+        '../../../packages/graphql/src/public/client.json',
+        import.meta.url
+      ),
+      'utf8'
+    )
+  ) as Record<string, string>
+  const persistedNames = Object.fromEntries(
+    Object.entries(persistedOperations).map(([name, hash]) => [hash, name])
   )
+  let membership = initialMembership
+  let mayChange = initialMayChange
+  let preferenceWritten = false
+
+  await page.route('**/api/graphql*', async (route) => {
+    const request = route.request()
+    const requestUrl = new URL(request.url())
+    const body = request.postData()
+      ? (request.postDataJSON() as {
+          extensions?: { persistedQuery?: { sha256Hash?: string } }
+          operationName?: string
+          variables?: Record<string, unknown>
+        })
+      : undefined
+    const extensions = body?.extensions
+      ? body.extensions
+      : requestUrl.searchParams.get('extensions')
+        ? (JSON.parse(requestUrl.searchParams.get('extensions')!) as {
+            persistedQuery?: { sha256Hash?: string }
+          })
+        : undefined
+    const hash = extensions?.persistedQuery?.sha256Hash
+    const operationName =
+      body?.operationName ?? (hash ? persistedNames[hash] : undefined)
+
+    if (
+      operationName === 'ManageFeaturePreferences' &&
+      preferenceWritten &&
+      failPreferenceRefresh
+    ) {
+      await route.abort('failed')
+      return
+    }
+
+    if (operationName === 'BetaEnrollment') {
+      await route.fulfill({
+        json: {
+          data: {
+            betaEnrollment: {
+              __typename: 'BetaEnrollmentCapability',
+              mayChange,
+              membership,
+              signupAvailable,
+            },
+          },
+        },
+      })
+      return
+    }
+
+    if (operationName === 'SetBetaEnrollment') {
+      const enabled = body?.variables?.enabled
+      if (typeof enabled !== 'boolean') {
+        await route.fulfill({
+          json: { errors: [{ message: 'Missing enabled variable' }] },
+        })
+        return
+      }
+
+      onSet?.(enabled)
+      await beforeSetResponse?.()
+      membership = enabled
+      preferenceWritten = true
+      mayChange = enabled || signupAvailable
+      await route.fulfill({
+        json: {
+          data: {
+            setBetaEnrollment: {
+              __typename: 'BetaEnrollmentCapability',
+              mayChange,
+              membership,
+              signupAvailable,
+            },
+          },
+        },
+      })
+      return
+    }
+
+    await route.fallback()
+  })
 }
 
 export async function updateLecturerPrivatePreview(privatePreview: boolean) {

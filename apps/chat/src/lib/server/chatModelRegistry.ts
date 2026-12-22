@@ -1,6 +1,11 @@
-import { getChatModelBasePolicyIssues } from '@klicker-uzh/util'
+import {
+  CHAT_BASE_MODEL_ID,
+  getChatModelAutoPolicyIssues,
+  getChatModelBasePolicyIssues,
+} from '@klicker-uzh/util'
 import { z } from 'zod'
-import { type ReasoningEffort } from '../config/reasoning'
+import { isAssessmentMode } from '../assessmentMode'
+import type { ReasoningEffort } from '../config/reasoning'
 
 const chatModelSchema = z
   .object({
@@ -57,14 +62,6 @@ const chatModelRegistrySchema = z
       if (model.fallback) {
         hasFallback = true
       }
-
-      if (model.id === 'auto' && model.usageClass !== 'ADVANCED') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [index, 'usageClass'],
-          message: 'Model "auto" must be classified as ADVANCED.',
-        })
-      }
     }
 
     if (!hasFallback) {
@@ -76,6 +73,12 @@ const chatModelRegistrySchema = z
     }
 
     for (const issue of getChatModelBasePolicyIssues(models)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        ...issue,
+      })
+    }
+    for (const issue of getChatModelAutoPolicyIssues(models)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         ...issue,
@@ -131,7 +134,7 @@ export function parseChatModelRegistry(value: unknown): ChatModelConfig[] {
 export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
   {
     id: 'auto',
-    deploymentId: 'auto-router',
+    deploymentId: 'auto-router-v2',
     name: 'Auto Mode',
     description: 'Automatic model selection through the LiteLLM auto router',
     fallback: false,
@@ -144,9 +147,9 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     cost: { input: 1.0, output: 5.0 },
   },
   {
-    id: 'gpt-5.6-luna',
-    deploymentId: 'gpt-5.6-luna',
-    name: 'GPT-5.6 Luna',
+    id: 'gpt-6-luna',
+    deploymentId: 'gpt-6-luna',
+    name: 'GPT-6 Luna',
     description: 'OpenAI reasoning model',
     fallback: true,
     supportsReasoning: true,
@@ -155,20 +158,35 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     maxOutputTokens: 4096,
     usageClass: 'BASE',
-    cost: { input: 0.2, output: 1.2 },
+    cost: { input: 0.1, output: 0.5 },
   },
   {
-    id: 'gpt-5.5',
-    deploymentId: 'gpt-5.5',
-    name: 'GPT-5.5',
-    description: 'OpenAI frontier reasoning model',
+    id: 'gpt-6-sol',
+    deploymentId: 'gpt-6-sol',
+    name: 'GPT-6 Sol',
+    description: 'OpenAI reasoning model',
     fallback: false,
     supportsReasoning: true,
     usesResponsesApi: true,
     supportsImageAttachments: true,
-    supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'],
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
     maxOutputTokens: 4096,
-    cost: { input: 5.0, output: 30.0 },
+    usageClass: 'ADVANCED',
+    cost: { input: 2.0, output: 10.0 },
+  },
+  {
+    id: 'gpt-6.1-sol',
+    deploymentId: 'gpt-6.1-sol',
+    name: 'GPT-6.1 Sol',
+    description: 'OpenAI reasoning model',
+    fallback: false,
+    supportsReasoning: true,
+    usesResponsesApi: true,
+    supportsImageAttachments: true,
+    supportedReasoningEfforts: ['low', 'medium', 'high'],
+    maxOutputTokens: 4096,
+    usageClass: 'ADVANCED',
+    cost: { input: 2.0, output: 10.0 },
   },
   {
     id: 'gpt-5.4',
@@ -184,19 +202,6 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     cost: { input: 2.5, output: 15.0 },
   },
   {
-    id: 'gpt-5.1',
-    deploymentId: 'gpt-5.1',
-    name: 'GPT-5.1',
-    description: 'OpenAI reasoning model',
-    fallback: false,
-    supportsReasoning: true,
-    usesResponsesApi: true,
-    supportsImageAttachments: true,
-    supportedReasoningEfforts: ['none', 'minimal', 'low', 'medium', 'high'],
-    maxOutputTokens: 4096,
-    cost: { input: 1.25, output: 10.0 },
-  },
-  {
     id: 'gpt-4.1',
     deploymentId: 'gpt-4.1',
     name: 'GPT-4.1',
@@ -210,21 +215,34 @@ export const DEFAULT_MODEL_REGISTRY: ChatModelConfig[] = parseRegistryValue([
     usageClass: 'ADVANCED',
     cost: { input: 2.0, output: 8.0 },
   },
-  {
-    id: 'gpt-4.1-mini',
-    deploymentId: 'gpt-4.1-mini',
-    name: 'GPT-4.1 Mini',
-    description: 'Small OpenAI model',
-    fallback: false,
-    supportsReasoning: false,
-    usesResponsesApi: false,
-    supportsImageAttachments: true,
-    supportedReasoningEfforts: [],
-    maxOutputTokens: 4096,
-    usageClass: 'ADVANCED',
-    cost: { input: 0.4, output: 1.6 },
-  },
 ])
+
+/**
+ * Registry ids the regular chat must not serve because they are reserved for
+ * exam chatbots, read from CHAT_ASSESSMENT_ONLY_MODEL_IDS (comma-separated).
+ * The exam chat serves them as usual. Auto and the base fallback are never
+ * reserved, so the registry policy and every chatbot's fallback still hold.
+ */
+export function getAssessmentOnlyModelIds(): Set<string> {
+  const ids = (process.env.CHAT_ASSESSMENT_ONLY_MODEL_IDS ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id && id !== 'auto' && id !== CHAT_BASE_MODEL_ID)
+  return new Set(ids)
+}
+
+/**
+ * Drops exam-only models outside the exam chat. A regular chatbot that names
+ * only such a model then resolves to the base fallback, as for a retired id.
+ */
+export function withoutAssessmentOnlyModels(
+  registry: ChatModelConfig[]
+): ChatModelConfig[] {
+  if (isAssessmentMode()) return registry
+  const reserved = getAssessmentOnlyModelIds()
+  if (reserved.size === 0) return registry
+  return registry.filter((model) => !reserved.has(model.id))
+}
 
 let cachedRegistry: ChatModelConfig[] | null = null
 
@@ -232,12 +250,9 @@ export function getChatModelRegistry(): ChatModelConfig[] {
   if (cachedRegistry) return cachedRegistry
 
   const raw = process.env.CHAT_MODEL_REGISTRY_JSON
-  if (!raw) {
-    cachedRegistry = DEFAULT_MODEL_REGISTRY
-    return cachedRegistry
-  }
-
-  cachedRegistry = parseRegistryValue(JSON.parse(raw))
+  cachedRegistry = withoutAssessmentOnlyModels(
+    raw ? parseRegistryValue(JSON.parse(raw)) : DEFAULT_MODEL_REGISTRY
+  )
   return cachedRegistry
 }
 
@@ -300,12 +315,20 @@ function filterRegistryByAllowList(
   if (!allowedModelIds || allowedModelIds.length === 0) return registry
 
   const allowed = new Set(allowedModelIds)
-  return registry.filter((model) => allowed.has(model.id))
+  const filtered = registry.filter((model) => allowed.has(model.id))
+  if (filtered.length > 0) return filtered
+
+  // A stored allow-list can outlive every model it names. Keep that chatbot
+  // usable through the unconditional base fallback without widening it to all
+  // current models.
+  const fallbackModelId = getParticipantFallbackModelId()
+  return registry.filter((model) => model.id === fallbackModelId)
 }
 
 /**
  * Filters the global model registry by a chatbot's allow-list.
- * Empty allowedModelIds means all models are available (backward-compatible default).
+ * Empty allowedModelIds means all models are available (backward-compatible
+ * default). A stale nonempty list retains only the base fallback.
  */
 export function getModelsForChatbot(chatbot: {
   allowedModelIds: string[]
@@ -343,25 +366,12 @@ export function getAutomaticModelId(allowedModelIds?: string[]): string | null {
   return primary.id
 }
 
-export function getParticipantFallbackModelId(
-  usageClass: ChatModelConfig['usageClass'],
-  allowedModelIds?: string[]
-): string | null {
-  const candidates = filterRegistryByAllowList(allowedModelIds).filter(
-    (model) => model.fallback && model.usageClass === usageClass
+export function getParticipantFallbackModelId(): string | null {
+  const fallback = getChatModelRegistry().find(
+    (model) =>
+      model.id === CHAT_BASE_MODEL_ID &&
+      model.usageClass === 'BASE' &&
+      model.fallback
   )
-  if (candidates.length === 0) return null
-
-  const configuredFallback = process.env.CHAT_FALLBACK_MODEL_ID
-  const configuredCandidate = configuredFallback
-    ? candidates.find((model) => model.id === configuredFallback)
-    : undefined
-
-  if (configuredFallback && !configuredCandidate) {
-    console.warn(
-      `[chat] CHAT_FALLBACK_MODEL_ID="${configuredFallback}" is not an allowed ${usageClass} fallback; using "${candidates[0].id}".`
-    )
-  }
-
-  return configuredCandidate?.id ?? candidates[0].id
+  return fallback?.id ?? null
 }

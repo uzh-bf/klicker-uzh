@@ -48,7 +48,7 @@ export const discardedDuplicateCardSchema = z.object({
 })
 
 export const cardPlanSchema = cardPlanInputSchema.extend({
-  planId: z.string().uuid(),
+  planId: z.string().guid(),
   cards: z.array(cardPlanEntrySchema).min(1).max(MAX_CARDS),
   discardedDuplicates: z
     .array(discardedDuplicateCardSchema)
@@ -62,7 +62,7 @@ const cardPlanReadySchema = cardPlanSchema.extend({
 
 const cardPlanAllDuplicatesSchema = z.object({
   status: z.literal('all_duplicates'),
-  planId: z.string().uuid(),
+  planId: z.string().guid(),
   topic: z.string().trim().min(1).max(500),
   cards: z.array(cardPlanEntrySchema).max(MAX_CARDS),
   discardedDuplicates: z

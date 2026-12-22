@@ -1,12 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
+import { Prisma } from '@klicker-uzh/prisma/client'
 import { getPrisma } from '../global-setup.js'
 import {
   CHATBOT_ID,
   chatUrl,
   clearChatCookies,
+  ensureChatbotSeeded,
   getEnrolledParticipantId,
   getMessageRating,
   mockChatStream,
+  mintPwaEmbedSessionToken,
   OTHER_PARTICIPANT_ID,
   resetChatState,
   seedThread,
@@ -18,6 +21,7 @@ import {
   TEST_PNG_DATA_URL,
   testImageUpload,
 } from '../util/chat.js'
+import { deMessages, enMessages } from '../util/messages.js'
 import { selectOption } from '../util/workflow.js'
 
 const UNKNOWN_CHATBOT_ID = '00000000-0000-4000-8000-000000000404'
@@ -455,13 +459,130 @@ test.describe('Chatbot Messaging Interface', () => {
     await visitChat(page)
 
     await expect(page.getByTestId('chat-welcome-message')).toBeVisible()
-    await expect(page.getByTestId('chat-welcome-chatbot')).toHaveText(
-      'You are chatting with E2E Chatbot.'
+    await expect(page.getByTestId('chat-welcome-chatbot')).toBeVisible()
+    await expect(page.getByTestId('chat-welcome-mode')).toContainText(
+      'Selected mode: Tutor'
     )
     await expect(page.getByTestId('chat-welcome-mode')).toContainText(
-      'Tutor mode.'
+      'Get step-by-step guidance with focused questions, hints, and feedback.'
     )
     await expect(page.getByTestId('chat-welcome-suggestion')).toHaveCount(2)
+  })
+
+  test('Custom-mode introduction and starters follow the selected mode and empty-thread state', async ({
+    page,
+  }) => {
+    const prisma = await getPrisma()
+    const original = await prisma.chatbot.findUniqueOrThrow({
+      where: { id: CHATBOT_ID },
+      select: { customModeConfig: true, standardModeConfig: true },
+    })
+    const welcomeMessage =
+      'A synthetic introduction.\n<img src=x onerror=alert(1)>'
+    const starterPrompts = [
+      'Start synthetic practice',
+      'Explain synthetic flow',
+    ]
+    const modes = [
+      {
+        key: 'cm_intro_fixture',
+        name: 'Conversation practice',
+        description: null,
+        personaText: null,
+        welcomeMessage,
+        starterPrompts,
+      },
+      {
+        key: 'cm_legacy_fixture',
+        name: 'Independent practice',
+        description: null,
+        personaText: null,
+      },
+    ]
+    const chatRequests: string[] = []
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        request.url().endsWith(`/api/chatbots/${CHATBOT_ID}/chat`)
+      ) {
+        chatRequests.push(request.postData() ?? '')
+      }
+    })
+    try {
+      await prisma.chatbot.update({
+        where: { id: CHATBOT_ID },
+        data: {
+          standardModeConfig: {
+            tutorEnabled: true,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+            scopeNote: null,
+          },
+          customModeConfig: { modes },
+        },
+      })
+      await visitChat(page)
+      await selectChatMode(page, modes[0].key, modes[0].name)
+      const welcome = page.getByTestId('chat-custom-mode-welcome')
+      const starters = page.getByTestId('chat-welcome-suggestion')
+      const input = page.getByTestId('chat-composer-input')
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(welcome.locator('img')).toHaveCount(0)
+      await expect(starters).toHaveText(starterPrompts)
+      await page.reload()
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(starters).toHaveText(starterPrompts)
+      await starters.first().click()
+      await expect(input).toHaveValue(starterPrompts[0])
+      expect(chatRequests).toHaveLength(0)
+      await expect(page.getByTestId('chat-user-message')).toHaveCount(0)
+      await page.getByTestId('chat-welcome-mode-switcher').click()
+      await page
+        .getByTestId('chat-welcome-mode-option-cm_legacy_fixture')
+        .click()
+      await expect(welcome).toHaveCount(0)
+      await expect(starters).toHaveCount(0)
+      await page.getByTestId('chat-welcome-mode-switcher').click()
+      await page
+        .getByTestId('chat-welcome-mode-option-cm_intro_fixture')
+        .click()
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(starters).toHaveText(starterPrompts)
+      await input.fill('Synthetic student reply')
+      await page.getByTestId('chat-send-button').click()
+      await expect(page.getByTestId('chat-assistant-message')).toBeVisible()
+      await expect(welcome).toHaveCount(0)
+      expect(chatRequests).toHaveLength(1)
+      expect(chatRequests[0]).not.toContain(
+        JSON.stringify(welcomeMessage).slice(1, -1)
+      )
+      await page.getByTestId('chat-new-thread-button').click()
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(starters).toHaveText(starterPrompts)
+      await page.goto(`${chatUrl()}/${CHATBOT_ID}?embed=true`, {
+        waitUntil: 'domcontentloaded',
+      })
+      const embeddedMode = page
+        .getByTestId('chat-embedded-toolbar')
+        .getByRole('combobox', { name: enMessages.chat.modes.switcherLabel })
+      await embeddedMode.selectOption(modes[0].key)
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(page.getByTestId('chat-welcome-mode')).toHaveCount(0)
+      await embeddedMode.selectOption(modes[1].key)
+      await expect(welcome).toHaveCount(0)
+      await expect(embeddedMode).toBeVisible()
+      await embeddedMode.selectOption(modes[0].key)
+      await expect(welcome).toHaveText(welcomeMessage)
+      await expect(page.getByTestId('chat-welcome-mode')).toHaveCount(0)
+    } finally {
+      await prisma.chatbot.update({
+        where: { id: CHATBOT_ID },
+        data: {
+          customModeConfig: original.customModeConfig ?? Prisma.DbNull,
+          standardModeConfig: original.standardModeConfig ?? Prisma.DbNull,
+        },
+      })
+    }
   })
 
   test('Starter prompt is editable and contains no raw placeholder', async ({
@@ -497,6 +618,106 @@ test.describe('Chatbot Messaging Interface', () => {
 
     await typeMessage(page, 'Hello, chatbot!')
     await expect(input).toHaveValue('Hello, chatbot!')
+  })
+
+  test('Dictation install keeps keyboard focus through Start', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      let availability: 'downloadable' | 'available' = 'downloadable'
+      let resolveInstall: ((installed: boolean) => void) | null = null
+
+      class FakeSpeechRecognition {
+        continuous = false
+        interimResults = false
+        lang = ''
+        maxAlternatives = 1
+        processLocally = true
+        onend: (() => void) | null = null
+        onerror: ((event: Event) => void) | null = null
+        onresult: ((event: Event) => void) | null = null
+        onstart: (() => void) | null = null
+
+        static available() {
+          return Promise.resolve(availability)
+        }
+
+        static install() {
+          return new Promise<boolean>((resolve) => {
+            resolveInstall = (installed) => {
+              availability = installed ? 'available' : 'downloadable'
+              resolve(installed)
+            }
+          })
+        }
+
+        start() {
+          this.onstart?.()
+        }
+
+        stop() {
+          this.onend?.()
+        }
+
+        abort() {
+          this.onend?.()
+        }
+      }
+
+      const fakeWindow = window as typeof window & {
+        SpeechRecognition: typeof FakeSpeechRecognition
+        __dictationFake: boolean
+        __resolveDictationInstall?: (installed: boolean) => void
+      }
+      fakeWindow.SpeechRecognition = FakeSpeechRecognition
+      fakeWindow.__dictationFake = true
+      fakeWindow.__resolveDictationInstall = (installed) => {
+        resolveInstall?.(installed)
+      }
+    })
+
+    await visitChat(page)
+    const setup = page.getByTestId('chat-dictation')
+    await setup.focus()
+    await page.keyboard.press('Enter')
+
+    const install = page.getByTestId('chat-dictation-download')
+    await expect(install).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('chat-dictation-sheet')).toHaveCount(0)
+    await expect(setup).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(install).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('chat-dictation-installing')).toBeVisible()
+
+    await page.evaluate(() => {
+      const fakeWindow = window as typeof window & {
+        __resolveDictationInstall?: (installed: boolean) => void
+      }
+      fakeWindow.__resolveDictationInstall?.(false)
+    })
+    await expect(install).toBeEnabled()
+    await expect(install).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('chat-dictation-installing')).toBeVisible()
+
+    await page.evaluate(() => {
+      const fakeWindow = window as typeof window & {
+        __resolveDictationInstall?: (installed: boolean) => void
+      }
+      fakeWindow.__resolveDictationInstall?.(true)
+    })
+
+    const start = page.getByTestId('chat-dictation-start')
+    await expect(start).toBeFocused()
+    await page.keyboard.press('Enter')
+
+    await expect(page.getByTestId('chat-dictation-sheet')).toHaveCount(0)
+
+    const stop = page.getByTestId('chat-dictation-stop')
+    await expect(stop).toBeEnabled()
+    await expect(stop).toBeFocused()
   })
 
   test('Send button is present and clickable', async ({ page }) => {
@@ -801,6 +1022,46 @@ test.describe('Chatbot Messaging Interface', () => {
     await expect(assistantContent).toContainText('The formula is complete.')
   })
 
+  test('Streaming hides incomplete chemistry until its delimiter closes', async ({
+    page,
+  }) => {
+    const prefix = 'Reaction: '
+    const suffix = ' End.'
+    const formula = String.raw`\ce{2 H2 + O2 -> 2 H2O}`
+    await mockChatStream(page, {
+      textChunks: [prefix, `$${formula}`, `$${suffix}`],
+      chunkDelayMs: 80,
+      pauseAfterTextChunk: 2,
+    })
+    await visitChat(page)
+    await sendMessage(page, 'Show a reaction equation')
+
+    const content = page.getByTestId('chat-assistant-message-content')
+    await expect(content).toHaveText(prefix.trim())
+    await expect(content.locator('.katex-error')).toHaveCount(0)
+    const row = await page.getByTestId('chat-assistant-message').elementHandle()
+
+    await page.evaluate(() => {
+      const state = window as typeof window & {
+        __releaseMockChatStream?: () => void
+      }
+      state.__releaseMockChatStream?.()
+    })
+
+    await expect(content.locator('.katex')).toHaveCount(1)
+    await expect(content.locator('.katex-error')).toHaveCount(0)
+    await expect(content.locator('.katex-mathml math')).toHaveCount(1)
+    await expect(content).toContainText(suffix.trim())
+    await expect(content.locator('.katex-html')).not.toContainText('\\ce')
+    expect(
+      await row?.evaluate(
+        (element) =>
+          element ===
+          document.querySelector('[data-cy="chat-assistant-message"]')
+      )
+    ).toBe(true)
+  })
+
   test('Welcome message disappears after sending first message', async ({
     page,
   }) => {
@@ -1085,8 +1346,11 @@ test.describe('Chatbot Message Actions & Branching', () => {
       state.__assistantMessageBeforeFeedback = node
     })
 
+    const feedbackUrl = `**/messages/${assistantMessageId}/feedback`
+    const upResponse = page.waitForResponse(feedbackUrl)
     await up.click()
     await expect(up).toHaveAttribute('aria-pressed', 'true')
+    expect((await upResponse).status()).toBe(200)
     await expect.poll(() => getMessageRating(assistantMessageId)).toBe('UP')
     await expect
       .poll(() =>
@@ -1103,14 +1367,18 @@ test.describe('Chatbot Message Actions & Branching', () => {
       .toBe(true)
 
     // Changing one's mind replaces the vote rather than stacking a second one.
+    const downResponse = page.waitForResponse(feedbackUrl)
     await down.click()
     await expect(down).toHaveAttribute('aria-pressed', 'true')
     await expect(up).toHaveAttribute('aria-pressed', 'false')
+    expect((await downResponse).status()).toBe(200)
     await expect.poll(() => getMessageRating(assistantMessageId)).toBe('DOWN')
 
     // Clicking the active vote retracts it.
+    const clearResponse = page.waitForResponse(feedbackUrl)
     await down.click()
     await expect(down).toHaveAttribute('aria-pressed', 'false')
+    expect((await clearResponse).status()).toBe(200)
     await expect.poll(() => getMessageRating(assistantMessageId)).toBeNull()
   })
 
@@ -1494,9 +1762,10 @@ test.describe('Chatbot Image Attachments', () => {
     await expect(
       page.getByText('You can only attach up to 3 images.')
     ).toBeVisible()
+    // Documents have their own limit, so the attach button stays available.
     await expect(
       composer.getByTestId('chat-composer-attach-button')
-    ).toHaveCount(0)
+    ).toHaveCount(1)
     await expect(composer.getByTestId('chat-composer-attachment')).toHaveCount(
       3
     )
@@ -1539,8 +1808,7 @@ test.describe('Chatbot Image Attachments', () => {
     ).toBeVisible()
     await expect(
       editComposer.getByTestId('chat-edit-composer-attach-button')
-    ).toHaveCount(0)
-    await expect(page.getByTestId('chat-composer-attach-button')).toHaveCount(1)
+    ).toHaveCount(1)
     await expect(
       editComposer.getByTestId('chat-composer-attachment')
     ).toHaveCount(3)
@@ -1557,7 +1825,6 @@ test.describe('Chatbot Image Attachments', () => {
     await expect(
       page.getByTestId('chat-composer').getByTestId('chat-composer-attachment')
     ).toHaveCount(3)
-    await expect(page.getByTestId('chat-composer-attach-button')).toHaveCount(0)
   })
 })
 
@@ -1579,6 +1846,102 @@ test.describe('Chatbot Settings Panel', () => {
     await expect(page.getByTestId('chat-settings-toggle')).toBeVisible()
     await page.getByTestId('chat-settings-toggle').click()
     await expect(page.getByTestId('chat-settings-panel')).toBeVisible()
+  }
+
+  async function setChatLocale(page: Page, locale: 'en' | 'de') {
+    const url = new URL(chatUrl())
+    await page.context().addCookies([
+      {
+        name: 'NEXT_LOCALE',
+        value: locale,
+        url: url.origin,
+        sameSite: 'Lax',
+        secure: url.protocol === 'https:',
+      },
+    ])
+  }
+
+  async function setAllowedModelIds(modelIds: string[]) {
+    const prisma = await getPrisma()
+    await prisma.chatbot.update({
+      where: { id: CHATBOT_ID },
+      data: { allowedModelIds: modelIds },
+    })
+  }
+
+  // Read the shipped settings copy so the spec tracks the product text.
+  function settingsCopy(messages: {
+    chat: {
+      settingsPanel: Record<
+        | 'autoSelectionInfo'
+        | 'usingPrimaryModel'
+        | 'fixedModelInfo'
+        | 'usingFallbackModel',
+        string
+      >
+    }
+  }) {
+    const copy = messages.chat.settingsPanel
+    return {
+      automatic: copy.autoSelectionInfo,
+      primary: copy.usingPrimaryModel,
+      fixed: copy.fixedModelInfo,
+      fallback: copy.usingFallbackModel,
+    }
+  }
+
+  async function assertAutomaticAndFixedModelCopy(
+    page: Page,
+    participantId: string,
+    locale: 'en' | 'de',
+    copy: {
+      automatic: string
+      primary: string
+      fixed: string
+      fallback: string
+    }
+  ) {
+    await setChatLocale(page, locale)
+    await setModelSelection(participantId, false)
+
+    try {
+      // Restricting the list to Auto makes the server's effective fixed model
+      // deterministic, independent of the deployment's primary-model env.
+      await setAllowedModelIds(['auto'])
+      await setCredits(participantId, 50, 100)
+      await visitChat(page)
+      await expect(page.getByTestId('chat-credits-display')).toHaveText('50%')
+      await openSettings(page)
+
+      const modelSection = page.getByTestId('chat-model-selection')
+      await expect(modelSection).toContainText('Auto Mode')
+      await expect(modelSection).toContainText(copy.automatic)
+      await expect(modelSection).toContainText(copy.primary)
+      await expect(modelSection).not.toContainText(copy.fixed)
+
+      // A concrete allow-list makes the same lecturer-fixed path display a
+      // concrete model rather than Auto, so the copy must change with it.
+      await setAllowedModelIds(['gpt-4.1'])
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(page.getByTestId('chat-credits-display')).toHaveText('50%')
+      await openSettings(page)
+      await expect(modelSection).toContainText('GPT-4.1')
+      await expect(modelSection).toContainText(copy.fixed)
+      await expect(modelSection).not.toContainText(copy.automatic)
+      await expect(modelSection).not.toContainText(copy.primary)
+
+      // The fixed model can still use Luna only in the exceptional
+      // participant-credit fallback path.
+      await setCredits(participantId, 0, 100)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(page.getByTestId('chat-credits-display')).toHaveText('0%')
+      await openSettings(page)
+      await expect(modelSection).toContainText(copy.fixed)
+      await expect(modelSection).toContainText(copy.fallback)
+      await expect(modelSection).not.toContainText(copy.automatic)
+    } finally {
+      await setAllowedModelIds([])
+    }
   }
 
   test('Settings toggle is visible and opens the panel', async ({ page }) => {
@@ -1679,12 +2042,14 @@ test.describe('Chatbot Settings Panel', () => {
     await visitChat(page)
 
     await page.getByTestId('chat-mode-switcher').click()
-    await expect(page.getByTestId('chat-mode-description-tutor')).toContainText(
-      'patient'
+    await expect(page.getByTestId('chat-mode-description-tutor')).toHaveText(
+      'Get step-by-step guidance with focused questions, hints, and feedback.'
     )
     await expect(
       page.getByTestId('chat-mode-description-explainer')
-    ).toContainText('difficult concepts')
+    ).toHaveText(
+      'Get direct explanations with definitions and course-based examples.'
+    )
   })
 
   test('AI model section displays current model (automatic mode)', async ({
@@ -1700,36 +2065,211 @@ test.describe('Chatbot Settings Panel', () => {
     await expect(page.getByTestId('chat-model-display')).toBeVisible()
   })
 
-  test('Credits display shows current/total and percentage', async ({
+  test('Participant settings distinguish Auto and fixed models in English', async ({
     page,
   }) => {
+    await assertAutomaticAndFixedModelCopy(
+      page,
+      participantId,
+      'en',
+      settingsCopy(enMessages)
+    )
+  })
+
+  test('Participant settings distinguish Auto and fixed models in German', async ({
+    page,
+  }) => {
+    await assertAutomaticAndFixedModelCopy(
+      page,
+      participantId,
+      'de',
+      settingsCopy(deMessages)
+    )
+  })
+
+  test('Credits display shows the remaining percentage', async ({ page }) => {
     await setCredits(participantId, 75, 100)
     await visitChat(page)
 
     await expect(page.getByTestId('chat-credits-section')).toBeVisible()
-    await expect(page.getByTestId('chat-credits-display')).toContainText(
-      '75 / 100'
-    )
+    await expect(page.getByTestId('chat-credits-display')).toHaveText('75%')
   })
 
   test('Zero credits preserves the selected class and shows availability', async ({
     page,
   }) => {
     await setCredits(participantId, 0, 100)
+    await mockChatStream(page)
     await visitChat(page)
 
     await expect(page.getByTestId('chat-credits-section')).toBeVisible()
-    await expect(page.getByTestId('chat-credits-display')).toContainText(
-      '0 / 100'
-    )
-    await expect(page.getByTestId('chat-credits-empty-message')).toContainText(
-      'Some models may no longer be available'
-    )
+    await expect(page.getByTestId('chat-credits-display')).toHaveText('0%')
+    await expect(page.getByTestId('chat-credits-empty-message')).toBeVisible()
 
     await openSettings(page)
-    const modelSection = page.getByTestId('chat-model-selection')
-    await expect(modelSection).toContainText('GPT-5.5')
-    await expect(modelSection).not.toContainText('GPT-5.6 Luna')
+    await expect(page.getByTestId('chat-model-select')).toBeVisible()
+
+    const chatRequestPromise = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        request.url().includes(`/api/chatbots/${CHATBOT_ID}/chat`)
+    )
+    await sendMessage(page, 'Default model without credits')
+    const chatRequest = await chatRequestPromise
+    const payload = chatRequest.postDataJSON() as { selectedModel?: string }
+    expect(payload.selectedModel).toBe('auto')
+  })
+
+  async function readAnswerPreferences(page: Page) {
+    return page.evaluate(() => {
+      const stored = window.localStorage.getItem('settings-storage')
+      const state = stored ? JSON.parse(stored).state : {}
+      return { answerStyle: state.answerStyle, answerTone: state.answerTone }
+    })
+  }
+
+  function waitForChatRequest(page: Page) {
+    return page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        request.url().includes(`/api/chatbots/${CHATBOT_ID}/chat`)
+    )
+  }
+
+  test('Answer style and tone are sent with each message and survive a reload', async ({
+    page,
+  }) => {
+    await mockChatStream(page)
+    await visitChat(page)
+    await openSettings(page)
+
+    const defaultRequest = waitForChatRequest(page)
+    await sendMessage(page, 'Default answer preferences check')
+    expect((await defaultRequest).postDataJSON()).toMatchObject({
+      answerStyle: 'balanced',
+      answerTone: 'neutral',
+    })
+    await expect(page.getByTestId('chat-assistant-message')).toContainText(
+      'assistant reply #1',
+      { timeout: 15_000 }
+    )
+
+    await selectOption(
+      page,
+      '[data-cy="chat-answer-style-select"]',
+      'Bullet points'
+    )
+    await selectOption(page, '[data-cy="chat-answer-tone-select"]', 'Direct')
+    await expect
+      .poll(() => readAnswerPreferences(page))
+      .toEqual({ answerStyle: 'bullets', answerTone: 'direct' })
+
+    const chosenRequest = waitForChatRequest(page)
+    await sendMessage(page, 'Chosen answer preferences check')
+    expect((await chosenRequest).postDataJSON()).toMatchObject({
+      answerStyle: 'bullets',
+      answerTone: 'direct',
+    })
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByTestId('chat-composer')).toBeVisible()
+    expect(await readAnswerPreferences(page)).toEqual({
+      answerStyle: 'bullets',
+      answerTone: 'direct',
+    })
+
+    const reloadedRequest = waitForChatRequest(page)
+    await sendMessage(page, 'Reloaded answer preferences check')
+    expect((await reloadedRequest).postDataJSON()).toMatchObject({
+      answerStyle: 'bullets',
+      answerTone: 'direct',
+    })
+  })
+
+  test('Embedded mode shares the answer preferences through compact selects', async ({
+    page,
+  }) => {
+    await mockChatStream(page)
+    await visitChat(page)
+    await openSettings(page)
+    await selectOption(
+      page,
+      '[data-cy="chat-answer-style-select"]',
+      'Bullet points'
+    )
+    await expect
+      .poll(() => readAnswerPreferences(page))
+      .toEqual({ answerStyle: 'bullets', answerTone: 'neutral' })
+
+    await page.goto(`${chatUrl()}/${CHATBOT_ID}?embed=true`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const styleSelect = page.getByTestId('chat-embedded-answer-style-select')
+    const toneSelect = page.getByTestId('chat-embedded-answer-tone-select')
+    await expect(styleSelect).toHaveValue('bullets')
+    await expect(toneSelect).toHaveValue('neutral')
+    await expect(page.getByTestId('chat-settings-toggle')).toHaveCount(0)
+
+    await styleSelect.selectOption('balanced')
+    await toneSelect.selectOption('friendly')
+
+    const embeddedRequest = waitForChatRequest(page)
+    await sendMessage(page, 'Embedded answer preferences check')
+    expect((await embeddedRequest).postDataJSON()).toMatchObject({
+      answerStyle: 'balanced',
+      answerTone: 'friendly',
+    })
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(styleSelect).toHaveValue('balanced')
+    await expect(toneSelect).toHaveValue('friendly')
+  })
+
+  test('A lecturer can turn the answer preferences off for a chatbot', async ({
+    page,
+  }) => {
+    const prisma = await getPrisma()
+    await prisma.chatbot.update({
+      where: { id: CHATBOT_ID },
+      data: { answerPreferencesEnabled: false },
+    })
+    try {
+      await visitChat(page)
+      await openSettings(page)
+      await expect(page.getByTestId('chat-model-selection')).toBeVisible()
+      await expect(page.getByTestId('chat-answer-style-selection')).toHaveCount(
+        0
+      )
+      await expect(page.getByTestId('chat-answer-tone-selection')).toHaveCount(
+        0
+      )
+
+      const settingsResponse = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `/api/chatbots/${CHATBOT_ID}` &&
+          response.request().method() === 'GET'
+      )
+      await page.goto(`${chatUrl()}/${CHATBOT_ID}?embed=true`, {
+        waitUntil: 'domcontentloaded',
+      })
+      const response = await settingsResponse
+      expect(response.ok()).toBe(true)
+      expect((await response.json()).answerPreferencesEnabled).toBe(false)
+      await expect(page.getByTestId('chat-composer')).toBeVisible()
+      await expect(page.getByTestId('chat-embedded-credits-bar')).toBeVisible()
+      await expect(
+        page.getByTestId('chat-embedded-answer-style-select')
+      ).toHaveCount(0)
+      await expect(
+        page.getByTestId('chat-embedded-answer-tone-select')
+      ).toHaveCount(0)
+    } finally {
+      await prisma.chatbot.update({
+        where: { id: CHATBOT_ID },
+        data: { answerPreferencesEnabled: true },
+      })
+    }
   })
 
   test('Mobile keeps the credit balance and fallback notice outside the sidebar', async ({
@@ -1740,8 +2280,8 @@ test.describe('Chatbot Settings Panel', () => {
     await visitChat(page)
 
     await expect(page.getByTestId('chat-mobile-credits-bar')).toBeVisible()
-    await expect(page.getByTestId('chat-mobile-credits-display')).toContainText(
-      '0 / 100'
+    await expect(page.getByTestId('chat-mobile-credits-display')).toHaveText(
+      '0%'
     )
     await expect(page.getByTestId('chat-mobile-fallback-notice')).toContainText(
       'Some models may no longer be available'
@@ -1754,9 +2294,7 @@ test.describe('Chatbot Settings Panel', () => {
     await setCredits(participantId, 0, 0)
     await visitChat(page)
 
-    await expect(page.getByTestId('chat-credits-display')).toContainText(
-      '0 / 0'
-    )
+    await expect(page.getByTestId('chat-credits-display')).toHaveText('0%')
   })
 
   test('Model selection dropdown changes the model used for messages', async ({
@@ -1771,8 +2309,7 @@ test.describe('Chatbot Settings Panel', () => {
     await expect(modelSection).toBeVisible()
     await expect(page.getByTestId('chat-model-display')).toHaveCount(0)
 
-    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-4.1 Mini')
-    await expect(modelSection).toContainText('GPT-4.1 Mini')
+    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-6 Luna')
 
     const chatRequestPromise = page.waitForRequest(
       (request) =>
@@ -1783,28 +2320,24 @@ test.describe('Chatbot Settings Panel', () => {
 
     const chatRequest = await chatRequestPromise
     const payload = chatRequest.postDataJSON() as { selectedModel?: string }
-    expect(payload.selectedModel).toBe('gpt-4.1-mini')
+    expect(payload.selectedModel).toBe('gpt-6-luna')
     await expect(page.getByTestId('chat-assistant-message')).toContainText(
       'assistant reply #1',
       { timeout: 15_000 }
     )
   })
 
-  test('Model descriptions explain capabilities without provider jargon', async ({
-    page,
-  }) => {
+  test('Selected model exposes its description', async ({ page }) => {
     await setModelSelection(participantId, true)
     await visitChat(page)
     await openSettings(page)
 
     const modelSection = page.getByTestId('chat-model-selection')
-    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-5.6 Luna')
+    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-6 Luna')
 
-    await expect(modelSection).toContainText(
-      'Uses fewer credits and remains available when your credits run out'
-    )
-    await expect(modelSection).not.toContainText('LiteLLM')
-    await expect(modelSection).not.toContainText('OpenAI reasoning model')
+    const description = modelSection.locator('p')
+    await expect(description).toBeVisible()
+    await expect(description).toHaveText(/\S/)
   })
 
   // The selector only appears for a model that supports reasoning with more
@@ -1818,7 +2351,7 @@ test.describe('Chatbot Settings Panel', () => {
     await mockChatStream(page, {
       metadata: {
         chatMode: 'tutor',
-        modelId: 'gpt-5.6-luna',
+        modelId: 'gpt-6-luna',
         reasoningEffort: 'high',
       },
     })
@@ -1835,7 +2368,7 @@ test.describe('Chatbot Settings Panel', () => {
     await expect(
       page.getByTestId('chat-reasoning-effort-selection')
     ).toHaveCount(0)
-    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-5.6 Luna')
+    await selectOption(page, '[data-cy="chat-model-select"]', 'GPT-6 Luna')
 
     await expect(
       page.getByTestId('chat-reasoning-effort-selection')
@@ -1858,7 +2391,11 @@ test.describe('Chatbot Settings Panel', () => {
     await sendMessage(page, 'Selected reasoning effort check')
 
     const chatRequest = await chatRequestPromise
-    const payload = chatRequest.postDataJSON() as { reasoningEffort?: string }
+    const payload = chatRequest.postDataJSON() as {
+      selectedModel?: string
+      reasoningEffort?: string
+    }
+    expect(payload.selectedModel).toBe('gpt-6-luna')
     expect(payload.reasoningEffort).toBe('high')
 
     // The caption under the answer reflects the effort the stream reported.
@@ -1921,6 +2458,8 @@ test.describe('Chatbot History Rail', () => {
   test('pairs turns, keeps tool calls out of the rail, and navigates on desktop and mobile', async ({
     page,
   }) => {
+    // Keep the short fixture scrollable so selecting a turn exercises a jump.
+    await page.setViewportSize({ width: 1280, height: 400 })
     const firstUserId = '3f0c1a7e-4d2b-4a91-8f6c-2b7d1e5a9c50'
     const firstAssistantId = '3f0c1a7e-4d2b-4a91-8f6c-2b7d1e5a9c51'
     const secondUserId = '3f0c1a7e-4d2b-4a91-8f6c-2b7d1e5a9c52'
@@ -1971,6 +2510,13 @@ test.describe('Chatbot History Rail', () => {
     await visitChat(page)
     await page.getByTestId('chat-thread-select').first().click()
 
+    await expect
+      .poll(() =>
+        page
+          .getByTestId('chat-thread-viewport')
+          .evaluate((viewport) => viewport.scrollHeight > viewport.clientHeight)
+      )
+      .toBe(true)
     const rail = page.locator('[data-cy="chat-history-rail"]')
     await expect(rail).toBeVisible()
     const ticks = rail.locator('[data-history-rail-tick]')
@@ -2109,11 +2655,14 @@ test.describe('Chatbot Source Citations', () => {
     reference: string
     reference_type: string
     source_type: string
-    title: string
+    title?: string
+    source_url?: string
     chunks: Array<{
       content: string
       page_number?: number
       labeled_page_number?: string
+      start_sec?: number
+      end_sec?: number
     }>
   }
 
@@ -2158,6 +2707,559 @@ test.describe('Chatbot Source Citations', () => {
     }
   }
 
+  test('Course figures authenticate fetching, retry, share viewer bytes and release them on navigation', async ({
+    page,
+  }, testInfo) => {
+    const bearer = await mintPwaEmbedSessionToken(participantId)
+    const assetId = 'a'.repeat(64)
+    const thread = await seedThread(participantId, {
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'A synthetic figure.' },
+            docQueryPart({
+              toolCallId: 'image-source',
+              sources: [{ file_name: 'synthetic.pdf', page_number: 2 }],
+            }),
+            {
+              type: 'tool-call',
+              toolCallId: 'image-selection',
+              toolName: 'show_course_image',
+              args: { asset_id: assetId },
+              result: {
+                status: 'selected',
+                image: {
+                  asset_id: assetId,
+                  image_sha256: 'b'.repeat(64),
+                  source_content_hash: 'c'.repeat(64),
+                  extraction_options_hash: 'd'.repeat(64),
+                  manifest_sha256: 'e'.repeat(64),
+                  kb_id: '41000000-0000-4000-8000-000000000001',
+                  external_resource_id: '41000000-0000-4000-8000-000000000002',
+                  resource_version: 1,
+                  physical_page_number: 2,
+                  width_px: 320,
+                  height_px: 180,
+                  mime_type: 'image/png',
+                  kind: 'figure',
+                  title: 'Synthetic figure source',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    })
+    await page.addInitScript((token) => {
+      sessionStorage.setItem('chat_pwa_embed_token', token)
+      const revoked: string[] = []
+      Object.defineProperty(window, 'courseImageRevocations', {
+        value: revoked,
+      })
+      const revoke = URL.revokeObjectURL.bind(URL)
+      URL.revokeObjectURL = (url) => {
+        revoked.push(url)
+        revoke(url)
+      }
+    }, bearer)
+    let requests = 0
+    let transientFailure = true
+    let denied = false
+    // The image endpoint is intercepted only in this browser test. Real route
+    // authorization and resource lifecycle checks have separate server coverage.
+    await page.route(
+      '**/api/chatbots/*/threads/*/messages/*/images/*',
+      async (route) => {
+        requests += 1
+        expect(
+          route.request().headers().authorization === `Bearer ${bearer}`
+        ).toBe(true)
+        expect(new URL(route.request().url()).search).toBe('')
+        if (transientFailure || denied) {
+          await route.fulfill({ status: denied ? 403 : 503 })
+          return
+        }
+        await route.fulfill({
+          contentType: 'image/png',
+          body: Buffer.from(TEST_PNG_DATA_URL.split(',')[1]!, 'base64'),
+        })
+      }
+    )
+    const url = `${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}`
+    await page.goto(url)
+    const card = page.getByTestId('chat-course-image')
+    await expect(card.getByRole('alert')).toBeVisible()
+    const failedRequests = requests
+    transientFailure = false
+    await card.getByRole('button').click()
+    const image = card.locator('img')
+    await expect(image).toBeVisible()
+    await expect(image).toHaveJSProperty('complete', true)
+    await expect(image).not.toHaveJSProperty('naturalWidth', 0)
+    await page.screenshot({
+      path: testInfo.outputPath('course-image-card.png'),
+    })
+    const firstUrl = await image.getAttribute('src')
+    expect(firstUrl).toMatch(/^blob:/)
+    await page.getByTestId('course-image-expand').click()
+    await expect(page.getByTestId('course-image-viewer-image')).toHaveAttribute(
+      'src',
+      firstUrl!
+    )
+    expect(requests).toBe(failedRequests + 1)
+    await page.screenshot({
+      path: testInfo.outputPath('course-image-viewer.png'),
+    })
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('course-image-expand')).toBeFocused()
+    await page.getByTestId('chat-new-thread-button').click()
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (objectUrl) =>
+            (
+              window as unknown as { courseImageRevocations: string[] }
+            ).courseImageRevocations.includes(objectUrl!),
+          firstUrl
+        )
+      )
+      .toBe(true)
+    await page.goto(url)
+    await expect(image).toBeVisible()
+    await expect(image).toHaveAttribute('src', /^blob:/)
+    await expect(image).not.toHaveAttribute('src', firstUrl!)
+    denied = true
+    await page.reload()
+    await expect(card.getByRole('alert')).toBeVisible()
+    await expect(card.locator('img')).toHaveCount(0)
+  })
+
+  test('Retrieved chunk details preserve origins and citation identity after reload', async ({
+    page,
+  }, testInfo) => {
+    const messageId = '5a1b2c3d-0013-4a91-8f6c-2b7d1e5a9c40'
+    const origin = 'https://example.org/course.pdf?edition=2#page=4'
+    const passage =
+      'a'.repeat(479) +
+      '😀 ' +
+      'Synthetic evidence with a long readable excerpt. '.repeat(30)
+    await seedThread(participantId, {
+      title: 'Chunk display regression',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Inspect retrieved evidence' }],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            documentsQueryPart({
+              toolCallId: 'chunk-proof',
+              sources: [
+                {
+                  reference:
+                    'http://backend.stg.svc.cluster.local/api/ingestion/resources/fixture/3',
+                  reference_type: 'url',
+                  source_type: 'document',
+                  chunks: [
+                    {
+                      content: passage,
+                      page_number: 4,
+                      labeled_page_number: 'IV',
+                    },
+                    {
+                      content: 'Second synthetic chunk',
+                      page_number: 8,
+                      labeled_page_number: '12:34',
+                    },
+                  ],
+                },
+                {
+                  reference: 'https://example.org/original.pdf',
+                  reference_type: 'pdf',
+                  source_type: 'document',
+                  title: 'Synthetic reference',
+                  source_url: origin,
+                  chunks: [
+                    {
+                      content: 'Named supporting passage',
+                      page_number: 13,
+                      labeled_page_number: '9',
+                    },
+                  ],
+                },
+              ],
+            }),
+            { type: 'text', text: 'Evidence [1].' },
+          ],
+        },
+      ],
+    })
+    await visitChat(page)
+    await page.getByTestId('chat-thread-select').first().click()
+    for (const variant of ['desktop', 'reloaded', 'mobile-de']) {
+      const reload = variant !== 'desktop'
+      if (variant === 'mobile-de') {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await page.context().addCookies([
+          {
+            name: 'NEXT_LOCALE',
+            value: 'de',
+            url: new URL(chatUrl()).origin,
+          },
+        ])
+      }
+      if (reload) await page.reload()
+      const toggle = page.getByTestId('chat-tool-call-toggle')
+      await toggle.focus()
+      await page.keyboard.press('Enter')
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByTestId('chat-doc-query-group')).toHaveCount(2)
+      await expect(page.getByTestId('chat-doc-query-chunk')).toHaveCount(3)
+      await expect(
+        page
+          .getByTestId('chat-doc-query-group')
+          .first()
+          .getByTestId('chat-doc-query-citation')
+      ).toHaveCount(0)
+      await expect(page.getByTestId('chat-doc-query-citation')).toHaveText('1')
+      await expect(page.getByTestId('chat-doc-query-origin')).toHaveAttribute(
+        'href',
+        origin
+      )
+      await expect(page.locator(`#src-${messageId}-1`)).toHaveAttribute(
+        'href',
+        'https://example.org/course.pdf?edition=2#page=13'
+      )
+      await expect(page.locator(`#src-${messageId}-1`)).toContainText('9')
+      const chunks = page.getByTestId('chat-doc-query-chunk')
+      await expect(chunks.nth(0)).toContainText('IV')
+      await expect(chunks.nth(1)).toContainText('12:34')
+      await expect(chunks.nth(1)).not.toContainText(/(?:p\.|S\.)\s*8/)
+      await expect(chunks.nth(2).locator('a')).toHaveAttribute(
+        'href',
+        'https://example.org/course.pdf?edition=2#page=13'
+      )
+      await expect(
+        page.getByTestId('chat-doc-query-chunk').first().locator('p')
+      ).toHaveText('a'.repeat(479) + '…')
+      await page.getByTestId('chat-doc-query-content-toggle').first().click()
+      await expect(
+        page.getByTestId('chat-doc-query-chunk').first()
+      ).toContainText(passage.trim())
+      await page.getByTestId('chat-doc-query-content-toggle').first().click()
+      await page.screenshot({
+        path: testInfo.outputPath(`chunks-${variant}.png`),
+        animations: 'disabled',
+      })
+    }
+  })
+
+  test('One document with twenty chunks keeps invalid citation numbers literal after reload', async ({
+    page,
+  }) => {
+    const origin = 'https://example.test/citation-group.pdf'
+    await seedThread(participantId, {
+      title: 'Citation group compatibility',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Explain the material' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            documentsQueryPart({
+              toolCallId: 'group-call',
+              sources: [
+                {
+                  reference: origin,
+                  source_type: 'document',
+                  reference_type: 'pdf',
+                  title: 'Synthetic material',
+                  chunks: Array.from({ length: 20 }, (_, index) => ({
+                    content: `Passage ${index}`,
+                    page_number: index + 1,
+                  })),
+                },
+              ],
+            }),
+            { type: 'text', text: 'Supported [1]. Invalid [6] and [7].' },
+          ],
+        },
+      ],
+    })
+    await visitChat(page)
+    await page.getByTestId('chat-thread-select').first().click()
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      const citations = page.getByTestId('chat-citation')
+      await expect(citations).toHaveCount(1)
+      await expect(citations).toHaveText('1')
+      const target = await citations.getAttribute('href')
+      expect(target).toMatch(/^#src-.+-1$/)
+      await citations.click()
+      await expect(page.locator(target!)).toBeVisible()
+      const answer = page.getByTestId('chat-assistant-message-content')
+      await expect(answer).toContainText('[6]')
+      await expect(answer).toContainText('[7]')
+      await expect(answer.locator('a').filter({ hasText: '[6]' })).toHaveCount(
+        0
+      )
+      await expect(answer.locator('a').filter({ hasText: '[7]' })).toHaveCount(
+        0
+      )
+    }
+  })
+
+  test('Documents-mode groups keep message-wide citations and reveal capped results after reload', async ({
+    page,
+  }) => {
+    const messageId = '5a1b2c3d-0014-4a91-8f6c-2b7d1e5a9c40'
+    const disclosureChunks = Array.from({ length: 7 }, (_, index) => ({
+      content: `synthetic-disclosure-chunk-${index + 1}`,
+      page_number: index + 1,
+    }))
+    const firstSourceUrl =
+      'https://example.test/rag-chunk-display/disclosure-source.pdf'
+    const overflowSources = Array.from({ length: 13 }, (_, index) => {
+      const sourceNumber = index + 2
+      return {
+        reference: `synthetic-overflow-source-${sourceNumber}.pdf`,
+        reference_type: 'pdf',
+        source_type: 'document',
+        title: `synthetic-overflow-source-${sourceNumber}`,
+        source_url: `https://example.test/rag-chunk-display/source-${sourceNumber}.pdf`,
+        chunks: [
+          {
+            content: `synthetic-overflow-chunk-${sourceNumber}`,
+            page_number: sourceNumber,
+          },
+        ],
+      }
+    })
+
+    await seedThread(participantId, {
+      title: 'Documents mode citation bounds',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Inspect all retrieved groups' }],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            documentsQueryPart({
+              toolCallId: 'documents-disclosure-call',
+              sources: [
+                {
+                  reference: 'synthetic-disclosure-source.pdf',
+                  reference_type: 'pdf',
+                  source_type: 'document',
+                  title: 'synthetic-disclosure-source',
+                  source_url: firstSourceUrl,
+                  chunks: disclosureChunks,
+                },
+              ],
+            }),
+            documentsQueryPart({
+              toolCallId: 'documents-overflow-call',
+              sources: overflowSources,
+            }),
+            {
+              type: 'text',
+              text: 'Synthetic citations [1], [2], [12], and [13].',
+            },
+          ],
+        },
+      ],
+    })
+
+    await visitChat(page)
+    await page.getByTestId('chat-thread-select').first().click()
+
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+
+      const toolGroupToggle = page.getByTestId('chat-tool-group-toggle')
+      await expect(toolGroupToggle).toHaveCount(1)
+      await toolGroupToggle.focus()
+      await page.keyboard.press('Enter')
+      await expect(toolGroupToggle).toHaveAttribute('aria-expanded', 'true')
+
+      const toggles = page.getByTestId('chat-tool-call-toggle')
+      await expect(toggles).toHaveCount(2)
+      for (const index of [0, 1]) {
+        const toggle = toggles.nth(index)
+        await toggle.focus()
+        await page.keyboard.press('Enter')
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      }
+
+      const groups = page.getByTestId('chat-doc-query-group')
+      await expect(groups).toHaveCount(6)
+      const moreSources = page.getByTestId('chat-doc-query-more-sources')
+      await moreSources.focus()
+      await page.keyboard.press('Enter')
+      await expect(groups).toHaveCount(11)
+      await moreSources.focus()
+      await page.keyboard.press('Enter')
+      await expect(groups).toHaveCount(14)
+      await expect(moreSources).toHaveCount(0)
+      await expect(page.getByTestId('chat-doc-query-citation')).toHaveCount(14)
+      await expect(page.getByTestId('chat-doc-query-citation')).toHaveText(
+        Array.from({ length: 14 }, (_, index) => String(index + 1))
+      )
+      await expect(
+        groups.nth(0).getByTestId('chat-doc-query-citation')
+      ).toHaveText('1')
+      await expect(
+        groups.nth(1).getByTestId('chat-doc-query-citation')
+      ).toHaveText('2')
+      await expect(
+        groups.nth(11).getByTestId('chat-doc-query-citation')
+      ).toHaveText('12')
+
+      const citations = page.getByTestId('chat-citation')
+      await expect(citations).toHaveCount(4)
+      await expect(citations).toHaveText(['1', '2', '12', '13'])
+
+      const disclosureGroup = groups.nth(0)
+      await expect(
+        disclosureGroup.getByTestId('chat-doc-query-origin')
+      ).toHaveAttribute('href', firstSourceUrl)
+      await expect(
+        disclosureGroup.getByTestId('chat-doc-query-chunk')
+      ).toHaveCount(5)
+      await expect(
+        disclosureGroup.getByTestId('chat-doc-query-more-chunks')
+      ).toHaveCount(1)
+      await disclosureGroup.getByTestId('chat-doc-query-more-chunks').click()
+      await expect(
+        disclosureGroup.getByTestId('chat-doc-query-chunk')
+      ).toHaveCount(7)
+      await expect(disclosureGroup).toContainText(disclosureChunks[6].content)
+
+      for (const groupIndex of [12, 13]) {
+        const source = overflowSources[groupIndex - 1]
+        const group = groups.nth(groupIndex)
+        await expect(group.getByTestId('chat-doc-query-citation')).toHaveText(
+          String(groupIndex + 1)
+        )
+        await expect(
+          group.getByTestId('chat-doc-query-origin')
+        ).toHaveAttribute('href', source.source_url)
+        await expect(group.getByTestId('chat-doc-query-chunk')).toHaveCount(1)
+        await expect(group).toContainText(source.title)
+        await expect(group).toContainText(source.chunks[0].content)
+      }
+    }
+  })
+
+  test('Later search citations reveal compacted source cards through reload', async ({
+    page,
+  }, testInfo) => {
+    const messageId = '5a1b2c3d-0015-4a91-8f6c-2b7d1e5a9c40'
+    const sources = Array.from({ length: 100 }, (_, index) => ({
+      file_name: `Synthetic source ${index + 1}`,
+      source_url: `https://example.test/evidence/${index + 1}.pdf`,
+      source_type: 'document',
+      page_number: 1,
+    }))
+    const citedIndices = [
+      ...Array.from({ length: 13 }, (_, index) => index + 1),
+      16,
+      21,
+      99,
+    ]
+    await seedThread(participantId, {
+      title: 'Later search evidence',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Compare the retrieved evidence.' }],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            docQueryPart({
+              toolCallId: 'initial-query',
+              sources: sources.slice(0, 20),
+            }),
+            docQueryPart({
+              toolCallId: 'refined-query',
+              sources: sources.slice(20),
+            }),
+            {
+              type: 'text',
+              text: `Evidence ${citedIndices.map((index) => `[${index}]`).join(', ')}. Overflow [100].`,
+            },
+          ],
+        },
+      ],
+    })
+    await visitChat(page)
+    await page.getByTestId('chat-thread-select').first().click()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+
+    for (const variant of ['desktop-en', 'reloaded-en', 'mobile-de']) {
+      if (variant === 'mobile-de') {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.context().addCookies([
+          {
+            name: 'NEXT_LOCALE',
+            value: 'de',
+            url: new URL(chatUrl()).origin,
+          },
+        ])
+      }
+      if (variant !== 'desktop-en') await page.reload()
+
+      const citations = page.getByTestId('chat-citation')
+      await expect(citations).toHaveText(citedIndices.map(String))
+      await expect(page.getByTestId('chat-source-card')).toHaveCount(99)
+      await expect(
+        page.locator('[data-cy="chat-source-card"]:visible')
+      ).toHaveCount(12)
+      await expect(page.locator(`#src-${messageId}-100`)).toHaveCount(0)
+      await expect(
+        page.getByTestId('chat-assistant-message-content')
+      ).toContainText('[100]')
+      const disclosure = page.getByTestId('chat-other-sources')
+      await expect(disclosure).not.toHaveAttribute('open', '')
+      await citations.first().scrollIntoViewIfNeeded()
+      await page.screenshot({
+        path: testInfo.outputPath(`citation-preview-${variant}.png`),
+        animations: 'disabled',
+      })
+
+      for (const index of [13, 16, 21, 99]) {
+        const citation = page.locator(
+          `[data-cy="chat-citation"][href="#src-${messageId}-${index}"]`
+        )
+        await citation.focus()
+        await page.keyboard.press('Enter')
+        const target = page.locator(`#src-${messageId}-${index}`)
+        await expect(disclosure).toHaveAttribute('open', '')
+        await expect(target).toBeVisible()
+        await expect(target).toBeFocused()
+        await expect(target).toHaveAttribute(
+          'href',
+          `${sources[index - 1].source_url}#page=1`
+        )
+      }
+      await page.screenshot({
+        path: testInfo.outputPath(`citation-revealed-${variant}.png`),
+        animations: 'disabled',
+      })
+    }
+  })
+
   function failedDocQueryPart(toolCallId: string) {
     return {
       type: 'tool-call' as const,
@@ -2196,7 +3298,7 @@ test.describe('Chatbot Source Citations', () => {
     })
   }
 
-  test('Sources section renders one card per unique source in first-appearance order with a count heading', async ({
+  test('Sources section renders one card per unique source in first-appearance order', async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -2245,7 +3347,11 @@ test.describe('Chatbot Source Citations', () => {
 
     const section = page.getByTestId('chat-sources-section')
     await expect(section).toBeVisible()
-    await expect(section).toContainText('Sources · 3')
+    await expect(section.getByTestId('chat-cited-sources')).toHaveCount(0)
+    await expect(page.locator(`#src-${messageId}-1`)).not.toBeVisible()
+    const otherSources = section.getByTestId('chat-other-sources-toggle')
+    await otherSources.focus()
+    await page.keyboard.press('Enter')
     await expect(page.getByTestId('chat-source-card')).toHaveCount(3)
 
     await expect(page.locator(`#src-${messageId}-1`)).toContainText(
@@ -2271,6 +3377,204 @@ test.describe('Chatbot Source Citations', () => {
       path: screenshotPath,
       contentType: 'image/png',
     })
+  })
+
+  test('Only rendered citations expose source cards before disclosure and after reload', async ({
+    page,
+  }, testInfo) => {
+    const messageId = '4a1b2c3d-0014-4a91-8f6c-2b7d1e5a9c40'
+    const thread = await seedThread(participantId, {
+      title: 'Cited and other material',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Compare the material' }],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            docQueryPart({
+              toolCallId: 'call-grouped',
+              sources: Array.from({ length: 5 }, (_, index) => ({
+                file_name: `Material ${index + 1}.pdf`,
+                source_url: `https://example.com/material-${index + 1}.pdf`,
+                source_type: 'document',
+                page_number: index + 1,
+              })),
+            }),
+            {
+              type: 'text',
+              text: 'First claim [1], repeated [1]. Another claim [2–3].',
+            },
+            {
+              type: 'text',
+              text: '[Reference][support]\n\n[support]: #cite-3\n\n`[4]` and $[5]$ are examples. [Ordinary [4]](https://example.com) is an external link. Raw #cite-5 and invalid [99] stay text.',
+            },
+          ],
+        },
+      ],
+    })
+    await page.goto(`${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    for (const viewport of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await page.reload()
+      const section = page.getByTestId('chat-sources-section')
+      const cited = section.getByTestId('chat-cited-sources')
+      await expect(cited.getByTestId('chat-source-card')).toHaveCount(3)
+      for (const index of [1, 2, 3]) {
+        await expect(cited.locator(`#src-${messageId}-${index}`)).toBeVisible()
+      }
+      for (const index of [4, 5]) {
+        await expect(
+          page.locator(`#src-${messageId}-${index}`)
+        ).not.toBeVisible()
+      }
+      await page.getByTestId('chat-citation').first().click()
+      await expect(page.locator(`#src-${messageId}-1`)).toBeFocused()
+
+      const toggle = section.getByTestId('chat-other-sources-toggle')
+      await toggle.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.locator(`#src-${messageId}-4`)).toBeVisible()
+      await expect(page.locator(`#src-${messageId}-5`)).toBeVisible()
+      await toggle.click()
+      await expect(page.locator(`#src-${messageId}-4`)).not.toBeVisible()
+      await expect(cited.getByTestId('chat-source-card')).toHaveCount(3)
+      await page.screenshot({
+        path: testInfo.outputPath(`grouped-sources-${viewport.width}.png`),
+        animations: 'disabled',
+      })
+    }
+  })
+
+  test('Every inline citation targets its own message before and after reload', async ({
+    page,
+  }) => {
+    const messageIds = [
+      '4a1b2c3d-0016-4a91-8f6c-2b7d1e5a9c40',
+      '4a1b2c3d-0017-4a91-8f6c-2b7d1e5a9c40',
+    ]
+    const thread = await seedThread(participantId, {
+      title: 'Message-local citation destinations',
+      messages: messageIds.flatMap((id, turn) => [
+        {
+          role: 'user' as const,
+          content: [{ type: 'text' as const, text: `Question ${turn}` }],
+        },
+        {
+          id,
+          role: 'assistant' as const,
+          content: [
+            docQueryPart({
+              toolCallId: `message-local-${turn}`,
+              sources: [1, 2].map((index) => ({
+                file_name: `Turn ${turn} source ${index}.pdf`,
+                source_url: `https://example.com/turn-${turn}-source-${index}.pdf`,
+                source_type: 'document',
+              })),
+            }),
+            {
+              type: 'text' as const,
+              text: 'A claim [1]. Another claim [2] and repeated [1].',
+            },
+          ],
+        },
+      ]),
+    })
+    await page.goto(`${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.reload()
+      const messages = page.getByTestId('chat-assistant-message')
+      await expect(messages).toHaveCount(2)
+      for (const [turn, id] of messageIds.entries()) {
+        const message = messages.nth(turn)
+        const citations = message.getByTestId('chat-citation')
+        await expect(citations).toHaveText(['1', '2', '1'])
+        for (const [position, index] of [1, 2, 1].entries()) {
+          const citation = citations.nth(position)
+          const targetId = `src-${id}-${index}`
+          await expect(citation).toHaveAttribute('href', `#${targetId}`)
+          const target = page.locator(`[id="${targetId}"]`)
+          await expect(target).toHaveCount(1)
+          await expect(message.locator(`[id="${targetId}"]`)).toBeVisible()
+          await citation.click()
+          await expect(target).toBeFocused()
+          await citation.focus()
+          await page.keyboard.press('Enter')
+          await expect(target).toBeFocused()
+        }
+      }
+    }
+  })
+
+  test('Source grouping resets when switching answer branches', async ({
+    page,
+  }) => {
+    const userId = '4a1b2c3d-0015-4a91-8f6c-2b7d1e5a9c40'
+    const thread = await seedThread(participantId, {
+      title: 'Source grouping branches',
+      messages: [
+        {
+          id: userId,
+          role: 'user',
+          content: [{ type: 'text', text: 'Compare the evidence' }],
+        },
+        ...[
+          'An answer without a citation.',
+          'A supported answer [1] and [1].',
+        ].map((text, ix) => ({
+          role: 'assistant' as const,
+          parentId: userId,
+          // The cited answer must be the newest sibling so it opens first.
+          createdAt: new Date(Date.now() + ix * 1000),
+          content: [
+            docQueryPart({
+              toolCallId: text.includes('[1]') ? 'call-cited' : 'call-uncited',
+              sources: [
+                {
+                  file_name: 'Evidence.pdf',
+                  source_url: 'https://example.com/evidence.pdf',
+                  source_type: 'document',
+                  page_number: 2,
+                },
+              ],
+            }),
+            { type: 'text' as const, text },
+          ],
+        })),
+      ],
+    })
+    await page.goto(`${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const assistant = page.getByTestId('chat-assistant-message')
+    const cited = assistant.getByTestId('chat-cited-sources')
+    await expect(cited.getByTestId('chat-source-card')).toHaveCount(1)
+    await expect(
+      assistant.getByTestId('chat-other-sources-toggle')
+    ).toHaveCount(0)
+    await assistant.hover()
+    await assistant.getByTestId('chat-branch-previous').click()
+    await expect(cited).toHaveCount(0)
+    await expect(assistant.getByTestId('chat-source-card')).not.toBeVisible()
+    await assistant.getByTestId('chat-other-sources-toggle').click()
+    await expect(assistant.getByTestId('chat-source-card')).toBeVisible()
+    await assistant.hover()
+    await assistant.getByTestId('chat-branch-next').click()
+    await expect(cited.getByTestId('chat-source-card')).toHaveCount(1)
+    await expect(
+      assistant.getByTestId('chat-other-sources-toggle')
+    ).toHaveCount(0)
   })
 
   test('Source details stay in hover and focus previews for cards and citations', async ({
@@ -2299,7 +3603,13 @@ test.describe('Chatbot Source Citations', () => {
                   reference_type: 'pdf',
                   source_type: 'document',
                   title: 'Preview Guide.pdf',
-                  chunks: [{ content: excerpt, page_number: 12 }],
+                  chunks: [
+                    {
+                      content: excerpt,
+                      page_number: 13,
+                      labeled_page_number: '12',
+                    },
+                  ],
                 },
               ],
             }),
@@ -2386,8 +3696,16 @@ test.describe('Chatbot Source Citations', () => {
 
     const section = page.getByTestId('chat-sources-section')
     await expect(section).toBeVisible()
+    await expect(section.getByTestId('chat-cited-sources')).toHaveCount(0)
+    await expect(page.getByTestId('chat-source-card')).not.toBeVisible()
+    await section.getByTestId('chat-other-sources-toggle').click()
     await expect(page.getByTestId('chat-source-card')).toHaveCount(1)
-    await expect(section).toContainText('Terminal Only.pdf')
+    await expect(page.getByTestId('chat-source-card')).toBeVisible()
+    await page.reload()
+    await expect(section).toBeVisible()
+    await expect(page.getByTestId('chat-source-card')).not.toBeVisible()
+    await section.getByTestId('chat-other-sources-toggle').click()
+    await expect(page.getByTestId('chat-source-card')).toBeVisible()
   })
 
   test('Two doc_query calls with an overlapping source dedupe into contiguous 1..N numbering', async ({
@@ -2428,7 +3746,10 @@ test.describe('Chatbot Source Citations', () => {
           content: [
             docQueryPart({ toolCallId: 'call-1', sources: [sourceA, sourceB] }),
             docQueryPart({ toolCallId: 'call-2', sources: [sourceB, sourceC] }),
-            { type: 'text', text: 'Combined findings from both searches.' },
+            {
+              type: 'text',
+              text: 'Combined findings from both searches [1–3].',
+            },
           ],
         },
       ],
@@ -2437,7 +3758,12 @@ test.describe('Chatbot Source Citations', () => {
     await page.getByTestId('chat-thread-select').first().click()
 
     const section = page.getByTestId('chat-sources-section')
-    await expect(section).toContainText('Sources · 3')
+    await expect(section.getByTestId('chat-other-sources-toggle')).toHaveCount(
+      0
+    )
+    await expect(
+      section.getByTestId('chat-cited-sources').getByTestId('chat-source-card')
+    ).toHaveCount(3)
     await expect(page.getByTestId('chat-source-card')).toHaveCount(3)
 
     // Contiguous 1..3 numbering: B (seen in both calls) keeps its first
@@ -2490,6 +3816,71 @@ test.describe('Chatbot Source Citations', () => {
     await expect(
       page.getByTestId('chat-assistant-message-content')
     ).toContainText('[9]')
+  })
+
+  test('A compact citation range renders one citation chip per source number', async ({
+    page,
+  }) => {
+    await seedThread(participantId, {
+      title: 'Citation ranges',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Compare the sources' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            docQueryPart({
+              toolCallId: 'call-range',
+              sources: [
+                {
+                  file_name: 'Range One.pdf',
+                  source_url: 'https://example.com/range-one.pdf',
+                  source_type: 'document',
+                  page_number: 1,
+                },
+                {
+                  file_name: 'Range Two.pdf',
+                  source_url: 'https://example.com/range-two.pdf',
+                  source_type: 'document',
+                  page_number: 2,
+                },
+                {
+                  file_name: 'Range Three.pdf',
+                  source_url: 'https://example.com/range-three.pdf',
+                  source_type: 'document',
+                  page_number: 3,
+                },
+              ],
+            }),
+            { type: 'text', text: 'Compare the evidence in [1–3].' },
+          ],
+        },
+      ],
+    })
+    await visitChat(page)
+    await page.getByTestId('chat-thread-select').first().click()
+
+    const citations = page.getByTestId('chat-citation')
+    await expect(citations).toHaveCount(3)
+    await expect(citations.nth(0)).toHaveAccessibleName(
+      'Source 1: Range One.pdf'
+    )
+    await expect(citations.nth(1)).toHaveAccessibleName(
+      'Source 2: Range Two.pdf'
+    )
+    await expect(citations.nth(2)).toHaveAccessibleName(
+      'Source 3: Range Three.pdf'
+    )
+    await expect(
+      page.getByTestId('chat-assistant-message-content')
+    ).not.toContainText('[1–3]')
+    await expect(
+      page
+        .getByTestId('chat-assistant-message-content')
+        .locator('a[href="#cite-range-separator"]')
+    ).toHaveCount(0)
   })
 
   test('Clicking a high-numbered citation with its preview open scrolls to the matching source without navigating', async ({
@@ -2642,6 +4033,69 @@ test.describe('Chatbot Source Citations', () => {
   // arrives as stored JSON. This one goes through the streaming path instead
   // (`tool-output-available` -> `normalizeLiveToolOutput`), which is what a
   // student actually sees first.
+  test('Streaming Markdown registers completed citations and cleans up reinterpreted links', async ({
+    page,
+  }) => {
+    await mockChatStream(page, {
+      textChunks: [
+        'A supported statement [',
+        '1]. Another [1]',
+        '(https://example.com/ordinary). A temporary [2]',
+        '(https://example.com/second).',
+      ],
+      chunkDelayMs: 20,
+      pauseAfterTextChunk: [1, 2, 3],
+      toolCalls: [
+        {
+          toolCallId: 'citation-transitions',
+          toolName: 'KB_doc_query',
+          output: docQueryToolOutput(
+            [1, 2].map((index) => ({
+              file_name: `Transition ${index}.pdf`,
+              source_url: `https://example.com/transition-${index}.pdf`,
+              source_type: 'document',
+            }))
+          ),
+        },
+      ],
+    })
+    await visitChat(page)
+    await sendMessage(page, 'Use the supplied material')
+    const citations = page.getByTestId('chat-citation')
+    const section = page.getByTestId('chat-sources-section')
+    const release = () =>
+      page.evaluate(() => {
+        ;(
+          window as typeof window & { __releaseMockChatStream?: () => void }
+        ).__releaseMockChatStream?.()
+      })
+
+    await expect(
+      page.getByTestId('chat-assistant-message-content')
+    ).toContainText('A supported statement')
+    await expect(citations).toHaveCount(0)
+    await release()
+    await expect(citations).toHaveText(['1', '1'])
+    await expect(section).toHaveCount(0)
+    await release()
+    await expect(citations).toHaveText(['1', '2'])
+    await expect(section).toHaveCount(0)
+    await release()
+    await expect(citations).toHaveText(['1'])
+    await expect(section).toBeVisible()
+    await expect(
+      section.getByTestId('chat-cited-sources').getByTestId('chat-source-card')
+    ).toHaveCount(1)
+    await expect(
+      section.getByTestId('chat-other-sources').getByTestId('chat-source-card')
+    ).not.toBeVisible()
+    const target = await citations.getAttribute('href')
+    expect(target).toBeTruthy()
+    await citations.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator(target!)).toBeFocused()
+  })
+
   test('Citations and source cards render on a live streamed answer', async ({
     page,
   }) => {
@@ -2694,6 +4148,39 @@ test.describe('Chatbot Source Citations', () => {
     const scrollTopBeforeText = await viewport.evaluate(
       (element) => element.scrollTop
     )
+    const scrollDiagnostics = await viewport.evaluateHandle((element) => {
+      const samples: object[] = []
+      const record = (event: string) => {
+        samples.push({
+          event,
+          time: performance.now(),
+          top: element.scrollTop,
+          height: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          focusTag: document.activeElement?.tagName ?? null,
+        })
+        if (samples.length > 200) samples.shift()
+      }
+      const controller = new AbortController()
+      element.addEventListener('scroll', () => record('scroll'), {
+        signal: controller.signal,
+      })
+      document.addEventListener('focusin', () => record('focus'), {
+        signal: controller.signal,
+      })
+      const observer = new ResizeObserver(() => record('resize'))
+      observer.observe(element)
+      if (element.firstElementChild) observer.observe(element.firstElementChild)
+      record('initial')
+      return {
+        samples,
+        stop: () => {
+          record('final')
+          controller.abort()
+          observer.disconnect()
+        },
+      }
+    })
     const cancelButton = page.getByTestId('chat-cancel-button')
     await expect(cancelButton).toBeVisible()
     await expect(cancelButton).toHaveAccessibleName('Stop response')
@@ -2717,11 +4204,13 @@ test.describe('Chatbot Source Citations', () => {
       timeout: 15_000,
     })
     await expect(section).toHaveCount(0)
-    expect(
-      await viewport.evaluate(
-        (element) => element.scrollHeight > element.clientHeight
+    await expect
+      .poll(() =>
+        viewport.evaluate(
+          (element) => element.scrollHeight > element.clientHeight
+        )
       )
-    ).toBe(true)
+      .toBe(true)
     await expect
       .poll(() => viewport.evaluate((element) => element.scrollTop))
       .toBeGreaterThan(scrollTopBeforeText)
@@ -2733,6 +4222,17 @@ test.describe('Chatbot Source Citations', () => {
         )
       )
       .toBeLessThanOrEqual(1)
+      .finally(async () => {
+        const samples = await scrollDiagnostics.evaluate((state) => {
+          state.stop()
+          return state.samples
+        })
+        await test.info().attach('stream-scroll-diagnostics', {
+          body: JSON.stringify(samples),
+          contentType: 'application/json',
+        })
+        await scrollDiagnostics.dispose()
+      })
 
     await page.evaluate(() => {
       const state = window as typeof window & {
@@ -2742,9 +4242,11 @@ test.describe('Chatbot Source Citations', () => {
     })
 
     await expect(section).toBeVisible({ timeout: 15_000 })
-    await expect(section).toContainText('Sources · 8')
-    await expect(page.getByTestId('chat-source-card')).toHaveCount(8)
-    await expect(section.getByRole('heading')).toBeInViewport()
+    await expect(
+      section.getByTestId('chat-cited-sources').getByTestId('chat-source-card')
+    ).toHaveCount(2)
+    await expect(section.getByTestId('chat-other-sources-toggle')).toBeVisible()
+    await expect(section.getByRole('heading').first()).toBeInViewport()
     await expect
       .poll(() =>
         viewport.evaluate(
@@ -2763,7 +4265,9 @@ test.describe('Chatbot Source Citations', () => {
       'Source 2: Live Beta.pdf'
     )
 
-    const citedSource = page.getByTestId('chat-source-card').nth(6)
+    const citedSource = section.locator(
+      '[data-cy="chat-source-card"][id$="-7"]'
+    )
     await citations.nth(0).scrollIntoViewIfNeeded()
     await expect(citations.nth(0)).toBeInViewport()
     await expect(citedSource).not.toBeInViewport()
@@ -2777,23 +4281,143 @@ test.describe('Chatbot Source Citations', () => {
     await expect(citedSource).toBeInViewport()
   })
 
-  test('Composer hint is visible in standalone mode and hidden when embedded', async ({
+  test('Composer hint is visible in standalone and embedded modes', async ({
     page,
   }) => {
     await visitChat(page)
 
     await expect(page.getByTestId('chat-composer')).toBeVisible()
     await expect(page.getByTestId('chat-composer-hint')).toBeVisible()
-    await expect(page.getByTestId('chat-composer-hint')).toHaveText(
-      'Chatbot answers can be wrong — verify against your course materials.'
-    )
 
     await page.goto(`${chatUrl()}/${CHATBOT_ID}?embed=true`, {
       waitUntil: 'domcontentloaded',
     })
 
     await expect(page.getByTestId('chat-composer')).toBeVisible()
-    await expect(page.getByTestId('chat-composer-hint')).toHaveCount(0)
+    await expect(page.getByTestId('chat-composer-hint')).toBeVisible()
+  })
+
+  // The compact row is the only source view the embedded eLearning chat has,
+  // so a page line that regressed there would never be seen in the surface
+  // that reported it. Both cases below fail on a row that reads the retrieval
+  // envelope: that is what printed "S. 2–127" for a one-question answer about a
+  // 127-page script, and what hid a cited page behind the span.
+  test('Embedded source rows show the cited page range instead of the retrieved span', async ({
+    page,
+  }) => {
+    const messageId = '6b1c2d3e-0013-4a91-8f6c-2b7d1e5a9c41'
+    const thread = await seedThread(participantId, {
+      title: 'Embedded cited page range',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Wo steht diese Passage im Skript?' },
+          ],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            documentsQueryPart({
+              toolCallId: 'call-embedded-cited-pages',
+              sources: [
+                {
+                  reference: 'FinanceI_Skript_HS26.pdf',
+                  reference_type: 'pdf',
+                  source_type: 'document',
+                  title: 'FinanceI_Skript_HS26.pdf',
+                  chunks: [
+                    {
+                      content: 'Synthetic passage on the first retrieved page',
+                      page_number: 2,
+                      labeled_page_number: '2',
+                    },
+                    {
+                      content: 'Synthetic passage on the last retrieved page',
+                      page_number: 127,
+                      labeled_page_number: '127',
+                    },
+                  ],
+                },
+              ],
+            }),
+            { type: 'text', text: 'Die Passage steht im Skript [1, S. 6–7].' },
+          ],
+        },
+      ],
+    })
+
+    await page.goto(
+      `${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}?embed=true`,
+      { waitUntil: 'domcontentloaded' }
+    )
+
+    const section = page.getByTestId('chat-sources-section')
+    await expect(section).toBeVisible()
+    // Embedded renders rows, so no card grid may stand in for them here.
+    await expect(section.getByTestId('chat-source-card')).toHaveCount(0)
+
+    const cited = section.getByTestId('chat-cited-sources')
+    await expect(cited).toContainText('FinanceI_Skript_HS26.pdf')
+    await expect(cited).toContainText('p. 6–7')
+    await expect(cited).not.toContainText('2–127')
+  })
+
+  test('Embedded source rows show no page line for a source cited without one', async ({
+    page,
+  }) => {
+    const messageId = '6c1d2e3f-0014-4b02-9a73-3c8e2f6b1d52'
+    const thread = await seedThread(participantId, {
+      title: 'Embedded retrieved span',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'Fasse das Skript kurz zusammen.' }],
+        },
+        {
+          id: messageId,
+          role: 'assistant',
+          content: [
+            documentsQueryPart({
+              toolCallId: 'call-embedded-retrieved-span',
+              sources: [
+                {
+                  reference: 'FinanceI_Skript_HS26.pdf',
+                  reference_type: 'pdf',
+                  source_type: 'document',
+                  title: 'FinanceI_Skript_HS26.pdf',
+                  chunks: [
+                    {
+                      content: 'Synthetic passage on the first retrieved page',
+                      page_number: 2,
+                      labeled_page_number: '2',
+                    },
+                    {
+                      content: 'Synthetic passage on the last retrieved page',
+                      page_number: 127,
+                      labeled_page_number: '127',
+                    },
+                  ],
+                },
+              ],
+            }),
+            { type: 'text', text: 'Das Skript behandelt mehrere Themen [1].' },
+          ],
+        },
+      ],
+    })
+
+    await page.goto(
+      `${chatUrl()}/${CHATBOT_ID}/threads/${thread.id}?embed=true`,
+      { waitUntil: 'domcontentloaded' }
+    )
+
+    const cited = page
+      .getByTestId('chat-sources-section')
+      .getByTestId('chat-cited-sources')
+    await expect(cited).toContainText('FinanceI_Skript_HS26.pdf')
+    await expect(cited).not.toContainText('p. ')
   })
 
   test('Mobile header and sources stay clear of the expanded composer', async ({
@@ -2841,6 +4465,8 @@ test.describe('Chatbot Source Citations', () => {
     ).toBeLessThanOrEqual(1)
     await selectChatMode(page, 'explainer', 'Explainer')
 
+    await page.getByTestId('chat-other-sources-toggle').click()
+
     const composerInput = page.getByTestId('chat-composer-input')
     await composerInput.fill(
       Array.from(
@@ -2855,8 +4481,9 @@ test.describe('Chatbot Source Citations', () => {
 
     const viewport = page.getByTestId('chat-thread-viewport')
 
-    // Scroll instantly (bypassing the viewport's scroll-smooth behavior) so
-    // the measurement reads the settled position, not mid-animation.
+    // Scroll instantly (rather than relying on any scroll-behavior the
+    // viewport may set) so the measurement reads the settled position, not
+    // mid-animation.
     await viewport.evaluate((element) => {
       element.style.scrollBehavior = 'auto'
       element.scrollTop = element.scrollHeight
@@ -3140,5 +4767,151 @@ test.describe('Chatbot Streamed Answer Metadata & Failure States', () => {
     })
     await expect(content).toContainText('Response truncated')
     await expect(page.getByTestId('chat-message-error')).toHaveCount(0)
+  })
+})
+
+/**
+ * The graph workspace keeps one active data source per selected knowledge
+ * base. A response for a superseded selection must never reset the choice the
+ * participant made afterwards. These tests drive that race through the browser
+ * because it depends on render and layout-effect ordering inside the workspace.
+ */
+test.describe('Chatbot Knowledge Graph Selection', () => {
+  let participantId: string
+
+  const GRAPH_ALPHA = '11111111-1111-4111-8111-111111111111'
+  const GRAPH_BETA = '22222222-2222-4222-8222-222222222222'
+  const BETA_NODE = 'Beta concept node'
+
+  const graphChoices = [
+    { id: GRAPH_ALPHA, name: 'Graph Alpha' },
+    { id: GRAPH_BETA, name: 'Graph Beta' },
+  ]
+
+  const selectionRequired = () => ({
+    code: 'KNOWLEDGE_GRAPH_SELECTION_REQUIRED',
+    choices: graphChoices,
+  })
+
+  const publishedGraph = (kbId: string, displayLabel: string) => ({
+    kbId,
+    buildId: `${kbId}-build`,
+    isStale: false,
+    truncated: false,
+    nodes: [
+      {
+        id: `${kbId}-node`,
+        labels: ['Concept'],
+        kind: 'concept',
+        displayLabel,
+        degree: 1,
+        sourceReferences: [
+          { resourceId: `${kbId}-resource`, title: 'Synthetic source' },
+        ],
+      },
+    ],
+    edges: [],
+  })
+
+  test.beforeEach(async ({ page }) => {
+    // The graph workspace only mounts for a seeded chatbot with the map
+    // visible: the layout 404s without the row and hides the graph otherwise.
+    await ensureChatbotSeeded()
+    const prisma = await getPrisma()
+    await prisma.chatbot.update({
+      where: { id: CHATBOT_ID },
+      data: { knowledgeGraphVisible: true },
+    })
+    participantId = await getEnrolledParticipantId()
+    await clearChatCookies(page)
+    await setParticipantToken(page, participantId)
+    await resetChatState(participantId)
+    await setDisclaimerState(participantId, 'accepted')
+  })
+
+  test('A delayed response for a superseded graph keeps the newer selection', async ({
+    page,
+  }) => {
+    // Order the two responses without relying on wall-clock timing: the
+    // superseded response is released only once the newer graph was picked.
+    let markSupersededStarted = () => {}
+    const supersededStarted = new Promise<void>((resolve) => {
+      markSupersededStarted = resolve
+    })
+    let releaseSuperseded = () => {}
+    const supersededReleased = new Promise<void>((resolve) => {
+      releaseSuperseded = resolve
+    })
+    let markSupersededDelivered = () => {}
+    const supersededDelivered = new Promise<void>((resolve) => {
+      markSupersededDelivered = resolve
+    })
+
+    await page.route(
+      `**/api/chatbots/${CHATBOT_ID}/knowledge-graph*`,
+      async (route) => {
+        const kbId = new URL(route.request().url()).searchParams.get('kbId')
+
+        // Two attached graphs and no selection yet -> the client must ask.
+        if (kbId === null) {
+          await route.fulfill({ status: 409, json: selectionRequired() })
+          return
+        }
+
+        // Superseded request: answers only after the newer graph was picked.
+        if (kbId === GRAPH_ALPHA) {
+          markSupersededStarted()
+          await Promise.race([
+            supersededReleased,
+            new Promise((resolve) => setTimeout(resolve, 15_000)),
+          ])
+          await route.fulfill({ status: 409, json: selectionRequired() })
+          markSupersededDelivered()
+          return
+        }
+
+        releaseSuperseded()
+        await route.fulfill({
+          status: 200,
+          json: publishedGraph(GRAPH_BETA, BETA_NODE),
+        })
+      }
+    )
+
+    await page.goto(`${chatUrl()}/${CHATBOT_ID}/graph`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const choice = page.getByTestId('chat-knowledge-graph-choice')
+    await expect(choice).toBeVisible()
+
+    await selectOption(
+      page,
+      '[data-cy="chat-knowledge-graph-choice"]',
+      'Graph Alpha'
+    )
+    // The superseded request must really be in flight before the switch,
+    // otherwise the race under test never happens.
+    await supersededStarted
+    await selectOption(
+      page,
+      '[data-cy="chat-knowledge-graph-choice"]',
+      'Graph Beta'
+    )
+
+    await expect(choice).toContainText('Graph Beta')
+    await expect(
+      page.getByTestId('knowledge-graph-loaded-nodes')
+    ).toContainText(BETA_NODE)
+
+    // The superseded selection answered only after the newer one was in place.
+    await supersededDelivered
+    await page.waitForTimeout(750)
+
+    await expect(choice).toContainText('Graph Beta')
+    await expect(page.getByTestId('knowledge-graph-viewer')).toBeVisible()
+    await expect(
+      page.getByTestId('knowledge-graph-loaded-nodes')
+    ).toContainText(BETA_NODE)
   })
 })

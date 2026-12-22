@@ -1,15 +1,12 @@
 import type { Prisma, PrismaClient } from '@klicker-uzh/prisma/client'
-import { hasToolCall, isStepCount, type ToolSet } from 'ai'
+import { hasToolCall, type ToolSet } from 'ai'
 import { z } from 'zod'
 import {
   isSettledTerminalPartialPersonalElementPart,
   isTerminalPartialPersonalElementPart,
 } from '@/src/lib/personalElements/failure'
+import { isPersonalCardGenerationEnabled } from '@/src/lib/server/featureFlags'
 import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
-import {
-  isPersonalCardGenerationEnabled,
-  type PersonalCardGenerationEvaluator,
-} from './featureFlag'
 import {
   getPersonalElementGenerationContext,
   listCompletedGenerationLeaseAttemptTokens,
@@ -18,6 +15,7 @@ import {
   prepareCardPlan,
   validateCardCandidate,
 } from './graphqlClient'
+import type { CardPlan } from './contracts'
 import {
   extractUnsavedCandidates,
   getActiveBranchMessageIds,
@@ -48,9 +46,10 @@ import {
   createRevisePersonalElementTool,
 } from './tools'
 
-const MAX_RETRIEVAL_ATTEMPTS = 2
-const RETRIEVAL_UNAVAILABLE_TOOL_NAME = 'course_retrieval_unavailable'
 const RESPONSE_TYPE_TOOL_NAME = 'select_response_type'
+const PROPOSE_PLAN_TOOL_NAME = 'propose_card_plan'
+
+const CARD_PLAN_INSTRUCTIONS = `Personal flashcards: after retrieving course material, call ${RESPONSE_TYPE_TOOL_NAME}. If it selects card_plan, call ${PROPOSE_PLAN_TOOL_NAME} next and never print the requested cards as prose. Never generate or save cards before the student accepts the plan. If retrieval returned no usable course material, say that no cards can be created for this topic. Avoid repeating existing personal cards; the server compares every proposed title with the saved titles and removes potential duplicates. For saved personal cards, call list_personal_elements before revise_personal_element and pass the exact current id and version.`
 
 const responseTypeSchema = z.object({
   responseType: z.enum(['answer', 'card_plan']),
@@ -107,23 +106,31 @@ function markTerminalPartialSettlement(content: unknown) {
   return found ? { content: marked, changed } : null
 }
 
+type CardStep = {
+  activeTools: string[]
+  toolChoice: { type: 'tool'; toolName: string }
+}
+
 export type CardGenerationSetup = {
   ok: true
+  /** False leaves the turn exactly as it is without personal cards. */
+  active: boolean
+  /** Card tools only; the caller merges them into the turn's tools. */
   tools: ToolSet
-  toolOrder: string[]
+  /** Fixed text for the instructions prefix. */
   instructions: string
+  /** Text for this turn only. */
+  turnContext: string
+  /** Tools the model may call only in the step that forces them. */
+  forcedOnlyToolNames: string[]
+  /** Steps the card protocol adds to an ordinary answer. */
+  extraSteps: number
+  /** The step the card protocol forces next, or null for an ordinary step. */
   prepareStep: (input: {
     stepNumber: number
-    steps: Array<{ toolResults?: unknown[] }>
-  }) => Record<string, unknown>
-  stopWhen: ReturnType<typeof isStepCount> | ReturnType<typeof hasToolCall>[]
-  telemetry: {
-    docQueryToolName: string | null
-    retrievalRequired: boolean
-    personalToolsEligible: boolean
-    cardGenerationEnabled: boolean
-    generationEligible: boolean
-  }
+    steps: ReadonlyArray<{ toolResults?: readonly unknown[] }>
+  }) => CardStep | null
+  stopWhen: ReturnType<typeof hasToolCall>[]
   getNestedGenerationCost: () => number
   settleRevision: (input: {
     assistantMessagePersisted: boolean
@@ -136,13 +143,20 @@ export type CardGenerationSetup = {
   abortLease: () => Promise<void>
 }
 
-function createRetrievalUnavailableTool() {
-  return {
-    description:
-      'Use this terminal tool when the course-material search returned no usable evidence after the allowed attempts. Do not answer the student from general knowledge.',
-    inputSchema: z.object({}),
-    execute: async () => ({ status: 'course_material_unavailable' as const }),
-  }
+const INACTIVE_SETUP: CardGenerationSetup = {
+  ok: true,
+  active: false,
+  tools: {},
+  instructions: '',
+  turnContext: '',
+  forcedOnlyToolNames: [],
+  extraSteps: 0,
+  prepareStep: () => null,
+  stopWhen: [],
+  getNestedGenerationCost: () => 0,
+  settleRevision: async () => ({ status: 'none' }),
+  settleLease: async () => ({ status: 'none' }),
+  abortLease: async () => {},
 }
 
 function createResponseTypeTool() {
@@ -155,7 +169,7 @@ function createResponseTypeTool() {
 }
 
 function getSelectedResponseType(
-  steps: Array<{ toolResults?: unknown[] }>
+  steps: ReadonlyArray<{ toolResults?: readonly unknown[] }>
 ): ResponseType | null {
   for (const step of steps) {
     for (const result of step.toolResults ?? []) {
@@ -175,21 +189,6 @@ function getSelectedResponseType(
   return null
 }
 
-function getForcedToolName({
-  docQueryToolName,
-  retrievalRequired,
-  hasRetrieved,
-}: {
-  docQueryToolName: string | undefined
-  retrievalRequired: boolean
-  hasRetrieved: boolean
-}): string | null {
-  if (docQueryToolName && retrievalRequired && !hasRetrieved) {
-    return docQueryToolName
-  }
-  return null
-}
-
 export async function createCardGeneration({
   prisma,
   participantId,
@@ -203,13 +202,11 @@ export async function createCardGeneration({
   threadHistory,
   acceptedPlanReference,
   baseTools,
+  offered,
   model,
-  systemPrompt,
   latestUserContent,
-  hasImage,
   hasGenerationCredits,
   calculateNestedCost,
-  evaluateCardGeneration,
 }: {
   prisma: PrismaClient
   participantId: string
@@ -223,131 +220,84 @@ export async function createCardGeneration({
   threadHistory: readonly ThreadHistoryMessage[]
   acceptedPlanReference?: AcceptedPlanReference
   baseTools: ToolSet
+  /** Whether this kind of turn may offer cards at all. */
+  offered: boolean
   model: Parameters<typeof createGenerateCardsTool>[0]['model']
-  systemPrompt: string
   latestUserContent: string
-  hasImage: boolean
-  hasGenerationCredits: boolean
+  hasGenerationCredits: () => Promise<boolean>
   calculateNestedCost: (usage: {
     inputTokens?: number
     outputTokens?: number
   }) => number
-  evaluateCardGeneration?: PersonalCardGenerationEvaluator
 }): Promise<CardGenerationSetup | CardGenerationError> {
-  const baseToolNames = Object.keys(baseTools)
-  const docQueryToolName = baseToolNames.find(isDocQueryToolName)
-  const retrievalRequired = hasImage || latestUserContent.trim().length > 0
-  const personalToolsEligible = Boolean(docQueryToolName)
+  const docQueryToolName = Object.keys(baseTools).find(isDocQueryToolName)
+  // The flag comes first, so a turn without the feature costs no extra query.
   let personalElementContext: Awaited<
     ReturnType<typeof getPersonalElementGenerationContext>
   > | null = null
-  if (personalToolsEligible) {
+  if (
+    offered &&
+    docQueryToolName &&
+    (await isPersonalCardGenerationEnabled({ participantId, chatbotId }))
+  ) {
     try {
-      personalElementContext = await getPersonalElementGenerationContext(
-        courseId,
-        participantId
-      )
+      if (await hasGenerationCredits()) {
+        personalElementContext = await getPersonalElementGenerationContext(
+          courseId,
+          participantId
+        )
+      }
     } catch {
       personalElementContext = null
     }
   }
-  let cardGenerationEnabled = false
-  if (personalToolsEligible) {
-    try {
-      cardGenerationEnabled = Boolean(
-        await (evaluateCardGeneration ?? isPersonalCardGenerationEnabled)({
-          participantId,
-          chatbotId,
-        })
-      )
-    } catch {
-      cardGenerationEnabled = false
-    }
+  if (!personalElementContext || !docQueryToolName || !threadId) {
+    return acceptedPlanReference
+      ? {
+          ok: false,
+          status: 400,
+          error: 'Card generation is unavailable for this request',
+        }
+      : INACTIVE_SETUP
   }
-  const generationEligible =
-    personalToolsEligible &&
-    personalElementContext !== null &&
-    cardGenerationEnabled &&
-    hasGenerationCredits
+
   const branchIds = getActiveBranchMessageIds(threadHistory, activeBranchLeafId)
-  let tools: ToolSet = baseTools
-  let toolOrder = [...baseToolNames]
   let nestedGenerationCost = 0
   let lease: CardGenerationLease | null = null
   let leaseSettlementPromise: Promise<LeaseSettlement> | null = null
   let leaseSettlementDone = false
-  let acceptedPlan = null
-  const personalToolNames: string[] = []
-  const courseLanguage = String(personalElementContext?.courseLanguage ?? 'en')
-  const existingCardTitles = personalElementContext?.existingTitles ?? []
-  if (personalToolsEligible && docQueryToolName) {
-    const personalToolOptions = {
+  let acceptedPlan: CardPlan | null = null
+  const courseLanguage = String(personalElementContext.courseLanguage ?? 'en')
+  const existingCardTitles = personalElementContext.existingTitles ?? []
+  const docQueryTool = baseTools[docQueryToolName] as ExecutableTool
+  const onNestedUsage = (usage: {
+    inputTokens?: number
+    outputTokens?: number
+  }) => {
+    nestedGenerationCost += calculateNestedCost(usage)
+  }
+
+  let tools: ToolSet = {
+    list_personal_elements: createListPersonalElementsTool({
+      participantId,
+      courseId,
+    }),
+    revise_personal_element: createRevisePersonalElementTool({
       participantId,
       courseId,
       model,
       courseLanguage,
-      docQueryTool: baseTools[docQueryToolName] as ExecutableTool,
-      onNestedUsage: (usage: {
-        inputTokens?: number
-        outputTokens?: number
-      }) => {
-        nestedGenerationCost += calculateNestedCost(usage)
-      },
-    }
-    tools = {
-      ...tools,
-      list_personal_elements: createListPersonalElementsTool({
-        participantId,
-        courseId,
-      }),
-    }
-    personalToolNames.push('list_personal_elements')
-    if (hasGenerationCredits && personalElementContext) {
-      tools = {
-        ...tools,
-        revise_personal_element:
-          createRevisePersonalElementTool(personalToolOptions),
-      }
-      personalToolNames.push('revise_personal_element')
-    }
-    toolOrder = [...baseToolNames, ...personalToolNames]
-  }
-
-  if (personalToolsEligible && retrievalRequired && !acceptedPlanReference) {
-    tools = {
-      ...tools,
-      [RETRIEVAL_UNAVAILABLE_TOOL_NAME]: createRetrievalUnavailableTool(),
-    }
-    toolOrder = [...toolOrder, RETRIEVAL_UNAVAILABLE_TOOL_NAME]
-  }
-
-  if (generationEligible && !acceptedPlanReference) {
-    tools = {
-      ...tools,
-      [RESPONSE_TYPE_TOOL_NAME]: createResponseTypeTool(),
-      propose_card_plan: createProposeCardPlanTool({
-        preparePlan: async (input) =>
-          prepareCardPlan({ ...input, courseId }, participantId),
-      }),
-    }
-    toolOrder = [
-      ...baseToolNames,
-      ...personalToolNames,
-      RESPONSE_TYPE_TOOL_NAME,
-      'propose_card_plan',
-      ...(retrievalRequired ? [RETRIEVAL_UNAVAILABLE_TOOL_NAME] : []),
-    ]
+      docQueryTool,
+      onNestedUsage,
+    }),
+    [RESPONSE_TYPE_TOOL_NAME]: createResponseTypeTool(),
+    [PROPOSE_PLAN_TOOL_NAME]: createProposeCardPlanTool({
+      preparePlan: async (input) =>
+        prepareCardPlan({ ...input, courseId }, participantId),
+    }),
   }
 
   if (acceptedPlanReference) {
-    if (!generationEligible || !docQueryToolName || !threadId) {
-      return {
-        ok: false,
-        status: 400,
-        error: 'Card generation is unavailable for this request',
-      }
-    }
-
     const planMessage = threadHistory.find(
       (message) =>
         message.id === acceptedPlanReference.messageId &&
@@ -510,10 +460,8 @@ export async function createCardGeneration({
         approvedPlan: acceptedPlan,
         skipCandidateIds: skippedCandidateIds,
         sourceMessageId: assistantMessageId,
-        onNestedUsage: (usage) => {
-          nestedGenerationCost += calculateNestedCost(usage)
-        },
-        docQueryTool: baseTools[docQueryToolName] as ExecutableTool,
+        onNestedUsage,
+        docQueryTool,
         validateCandidate: async (candidate) =>
           validateCardCandidate(
             {
@@ -530,112 +478,42 @@ export async function createCardGeneration({
           ),
       }),
     }
-    toolOrder = [...baseToolNames, ...personalToolNames, 'generate_cards']
   }
 
-  if (generationEligible && !acceptedPlan) {
-    systemPrompt = `${systemPrompt}\n\nAfter retrieving course material, call select_response_type. If it selects card_plan, call propose_card_plan next and never print the requested cards as prose. Never generate or save cards before the student accepts the plan.`
-  }
-  if (generationEligible && !acceptedPlan) {
-    systemPrompt = `${systemPrompt}\n\nBefore proposing cards, avoid repeating existing personal cards. The server compares every proposed title against the complete saved-title list with a conservative local similarity check and removes potential duplicates.`
-  }
-  if (personalToolsEligible) {
-    systemPrompt = `${systemPrompt}\n\nFor saved personal cards, call list_personal_elements before revise_personal_element and pass the exact current id and version.`
-  }
-  if (acceptedPlan) {
-    systemPrompt = `${systemPrompt}\n\nThe student accepted this exact final card plan. Call generate_cards once with this JSON and do not change any plan entry: ${JSON.stringify(acceptedPlan)}. Do not send a text explanation before or after the tool call; the card interface displays the generated cards and their progress.`
-  }
+  const turnContext = acceptedPlan
+    ? `The student accepted this exact final card plan. Call generate_cards once with this JSON and do not change any plan entry: ${JSON.stringify(acceptedPlan)}. Do not send a text explanation before or after the tool call; the card interface displays the generated cards and their progress.`
+    : ''
 
-  const prepareStep = ({
+  const forceTool = (toolName: string): CardStep => ({
+    activeTools: [toolName],
+    toolChoice: { type: 'tool', toolName },
+  })
+
+  const prepareStep: CardGenerationSetup['prepareStep'] = ({
     stepNumber,
     steps,
-  }: {
-    stepNumber: number
-    steps: Array<{ toolResults?: unknown[] }>
   }) => {
     if (acceptedPlan) {
-      return stepNumber === 0
-        ? {
-            activeTools: ['generate_cards'],
-            toolChoice: { type: 'tool', toolName: 'generate_cards' },
-          }
-        : {
-            activeTools: [...baseToolNames, ...personalToolNames],
-            toolChoice: 'none',
-          }
+      return stepNumber === 0 ? forceTool('generate_cards') : null
     }
 
-    if (!personalToolsEligible) return { activeTools: baseToolNames }
     const hasRetrieved = steps.some((step) =>
       (step.toolResults ?? []).some(hasChunkedDocQueryResult)
     )
-    const forcedToolName = getForcedToolName({
-      docQueryToolName,
-      retrievalRequired,
-      hasRetrieved,
-    })
-    if (forcedToolName) {
-      if (
-        forcedToolName === docQueryToolName &&
-        stepNumber >= MAX_RETRIEVAL_ATTEMPTS
-      ) {
-        return {
-          activeTools: [RETRIEVAL_UNAVAILABLE_TOOL_NAME],
-          toolChoice: {
-            type: 'tool',
-            toolName: RETRIEVAL_UNAVAILABLE_TOOL_NAME,
-          },
-          toolOrder,
-        }
-      }
-      return {
-        activeTools: [forcedToolName],
-        toolChoice: { type: 'tool', toolName: forcedToolName },
-        toolOrder,
-      }
-    }
-    if (hasRetrieved && generationEligible) {
-      const responseType = getSelectedResponseType(steps)
-      if (!responseType) {
-        return {
-          activeTools: [RESPONSE_TYPE_TOOL_NAME],
-          toolChoice: {
-            type: 'tool',
-            toolName: RESPONSE_TYPE_TOOL_NAME,
-          },
-          toolOrder,
-        }
-      }
-      if (responseType === 'card_plan') {
-        return {
-          activeTools: ['propose_card_plan'],
-          toolChoice: { type: 'tool', toolName: 'propose_card_plan' },
-          toolOrder,
-        }
-      }
-    }
-    return {
-      activeTools: [...baseToolNames, ...personalToolNames],
-      toolOrder,
-    }
+    if (!hasRetrieved) return null
+    const responseType = getSelectedResponseType(steps)
+    if (!responseType) return forceTool(RESPONSE_TYPE_TOOL_NAME)
+    return responseType === 'card_plan'
+      ? forceTool(PROPOSE_PLAN_TOOL_NAME)
+      : null
   }
 
   const stopWhen = acceptedPlan
-    ? hasToolCall('generate_cards')
-    : generationEligible
-      ? [
-          hasToolCall('propose_card_plan'),
-          hasToolCall('revise_personal_element'),
-          hasToolCall(RETRIEVAL_UNAVAILABLE_TOOL_NAME),
-          isStepCount(5),
-        ]
-      : retrievalRequired && personalToolsEligible
-        ? [
-            hasToolCall('revise_personal_element'),
-            hasToolCall(RETRIEVAL_UNAVAILABLE_TOOL_NAME),
-            isStepCount(5),
-          ]
-        : isStepCount(5)
+    ? [hasToolCall('generate_cards')]
+    : [
+        hasToolCall(PROPOSE_PLAN_TOOL_NAME),
+        hasToolCall('revise_personal_element'),
+      ]
 
   const abortLease = async () => {
     if (leaseSettlementPromise) {
@@ -761,18 +639,14 @@ export async function createCardGeneration({
 
   return {
     ok: true,
+    active: true,
     tools,
-    toolOrder,
-    instructions: systemPrompt,
+    instructions: CARD_PLAN_INSTRUCTIONS,
+    turnContext,
+    forcedOnlyToolNames: [RESPONSE_TYPE_TOOL_NAME, PROPOSE_PLAN_TOOL_NAME],
+    extraSteps: 1,
     prepareStep,
     stopWhen,
-    telemetry: {
-      docQueryToolName: docQueryToolName ?? null,
-      retrievalRequired,
-      personalToolsEligible,
-      cardGenerationEnabled,
-      generationEligible,
-    },
     getNestedGenerationCost: () => nestedGenerationCost,
     settleRevision: (input: {
       assistantMessagePersisted: boolean

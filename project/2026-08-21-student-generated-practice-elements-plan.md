@@ -1,5 +1,11 @@
 # Student-generated practice elements in the course chatbot — execution plan
 
+> Update 2026-12-22: the stack was moved onto the current `v3-ai`. Cards are
+> scheduled with FSRS-7 (ADR 0059), chat is unchanged while
+> `personal-card-generation` is off (ADR 0027 amendment), and the separate
+> `LOCAL_DOC_QUERY_FIXTURE_ENABLED` and `PERSONAL_CARD_GENERATION_ENABLED`
+> switches are gone. Where the notes below differ, the ADRs apply.
+
 Decisions grilled and settled 2026-08-21 (two rounds). Rationale lives in the
 ADRs; this document explains the architecture once in plain language, fixes
 the v1 scope, and sequences the work for junior engineers.

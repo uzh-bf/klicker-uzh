@@ -1,26 +1,36 @@
 import { createHash, randomUUID } from 'node:crypto'
 import * as DB from '@klicker-uzh/prisma/client'
 import type {
+  ElementGenerationSlotFailure,
+  ElementGenerationSlotSpecification,
   ElementManipulationInput,
   GeneratedQuestionEditable,
   QuestionGenerationArtifactRef,
   QuestionGenerationConfiguration,
+  QuestionGenerationDesignSummary,
   QuestionGenerationPlanSummary,
 } from '@klicker-uzh/types'
 import type { ContextWithUser } from '../lib/context.js'
 import {
+  assertElementGenerationCostAccounted,
+  createElementGenerationBuildWithSpend,
+  releaseUnclaimedElementGenerationSpend,
+  reserveElementGenerationRetrySpend,
+} from './elementGenerationAccounting.js'
+import { completeElementGeneration } from './elementGenerationCompletion.js'
+import { dispatchCostAccountedElementGeneration } from './elementGenerationDispatch.js'
+import {
+  acquireElementGenerationLease,
+  releaseElementGenerationLease,
+} from './elementGenerationLease.js'
+import {
   canonicalElementGenerationJson,
   elementGenerationArtifactPayload,
+  isElementRevisionWorkerEnabled,
   elementGenerationOutputBlobName,
   loadReadyElementGenerationGraph,
   normalizeElementGenerationIdempotencyKey,
 } from './elementGenerationProvider.js'
-import {
-  assertElementGenerationCostAccounted,
-  createElementGenerationBuildWithSpend,
-  releaseUnclaimedElementGenerationSpend,
-} from './elementGenerationAccounting.js'
-import { dispatchCostAccountedElementGeneration } from './elementGenerationDispatch.js'
 import {
   generatedKPRIMElementInput,
   generatedMCElementInput,
@@ -28,12 +38,18 @@ import {
   manipulateElement,
 } from './elements.js'
 import {
+  normalizeQuestionTagSelection,
+  resolveQuestionTagSelection,
+  withQuestionTagConflictRetry,
+} from './generatedQuestionTags.js'
+import {
   parseQuestionGenerationDesign,
   parseQuestionGenerationFinalBank,
   parseQuestionGenerationGraphManifest,
   parseQuestionGenerationPlan,
   parseQuestionGenerationProvenanceClaims,
   parseQuestionGenerationProvenanceIndex,
+  parseQuestionGenerationSlotSpecifications,
   parseQuestionGenerationResult,
   type QuestionGenerationGraphLineage,
   type QuestionGenerationProvenanceAuthority,
@@ -45,7 +61,6 @@ import {
   QuestionGenerationConfigurationError,
   type QuestionGenerationConfigurationInput,
 } from './questionGenerationConfiguration.js'
-import { persistInitialGeneratedQuestionDrafts } from './questionGenerationDrafts.js'
 import {
   QuestionGenerationServiceError,
   questionGenerationServiceError,
@@ -58,15 +73,52 @@ import type {
   QuestionGenerationRuntime,
   QuestionWorkflowReviewEvent,
   QuestionWorkflowStartPayload,
+  SlotRevisionWorkflowPayload,
 } from './questionGenerationRuntime.js'
 
-const SYNC_LEASE_MILLISECONDS = 15_000
 const REVIEW_DISPATCH_RECOVERY_MILLISECONDS = 15_000
+
+// Rollout gate for the partial-result capability. The deployed
+// content-generation worker rejects unknown start-payload fields, so
+// allow_partial_results may only be emitted while a worker release that
+// accepts it is live. Raise this constant once that release is deployed and
+// verified in the target environment; lower it again if the worker is rolled
+// back to a build without the field.
+//
+// Raised on 2026-09-22 after verifying the deployed staging question worker
+// (kg-content-generation ea3fa3fa, which contains the structured-slot-failure
+// release 59aad81): it accepts the field and reports the partial bank together
+// with one reason per unsupplied slot. Production is unaffected, because the
+// element-generation services are not part of v3; verify the production worker
+// release before the feature is promoted there.
+//
+// The flag is part of a build's canonical start-manifest hash, so raise it
+// while no build sits between dispatch and plan synchronization; such a build
+// would recompute a hash its worker never saw.
+export const QUESTION_PARTIAL_RESULTS_ENABLED = true
+
 const TERMINAL_STATUSES = new Set<DB.ElementGenerationBuildStatus>([
   DB.ElementGenerationBuildStatus.COMPLETED,
+  DB.ElementGenerationBuildStatus.INCOMPLETE,
   DB.ElementGenerationBuildStatus.REJECTED,
   DB.ElementGenerationBuildStatus.FAILED,
 ])
+// The statuses whose result manifest carries structured per-slot reasons. A
+// failed run reports them for the slots it could not produce, and a partial
+// run reports them alongside the passing subset it delivered.
+const SLOT_FAILURE_STATUSES = new Set<DB.ElementGenerationBuildStatus>([
+  DB.ElementGenerationBuildStatus.FAILED,
+  DB.ElementGenerationBuildStatus.INCOMPLETE,
+  DB.ElementGenerationBuildStatus.AWAITING_INCOMPLETE_PUBLICATION,
+  DB.ElementGenerationBuildStatus.PUBLISHING_INCOMPLETE,
+])
+// A partial question run settles as INCOMPLETE with only the grounded drafts.
+// Those drafts stay fully reviewable, exactly like a completed run's; the
+// remaining per-slot reasons render as attention cards next to the review.
+const QUESTION_REVIEWABLE_STATUSES: DB.ElementGenerationBuildStatus[] = [
+  DB.ElementGenerationBuildStatus.COMPLETED,
+  DB.ElementGenerationBuildStatus.INCOMPLETE,
+]
 const QUESTION_ELEMENT_TYPES: DB.ElementType[] = [
   DB.ElementType.SC,
   DB.ElementType.MC,
@@ -88,10 +140,12 @@ const buildInclude = {
       graphSha256: true,
       graphManifestSchemaVersion: true,
       graphBundleStorageName: true,
+      generationArtifactsPurgedAt: true,
       sources: {
         select: {
           resourceId: true,
           title: true,
+          type: true,
           contentSha256: true,
           sourceUrl: true,
           blobName: true,
@@ -136,7 +190,7 @@ function requireRuntime(ctx: ContextWithUser): QuestionGenerationRuntime {
   return ctx.elementGenerationRuntime
 }
 
-function questionWorkflowStartManifestSha256(
+export function questionWorkflowStartManifestSha256(
   payload: QuestionWorkflowStartPayload
 ): string {
   const normalized = {
@@ -270,12 +324,52 @@ async function recordBuildFailure(
   throw normalized
 }
 
+export function questionWorkflowStartPayload(
+  input: {
+    buildId: string
+    graphVersionId: string
+    graphManifest: QuestionGenerationArtifactRef
+    storageName: string
+    blueprint: QuestionGenerationArtifactRef
+    output: { containerName: string; blobPrefix: string }
+    language: QuestionGenerationConfiguration['language']
+  },
+  options: {
+    allowPartialResults?: boolean
+    emitSlotSpecifications?: boolean
+  } = {}
+): QuestionWorkflowStartPayload {
+  const allowPartialResults =
+    options.allowPartialResults ?? QUESTION_PARTIAL_RESULTS_ENABLED
+  // Like the partial-result flag, this joins the start-manifest hash. Callers
+  // that rebuild the payload after dispatch pass the value stored on the
+  // build, so a later change of the rollout setting cannot alter the hash.
+  const emitSlotSpecifications =
+    options.emitSlotSpecifications ?? isElementRevisionWorkerEnabled()
+  return {
+    schema_version: 3,
+    question_build_id: input.buildId,
+    graph_version_id: input.graphVersionId,
+    graph_manifest: elementGenerationArtifactPayload(input.graphManifest),
+    storage_name: input.storageName,
+    blueprint: elementGenerationArtifactPayload(input.blueprint),
+    output: {
+      container_name: input.output.containerName,
+      blob_prefix: input.output.blobPrefix,
+    },
+    language: input.language,
+    ...(allowPartialResults ? { allow_partial_results: true } : {}),
+    ...(emitSlotSpecifications ? { emit_slot_specifications: true } : {}),
+  }
+}
+
 function questionWorkflowPayload(
   build: Pick<
     QuestionBuild,
     'id' | 'blueprintArtifact' | 'configuration' | 'sourceGraphBuild'
   >,
-  runtime: QuestionGenerationRuntime
+  runtime: QuestionGenerationRuntime,
+  emitSlotSpecifications: boolean
 ): QuestionWorkflowStartPayload {
   if (
     !build.blueprintArtifact ||
@@ -288,20 +382,184 @@ function questionWorkflowPayload(
     )
   }
   const configuration = build.configuration as QuestionGenerationConfiguration
-  return {
-    schema_version: 3,
-    question_build_id: build.id,
-    graph_version_id: build.sourceGraphBuild.id,
-    graph_manifest: elementGenerationArtifactPayload(
-      build.sourceGraphBuild.graphManifestArtifact
-    ),
-    storage_name: build.sourceGraphBuild.graphBundleStorageName,
-    blueprint: elementGenerationArtifactPayload(build.blueprintArtifact),
+  return questionWorkflowStartPayload(
+    {
+      buildId: build.id,
+      graphVersionId: build.sourceGraphBuild.id,
+      graphManifest: build.sourceGraphBuild.graphManifestArtifact,
+      storageName: build.sourceGraphBuild.graphBundleStorageName,
+      blueprint: build.blueprintArtifact,
+      output: {
+        containerName: runtime.questionOutputContainer,
+        blobPrefix: runtime.questionOutputPrefix,
+      },
+      language: configuration.language,
+    },
+    { emitSlotSpecifications }
+  )
+}
+
+// Whether the source graph's artifacts still exist. Ordinary builds keep
+// requiring their graph evidence; a child build proceeds without it once the
+// knowledge base purge removed the bundle.
+function questionBuildGraphAvailable(build: QuestionBuild) {
+  return (
+    build.sourceGraphBuild.graphManifestArtifact !== null &&
+    (!build.parentBuildId ||
+      build.sourceGraphBuild.generationArtifactsPurgedAt === null)
+  )
+}
+
+// Which result version a build's output is verified against: a child build
+// fixed it at dispatch, so a later purge of the graph does not change it.
+function questionBuildGraphUsed(build: QuestionBuild) {
+  return build.parentBuildId
+    ? build.revisionUsedGraph === true
+    : build.sourceGraphBuild.graphManifestArtifact !== null
+}
+
+async function dispatchPreparingRevisionBuild(
+  build: QuestionBuild,
+  runtime: QuestionGenerationRuntime,
+  leaseOwner: string,
+  ctx: ContextWithUser
+) {
+  const { startSlotRevision, findRunBySlotRevision } = runtime
+  if (!startSlotRevision || !findRunBySlotRevision) {
+    return serviceError(
+      'QUESTION_GENERATION_UNAVAILABLE',
+      'Slot revision is not configured'
+    )
+  }
+  const configuration = build.configuration as QuestionGenerationConfiguration
+  const design = build.designSummary as QuestionGenerationDesignSummary | null
+  const slot = design?.slots[0]
+  const outputPrefix = build.outputArtifactPrefix
+  if (
+    !build.parentBuildId ||
+    !slot ||
+    !build.revisionDraftSnapshot ||
+    !outputPrefix ||
+    design?.slots.length !== 1
+  ) {
+    return serviceError(
+      'ARTIFACT_INVALID',
+      'Revision build is missing its slot or previous draft'
+    )
+  }
+
+  let graphRefs: Pick<
+    SlotRevisionWorkflowPayload,
+    | 'graph_version_id'
+    | 'graph_manifest'
+    | 'resolved_domain_policy'
+    | 'generation_recipe'
+    | 'domain_policy_digest'
+    | 'generation_recipe_digest'
+  > = {}
+  if (questionBuildGraphAvailable(build)) {
+    const manifest = build.sourceGraphBuild
+      .graphManifestArtifact as QuestionGenerationArtifactRef
+    if (
+      build.sourceGraphBuild.graphSha256 === null ||
+      build.sourceGraphBuild.graphBundleSha256 === null ||
+      build.sourceGraphBuild.graphBundleStorageName === null
+    ) {
+      return serviceError(
+        'ARTIFACT_INVALID',
+        'Question-generation graph build has no graph digest'
+      )
+    }
+    const evidence = parseQuestionGenerationGraphManifest(
+      await runtime.downloadVerified(manifest),
+      {
+        graphVersionId: build.sourceGraphBuild.id,
+        storageName: build.sourceGraphBuild.graphBundleStorageName,
+        falkordbGraphName: build.sourceGraphBuild.graphName,
+        bundleSha256: build.sourceGraphBuild.graphBundleSha256,
+        graphSha256: build.sourceGraphBuild.graphSha256,
+      }
+    )
+    graphRefs = {
+      graph_version_id: build.sourceGraphBuild.id,
+      graph_manifest: elementGenerationArtifactPayload(manifest),
+      resolved_domain_policy: elementGenerationArtifactPayload(
+        evidence.domainPolicyArtifact
+      ),
+      generation_recipe: elementGenerationArtifactPayload(
+        evidence.generationRecipeArtifact
+      ),
+      domain_policy_digest: evidence.domainPolicyDigest,
+      generation_recipe_digest: evidence.generationRecipeDigest,
+    }
+  }
+
+  const specification = slot.specification
+  const payload: SlotRevisionWorkflowPayload = {
+    schema_version: 1,
+    build_id: build.id,
+    parent_build_id: build.parentBuildId,
+    dispatch_attempt_id: build.providerDispatchAttemptId,
+    element_type: 'question',
+    question_id: specification?.question_id ?? slot.sourceQuestionId,
+    design_slot_id: specification?.design_slot_id ?? slot.sourceQuestionId,
+    language: configuration.language,
+    ...(specification
+      ? { slot_specification: specification }
+      : { slot_summary: slot }),
+    previous_element: build.revisionDraftSnapshot,
+    ...(build.revisionNote ? { note: build.revisionNote } : {}),
     output: {
       container_name: runtime.questionOutputContainer,
-      blob_prefix: runtime.questionOutputPrefix,
+      blob_prefix: outputPrefix,
     },
-    language: configuration.language,
+    ...graphRefs,
+  }
+  const { eventId, recoveredRunId } =
+    await dispatchCostAccountedElementGeneration({
+      prisma: ctx.prisma,
+      dispatchAttemptId: build.providerDispatchAttemptId,
+      recover: () =>
+        findRunBySlotRevision.call(
+          runtime,
+          build.id,
+          build.providerDispatchAttemptId,
+          build.createdAt
+        ),
+      dispatch: (beforeProviderDispatch) =>
+        startSlotRevision.call(
+          runtime,
+          payload,
+          `question-build:${build.id}`,
+          beforeProviderDispatch
+        ),
+    })
+
+  const retryDispatch = build.stage === 'retry_dispatching'
+  // A revision has no Design or Plan gate: the worker writes the result
+  // directly, so the build waits in FINALIZING for it.
+  const updated = await ctx.prisma.elementGenerationBuild.updateMany({
+    where: {
+      id: build.id,
+      ownerId: ctx.user.sub,
+      status: DB.ElementGenerationBuildStatus.PREPARING_INPUT,
+      syncLeaseOwner: leaseOwner,
+    },
+    data: {
+      providerEventId: eventId,
+      providerWorkflowRunId: recoveredRunId,
+      status: DB.ElementGenerationBuildStatus.FINALIZING,
+      stage: 'revising',
+      revisionUsedGraph: graphRefs.graph_manifest !== undefined,
+      startedAt: new Date(),
+      ...(retryDispatch ? { retryCount: { increment: 1 } } : {}),
+    },
+  })
+  if (updated.count !== 1) {
+    return serviceError(
+      'CONCURRENT_MODIFICATION',
+      'Revision build preparation was changed by another request'
+    )
   }
 }
 
@@ -311,6 +569,9 @@ async function dispatchPreparingQuestionBuild(
   leaseOwner: string,
   ctx: ContextWithUser
 ) {
+  if (build.parentBuildId) {
+    return dispatchPreparingRevisionBuild(build, runtime, leaseOwner, ctx)
+  }
   const configuration = build.configuration as QuestionGenerationConfiguration
   const blueprintBytes = await createQuestionGenerationBlueprint(
     configuration,
@@ -333,9 +594,11 @@ async function dispatchPreparingQuestionBuild(
     await runtime.downloadVerified(blueprintArtifact)
   }
 
+  const slotSpecificationsRequested = isElementRevisionWorkerEnabled()
   const payload = questionWorkflowPayload(
     { ...build, blueprintArtifact },
-    runtime
+    runtime,
+    slotSpecificationsRequested
   )
   const { eventId, recoveredRunId } =
     await dispatchCostAccountedElementGeneration({
@@ -356,6 +619,12 @@ async function dispatchPreparingQuestionBuild(
         ),
     })
 
+  // A question retry reserves under the shared QUESTION_GENERATION spend
+  // class, which cannot identify a retry on its own. The reservation therefore
+  // marks the build in its stage until this dispatch consumes the mark and
+  // counts the retry.
+  const retryDispatch = build.stage === 'retry_dispatching'
+
   const updated = await ctx.prisma.elementGenerationBuild.updateMany({
     where: {
       id: build.id,
@@ -365,11 +634,13 @@ async function dispatchPreparingQuestionBuild(
     },
     data: {
       blueprintArtifact,
+      slotSpecificationsRequested,
       providerEventId: eventId,
       providerWorkflowRunId: recoveredRunId,
       status: DB.ElementGenerationBuildStatus.DESIGNING,
       stage: 'design',
       startedAt: new Date(),
+      ...(retryDispatch ? { retryCount: { increment: 1 } } : {}),
     },
   })
   if (updated.count !== 1) {
@@ -385,31 +656,19 @@ async function resumePreparingQuestionBuild(
   runtime: QuestionGenerationRuntime,
   ctx: ContextWithUser
 ) {
-  const leaseOwner = randomUUID()
-  const now = new Date()
-  const acquired = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      status: DB.ElementGenerationBuildStatus.PREPARING_INPUT,
-      OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-    },
-    data: {
-      syncLeaseOwner: leaseOwner,
-      syncLeaseUntil: new Date(now.getTime() + SYNC_LEASE_MILLISECONDS),
-    },
+  const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
+    expectedStatus: DB.ElementGenerationBuildStatus.PREPARING_INPUT,
   })
-  if (acquired.count !== 1) return findOwnedBuild(build.id, ctx)
+  if (!leaseOwner) return findOwnedBuild(build.id, ctx)
 
   try {
     await dispatchPreparingQuestionBuild(build, runtime, leaseOwner, ctx)
   } catch (error) {
-    return recordBuildFailure(build.id, error, ctx, leaseOwner)
+    return await recordBuildFailure(build.id, error, ctx, leaseOwner)
   } finally {
-    await ctx.prisma.elementGenerationBuild.updateMany({
-      where: { id: build.id, syncLeaseOwner: leaseOwner },
-      data: { syncLeaseOwner: null, syncLeaseUntil: null },
-    })
+    await releaseElementGenerationLease(ctx.prisma, build.id, leaseOwner)
   }
   return findOwnedBuild(build.id, ctx)
 }
@@ -489,6 +748,59 @@ export async function startQuestionGeneration(
   )
 }
 
+export async function retryQuestionGeneration(
+  buildId: string,
+  ctx: ContextWithUser
+) {
+  await assertQuestionGenerationPreviewAccess(ctx)
+  const runtime = requireRuntime(ctx)
+  const build = await findOwnedBuild(buildId, ctx)
+  assertElementGenerationCostAccounted(build)
+  if (
+    build.status !== DB.ElementGenerationBuildStatus.FAILED ||
+    build.errorRetryable !== true
+  ) {
+    return serviceError(
+      'INVALID_STAGE',
+      'Only a retryable failed question build can be retried'
+    )
+  }
+  const dispatchAttemptId = randomUUID()
+  // A revision retry is charged like the original revision: one question's
+  // share of the parent build price.
+  const parent = build.parentBuildId
+    ? await ctx.prisma.elementGenerationBuild.findUniqueOrThrow({
+        where: { id: build.parentBuildId },
+        select: { requestedElementCount: true },
+      })
+    : null
+  const claimed = await reserveElementGenerationRetrySpend(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
+    dispatchAttemptId,
+    spendClass: parent
+      ? DB.KBGraphQuotaSpendClass.ELEMENT_REVISION
+      : DB.KBGraphQuotaSpendClass.QUESTION_GENERATION,
+    ...(parent
+      ? { parentRequestedElementCount: parent.requestedElementCount }
+      : {}),
+    elementTypes: QUESTION_ELEMENT_TYPES,
+    expectedStatus: DB.ElementGenerationBuildStatus.FAILED,
+    clearCompletedAt: true,
+  })
+  if (!claimed) {
+    return serviceError(
+      'CONCURRENT_MODIFICATION',
+      'Question build was changed by another request'
+    )
+  }
+  return resumePreparingQuestionBuild(
+    await findOwnedBuild(build.id, ctx),
+    runtime,
+    ctx
+  )
+}
+
 async function synchronizeLeasedBuild(
   build: Awaited<ReturnType<typeof findOwnedBuild>>,
   runtime: QuestionGenerationRuntime,
@@ -546,6 +858,15 @@ async function synchronizeLeasedBuild(
         })
       }
       if (run.status === 'FAILED' || run.status === 'CANCELLED') {
+        // A worker that aborted on unsupplied slots may still have written a
+        // failed result manifest carrying their structured reasons. Read it
+        // opportunistically so the reviewing client gets the per-slot cards
+        // instead of only the generic workflow message; a run with no usable
+        // manifest keeps that generic message.
+        const failedReasons = await readQuestionResultSlotFailures(
+          build,
+          artifactPath
+        )
         await ctx.prisma.elementGenerationBuild.updateMany({
           where: { id: build.id, syncLeaseOwner: leaseOwner },
           data: {
@@ -553,8 +874,24 @@ async function synchronizeLeasedBuild(
             stage: 'failed',
             errorCode: `WORKFLOW_${run.status}`,
             errorMessage: 'Question-generation workflow did not complete',
-            errorRetryable: false,
+            errorRetryable: failedReasons
+              ? slotFailuresAreRetryable(failedReasons.slotFailures)
+              : false,
             completedAt: new Date(),
+            ...(failedReasons
+              ? {
+                  resultManifestArtifact: failedReasons.artifact,
+                  ...(failedReasons.slotFailures.length > 0
+                    ? {
+                        planSummary: {
+                          ...((build.planSummary ??
+                            {}) as QuestionGenerationPlanSummary),
+                          slotFailures: failedReasons.slotFailures,
+                        },
+                      }
+                    : {}),
+                }
+              : {}),
           },
         })
         return
@@ -601,19 +938,26 @@ async function synchronizeLeasedBuild(
             'Question-generation build has incomplete dispatched graph evidence'
           )
         }
-        const startPayload: QuestionWorkflowStartPayload = {
-          schema_version: 3,
-          question_build_id: build.id,
-          graph_version_id: build.sourceGraphBuild.id,
-          graph_manifest: elementGenerationArtifactPayload(graphManifest),
-          storage_name: build.sourceGraphBuild.graphBundleStorageName!,
-          blueprint: elementGenerationArtifactPayload(blueprint),
-          output: {
-            container_name: runtime.questionOutputContainer,
-            blob_prefix: runtime.questionOutputPrefix,
+        // The provenance check recomputes the dispatched start-manifest hash,
+        // so this payload must be built by the same function as the dispatch
+        // payload above; otherwise the optional rollout-gated fields diverge.
+        const startPayload = questionWorkflowStartPayload(
+          {
+            buildId: build.id,
+            graphVersionId: build.sourceGraphBuild.id,
+            graphManifest,
+            storageName: build.sourceGraphBuild.graphBundleStorageName!,
+            blueprint,
+            output: {
+              containerName: runtime.questionOutputContainer,
+              blobPrefix: runtime.questionOutputPrefix,
+            },
+            language: configuration.language,
           },
-          language: configuration.language,
-        }
+          // The value dispatched with this build; builds that predate it
+          // never asked for slot specifications.
+          { emitSlotSpecifications: build.slotSpecificationsRequested === true }
+        )
         v3Evidence = {
           graphVersionId: build.sourceGraphBuild.id,
           graphManifest,
@@ -648,8 +992,7 @@ async function synchronizeLeasedBuild(
       const result = parseQuestionGenerationResult(artifact.bytes, {
         buildId: build.id,
         questionCount: build.requestedElementCount,
-        requiresCompleteProvenance:
-          build.sourceGraphBuild.graphManifestArtifact !== null,
+        requiresCompleteProvenance: questionBuildGraphUsed(build),
       })
       if (result.status === 'rejected') {
         await ctx.prisma.elementGenerationBuild.updateMany({
@@ -671,9 +1014,21 @@ async function synchronizeLeasedBuild(
             stage: 'failed',
             errorCode: 'WORKFLOW_FAILED',
             errorMessage: 'Question-generation workflow reported a failure',
-            errorRetryable: false,
+            errorRetryable: slotFailuresAreRetryable(result.slotFailures),
             completedAt: new Date(),
             lastSynchronizedAt: new Date(),
+            // A partial run whose slots all failed arrives as a failed result
+            // that still carries its reasons, so the attention cards survive
+            // the terminal transition.
+            ...(result.slotFailures.length > 0
+              ? {
+                  planSummary: {
+                    ...((build.planSummary ??
+                      {}) as QuestionGenerationPlanSummary),
+                    slotFailures: result.slotFailures,
+                  },
+                }
+              : {}),
           },
         })
       } else {
@@ -699,8 +1054,9 @@ async function synchronizeLeasedBuild(
           )
         }
         const provenanceIndex = result.questionProvenanceIndex
+        const graphAvailable = questionBuildGraphUsed(build)
         if (
-          (build.sourceGraphBuild.graphManifestArtifact !== null &&
+          (graphAvailable &&
             (provenanceIndex === null ||
               provenanceIndex.containerName !==
                 runtime.questionOutputContainer ||
@@ -710,19 +1066,28 @@ async function synchronizeLeasedBuild(
                   build.id,
                   'questions/question_provenance_index.json'
                 ))) ||
-          (build.sourceGraphBuild.graphManifestArtifact === null &&
-            provenanceIndex !== null)
+          (!graphAvailable && provenanceIndex !== null)
         ) {
           return serviceError(
             'ARTIFACT_INVALID',
             'Completed question-generation result has invalid provenance coordinates'
           )
         }
+        if (graphAvailable && !questionBuildGraphAvailable(build)) {
+          // The graph was used at dispatch and purged before the result was
+          // read. Without its files the cited ids cannot be verified, so the
+          // child fails without a retry; a new revision request dispatches
+          // without the graph.
+          return serviceError(
+            'ARTIFACT_INVALID',
+            'The knowledge graph was purged before the revision result could be verified'
+          )
+        }
         const finalBytes = await runtime.downloadVerified(finalQuestions)
         let lineage: QuestionGenerationGraphLineage | null = null
         let provenanceAuthority: QuestionGenerationProvenanceAuthority | null =
           null
-        if (build.sourceGraphBuild.graphManifestArtifact !== null) {
+        if (graphAvailable) {
           const registeredManifest = build.sourceGraphBuild
             .graphManifestArtifact as QuestionGenerationArtifactRef
           const dispatchedManifest = registeredManifest
@@ -772,6 +1137,8 @@ async function synchronizeLeasedBuild(
             'Completed question-generation build has no verified Plan'
           )
         }
+        const designSummary =
+          build.designSummary as QuestionGenerationDesignSummary | null
         const questions = parseQuestionGenerationFinalBank(finalBytes, {
           itemType: configuration.itemType ?? 'SC',
           questionCount: build.requestedElementCount,
@@ -779,9 +1146,13 @@ async function synchronizeLeasedBuild(
             build.sourceGraphBuild.sources
           ),
           expectedQuestionIds,
+          expectedDesignSlotIds: Array.isArray(designSummary?.slots)
+            ? designSummary.slots.map((slot) => slot?.sourceQuestionId)
+            : undefined,
           result,
           lineage,
           provenanceAuthority,
+          requireTargetDifficulty: Boolean(build.parentBuildId),
         })
         if (provenanceIndex) {
           const provenanceIndexBytes =
@@ -791,11 +1162,41 @@ async function synchronizeLeasedBuild(
             questions
           )
         }
-        await persistInitialGeneratedQuestionDrafts(
+        let slotSpecifications: ElementGenerationSlotSpecification[] | undefined
+        if (result.slotSpecifications) {
+          if (
+            result.slotSpecifications.containerName !==
+              runtime.questionOutputContainer ||
+            result.slotSpecifications.blobName !==
+              elementGenerationOutputBlobName(
+                runtime,
+                build.id,
+                'slot-specifications.json'
+              )
+          ) {
+            return serviceError(
+              'ARTIFACT_INVALID',
+              'Question-generation result has invalid slot specification coordinates'
+            )
+          }
+          slotSpecifications = parseQuestionGenerationSlotSpecifications(
+            await runtime.downloadVerified(result.slotSpecifications),
+            questions.map((question) => question.sourceQuestionId)
+          )
+        }
+        await completeElementGeneration(
           {
+            kind: 'questions',
             buildId: build.id,
             leaseOwner,
             questions,
+            resultStatus:
+              result.status === 'completed_partial'
+                ? 'incomplete'
+                : 'completed',
+            unresolvedElementCount: result.slotFailures.length,
+            slotFailures: result.slotFailures,
+            ...(slotSpecifications ? { slotSpecifications } : {}),
             resultManifestArtifact: artifact.ref,
             finalBankArtifact: finalQuestions,
             questionProvenanceIndexArtifact: provenanceIndex,
@@ -833,6 +1234,7 @@ async function synchronizeLeasedBuild(
               'ARTIFACT_INVALID',
               'Question-generation output could not be validated'
             )
+    console.error('[element-generation] Question synchronization failed')
     await ctx.prisma.elementGenerationBuild.updateMany({
       where: { id: build.id, syncLeaseOwner: leaseOwner },
       data: {
@@ -847,6 +1249,121 @@ async function synchronizeLeasedBuild(
   }
 }
 
+// A build whose slots all failed is only worth re-dispatching when the reasons
+// are the system's to fix. A user_input reason would repeat until the lecturer
+// changes the request, so it keeps the build terminal with no retry offered.
+function slotFailuresAreRetryable(
+  failures: ElementGenerationSlotFailure[]
+): boolean {
+  return (
+    failures.length > 0 &&
+    failures.every((failure) => failure.failureClass !== 'user_input')
+  )
+}
+
+// A run that the provider reports as failed or cancelled may still have
+// written a failed result manifest, and the worker that aborted on unsupplied
+// slots records their structured reasons there. Reading it opportunistically
+// turns the generic workflow failure into the same per-slot surface a
+// synchronizer-observed failure produces. Only a manifest that parses as a
+// failed result is accepted, so a partial or completed manifest written by an
+// unrelated run outcome cannot be reported as a failed build; a missing or
+// unreadable artifact yields the generic message.
+async function readQuestionResultSlotFailures(
+  build: Awaited<ReturnType<typeof findOwnedBuild>>,
+  artifactPath: (suffix: string) => Promise<{
+    ref: QuestionGenerationArtifactRef
+    bytes: Buffer
+  }>
+): Promise<{
+  artifact: QuestionGenerationArtifactRef
+  slotFailures: ElementGenerationSlotFailure[]
+} | null> {
+  try {
+    const artifact = await artifactPath('result.json')
+    const result = parseQuestionGenerationResult(artifact.bytes, {
+      buildId: build.id,
+      questionCount: build.requestedElementCount,
+    })
+    if (result.status !== 'failed') return null
+    return { artifact: artifact.ref, slotFailures: result.slotFailures }
+  } catch {
+    return null
+  }
+}
+
+// The structured per-slot failure reasons are persisted with the result
+// manifest and, for a partial run, also on the build summary. The summary copy
+// is read first because it needs no artifact download; a build written before
+// the summary copy existed, a manifest written before the failure surface
+// existed, or an artifact that is no longer readable keeps the legacy failure
+// surface instead of failing the query.
+async function withQuestionSlotFailureReasons(
+  build: Awaited<ReturnType<typeof findOwnedBuild>>,
+  runtime: QuestionGenerationRuntime
+) {
+  const persisted = (
+    build.planSummary as
+      | (QuestionGenerationPlanSummary & {
+          slotFailures?: ElementGenerationSlotFailure[]
+        })
+      | null
+  )?.slotFailures
+  if (persisted && persisted.length > 0) {
+    return { ...build, slotFailures: persisted }
+  }
+  const artifact =
+    build.resultManifestArtifact as QuestionGenerationArtifactRef | null
+  if (!artifact) return build
+  try {
+    const result = parseQuestionGenerationResult(
+      await runtime.downloadVerified(artifact),
+      { buildId: build.id, questionCount: build.requestedElementCount }
+    )
+    return { ...build, slotFailures: result.slotFailures }
+  } catch {
+    return build
+  }
+}
+
+async function synchronizeRevisionChildBuilds(
+  parentBuildId: string,
+  runtime: QuestionGenerationRuntime,
+  ctx: ContextWithUser
+) {
+  const children = await ctx.prisma.elementGenerationBuild.findMany({
+    where: {
+      parentBuildId,
+      ownerId: ctx.user.sub,
+      status: { notIn: [...TERMINAL_STATUSES] },
+    },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  })
+  for (const { id } of children) {
+    const child = await findOwnedBuild(id, ctx)
+    try {
+      assertElementGenerationCostAccounted(child)
+      if (child.status === DB.ElementGenerationBuildStatus.PREPARING_INPUT) {
+        await resumePreparingQuestionBuild(child, runtime, ctx)
+        continue
+      }
+      const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+        buildId: child.id,
+        ownerId: ctx.user.sub,
+      })
+      if (!leaseOwner) continue
+      try {
+        await synchronizeLeasedBuild(child, runtime, leaseOwner, ctx)
+      } finally {
+        await releaseElementGenerationLease(ctx.prisma, child.id, leaseOwner)
+      }
+    } catch {
+      // The child records its own failure; the parent poll must still succeed.
+    }
+  }
+}
+
 export async function getQuestionGenerationBuild(
   buildId: string,
   ctx: ContextWithUser
@@ -854,36 +1371,40 @@ export async function getQuestionGenerationBuild(
   await assertQuestionGenerationPreviewAccess(ctx)
   const build = await findOwnedBuild(buildId, ctx)
   const runtime = ctx.elementGenerationRuntime
-  if (!runtime || TERMINAL_STATUSES.has(build.status)) return build
+  if (!runtime) return build
+  // The reviewing client stops polling on the first settled status, so the
+  // poll that observes a failure or a partial delivery has to carry the
+  // structured reasons with it. Every other status keeps the persisted shape.
+  const withFailureReasons = (current: typeof build) =>
+    SLOT_FAILURE_STATUSES.has(current.status)
+      ? withQuestionSlotFailureReasons(current, runtime)
+      : current
+  if (TERMINAL_STATUSES.has(build.status)) {
+    // Revision requests are fulfilled by child builds that outlive the
+    // parent's own lifecycle, so a poll of the parent advances them too. A
+    // child's failure stays on the child.
+    await synchronizeRevisionChildBuilds(build.id, runtime, ctx)
+    return withFailureReasons(await findOwnedBuild(buildId, ctx))
+  }
   assertElementGenerationCostAccounted(build)
   if (build.status === DB.ElementGenerationBuildStatus.PREPARING_INPUT) {
-    return resumePreparingQuestionBuild(build, runtime, ctx)
+    return withFailureReasons(
+      await resumePreparingQuestionBuild(build, runtime, ctx)
+    )
   }
 
-  const leaseOwner = randomUUID()
-  const now = new Date()
-  const acquired = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-    },
-    data: {
-      syncLeaseOwner: leaseOwner,
-      syncLeaseUntil: new Date(now.getTime() + SYNC_LEASE_MILLISECONDS),
-    },
+  const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
   })
-  if (acquired.count === 1) {
+  if (leaseOwner) {
     try {
       await synchronizeLeasedBuild(build, runtime, leaseOwner, ctx)
     } finally {
-      await ctx.prisma.elementGenerationBuild.updateMany({
-        where: { id: build.id, syncLeaseOwner: leaseOwner },
-        data: { syncLeaseOwner: null, syncLeaseUntil: null },
-      })
+      await releaseElementGenerationLease(ctx.prisma, build.id, leaseOwner)
     }
   }
-  return findOwnedBuild(buildId, ctx)
+  return withFailureReasons(await findOwnedBuild(buildId, ctx))
 }
 
 function questionReviewState(
@@ -1043,21 +1564,12 @@ async function resumeQuestionReviewDispatch(
   const { expectedStatus } = questionReviewState(review.gate, review.decision)
   if (build.status !== expectedStatus) return build
 
-  const leaseOwner = randomUUID()
-  const now = new Date()
-  const acquired = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      status: expectedStatus,
-      OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-    },
-    data: {
-      syncLeaseOwner: leaseOwner,
-      syncLeaseUntil: new Date(now.getTime() + SYNC_LEASE_MILLISECONDS),
-    },
+  const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
+    expectedStatus,
   })
-  if (acquired.count === 1) {
+  if (leaseOwner) {
     try {
       await dispatchQuestionReviewLeased(
         build,
@@ -1068,10 +1580,7 @@ async function resumeQuestionReviewDispatch(
         allowNewDispatch
       )
     } finally {
-      await ctx.prisma.elementGenerationBuild.updateMany({
-        where: { id: build.id, syncLeaseOwner: leaseOwner },
-        data: { syncLeaseOwner: null, syncLeaseUntil: null },
-      })
+      await releaseElementGenerationLease(ctx.prisma, build.id, leaseOwner)
     }
   }
   return findOwnedBuild(build.id, ctx)
@@ -1221,7 +1730,7 @@ export async function saveGeneratedQuestions(
 }> {
   await assertQuestionGenerationPreviewAccess(ctx)
 
-  return ctx.prisma.$transaction(async (transaction) => {
+  const run = async (transaction: DB.Prisma.TransactionClient) => {
     await transaction.$queryRaw`
       SELECT "id"
       FROM "ElementGenerationBuild"
@@ -1235,7 +1744,7 @@ export async function saveGeneratedQuestions(
         elementType: {
           in: [DB.ElementType.SC, DB.ElementType.MC, DB.ElementType.KPRIM],
         },
-        status: DB.ElementGenerationBuildStatus.COMPLETED,
+        status: { in: QUESTION_REVIEWABLE_STATUSES },
       },
       select: {
         drafts: {
@@ -1268,8 +1777,8 @@ export async function saveGeneratedQuestions(
       if (draft.savedElementId !== null) continue
 
       let input: ElementManipulationInput
+      const current = draft.current as GeneratedQuestionEditable
       try {
-        const current = draft.current as GeneratedQuestionEditable
         if (draft.targetDifficulty === null) {
           return serviceError(
             'SAVE_VALIDATION_FAILED',
@@ -1298,6 +1807,14 @@ export async function saveGeneratedQuestions(
           'A generated question draft is not a valid question element'
         )
       }
+      const resolvedTagIds = current.tagSelection
+        ? await resolveQuestionTagSelection(
+            transaction,
+            ctx.user.sub,
+            normalizeQuestionTagSelection(current.tagSelection),
+            'resolve-or-create'
+          )
+        : null
       const element = await manipulateElement(input, {
         ...ctx,
         prisma: transaction,
@@ -1307,6 +1824,16 @@ export async function saveGeneratedQuestions(
           'SAVE_VALIDATION_FAILED',
           'A generated question draft is not a valid question element'
         )
+      }
+      if (current.tagSelection) {
+        await transaction.element.update({
+          where: { id: element.id },
+          data: {
+            tags: {
+              set: [...new Set(resolvedTagIds ?? [])].map((id) => ({ id })),
+            },
+          },
+        })
       }
       const linked = await transaction.generatedElementDraft.updateMany({
         where: {
@@ -1329,7 +1856,9 @@ export async function saveGeneratedQuestions(
     }
 
     return { createdElementIds, alreadySavedElementIds }
-  })
+  }
+
+  return withQuestionTagConflictRetry(() => ctx.prisma.$transaction(run))
 }
 
 export {

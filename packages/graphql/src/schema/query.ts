@@ -2,26 +2,28 @@ import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import type { PrismaTransactionContextWithUser } from '@/lib/context.js'
 import builder from '../builder.js'
+import * as AiFeatureGateService from '../lib/manageAiFeatureGate.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivityService from '../services/activities.js'
 import * as AnalyticsService from '../services/analytics.js'
-import * as BetaFeaturesService from '../services/betaFeatures.js'
+import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
-import * as ElementService from '../services/elements.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
-import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
+import * as ElementService from '../services/elements.js'
 import * as FeedbackService from '../services/feedbacks.js'
 import * as GroupService from '../services/groups.js'
 import * as KnowledgeService from '../services/knowledge.js'
 import * as LiveQuizService from '../services/liveQuizzes.js'
 import * as MicroLearningService from '../services/microLearning.js'
+import { getParticipantAccountDataUse } from '../services/participantAccountDataUse.js'
 import * as ParticipantInvitationService from '../services/participantInvitations.js'
 import * as ParticipantService from '../services/participants.js'
 import * as PersonalElementService from '../services/personalElements.js'
 import * as PracticeQuizService from '../services/practiceQuizzes.js'
+import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
 import * as ResourcesService from '../services/resources.js'
 import * as ResponseExamplesService from '../services/responseExamples.js'
 import * as SharingService from '../services/sharing.js'
@@ -48,6 +50,7 @@ import {
   StudentAssessmentBlockResponse,
   StudentAssessmentResults,
 } from './assessment.js'
+import { asChatbotAuthor } from './authScopes.js'
 import {
   AssessmentParticipant,
   Course,
@@ -71,12 +74,12 @@ import {
   Tag,
   UserElementList,
 } from './element.js'
+import { ElementStatus, ElementType } from './elementData.js'
 import {
   ElementGenerationBuildRef,
   ElementGenerationCapabilitiesRef,
   ElementGenerationSourceRef,
 } from './elementGeneration.js'
-import { ElementStatus, ElementType } from './elementData.js'
 import { ActivityEvaluation } from './evaluation.js'
 import {
   GroupActivity,
@@ -86,24 +89,29 @@ import {
 } from './groupActivity.js'
 import {
   KBKnowledgeGraphConfigType,
+  KBKnowledgeGraphDomainConfigType,
   KnowledgeGraphResponseType,
 } from './kbKnowledgeGraph.js'
 import {
   KB,
   KBChatbotBinding,
   KBConnection,
+  KBImportedSourceConnection,
   KBIngestionRun,
   KBIngestionStatus,
   KBResourceConnection,
+  KBResourceMaterialType,
   KBResourceType,
 } from './knowledge.js'
 import {
+  EvaluationDisplaySetting,
   Feedback,
   LiveQuiz,
   LiveQuizEmbeddingInfo,
   LiveQuizInfo,
   LiveQuizSummary,
 } from './liveQuiz.js'
+import { ManageAiCapabilityState } from './manageAi.js'
 import { MicroLearning } from './microLearning.js'
 import {
   PersonalElement,
@@ -111,6 +119,7 @@ import {
 } from './personalElement.js'
 import {
   Participant,
+  ParticipantAccountDataUse,
   ParticipantGroup,
   ParticipantLearningData,
   ParticipantWithAchievements,
@@ -131,7 +140,9 @@ import {
   AnswerCollectionPreviewEntry,
   ChatAccountUsageOverviewRef,
   Chatbot,
+  ChatbotAuthoringRevision,
   ChatbotPublic,
+  ChatbotPublicationReview,
   ChatModelCapability,
 } from './resource.js'
 import { ResponseExampleSet } from './responseExample.js'
@@ -153,7 +164,14 @@ import {
   ActivityTemplateMetadata,
   TemplateElementInformation,
 } from './template.js'
-import { MediaFile, User, UserInfo, UserLogin, UserLoginScope } from './user.js'
+import {
+  BetaEnrollmentCapability,
+  MediaFile,
+  User,
+  UserInfo,
+  UserLogin,
+  UserLoginScope,
+} from './user.js'
 
 // shortcut notations
 const checkAccess = SharingService.checkAccess
@@ -168,7 +186,6 @@ export const Query = builder.queryType({
       scope: DB.UserLoginScope.FULL_ACCESS,
     }
     const asAdmin = { authenticated: true, role: DB.UserRole.ADMIN }
-    const asUserWithCatalyst = { ...asUser, catalyst: true }
 
     return {
       self: t.field({
@@ -176,6 +193,12 @@ export const Query = builder.queryType({
         type: Participant,
         args: { liveQuizId: t.arg.string({ required: false }) },
         resolve: async (_, args, ctx) => ParticipantService.getSelf(args, ctx),
+      }),
+
+      selfAccountDataUse: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantAccountDataUse,
+        resolve: (_, _args, ctx) => getParticipantAccountDataUse(ctx),
       }),
 
       selfWithAchievements: t.withAuth(asParticipant).field({
@@ -265,16 +288,12 @@ export const Query = builder.queryType({
         },
       }),
 
-      // Nullable on purpose: `null` means GrowthBook could not answer, which is
-      // not the same as the lecturer being opted out. The setting hides itself
-      // rather than showing a switch whose position would be a guess.
-      betaFeatures: t.withAuth(asUserWithCatalyst).boolean({
-        nullable: true,
+      manageAiCapability: t.withAuth(asUser).field({
+        type: ManageAiCapabilityState,
         resolve: async (_, __, ctx) => {
-          return await BetaFeaturesService.getBetaFeatures({}, ctx)
+          return await AiFeatureGateService.getManageAiCapability(ctx)
         },
       }),
-
       userProfile: t.withAuth(asUser).field({
         nullable: true,
         type: User,
@@ -294,6 +313,13 @@ export const Query = builder.queryType({
         type: UserLoginScope,
         resolve: (_, __, ctx) => {
           return ctx.user.scope
+        },
+      }),
+
+      betaEnrollment: t.withAuth(asUser).field({
+        type: BetaEnrollmentCapability,
+        resolve: async (_, __, ctx) => {
+          return await BetaEnrollmentService.getBetaEnrollment({}, ctx)
         },
       }),
 
@@ -652,6 +678,20 @@ export const Query = builder.queryType({
         ),
       }),
 
+      controlLiveQuizFeedbacks: t.withAuth(asUser).field({
+        nullable: true,
+        type: LiveQuiz,
+        args: { id: t.arg.string({ required: true }) },
+        resolve: withPermission(
+          (args) => ({ liveQuizId: args.id }),
+          // unpublished questions are only visible to those who moderate
+          DB.PermissionLevel.EXECUTE,
+          async (_, args, ctx) => {
+            return await LiveQuizService.getControlLiveQuizFeedbacks(args, ctx)
+          }
+        ),
+      }),
+
       practiceQuiz: t.field({
         nullable: true,
         type: PracticeQuiz,
@@ -765,6 +805,37 @@ export const Query = builder.queryType({
           }
 
           return await LiveQuizService.getLiveQuizEvaluation(args, ctx)
+        },
+      }),
+
+      liveQuizEvaluationDisplay: t.field({
+        nullable: true,
+        type: [EvaluationDisplaySetting],
+        args: {
+          id: t.arg.string({ required: true }),
+          hmac: t.arg.string(),
+        },
+        resolve: async (_, args, ctx) => {
+          // >= READ permissions on live quiz required if hmac is not provided
+          if (!args.hmac) {
+            const validAccess = ctx.user?.sub
+              ? await checkAccess(
+                  [
+                    {
+                      liveQuizId: args.id,
+                      minimumPermissionLevel: DB.PermissionLevel.READ,
+                    },
+                  ],
+                  ctx as PrismaTransactionContextWithUser
+                )
+              : false
+
+            if (!validAccess) {
+              return null
+            }
+          }
+
+          return await LiveQuizService.getLiveQuizEvaluationDisplay(args, ctx)
         },
       }),
 
@@ -1589,9 +1660,29 @@ export const Query = builder.queryType({
           search: t.arg.string({ required: false }),
           type: t.arg({ type: KBResourceType, required: false }),
           status: t.arg({ type: KBIngestionStatus, required: false }),
+          materialType: t.arg({
+            type: KBResourceMaterialType,
+            required: false,
+          }),
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.getKbResourcesConnection(args, ctx)
+        },
+      }),
+
+      getKbImportedSources: t.withAuth(asUser).field({
+        nullable: false,
+        type: KBImportedSourceConnection,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          first: t.arg.int({ required: false }),
+          after: t.arg.string({ required: false }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.getKbImportedSourcesConnection(
+            args,
+            ctx
+          )
         },
       }),
 
@@ -1619,6 +1710,18 @@ export const Query = builder.queryType({
         args: { kbId: t.arg.id({ required: true }) },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.getKbKnowledgeGraphConfig(args, ctx)
+        },
+      }),
+
+      getKbKnowledgeGraphDomainConfig: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBKnowledgeGraphDomainConfigType,
+        args: { kbId: t.arg.id({ required: false }) },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.getKbKnowledgeGraphDomainConfig(
+            args,
+            ctx
+          )
         },
       }),
 
@@ -1705,11 +1808,38 @@ export const Query = builder.queryType({
         },
       }),
 
+      getPendingChatbotPublications: t.withAuth(asAdmin).field({
+        type: [ChatbotPublicationReview],
+        resolve: (_, _args, ctx) =>
+          ChatbotsService.getPendingChatbotPublications(ctx),
+      }),
+
       getChatbotsInfo: t.withAuth(asUser).field({
         nullable: true,
         type: [Chatbot],
         resolve: async (_, __, ctx) => {
           return await ChatbotsService.getChatbotsInfo(ctx)
+        },
+      }),
+
+      getChatbotPendingRevision: t.withAuth(asAdmin).field({
+        nullable: true,
+        type: ChatbotAuthoringRevision,
+        args: {
+          id: t.arg.string({ required: true }),
+          expectedRevisionVersion: t.arg.int({
+            required: false,
+            validate: { min: 0 },
+          }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await ChatbotsService.getChatbotPendingRevision(args, ctx)
+        },
+      }),
+
+      getChatbotPublishingCapability: t.withAuth(asChatbotAuthor).boolean({
+        resolve: async (_, __, ctx) => {
+          return await ChatbotsService.getChatbotPublishingCapability(ctx)
         },
       }),
 
@@ -2293,6 +2423,15 @@ export const Query = builder.queryType({
           objectType: t.arg({ type: ObjectType, required: true }),
         },
         resolve: async (_, args, ctx) => {
+          // object types without an activity log produce no access check below
+          // and must not fall through to an unfiltered activity query
+          if (
+            args.objectType === DB.ObjectType.CATALOG_COLLECTION ||
+            args.objectType === DB.ObjectType.USER_GROUP
+          ) {
+            return null
+          }
+
           // >= READ permissions on the corresponding object
           const validAccess = await checkAccess(
             [

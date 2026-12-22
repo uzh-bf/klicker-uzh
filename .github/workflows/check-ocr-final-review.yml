@@ -1,22 +1,32 @@
-name: Final AI review
+name: Draft and stack reviews
 
 on:
   pull_request_target:
-    types:
-      [
-        opened,
-        synchronize,
-        reopened,
-        edited,
-        closed,
-        ready_for_review,
-        converted_to_draft,
-      ]
+    types: [opened, synchronize, reopened, closed]
   issue_comment:
     types: [created]
 
+# A newer lifecycle event supersedes the earlier status envelope. Serialize
+# commands for the PR so a repeat can reuse completed review evidence.
+# Unrelated comments have a unique group.
+concurrency:
+  group: >-
+    final-ai-review-${{ (github.event_name == 'pull_request_target' &&
+    format('pr-{0}', github.event.pull_request.number)) ||
+    (github.event_name == 'issue_comment' &&
+    ((github.event.comment.body == '/review-draft' || github.event.comment.body == '/final-review') ||
+    (github.event.comment.body == '/review-stack' || github.event.comment.body == '/final-review-stack')) &&
+    format('cmd-{0}', github.event.issue.number)) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
 jobs:
   trusted_policy:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request != null &&
+      ((github.event.comment.body == '/review-draft' || github.event.comment.body == '/final-review') ||
+      (github.event.comment.body == '/review-stack' || github.event.comment.body == '/final-review-stack')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -112,9 +122,6 @@ jobs:
 
       - name: Initialize final-review status
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          SOURCE_BRANCH: ${{ vars.STG_SOURCE_BRANCH || 'v3' }}
-          TRUSTED_SHA: ${{ needs.trusted_policy.outputs.trusted_sha }}
         with:
           github-token: ${{ github.token }}
           script: |
@@ -123,8 +130,6 @@ jobs:
               github,
               context,
               core,
-              sourceBranch: process.env.SOURCE_BRANCH,
-              trustedSha: process.env.TRUSTED_SHA,
             })
 
   initialize_stack:
@@ -173,7 +178,7 @@ jobs:
       needs.trusted_policy.result == 'success' &&
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request != null &&
-      github.event.comment.body == '/final-review'
+      (github.event.comment.body == '/review-draft' || github.event.comment.body == '/final-review')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -297,11 +302,15 @@ jobs:
 
   review:
     needs: [authorize, start]
+    env:
+      OCR_NO_UPDATE: '1'
+      OCR_LLM_TIMEOUT: '2700'
+      OCR_ADAPTER_PROVIDER: moat-flash
     if: >-
       needs.authorize.outputs.authorized == 'true' &&
       needs.start.outputs.run_review == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     concurrency:
       group: final-ai-review-${{ needs.authorize.outputs.pr_number }}
       cancel-in-progress: true
@@ -312,10 +321,15 @@ jobs:
       actions: read
     outputs:
       review_outcome: ${{ steps.run_review.outcome }}
+      provider_unavailable: ${{ steps.run_review.outputs.provider_unavailable || steps.preflight.outputs.provider_unavailable }}
       cleanup_outcome: ${{ steps.cleanup.outcome }}
       publish_outcome: ${{ steps.publish.outcome }}
       clean_review: ${{ steps.publish.outputs.clean_review }}
     steps:
+      - name: Record review job start
+        id: job_start
+        run: echo "epoch=$(date +%s)" >>"${GITHUB_OUTPUT}"
+
       - name: Checkout trusted final-review implementation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -358,92 +372,236 @@ jobs:
           git cat-file -e "${REVIEW_FROM}^{commit}"
           [[ "${REVIEW_FROM}" =~ ^[0-9a-f]{40}$ ]]
           echo "review_from=${REVIEW_FROM}" >>"${GITHUB_OUTPUT}"
+          # Plan context covers the whole pull request, also in incremental mode.
+          PLAN_FROM="${REVIEW_FROM}"
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            PLAN_FROM="$(git merge-base "${BASE_SHA}" "${HEAD_SHA}")"
+          fi
+          echo "plan_from=${PLAN_FROM}" >>"${GITHUB_OUTPUT}"
+
+      - name: Set up pinned OCR build toolchain
+        if: needs.start.outputs.run_review == 'true'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.9'
+          cache: false
 
       - name: Install pinned OpenCodeReview CLI
+        timeout-minutes: 25
         if: needs.start.outputs.run_review == 'true'
         run: |
-          npm install -g @alibaba-group/open-code-review@1.11.0
-          ocr version
+          node .github/scripts/install-patched-ocr.cjs "${RUNNER_TEMP}/patched-ocr"
+          echo "${RUNNER_TEMP}/patched-ocr" >>"${GITHUB_PATH}"
 
-      - name: Configure ephemeral OpenRouter access
+      - name: Upload pinned OCR executable provenance
+        if: needs.start.outputs.run_review == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-individual-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patched-ocr/provenance.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Configure ephemeral MOAT access
         id: configure
         if: needs.start.outputs.run_review == 'true'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
+          OCR_ADVISOR_STATE_PATH: ${{ runner.temp }}/final-ai-review-advisor-state.json
+          OCR_ADVISOR_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl
         run: |
           set -euo pipefail
-          printf '%s' "${OPENROUTER_API_KEY}" |
-            node .github/scripts/final-ai-review.js configure-ocr
+          printf 'OCR_ADVISOR_STATE_PATH=%s\nOCR_ADVISOR_DIAGNOSTICS_PATH=%s\n' \
+            "${OCR_ADVISOR_STATE_PATH}" "${OCR_ADVISOR_DIAGNOSTICS_PATH}" >>"${GITHUB_ENV}"
+          node .github/scripts/final-ai-review.js initialize-advisor
+          node .github/scripts/final-ai-review.js configure-ocr
           test -s "${HOME}/.opencodereview/config.json"
 
-      - name: Verify OpenRouter tool access
+      - name: Verify MOAT tool access
+        id: preflight
         if: needs.start.outputs.run_review == 'true'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
+          OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          printf '%s' "${OPENROUTER_API_KEY}" |
-            node .github/scripts/final-ai-review.js verify-openrouter-tools
+          node .github/scripts/final-ai-review.js verify-moat-tools
 
       - name: Run final review
         id: run_review
         if: needs.start.outputs.run_review == 'true'
         env:
+          OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize.outputs.trusted_sha }}
           BACKGROUND: ${{ needs.start.outputs.background }}
           HEAD_SHA: ${{ needs.authorize.outputs.head_sha }}
           REVIEW_FROM: ${{ steps.range.outputs.review_from }}
+          PLAN_FROM: ${{ steps.range.outputs.plan_from }}
+          REVIEW_JOB_STARTED_AT: ${{ steps.job_start.outputs.epoch }}
           RESULT_PATH: ${{ runner.temp }}/final-ai-review-result.json
+          REJECTED_DIR: ${{ runner.temp }}/final-ai-individual-publisher-failure
           STDERR_PATH: ${{ runner.temp }}/final-ai-review-stderr.log
+          OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          ocr review \
-            --from "${REVIEW_FROM}" \
-            --to "${HEAD_SHA}" \
-            --audience agent \
-            --effort low \
-            --timeout 30 \
-            --max-tokens-budget 750000 \
-            --format json \
-            --background "${BACKGROUND}" \
-            --rule .github/open-code-review/final-review-rules.json \
-            >"${RESULT_PATH}" 2>"${STDERR_PATH}"
+          run_ocr_attempt() {
+            local output_path="$1"
+            local token_budget="$2"
+            local session_id="${3:-}"
+            local resume_args=()
+            local now
+            local version
+            local exit_code=0
+            if version=$(
+              unset CMD_API_KEY
+              ocr version 2>/dev/null
+            ); then
+              if ! node .github/scripts/install-patched-ocr.cjs verify-version "${version}"; then
+                exit_code=1
+              fi
+            else
+              exit_code=$?
+            fi
+            if (( exit_code != 0 )); then
+              printf 'OCR stage=version exit=%s\n' "${exit_code}" >>"${GITHUB_STEP_SUMMARY}"
+              echo 'Pinned OCR executable verification failed; raw output is suppressed.' >&2
+              return "${exit_code}"
+            fi
+            local prompt_limit=200000
+            if ! (unset CMD_API_KEY; timeout --kill-after=10 120 ocr review --preview \
+              --from "${REVIEW_FROM}" --to "${HEAD_SHA}" \
+              --max-tokens "${prompt_limit}" --format json --audience agent \
+              --rule .github/open-code-review/final-review-rules.json) \
+              >"${output_path}.preview-${prompt_limit}" 2>>"${STDERR_PATH}"; then
+              echo 'OCR coverage preview failed; raw output is suppressed.' >&2
+              return 1
+            fi
+            if ! node .github/scripts/final-ai-review.js validate-ocr-preview \
+              "${output_path}.preview-${prompt_limit}" \
+              >/dev/null 2>>"${STDERR_PATH}"; then
+              printf 'OCR stage=preview-validation exit=1\n' >>"${GITHUB_STEP_SUMMARY}"
+              echo 'OCR preview validation failed: malformed preview or oversized file exclusion; review refused.' >&2
+              return 1
+            fi
+            [[ "${REVIEW_JOB_STARTED_AT}" =~ ^[1-9][0-9]*$ ]]
+            now="$(date +%s)"
+            if (( now + 2760 > REVIEW_JOB_STARTED_AT + 4800 )); then
+              echo 'Refusing to start OCR without the reserved cleanup window' >&2
+              return 1
+            fi
+            if [[ -n "${session_id}" ]]; then
+              resume_args=(--resume "${session_id}")
+            fi
+            OCR_ADAPTER_LIFETIMES=$((OCR_ADAPTER_LIFETIMES + 1))
+            printf 'adapter_lifetimes=%s\n' "${OCR_ADAPTER_LIFETIMES}" >>"${GITHUB_OUTPUT}"
+            if OCR_ADAPTER_PROGRESS_FD=3 node .github/scripts/ocr-mistral-adapter.cjs run --ocr-config "${HOME}/.opencodereview/config.json" -- ocr review \
+              --from "${REVIEW_FROM}" \
+              --to "${HEAD_SHA}" \
+              --audience human \
+              --effort low \
+              --concurrency 2 \
+              --timeout 45 \
+              --max-tokens "${prompt_limit}" \
+              --max-tokens-budget "${token_budget}" \
+              --format json \
+              --background "${BACKGROUND}" \
+              --rule .github/open-code-review/final-review-rules.json \
+              "${resume_args[@]}" \
+              3>&2 >"${output_path}" 2>>"${STDERR_PATH}"; then
+              exit_code=0
+            else
+              exit_code=$?
+            fi
+            printf 'OCR stage=review exit=%s stdout_bytes=%s stderr_total_bytes=%s\n' \
+              "${exit_code}" "$(wc -c <"${output_path}")" "$(wc -c <"${STDERR_PATH}")" \
+              >>"${GITHUB_STEP_SUMMARY}"
+            if (( exit_code != 0 )); then
+              node .github/scripts/final-ai-review.js diagnose-ocr-failure \
+                "${output_path}" >/dev/null || true
+            fi
+            return "${exit_code}"
+          }
+
+          [[ "${PLAN_FROM}" =~ ^[0-9a-f]{40}$ ]]
+          PLAN_CONTEXT="$(node .github/scripts/final-ai-review.js plan-context \
+            "${PLAN_FROM}" "${HEAD_SHA}")"
+          if [[ -n "${PLAN_CONTEXT}" ]]; then
+            BACKGROUND+=$'\n'"${PLAN_CONTEXT}"
+          fi
+          : >"${STDERR_PATH}"
+          OCR_ADAPTER_LIFETIMES=0
+          run_ocr_attempt "${RESULT_PATH}" 10000000
+          RESUME_PLAN_PATH="${RESULT_PATH}.resume-plan"
+          if ! node .github/scripts/final-ai-review.js plan-ocr-resume \
+            "${RESULT_PATH}" 10000000 >"${RESUME_PLAN_PATH}"; then
+            mkdir -p "${REJECTED_DIR}"
+            cp -- "${RESULT_PATH}" "${REJECTED_DIR}/initial-result.json"
+            echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+            exit 1
+          fi
+          mapfile -t RESUME_PLAN <"${RESUME_PLAN_PATH}"
+          if (( ${#RESUME_PLAN[@]} > 0 )); then
+            (( ${#RESUME_PLAN[@]} == 2 ))
+            SESSION_ID="${RESUME_PLAN[0]}"
+            REMAINING_TOKENS="${RESUME_PLAN[1]}"
+            [[ "${SESSION_ID}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]
+            [[ "${REMAINING_TOKENS}" =~ ^[1-9][0-9]*$ ]]
+            RESUMED_PATH="${RESULT_PATH}.resumed"
+            MERGED_PATH="${RESULT_PATH}.merged"
+            run_ocr_attempt \
+              "${RESUMED_PATH}" "${REMAINING_TOKENS}" "${SESSION_ID}"
+            if ! node .github/scripts/final-ai-review.js merge-ocr-resume \
+              "${RESULT_PATH}" "${RESUMED_PATH}" 10000000 >"${MERGED_PATH}"; then
+              mkdir -p "${REJECTED_DIR}"
+              cp -- "${RESULT_PATH}" "${REJECTED_DIR}/initial-result.json"
+              cp -- "${RESUMED_PATH}" "${REJECTED_DIR}/resumed-result.json"
+              echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+              exit 1
+            fi
+            mv "${MERGED_PATH}" "${RESULT_PATH}"
+          fi
+
+      - name: Validate final review OCR result
+        id: validate_result
+        if: steps.run_review.outcome == 'success'
+        env:
+          REJECTED_DIR: ${{ runner.temp }}/final-ai-individual-publisher-failure
+          RESULT_PATH: ${{ runner.temp }}/final-ai-review-result.json
+        run: |
+          set -euo pipefail
+          if ! node .github/scripts/final-ai-review.js validate-ocr-result "${RESULT_PATH}"; then
+            mkdir -p "${REJECTED_DIR}"
+            cp -- "${RESULT_PATH}" "${REJECTED_DIR}/result.json"
+            exit 1
+          fi
 
       - name: Summarize final review failure output
         if: failure() && steps.run_review.outcome == 'failure'
-        env:
-          RESULT_PATH: ${{ runner.temp }}/final-ai-review-result.json
-          STDERR_PATH: ${{ runner.temp }}/final-ai-review-stderr.log
         run: |
           set -euo pipefail
-          echo '::group::Final review CLI failure output'
-          cat "${STDERR_PATH}" 2>/dev/null || echo 'stderr log was not created'
-          echo '::endgroup::'
-          if [[ -f "${RESULT_PATH}" ]]; then
-            echo '::group::Final review CLI result JSON'
-            cat "${RESULT_PATH}"
-            echo
-            echo '::endgroup::'
-          fi
+          echo 'Final review execution failed; raw provider and result output is suppressed.'
           {
             echo '### Final review CLI failure'
             echo
-            echo '```text'
-            if [[ -f "${STDERR_PATH}" ]]; then
-              tail -c 8000 "${STDERR_PATH}"
-            else
-              echo 'stderr log was not created'
-            fi
-            echo '```'
-            if [[ -f "${RESULT_PATH}" ]]; then
-              echo
-              echo '```json'
-              tail -c 8000 "${RESULT_PATH}"
-              echo
-              echo '```'
-            fi
+            echo 'Raw provider and result output is suppressed.'
           } >>"${GITHUB_STEP_SUMMARY}"
 
-      - name: Remove ephemeral OpenRouter access
+      - name: Summarize rejected final review result
+        if: failure() && steps.validate_result.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          echo 'Final review result validation failed; the rejected input is retained as a restricted artifact.'
+          {
+            echo '### Final review result validation failed'
+            echo
+            echo 'The rejected input is retained as a restricted one-day artifact.'
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+      - name: Remove ephemeral MOAT access
         id: cleanup
         if: always() && needs.start.outputs.run_review == 'true'
         run: node .github/scripts/final-ai-review.js cleanup-ocr
@@ -452,6 +610,7 @@ jobs:
         id: publish
         if: >-
           steps.run_review.outcome == 'success' &&
+          steps.validate_result.outcome == 'success' &&
           steps.cleanup.outcome == 'success'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -502,6 +661,61 @@ jobs:
                 : 'No actionable findings; skipped the pull-request comment'
             )
 
+      - name: Stage rejected individual publisher input
+        if: >-
+          failure() &&
+          (steps.run_review.outputs.validation_failure == 'true' ||
+          steps.validate_result.outcome == 'failure' ||
+          steps.publish.outcome == 'failure')
+        env:
+          REJECTED_DIR: ${{ runner.temp }}/final-ai-individual-publisher-failure
+          RESULT_PATH: ${{ runner.temp }}/final-ai-review-result.json
+        run: |
+          set -euo pipefail
+          mkdir -p "${REJECTED_DIR}"
+          if [[ ! -e "${REJECTED_DIR}/result.json" && -f "${RESULT_PATH}" ]]; then
+            cp -- "${RESULT_PATH}" "${REJECTED_DIR}/result.json"
+          fi
+
+      - name: Upload rejected individual publisher input
+        if: >-
+          failure() &&
+          (steps.run_review.outputs.validation_failure == 'true' ||
+          steps.validate_result.outcome == 'failure' ||
+          steps.publish.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-individual-publisher-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/final-ai-individual-publisher-failure
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload sanitized individual execution counters
+        if: always() && needs.start.outputs.run_review == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-individual-execution-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.tools.jsonl
+            ${{ runner.temp }}/final-ai-review-advisor-diagnostics.jsonl.expected.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Summarize OCR estimated cost and caching savings
+        if: always() && needs.start.outputs.run_review == 'true'
+        continue-on-error: true
+        env:
+          DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-review-adapter-diagnostics.jsonl
+          PREFLIGHT_RECEIPTS: ${{ steps.preflight.outcome == 'skipped' && '0' || '1' }}
+          ADAPTER_RECEIPTS: ${{ steps.run_review.outputs.adapter_lifetimes || '0' }}
+        run: >-
+          node .github/scripts/ocr-mistral-adapter.cjs final-summary "${DIAGNOSTICS_PATH}"
+          "preflight=${PREFLIGHT_RECEIPTS}" "adapter=${ADAPTER_RECEIPTS}"
+
   finalize:
     needs: [authorize, start, review]
     if: >-
@@ -545,6 +759,7 @@ jobs:
           DISPOSITION_DIGEST: ${{ needs.authorize.outputs.disposition_digest }}
           DISPOSITION_IDS: ${{ needs.authorize.outputs.disposition_ids }}
           REVIEW_OUTCOME: ${{ needs.review.outputs.review_outcome || needs.review.result }}
+          PROVIDER_UNAVAILABLE: ${{ needs.review.outputs.provider_unavailable }}
           CLEANUP_OUTCOME: ${{ needs.review.outputs.cleanup_outcome || needs.review.result }}
           PUBLISH_OUTCOME: ${{ needs.review.outputs.publish_outcome || needs.review.result }}
           CLEAN_REVIEW: ${{ needs.review.outputs.clean_review || 'false' }}
@@ -571,6 +786,7 @@ jobs:
               dispositionDigest: process.env.DISPOSITION_DIGEST,
               dispositionIds: JSON.parse(process.env.DISPOSITION_IDS || '[]'),
               reviewOutcome: process.env.REVIEW_OUTCOME,
+              providerUnavailable: process.env.PROVIDER_UNAVAILABLE,
               cleanupOutcome: process.env.CLEANUP_OUTCOME,
               publishOutcome: process.env.PUBLISH_OUTCOME,
               cleanReview: process.env.CLEAN_REVIEW,
@@ -599,7 +815,7 @@ jobs:
       needs.trusted_policy.result == 'success' &&
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request != null &&
-      github.event.comment.body == '/final-review-stack'
+      (github.event.comment.body == '/review-stack' || github.event.comment.body == '/final-review-stack')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -735,12 +951,16 @@ jobs:
           retention-days: 1
 
   review_stack:
+    env:
+      OCR_NO_UPDATE: '1'
+      OCR_LLM_TIMEOUT: '1800'
+      OCR_ADAPTER_PROVIDER: moat-flash
     needs: [authorize_stack, start_stack]
     if: >-
       needs.authorize_stack.outputs.authorized == 'true' &&
       needs.start_stack.outputs.run_review == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     concurrency:
       group: final-ai-stack-review-${{ needs.authorize_stack.outputs.pr_number }}
       cancel-in-progress: true
@@ -752,10 +972,15 @@ jobs:
     outputs:
       code_outcome: ${{ steps.code_review.outcome }}
       topology_outcome: ${{ steps.topology_review.outcome }}
+      provider_unavailable: ${{ steps.topology_review.outputs.provider_unavailable || steps.code_review.outputs.provider_unavailable || steps.preflight.outputs.provider_unavailable }}
       cleanup_outcome: ${{ steps.cleanup.outcome }}
       publish_outcome: ${{ steps.publish.outcome }}
       clean_review: ${{ steps.publish.outputs.clean_review }}
     steps:
+      - name: Record review job start
+        id: job_start
+        run: echo "epoch=$(date +%s)" >>"${GITHUB_OUTPUT}"
+
       - name: Checkout trusted stack-review implementation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -818,114 +1043,242 @@ jobs:
           [[ "${REVIEW_MODE}" == "incremental" && "${REVIEW_FROM}" == "per-layer" || "${REVIEW_MODE}" == "full" && "${REVIEW_FROM}" =~ ^[0-9a-f]{40}$ ]]
           echo "review_from=${REVIEW_FROM}" >>"${GITHUB_OUTPUT}"
 
+      - name: Set up pinned OCR build toolchain
+        if: needs.start_stack.outputs.run_review == 'true'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.9'
+          cache: false
+
       - name: Install pinned OpenCodeReview CLI
+        timeout-minutes: 25
         if: needs.start_stack.outputs.run_review == 'true'
         run: |
-          npm install -g @alibaba-group/open-code-review@1.11.0
-          ocr version
+          node .github/scripts/install-patched-ocr.cjs "${RUNNER_TEMP}/patched-ocr"
+          echo "${RUNNER_TEMP}/patched-ocr" >>"${GITHUB_PATH}"
 
-      - name: Configure ephemeral OpenRouter access
+      - name: Upload pinned OCR executable provenance
+        if: needs.start_stack.outputs.run_review == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-stack-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patched-ocr/provenance.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Configure ephemeral MOAT access
         id: configure
         if: needs.start_stack.outputs.run_review == 'true'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
+          OCR_ADVISOR_STATE_PATH: ${{ runner.temp }}/final-ai-stack-advisor-state.json
+          OCR_ADVISOR_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl
         run: |
           set -euo pipefail
-          printf '%s' "${OPENROUTER_API_KEY}" |
-            node .github/scripts/final-ai-review.js configure-ocr
+          printf 'OCR_ADVISOR_STATE_PATH=%s\nOCR_ADVISOR_DIAGNOSTICS_PATH=%s\n' \
+            "${OCR_ADVISOR_STATE_PATH}" "${OCR_ADVISOR_DIAGNOSTICS_PATH}" >>"${GITHUB_ENV}"
+          node .github/scripts/final-ai-review.js initialize-advisor
+          node .github/scripts/final-ai-review.js configure-ocr
           test -s "${HOME}/.opencodereview/config.json"
 
-      - name: Verify OpenRouter tool access
+      - name: Verify MOAT tool access
+        id: preflight
         if: needs.start_stack.outputs.run_review == 'true'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
+          OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          printf '%s' "${OPENROUTER_API_KEY}" |
-            node .github/scripts/final-ai-review.js verify-openrouter-tools
+          node .github/scripts/final-ai-review.js verify-moat-tools
 
       - name: Run cumulative code review
         id: code_review
         if: needs.start_stack.outputs.run_review == 'true'
         env:
+          OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
           BACKGROUND: ${{ needs.start_stack.outputs.background }}
           HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
           REVIEW_FROM: ${{ steps.range.outputs.review_from }}
           REVIEW_MODE: ${{ needs.authorize_stack.outputs.mode }}
           REVIEW_RANGES: ${{ needs.authorize_stack.outputs.review_ranges }}
+          REVIEW_JOB_STARTED_AT: ${{ steps.job_start.outputs.epoch }}
           RESULT_PATH: ${{ runner.temp }}/final-ai-stack-code-result.json
           RANGE_DIR: ${{ runner.temp }}/final-ai-stack-code-ranges
+          REJECTED_DIR: ${{ runner.temp }}/final-ai-stack-publisher-failure
           STDERR_PATH: ${{ runner.temp }}/final-ai-stack-code-stderr.log
+          OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
         run: |
           set -euo pipefail
-          if [[ "${REVIEW_MODE}" == "incremental" ]]; then
-            mkdir -p "${RANGE_DIR}"
-            while IFS=$'\t' read -r LAYER BASE HEAD; do
-              ocr review \
-                --from "${BASE}" \
-                --to "${HEAD}" \
-                --audience agent \
-                --effort low \
-                --timeout 30 \
-                --max-tokens-budget 750000 \
-                --format json \
-                --background "${BACKGROUND}" \
-                --rule .github/open-code-review/final-review-rules.json \
-                >"${RANGE_DIR}/${LAYER}.json" \
-                2>>"${STDERR_PATH}"
-            done < <(node -e 'for (const r of JSON.parse(process.env.REVIEW_RANGES || "[]")) console.log(`${r.layer_number}\t${r.base_sha}\t${r.head_sha}`)')
-            node .github/scripts/final-ai-stack-review.js combine-ocr \
-              "${RESULT_PATH}" "${RANGE_DIR}"/*.json
-          else
-            ocr review \
-              --from "${REVIEW_FROM}" \
-              --to "${HEAD_SHA}" \
-              --audience agent \
+          RESUME_USED=false
+          OCR_ADAPTER_LIFETIMES=0
+
+          run_ocr_attempt() {
+            local review_from="$1"
+            local review_to="$2"
+            local token_budget="$3"
+            local output_path="$4"
+            local session_id="${5:-}"
+            local resume_args=()
+            local now
+            local version
+            local exit_code=0
+            if version=$(
+              unset CMD_API_KEY
+              ocr version 2>/dev/null
+            ); then
+              if ! node .github/scripts/install-patched-ocr.cjs verify-version "${version}"; then
+                exit_code=1
+              fi
+            else
+              exit_code=$?
+            fi
+            if (( exit_code != 0 )); then
+              printf 'OCR stage=version exit=%s\n' "${exit_code}" >>"${GITHUB_STEP_SUMMARY}"
+              echo 'Pinned OCR executable verification failed; raw output is suppressed.' >&2
+              return "${exit_code}"
+            fi
+            local prompt_limit=200000
+            if ! (unset CMD_API_KEY; timeout --kill-after=10 120 ocr review --preview \
+              --from "${review_from}" --to "${review_to}" \
+              --max-tokens "${prompt_limit}" --format json --audience agent \
+              --rule .github/open-code-review/final-review-rules.json) \
+              >"${output_path}.preview-${prompt_limit}" 2>>"${STDERR_PATH}"; then
+              echo 'OCR coverage preview failed; raw output is suppressed.' >&2
+              return 1
+            fi
+            if ! node .github/scripts/final-ai-review.js validate-ocr-preview \
+              "${output_path}.preview-${prompt_limit}" \
+              >/dev/null 2>>"${STDERR_PATH}"; then
+              printf 'OCR stage=preview-validation exit=1\n' >>"${GITHUB_STEP_SUMMARY}"
+              echo 'OCR preview validation failed: malformed preview or oversized file exclusion; review refused.' >&2
+              return 1
+            fi
+            [[ "${REVIEW_JOB_STARTED_AT}" =~ ^[1-9][0-9]*$ ]]
+            now="$(date +%s)"
+            if (( now + 1860 > REVIEW_JOB_STARTED_AT + 4200 )); then
+              echo 'Refusing to start OCR without the reserved topology and cleanup window' >&2
+              return 1
+            fi
+            if [[ -n "${session_id}" ]]; then
+              resume_args=(--resume "${session_id}")
+            fi
+            OCR_ADAPTER_LIFETIMES=$((OCR_ADAPTER_LIFETIMES + 1))
+            printf 'adapter_lifetimes=%s\n' "${OCR_ADAPTER_LIFETIMES}" >>"${GITHUB_OUTPUT}"
+            if OCR_ADAPTER_PROGRESS_FD=3 node .github/scripts/ocr-mistral-adapter.cjs run --ocr-config "${HOME}/.opencodereview/config.json" -- ocr review \
+              --from "${review_from}" \
+              --to "${review_to}" \
+              --audience human \
               --effort low \
+              --concurrency 2 \
               --timeout 30 \
-              --max-tokens-budget 2000000 \
+              --max-tokens "${prompt_limit}" \
+              --max-tokens-budget "${token_budget}" \
               --format json \
               --background "${BACKGROUND}" \
               --rule .github/open-code-review/final-review-rules.json \
-              >"${RESULT_PATH}" 2>"${STDERR_PATH}"
+              "${resume_args[@]}" \
+              3>&2 >"${output_path}" 2>>"${STDERR_PATH}"; then
+              exit_code=0
+            else
+              exit_code=$?
+            fi
+            printf 'OCR stage=review exit=%s stdout_bytes=%s stderr_total_bytes=%s\n' \
+              "${exit_code}" "$(wc -c <"${output_path}")" "$(wc -c <"${STDERR_PATH}")" \
+              >>"${GITHUB_STEP_SUMMARY}"
+            if (( exit_code != 0 )); then
+              node .github/scripts/final-ai-review.js diagnose-ocr-failure \
+                "${output_path}" >/dev/null || true
+            fi
+            return "${exit_code}"
+          }
+
+          resume_partial_result() {
+            local review_from="$1"
+            local review_to="$2"
+            local token_budget="$3"
+            local result_path="$4"
+            local plan_path="${result_path}.resume-plan"
+            if ! node .github/scripts/final-ai-review.js plan-ocr-resume \
+              "${result_path}" "${token_budget}" >"${plan_path}"; then
+              mkdir -p "${REJECTED_DIR}"
+              cp -- "${result_path}" "${REJECTED_DIR}/$(basename "${result_path}")"
+              echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+              return 1
+            fi
+            mapfile -t resume_plan <"${plan_path}"
+            if (( ${#resume_plan[@]} == 0 )); then
+              return
+            fi
+            (( ${#resume_plan[@]} == 2 ))
+            if [[ "${RESUME_USED}" == 'true' ]]; then
+              echo 'Only one partial OCR result may be resumed per stack job' >&2
+              mkdir -p "${REJECTED_DIR}"
+              cp -- "${result_path}" "${REJECTED_DIR}/$(basename "${result_path}")"
+              echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+              return 1
+            fi
+            local session_id="${resume_plan[0]}"
+            local remaining_tokens="${resume_plan[1]}"
+            [[ "${session_id}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$ ]]
+            [[ "${remaining_tokens}" =~ ^[1-9][0-9]*$ ]]
+            RESUME_USED=true
+            local resumed_path="${result_path}.resumed"
+            local merged_path="${result_path}.merged"
+            run_ocr_attempt \
+              "${review_from}" "${review_to}" "${remaining_tokens}" \
+              "${resumed_path}" "${session_id}"
+            if ! node .github/scripts/final-ai-review.js merge-ocr-resume \
+              "${result_path}" "${resumed_path}" "${token_budget}" \
+              >"${merged_path}"; then
+              mkdir -p "${REJECTED_DIR}"
+              cp -- "${result_path}" "${REJECTED_DIR}/$(basename "${result_path}")"
+              cp -- "${resumed_path}" "${REJECTED_DIR}/$(basename "${resumed_path}")"
+              echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+              return 1
+            fi
+            mv "${merged_path}" "${result_path}"
+          }
+
+          : >"${STDERR_PATH}"
+          if [[ "${REVIEW_MODE}" == "incremental" ]]; then
+            mkdir -p "${RANGE_DIR}"
+            while IFS=$'\t' read -r LAYER BASE HEAD; do
+              RANGE_PATH="${RANGE_DIR}/${LAYER}.json"
+              run_ocr_attempt "${BASE}" "${HEAD}" 750000 "${RANGE_PATH}"
+              resume_partial_result \
+                "${BASE}" "${HEAD}" 750000 "${RANGE_PATH}"
+            done < <(node -e 'for (const r of JSON.parse(process.env.REVIEW_RANGES || "[]")) console.log(`${r.layer_number}\t${r.base_sha}\t${r.head_sha}`)')
+            if ! node .github/scripts/final-ai-stack-review.js combine-ocr \
+              "${RESULT_PATH}" "${RANGE_DIR}"/*.json; then
+              mkdir -p "${REJECTED_DIR}"
+              cp -- "${RANGE_DIR}"/*.json "${REJECTED_DIR}/"
+              echo 'validation_failure=true' >>"${GITHUB_OUTPUT}"
+              exit 1
+            fi
+          else
+            run_ocr_attempt \
+              "${REVIEW_FROM}" "${HEAD_SHA}" 20000000 "${RESULT_PATH}"
+            resume_partial_result \
+              "${REVIEW_FROM}" "${HEAD_SHA}" 20000000 "${RESULT_PATH}"
           fi
 
       - name: Summarize cumulative review failure output
         if: failure() && steps.code_review.outcome == 'failure'
-        env:
-          RESULT_PATH: ${{ runner.temp }}/final-ai-stack-code-result.json
-          STDERR_PATH: ${{ runner.temp }}/final-ai-stack-code-stderr.log
         run: |
           set -euo pipefail
-          echo '::group::Cumulative review CLI failure output'
-          cat "${STDERR_PATH}" 2>/dev/null || echo 'stderr log was not created'
-          echo '::endgroup::'
-          if [[ -f "${RESULT_PATH}" ]]; then
-            echo '::group::Cumulative review CLI result JSON'
-            cat "${RESULT_PATH}"
-            echo
-            echo '::endgroup::'
-          fi
+          echo 'Cumulative review execution failed; raw provider and result output is suppressed.'
           {
             echo '### Cumulative review CLI failure'
             echo
-            echo '```text'
-            if [[ -f "${STDERR_PATH}" ]]; then
-              tail -c 8000 "${STDERR_PATH}"
-            else
-              echo 'stderr log was not created'
-            fi
-            echo '```'
-            if [[ -f "${RESULT_PATH}" ]]; then
-              echo
-              echo '```json'
-              tail -c 8000 "${RESULT_PATH}"
-              echo
-              echo '```'
-            fi
+            echo 'Raw provider and result output is suppressed.'
           } >>"${GITHUB_STEP_SUMMARY}"
 
-      - name: Remove ephemeral OpenRouter access after code review
+      - name: Remove ephemeral MOAT access after code review
         id: cleanup
         if: always() && needs.start_stack.outputs.run_review == 'true'
         run: node .github/scripts/final-ai-review.js cleanup-ocr
@@ -934,7 +1287,11 @@ jobs:
         id: topology_review
         if: steps.code_review.outcome == 'success' && steps.cleanup.outcome == 'success'
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OCR_PROVIDER_PAUSED: ${{ vars.OCR_PROVIDER_PAUSED }}
+          CMD_API_KEY: ${{ secrets.CMD_API_KEY }}
+          TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
+          OCR_ADAPTER_DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
+          HEAD_SHA: ${{ needs.authorize_stack.outputs.head_sha }}
           MANIFEST_DIGEST: ${{ needs.start_stack.outputs.manifest_digest }}
           MANIFEST_PATH: ${{ runner.temp }}/final-ai-stack-manifest.json
           CODE_RESULT_PATH: ${{ runner.temp }}/final-ai-stack-code-result.json
@@ -1009,6 +1366,71 @@ jobs:
                 : 'No actionable findings; skipped the pull-request comment'
             )
 
+      - name: Stage rejected stack publisher inputs
+        if: >-
+          failure() &&
+          (steps.code_review.outputs.validation_failure == 'true' ||
+          steps.topology_review.outcome == 'failure' ||
+          steps.publish.outcome == 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          code_result="${RUNNER_TEMP}/final-ai-stack-code-result.json"
+          topology_result="${RUNNER_TEMP}/final-ai-stack-topology-result.json"
+          staging_dir="${RUNNER_TEMP}/final-ai-stack-publisher-failure-staging"
+          artifact_dir="${RUNNER_TEMP}/final-ai-stack-publisher-failure"
+          if [[ -d "${artifact_dir}" ]]; then
+            exit 0
+          fi
+          test -f "${code_result}"
+          mkdir "${staging_dir}"
+          cp -- "${code_result}" "${staging_dir}/"
+          if [[ -f "${topology_result}" ]]; then
+            cp -- "${topology_result}" "${staging_dir}/"
+          fi
+          mv -- "${staging_dir}" "${artifact_dir}"
+
+      - name: Upload rejected stack publisher inputs
+        if: >-
+          failure() &&
+          (steps.code_review.outputs.validation_failure == 'true' ||
+          steps.topology_review.outcome == 'failure' ||
+          steps.publish.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-stack-publisher-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/final-ai-stack-publisher-failure
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload sanitized stack execution counters
+        if: always() && needs.start_stack.outputs.run_review == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: final-ai-stack-execution-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.events.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.tools.jsonl
+            ${{ runner.temp }}/final-ai-stack-advisor-diagnostics.jsonl.expected.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Summarize OCR estimated cost and caching savings
+        if: always() && needs.start_stack.outputs.run_review == 'true'
+        continue-on-error: true
+        env:
+          DIAGNOSTICS_PATH: ${{ runner.temp }}/final-ai-stack-adapter-diagnostics.jsonl
+          PREFLIGHT_RECEIPTS: ${{ steps.preflight.outcome == 'skipped' && '0' || '1' }}
+          ADAPTER_RECEIPTS: ${{ steps.code_review.outputs.adapter_lifetimes || '0' }}
+          TOPOLOGY_RECEIPTS: ${{ steps.topology_review.outcome == 'skipped' && '0' || '1' }}
+        run: >-
+          node .github/scripts/ocr-mistral-adapter.cjs final-summary "${DIAGNOSTICS_PATH}"
+          "preflight=${PREFLIGHT_RECEIPTS}" "adapter=${ADAPTER_RECEIPTS}"
+          "topology=${TOPOLOGY_RECEIPTS}"
+
   finalize_stack:
     needs: [authorize_stack, start_stack, review_stack]
     if: >-
@@ -1054,6 +1476,7 @@ jobs:
           REVIEW_RANGES: ${{ needs.authorize_stack.outputs.review_ranges }}
           TRUSTED_SHA: ${{ needs.authorize_stack.outputs.trusted_sha }}
           CODE_OUTCOME: ${{ needs.review_stack.outputs.code_outcome || needs.review_stack.result }}
+          PROVIDER_UNAVAILABLE: ${{ needs.review_stack.outputs.provider_unavailable }}
           TOPOLOGY_OUTCOME: ${{ needs.review_stack.outputs.topology_outcome || needs.review_stack.result }}
           CLEANUP_OUTCOME: ${{ needs.review_stack.outputs.cleanup_outcome || needs.review_stack.result }}
           PUBLISH_OUTCOME: ${{ needs.review_stack.outputs.publish_outcome || needs.review_stack.result }}
@@ -1081,6 +1504,7 @@ jobs:
               reviewRanges: JSON.parse(process.env.REVIEW_RANGES || '[]'),
               trustedSha: process.env.TRUSTED_SHA,
               codeOutcome: process.env.CODE_OUTCOME,
+              providerUnavailable: process.env.PROVIDER_UNAVAILABLE,
               topologyOutcome: process.env.TOPOLOGY_OUTCOME,
               cleanupOutcome: process.env.CLEANUP_OUTCOME,
               publishOutcome: process.env.PUBLISH_OUTCOME,

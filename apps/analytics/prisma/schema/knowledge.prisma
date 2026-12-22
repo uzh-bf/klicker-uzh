@@ -6,8 +6,14 @@ enum KBResourceType {
   URL // external web resource (e.g., website, Kaltura MediaSpace video) fetched during ingestion
 }
 
+enum KBResourceMaterialType {
+  UNCLASSIFIED
+  COURSE_CONTENT
+  ADMINISTRATIVE
+}
+
 enum KBResourceStatus {
-  ADDED // resource registered (blob uploaded or URL added), not yet queued for ingestion
+  ADDED // resource registered outside the ordinary confirm/create flow (e.g. seed or import), not yet queued for ingestion
   QUEUED
   PROCESSING
   READY
@@ -40,6 +46,13 @@ enum KBGraphQualityTier {
   HIGH
 }
 
+// Who started a graph build: a lecturer request or the platform's scheduled
+// graph preparation acting for the knowledge-base owner.
+enum KBGraphBuildOrigin {
+  USER
+  SYSTEM
+}
+
 enum KBGraphCostStatus {
   RESERVED
   SETTLED
@@ -52,6 +65,7 @@ enum KBGraphQuotaSpendClass {
   QUESTION_GENERATION
   FLASHCARD_GENERATION
   FLASHCARD_RETRY
+  ELEMENT_REVISION
 }
 
 enum ElementGenerationBuildStatus {
@@ -85,6 +99,7 @@ enum GeneratedElementDecision {
   OPEN
   ACCEPTED
   REJECTED
+  REVISION_REQUESTED
 }
 
 model KB {
@@ -103,8 +118,27 @@ model KB {
   activeGraphBuildId String? @db.Uuid
   // the build FalkorDB currently serves, kept in place even once its digest goes stale
   publishedGraphBuildId String? @db.Uuid
+  // The subject area and language the lecturer chose for this knowledge base.
+  // Each graph build snapshots them, so changing them here never rewrites what
+  // an existing build represents. All-null rows have no explicit choice and
+  // keep the provider's legacy default policy.
+  domainPolicyId       String?
+  domainPolicyVersion  Int?
+  domainPolicyLanguage String?
+  // Last change of the graph inputs a lecturer controls on the KB itself: the
+  // subject and language above, or turning the graph opt-in on. Scheduled
+  // graph preparation waits from here; `updatedAt` also moves for build-slot
+  // bookkeeping and cannot serve that purpose.
+  graphSettingsChangedAt DateTime @default(now())
+
   // graph generation is opt-in per KB; the lecturer-level preview flag is a separate gate
   knowledgeGraphEnabled Boolean @default(false)
+  // Whether the next lecturer-requested graph build also reads recordings and
+  // documents an operator imported outside the resource list. It takes effect
+  // only through that build, so switching it never makes a graph stale.
+  graphIncludesImportedContent Boolean @default(false)
+  // Optional per-KB storage capacity in MiB; null uses the shared default.
+  storageLimitMiB Int?
 
   resources     KBResource[]
   uploadTickets KBUploadTicket[]
@@ -121,8 +155,9 @@ model KB {
 model KBResource {
   id String @id @default(uuid()) @db.Uuid
 
-  type  KBResourceType
-  title String
+  type         KBResourceType
+  materialType KBResourceMaterialType @default(UNCLASSIFIED)
+  title        String
 
   // URL resources: location of the external web resource
   sourceUrl String?
@@ -154,7 +189,8 @@ model KBResource {
   kb   KB     @relation(fields: [kbId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   kbId String @db.Uuid
 
-  ingestionRuns KBIngestionRun[]
+  ingestionRuns       KBIngestionRun[]
+  replacementTickets KBUploadTicket[] @relation("KBUploadTicketReplacementResource")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -195,6 +231,21 @@ model KBGraphBuild {
 
   status      KBGraphBuildStatus @default(QUEUED)
   qualityTier KBGraphQualityTier @default(STANDARD)
+  // Rows that predate scheduled preparation were all lecturer requests.
+  origin      KBGraphBuildOrigin @default(USER)
+
+  // Frozen domain selection for this build: the provider catalog policy id and
+  // version plus the requested language. All-null rows predate domain selection
+  // and retain the provider's legacy default policy, so historical builds are
+  // never retroactively described as an explicit choice.
+  domainPolicyId       String?
+  domainPolicyVersion  Int?
+  domainPolicyLanguage String?
+
+  // Optional lecturer focus that steered extraction emphasis for this build.
+  // Null rows predate the field or ran without a focus. The focus is prompt
+  // guidance only: it is never a graph source and adds no fact.
+  focusTopic String?
 
   // digest over the KB's active serving set at request time; pins what this build represents
   sourceContentDigest String
@@ -308,6 +359,10 @@ model KBGraphBuildSource {
   contentSha256 String
   sourceUrl     String?
   blobName      String?
+  // A text file exported from operator-imported content. It has no KBResource;
+  // `resourceId` is then derived from the KB and the source identity, and the
+  // KB's content digest reads these entries from the build it is compared with.
+  isImported    Boolean        @default(false)
 
   build   KBGraphBuild @relation(fields: [buildId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   buildId String       @db.Uuid
@@ -396,6 +451,37 @@ model ElementGenerationBuild {
   incompletePublishedById String?   @db.Uuid
   incompletePublishedAt   DateTime?
 
+  // A child build fulfils one revision request: one slot, hidden from build
+  // lists, deleted with its parent. It records the reworked draft, the
+  // lecturer's note and the draft as it was when the revision was requested.
+  parentBuild   ElementGenerationBuild?  @relation("ElementGenerationBuildRevisions", fields: [parentBuildId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  parentBuildId String?                  @db.Uuid
+  childBuilds   ElementGenerationBuild[] @relation("ElementGenerationBuildRevisions")
+
+  revisionOfDraft   GeneratedElementDraft? @relation("ElementGenerationBuildRevisionOfDraft", fields: [revisionOfDraftId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  revisionOfDraftId String?                @db.Uuid
+  revisionNote      String?
+  /// [PrismaGeneratedElementEditable]
+  revisionDraftSnapshot Json?
+
+  // Whether the dispatched revision used the source graph; fixes the result
+  // version the child's output is verified against, even if the graph is
+  // purged before the result arrives. Set at every dispatch.
+  revisionUsedGraph Boolean?
+
+  // Whether the dispatched start input asked the worker for slot
+  // specifications. The start-manifest hash depends on it, so plan review reads
+  // this value instead of the current rollout setting. Empty on builds that
+  // predate it, which did not ask.
+  slotSpecificationsRequested Boolean?
+
+  // The drafts this child build produced.
+  revisionDrafts GeneratedElementDraft[] @relation("GeneratedElementDraftRevisionBuild")
+
+  // Set when the knowledge base purge removed the evidence text of this
+  // build's slot specifications.
+  evidencePurgedAt DateTime?
+
   reviews ElementGenerationReview[]
   drafts  GeneratedElementDraft[]
   spends  ElementGenerationSpend[]
@@ -407,6 +493,8 @@ model ElementGenerationBuild {
   @@index([ownerId, createdAt])
   @@index([sourceGraphBuildId, status])
   @@index([status, syncLeaseUntil])
+  @@index([parentBuildId])
+  @@index([revisionOfDraftId])
 }
 
 model ElementGenerationSpend {
@@ -474,6 +562,16 @@ model GeneratedElementDraft {
   parentDraftId String?                 @db.Uuid
   duplicates    GeneratedElementDraft[] @relation("GeneratedElementDraftDuplicates")
 
+  // The reworked draft of a revision request; chains group by this link.
+  revisionOfDraft   GeneratedElementDraft?  @relation("GeneratedElementDraftRevisions", fields: [revisionOfDraftId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  revisionOfDraftId String?                 @db.Uuid
+  revisions         GeneratedElementDraft[] @relation("GeneratedElementDraftRevisions")
+
+  // The child build that produced this draft; carries the revision note.
+  revisionBuild   ElementGenerationBuild? @relation("GeneratedElementDraftRevisionBuild", fields: [revisionBuildId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  revisionBuildId String?                 @db.Uuid
+  revisionBuilds    ElementGenerationBuild[] @relation("ElementGenerationBuildRevisionOfDraft")
+
   /// [PrismaGeneratedElementOriginal]
   original Json
   /// [PrismaGeneratedElementEditable]
@@ -501,6 +599,8 @@ model GeneratedElementDraft {
   @@unique([buildId, sourceElementId, duplicationIndex])
   @@index([buildId, order])
   @@index([buildId, decision, savedElementId])
+  @@index([revisionOfDraftId])
+  @@index([revisionBuildId])
 }
 
 model KBUploadTicket {
@@ -513,9 +613,15 @@ model KBUploadTicket {
   kb   KB     @relation(fields: [kbId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   kbId String @db.Uuid
 
+  // Non-null only for a target-bound same-resource file replacement.
+  replacementResource     KBResource? @relation("KBUploadTicketReplacementResource", fields: [replacementResourceId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  replacementResourceId   String?     @db.Uuid
+  expectedResourceVersion Int?
+
   createdAt DateTime @default(now())
 
   @@unique([kbId, blobName])
+  @@index([replacementResourceId])
   @@index([expiresAt])
 }
 

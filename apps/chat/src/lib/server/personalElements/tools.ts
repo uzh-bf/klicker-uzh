@@ -1,4 +1,4 @@
-import { generateText, Output, tool } from 'ai'
+import { asSchema, type FlexibleSchema, generateText, Output, tool } from 'ai'
 import { z } from 'zod'
 import {
   assertCitedChunks,
@@ -33,7 +33,7 @@ export const generationFailureSchema = z.object({
 export const generationOutputSchema = z
   .object({
     status: z.enum(['completed', 'partial', 'error']),
-    planId: z.string().uuid(),
+    planId: z.string().guid(),
     completed: z.number().int().min(0).max(MAX_CARDS),
     total: z.number().int().min(1).max(MAX_CARDS),
     candidates: z.array(generatedCardCandidateSchema).max(MAX_CARDS),
@@ -42,6 +42,7 @@ export const generationOutputSchema = z
   .strict()
 
 type ExecutableTool = {
+  inputSchema?: unknown
   execute?: (input: unknown, options: Record<string, unknown>) => unknown
 }
 
@@ -58,7 +59,7 @@ class CardGenerationFailure extends Error {
 }
 
 const revisionInputSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().guid(),
   expectedVersion: z.number().int().min(1),
   instruction: z.string().trim().min(1).max(2_000),
 })
@@ -71,7 +72,7 @@ const revisionOutputSchema = z.object({
     'unchanged',
     'unavailable',
   ]),
-  id: z.string().uuid(),
+  id: z.string().guid(),
   expectedVersion: z.number().int().min(1),
   version: z.number().int().min(1).optional(),
   candidateId: z.string().min(1).max(128).optional(),
@@ -242,10 +243,17 @@ async function executeDocQuery(
   if (typeof toolDefinition.execute !== 'function') {
     throw new Error('The configured doc_query tool cannot be executed')
   }
-  // The current shared doc-query contract exposes `question` as its retrieval
-  // input and rejects unknown fields before executing the retrieval pipeline.
+  // Servers name the retrieval input `question` or `query` and may reject
+  // unknown fields, so the field follows the discovered tool schema.
+  const schema = toolDefinition.inputSchema
+    ? ((await asSchema(toolDefinition.inputSchema as FlexibleSchema<unknown>)
+        .jsonSchema) as { properties?: Record<string, unknown> })
+    : undefined
+  const properties = schema?.properties ?? {}
+  const field =
+    'query' in properties && !('question' in properties) ? 'query' : 'question'
   return await toolDefinition.execute(
-    { question: query },
+    { [field]: query },
     { toolCallId, messages: [], abortSignal, context: {} }
   )
 }

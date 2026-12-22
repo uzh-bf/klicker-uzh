@@ -4,6 +4,10 @@ export { default as enhanceContext } from './lib/context.js'
 export { getChatModelRegistry } from './services/chatbots.js'
 export { settleKbKnowledgeGraphResult } from './services/knowledge.js'
 export {
+  type KBGraphPreparationSweepSummary,
+  sweepKbGraphPreparation,
+} from './services/knowledgeGraphPreparation.js'
+export {
   handleKBSourceGateway,
   type KBSourceGatewayResult,
 } from './services/knowledgeSourceGateway.js'
@@ -29,6 +33,7 @@ import './schema/evaluation.js'
 import './schema/groupActivity.js'
 import './schema/kbKnowledgeGraph.js'
 import './schema/knowledge.js'
+import './schema/manageAi.js'
 import './schema/microLearning.js'
 import './schema/participant.js'
 import './schema/participantInvitation.js'
@@ -57,6 +62,7 @@ import './schema/subscription.js'
 //   })
 // }
 
+import { handleProcessCourseDeletion } from './services/courseDeletion.js'
 import {
   handleProcessCourseDuplication,
   handleSweepStaleCourseDuplications,
@@ -107,4 +113,5 @@ export const handlers: HatchetHandlers = {
   handleAssessmentLiveQuizBlockClosureAggregation,
   handleProcessCourseDuplication,
   handleSweepStaleCourseDuplications,
+  handleProcessCourseDeletion,
 }

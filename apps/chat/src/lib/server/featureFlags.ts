@@ -1,4 +1,7 @@
-import type { FeatureFlagAttributes } from '@klicker-uzh/feature-flags'
+import type {
+  AiBetaDecision,
+  FeatureFlagAttributes,
+} from '@klicker-uzh/feature-flags'
 import { NodeFeatureFlagClient } from '@klicker-uzh/feature-flags/node'
 import { prisma } from '@klicker-uzh/prisma'
 import type { AuthenticatedManageUser } from './manageAuth'
@@ -34,33 +37,127 @@ export function manageFeatureFlagAttributes(
 }
 
 /**
- * The complete gate over every lecturer-facing AI surface: the `ai-beta` flag,
- * which decides whether the beta is open to this lecturer at all, and the
- * account's `aiFeaturesEnabled` setting, which records that an administrator
- * has a cost center to bill the resulting model usage to. Both must hold.
+ * The gate over the Manage assistant: the assistant page, its API routes, the
+ * lecturer MCP tools it is given and the proposal confirmation route. It opens
+ * to every Catalyst lecturer who keeps the beta preference and is in the
+ * `ai-beta` rollout. Unlike knowledge bases, chatbots and question generation,
+ * it does not require the account's `aiFeaturesEnabled` approval; the
+ * assistant's own per-user rate limits bound its use.
  *
- * The account setting is read live rather than from the session token, so
- * withdrawing it takes effect on the next request instead of at the lecturer's
- * next sign-in — it is the switch that stops spending, and a stale snapshot
- * would keep spending against a revoked cost center.
- *
- * Unconfigured or unreachable GrowthBook yields `false`, as does an account
- * that no longer exists, so a gate written with this refuses rather than opens
- * when either side is missing.
+ * A non-Catalyst session or a withdrawn beta preference returns `disabled`
+ * before GrowthBook is evaluated, so an outage cannot make a denied account
+ * appear temporarily unavailable.
  */
-export async function isManageAiEnabled(
+export async function getManageAssistantCapability(
   user: AuthenticatedManageUser
-): Promise<boolean> {
-  const featureFlags = getFeatureFlagClient()
-  await featureFlags.initialize()
-  if (!featureFlags.isEnabled('ai-beta', manageFeatureFlagAttributes(user))) {
-    return false
-  }
+): Promise<AiBetaDecision> {
+  if (!user.catalyst) return 'disabled'
 
   const account = await prisma.user.findUnique({
-    select: { aiFeaturesEnabled: true },
+    select: { betaEnabled: true },
     where: { id: user.sub },
   })
 
-  return account?.aiFeaturesEnabled === true
+  if (account?.betaEnabled !== true) return 'disabled'
+
+  const featureFlags = getFeatureFlagClient()
+  try {
+    await featureFlags.initialize()
+    return featureFlags.getAiBetaDecision({
+      ...manageFeatureFlagAttributes(user),
+      betaEnabled: account.betaEnabled,
+    })
+  } catch {
+    console.warn(
+      '[feature-flags] AI beta evaluation failed; temporarily unavailable'
+    )
+    return 'temporarilyUnavailable'
+  }
+}
+
+/**
+ * Interactive explanations follow the chatbot owner's rollout, evaluated at
+ * chat time so withdrawing the flag stops new explanations immediately. Any
+ * lookup or evaluation error denies.
+ */
+export async function isChatbotInteractiveExplanationsEnabled(
+  ownerId: string
+): Promise<boolean> {
+  try {
+    const owner = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: {
+        role: true,
+        catalystInstitutional: true,
+        catalystIndividual: true,
+        betaEnabled: true,
+      },
+    })
+    if (!owner) return false
+    const flags = getFeatureFlagClient()
+    await flags.initialize()
+    return flags.isEnabled('interactive-explanations', {
+      id: ownerId,
+      actorType: 'user',
+      role: owner.role,
+      catalyst: owner.catalystInstitutional || owner.catalystIndividual,
+      betaEnabled: owner.betaEnabled === true,
+    })
+  } catch {
+    return false
+  }
+}
+
+/** Graph retrieval targets the owning lecturer, independently of map visibility. */
+export async function isChatbotGraphRetrievalEnabled(
+  ownerId: string
+): Promise<boolean> {
+  try {
+    const owner = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: {
+        role: true,
+        catalystInstitutional: true,
+        catalystIndividual: true,
+        betaEnabled: true,
+      },
+    })
+    if (!owner || owner.betaEnabled !== true) return false
+    const flags = getFeatureFlagClient()
+    await flags.initialize()
+    return flags.isEnabled('ai-beta', {
+      id: ownerId,
+      actorType: 'user',
+      role: owner.role,
+      catalyst: owner.catalystInstitutional || owner.catalystIndividual,
+      betaEnabled: owner.betaEnabled,
+    })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Personal flashcard generation is targeted at the participant and chatbot.
+ * Any initialization or evaluation error denies.
+ */
+export async function isPersonalCardGenerationEnabled({
+  participantId,
+  chatbotId,
+}: {
+  participantId: string
+  chatbotId: string
+}): Promise<boolean> {
+  try {
+    const flags = getFeatureFlagClient()
+    await flags.initialize()
+    return flags.isEnabled('personal-card-generation', {
+      id: participantId,
+      actorType: 'participant',
+      role: 'PARTICIPANT',
+      chatbotId,
+    })
+  } catch {
+    return false
+  }
 }

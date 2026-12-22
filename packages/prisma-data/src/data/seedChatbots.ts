@@ -1,38 +1,11 @@
 import * as Prisma from '@klicker-uzh/prisma/client'
-import { readFileSync } from 'fs'
 import { COURSE_ID_TEST, USER_ID_TEST } from './constants.js'
 
 export const CHATBOT_ID_TEST = '8f9c2e1d-4b7a-4c3e-9f5d-1a2b3c4d5e6f'
-export const KB_ID_TEST = 'f5d2c8b0-7e4a-4a85-9d22-3c2fa8f8d6b1'
 
 export const CHATBOT_AVATAR_HASH = '217ed4744160a52219711edc6636550d49b6d672'
 
-export function isLocalDocQueryFixtureEnabled() {
-  return (
-    process.env.NODE_ENV === 'development' &&
-    process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED === 'true'
-  )
-}
-
-const SEEDED_CHATBOT_MODEL_IDS = [
-  'auto',
-  'gpt-5.6-luna',
-  'gpt-5.5',
-  'gpt-5.4',
-  'gpt-5.1',
-  'gpt-4.1',
-  'gpt-4.1-mini',
-]
-
-const tutorPrompt = readFileSync(
-  new URL('./data/tutorMode.txt', import.meta.url),
-  'utf-8'
-).trim()
-
-const explainerPrompt = readFileSync(
-  new URL('./data/explainerMode.txt', import.meta.url),
-  'utf-8'
-).trim()
+const SEEDED_CHATBOT_MODEL_IDS = ['auto', 'gpt-6-luna', 'gpt-6-sol']
 
 export async function seedChatbots(prisma: Prisma.PrismaClient) {
   const testDisclaimer = await prisma.chatbotDisclaimer.upsert({
@@ -71,6 +44,9 @@ Der Chatbot soll **kursbezogene Fragen** im Kurs "Banking and Finance I/II" bean
       modelSelection: true,
       // Repair status on reseed of an existing DB so the bot stays reachable.
       status: 'PUBLISHED',
+      // Clear prompts left by earlier seeds so the bot keeps the platform
+      // defaults, like a chatbot created in the manage app.
+      systemPrompts: Prisma.Prisma.DbNull,
     },
     create: {
       id: CHATBOT_ID_TEST,
@@ -80,16 +56,8 @@ Der Chatbot soll **kursbezogene Fragen** im Kurs "Banking and Finance I/II" bean
       avatar: CHATBOT_AVATAR_HASH,
       ownerId: USER_ID_TEST,
       courseId: COURSE_ID_TEST,
-      systemPrompts: {
-        tutor: {
-          prompt: tutorPrompt,
-          description: 'Acts as a patient and knowledgeable tutor.',
-        },
-        explainer: {
-          prompt: explainerPrompt,
-          description: 'Act as an expert explainer.',
-        },
-      },
+      // systemPrompts stays unset so the chat runtime composes its Tutor and
+      // Explainer platform defaults, as for a chatbot created in the manage app.
       creditInitialCredits: 100, // Generous amount for testing
       creditResetPeriod: 'WEEKLY', // Weekly reset for testing
       creditResetAmount: 50, // Add 50 credits on reset
@@ -101,54 +69,8 @@ Der Chatbot soll **kursbezogene Fragen** im Kurs "Banking and Finance I/II" bean
     },
   })
 
-  if (!isLocalDocQueryFixtureEnabled()) {
-    return { testChatbot, testDisclaimer, testKnowledgeBase: null }
-  }
-
-  const testKnowledgeBase = await prisma.kB.upsert({
-    where: { id: KB_ID_TEST },
-    create: {
-      id: KB_ID_TEST,
-      name: 'Benibot local development fixture',
-      description: 'Synthetic knowledge scope for the local doc_query fixture.',
-      ownerId: USER_ID_TEST,
-    },
-    update: {
-      name: 'Benibot local development fixture',
-      description: 'Synthetic knowledge scope for the local doc_query fixture.',
-      deletedAt: null,
-      deletedById: null,
-    },
-  })
-
-  await prisma.$transaction(async (transaction) => {
-    await transaction.kBChatbot.updateMany({
-      where: {
-        chatbotId: testChatbot.id,
-        kbId: { not: testKnowledgeBase.id },
-        isEnabled: true,
-      },
-      data: { isEnabled: false },
-    })
-    await transaction.kBChatbot.upsert({
-      where: {
-        kbId_chatbotId: {
-          kbId: testKnowledgeBase.id,
-          chatbotId: testChatbot.id,
-        },
-      },
-      create: {
-        kbId: testKnowledgeBase.id,
-        chatbotId: testChatbot.id,
-        isEnabled: true,
-      },
-      update: { isEnabled: true },
-    })
-  })
-
   return {
     testChatbot,
     testDisclaimer,
-    testKnowledgeBase,
   }
 }

@@ -7,5 +7,12 @@ dist/
 instrumented/
 hive.json
 
+# Operator inputs and private verification artifacts
+*.xlsx
+*.csv
+*_data.json
+*dump*.json
+
+# Local outputs of one-off scripts (dry-run dumps and write receipts)
+src/scripts/_local/
 !invitations_dev.csv
-invitations_*.csv

@@ -2,7 +2,7 @@
 type: Guide
 title: Getting Started
 description: Toolchain, first-time setup, infrastructure bring-up, dev-server paths, and the exact failure signatures a fresh clone produces.
-timestamp: '2026-08-29'
+timestamp: '2026-08-31'
 tags:
   - environment
   - onboarding
@@ -10,11 +10,15 @@ tags:
 
 # Getting Started
 
-**The one thing to get right first: use pnpm 11.** A stale pnpm major (e.g. a Volta shim serving 9.x because `VOLTA_FEATURE_PNPM` is unset) will install successfully but **silently rewrite `pnpm-lock.yaml`** (~380-line churn). Run `pnpm --version` and confirm `11.x` before installing; if the lockfile got churned, `git checkout pnpm-lock.yaml` and reinstall with pnpm 11.
+**The one thing to get right first: use pnpm 12.** A stale pnpm major (e.g. a Volta shim serving 9.x because `VOLTA_FEATURE_PNPM` is unset) can **rewrite `pnpm-lock.yaml`** or reject the workspace configuration. Run `pnpm --version` and confirm `12.x` before installing; if the lockfile got churned, `git checkout pnpm-lock.yaml` and reinstall with pnpm 12.
 
-## Toolchain (verified 2026-07-07)
+## Toolchain (pins updated 2026-10-15)
 
-Aligned to Node `24.16.0` and pnpm `11.5.0` across the entire workspace, including the self-contained devcontainer. Pinned in root `package.json`: `volta.node = 24.16.0`, `volta.pnpm = 11.5.0`, `packageManager = pnpm@11.5.0`.
+Aligned to Node `24.21.0` and pnpm `12.11.2` across the entire workspace, including the self-contained devcontainer. Pinned in root `package.json`: `volta.node = 24.21.0`, `volta.pnpm = 12.11.2`, `packageManager = pnpm@12.11.2`. Keep the Dockerfiles, CI actions/workflows, `.tool-versions`, and Playwright cache contract aligned with the root pin; `.github/scripts/pnpm-toolchain-pins.test.cjs` checks that contract. The production Dockerfiles drop `pnpm` and `turbo` after installing production dependencies, keeping their vendored dependencies out of scanned runtime images.
+
+Playwright executes trusted composite actions from `refs/heads/v3`, even for candidate branches. A pnpm upgrade therefore needs a coordinated trusted-control update before candidate CI: updating only the local action files does not change the remote action that `pnpm/action-setup` runs. Preserve the trusted-action boundary; do not point public PR jobs at candidate orchestration to work around a version mismatch.
+
+The Alpine app Dockerfiles retain `npm --ignore-scripts` while installing the toolchain, then explicitly run the pinned pnpm package's `install.js` to provision its native executables. pnpm 12 otherwise leaves shebang-less placeholders: a shell can run them, but direct child-process execution on Alpine can fail with `ENOEXEC`. Only pnpm's native setup is allowed here; other package lifecycle scripts stay disabled. The devcontainer's normal npm installation already runs this setup, while Corepack uses pnpm's separate Node entrypoint.
 
 The workspace TypeScript baseline is `~6.0.3` across all packages, including `apps/office-addin`. The Office Add-in uses the browser/bundler contract (`target: ES2022`, `module: ESNext`, `moduleResolution: Bundler`, `noEmit`) and explicitly loads the `office-js` global types required by TypeScript 6. No syncpack exception is needed.
 
@@ -42,6 +46,13 @@ You can set up the environment in two ways:
 
 ### Path A: Self-contained Devcontainer (Recommended)
 
+Fresh volumes provision the restricted `klicker_test` login, the application
+test database of the same name and `klicker_test_shadow`. Both databases carry
+the disposable marker required by reset, seed and development migration.
+Existing volumes are not adopted or marked automatically. If bootstrap refuses
+an old database, preserve it and use an explicitly approved fresh disposable
+environment; do not bypass the guard. See [Testing](./testing.md#disposable-database-boundary).
+
 Clone-and-run via a self-contained devcontainer — no Infisical, no external
 EduID, no `/etc/hosts` edits needed. The default `full` profile runs every
 routed app plus the two Hatchet workers. Dependency-aware profiles select only
@@ -49,15 +60,18 @@ the needed app roots, optional services, and managed processes while keeping
 Postgres and Hatchet as the boot-critical base.
 The lecturer MCP server (`apps/mcp-lecturer`, port 7081) and the student MCP server (`apps/mcp-student`, port 7080) start automatically with the rest of the stack (`package.json:dev:container`); both have no external route, and `apps/chat` reaches them in-container.
 
+Before starting either checkout kind, install the devrouter version required by
+[`.devrouter.yml`](../.devrouter.yml) and run `devrouter setup --yes` once.
+
 1. **Start and prove the checkout:**
    ```bash
    devrouter ensure .
    ```
    The same command owns primary and linked checkout startup. It prints the exact DevPod ID when an interactive shell is needed.
 2. **Accessing the apps:**
-   - **Mode 1 (Primary checkout):** Stable routes such as `https://manage.klicker.localhost` plus the fixed localhost ports. Lecturer login is `lecturer`/`abcd`.
+   - **Mode 1 (Primary checkout):** Stable routes such as `https://manage.klicker.localhost` plus the fixed localhost application ports; the database listens on an ephemeral loopback port or `db.klicker.localhost:5432` through the router. Lecturer login is `lecturer`/`abcd`.
    - **Mode 2 (linked checkout):** Routes linked-worktree traffic over HTTPS at `https://manage.klicker.<workspace>.localhost`. Requires:
-     1. Install devrouter ≥ 0.0.46 and run `devrouter setup --yes` once. Version 0.0.42 does not enforce post-create lifecycle ordering for managed adapters, 0.0.44 serializes shared TLS refresh, 0.0.45 assigns collision-safe identities to parallel DevPod and Devsy worktrees, and 0.0.46 queues parallel provider transitions fairly with visible wait progress and fail-closed detached-state recovery.
+     1. Complete the host prerequisite above before starting the linked checkout.
      2. From an existing linked worktree, start and prove the environment with:
         ```bash
         devrouter ensure .
@@ -65,25 +79,32 @@ The lecturer MCP server (`apps/mcp-lecturer`, port 7081) and the student MCP ser
         Use `devrouter workspace up <branch-name>` from the main repository to create a new worktree. Do not use bare `devpod up` or manual route-token loops; `ensure` owns the persisted identity, Git mount, overlay, aliases, runtime proof, and routes together.
      3. Those namespaced hosts only work because `allowedDevOrigins` in `packages/next-config/index.js` is `['**.localhost']` in development (and `undefined` in production) — Next's implicit `*.localhost` matches a single label only. If that glob ever stops covering a worktree host, the symptom is an app that serves HTML but never hydrates, with no obvious error.
 3. **Logs:** The dev servers auto-start inside the container. View logs via `devrouter exec . -- tail -f /tmp/dev.log`.
-4. **Browser E2E:** Run Playwright from the host with `pnpm playwright:host -- --project=chromium <spec>`. The launcher reconciles the routed devrouter workspace, maps the app URLs and seed database, and reuses the host browser cache. Never install Playwright browser binaries in a DevPod. The existing global setup resets and reseeds the mapped database, so use only a disposable local test runtime.
+4. **Browser E2E:** Run Playwright from the host with `node util/run-playwright-host.mjs --project=chromium <spec>`. The launcher reconciles the routed devrouter workspace, maps the app URLs and seed database, and reuses the host browser cache. Never install Playwright browser binaries in a DevPod. The existing global setup resets and reseeds the mapped database, so use only a disposable local test runtime.
 
 Choose an application profile such as `manage`, `pwa`, `chat`, or
-`live-quiz`. Add the orthogonal `ai`, `mcp`, or `email` capability only when
-needed; for example, `devrouter ensure . --profile chat,ai,mcp`. Capability-only
-profiles run no Turbo app process. Omitting `--profile` keeps the compatibility
-default `full`. Profile unions are additive and order-insensitive, and a warm
-transition does not recreate the app container or reset persistent data.
+`live-quiz`. Add the orthogonal `ai`, `mcp`, `email`, `eduid`, or `db` capability
+only when needed; for example, `devrouter ensure . --profile chat,ai,mcp`,
+`devrouter ensure . --profile manage,eduid` for Edu-ID login through the
+local OIDC mock, or `manage,db` to route Postgres at
+`db.klicker.<workspace>.localhost:5432` for host tools. Capability-only profiles run no Turbo app process. Omitting
+`--profile` keeps the compatibility default `full`. Profile unions are additive
+and order-insensitive, and a warm transition does not recreate the app
+container or reset persistent data.
 
 Parallel task work should use one linked worktree per task and the smallest
 matching profile. A Manage-only task uses `manage`; Chat AI uses `chat,ai`;
-tool-calling work adds `mcp`; email work adds `email`. Independent worktrees
-keep separate app caches, database state, routes, and processes while sharing
-only the package-download cache. Do not default every parallel worktree to
-`full`, because that starts LiteLLM, MCP, MailHog, every routed app, and both
-workers in each environment.
+tool-calling work adds `mcp`; email work adds `email`; Edu-ID login work adds
+`eduid`. Independent worktrees keep separate app caches, database state,
+routes, and processes while sharing only the package-download cache. Do not
+default every parallel worktree to `full`, because that starts LiteLLM, MCP,
+MailHog, every routed app, and both workers in each environment. The Turbo
+local cache is shared across all worktrees and bounded in size/age; see
+[Local Disk and Caches](./local-disk-and-caches.md) for the cache layout and
+the `clean:cache` / `clean:generated` / `clean:worktree` / `disk:usage`
+commands.
 
 Playwright is the deliberate toolchain exception. Run
-`pnpm playwright:host -- <args>` from the host; the launcher calls
+`node util/run-playwright-host.mjs <args>` from the host; the launcher calls
 `devrouter ensure`, resolves the exact worktree routes, and connects the host
 Prisma setup to that workspace's random loopback PostgreSQL port. The browser
 and Playwright process never enter the devcontainer. Direct local Playwright
@@ -108,7 +129,7 @@ Post-create publishes a fixed container-local completion marker only after the
 destructive bootstrap and generated runtime inputs succeed; post-start checks
 that marker before it reads those inputs or starts a process. If the marker is
 missing or malformed, treat the workspace as incompletely bootstrapped and use
-the canonical stop/recovery path. A warm profile switch never manufactures the
+the [guarded recovery procedure](../.devcontainer/README.md#guarded-retained-runtime-recovery). A warm profile switch never manufactures the
 marker or reruns database bootstrap. The `ROOT` contract in
 [post-create](../.devcontainer/post-create.sh) and
 [post-start](../.devcontainer/post-start.sh) canonicalizes
@@ -124,11 +145,12 @@ semantic checks perform one bounded `.next` repair only after a known route
 repeatedly returns the stale-route signature. The adapter also primes Manage's
 course list and a synthetic course-detail URL within one bounded deadline.
 
-The consumer contract is pinned once in `.devrouter.yml` at devrouter `0.0.46`.
+The consumer version is pinned in `.devrouter.yml`; this pin covers normal
+managed startup, not the separately reviewed retained-recovery callback.
 The devcontainer image contains no devrouter package or helper, and
 `devcontainer.json` does not run the managed adapter independently.
 
-The image does include the repository's development toolchain: pnpm `11.5.0`, uv `0.11.12`, and the Python 3.12 selection used by analytics CI. This keeps `pnpm run check:all` reproducible inside the container.
+The image does include the repository's development toolchain: pnpm `12.11.2`, uv `0.11.12`, and the Python 3.12 selection used by analytics CI. This keeps `pnpm run check:all` reproducible inside the container.
 
 Before Compose starts, `.devcontainer/initialize.sh` creates the external
 Docker volume `klicker-uzh-pnpm-store-v1`. Every worktree mounts that volume at
@@ -145,8 +167,9 @@ fingerprints the dependency graph, checked-out commit, Next.js route structure,
 and app configuration. A true managed start preserves each worktree's
 `.next/dev` output, while a changed dependency fingerprint refreshes the
 persistent `node_modules` volume with a frozen, local-first install.
-Unauthenticated Chat must answer `401 application/json` on a
-nested API route; the shell pages of auth, PWA, manage, and control must answer
+Auth must answer `200 application/json` at `/api/auth/providers` so its
+catch-all sign-in route is checked, not only its homepage. Unauthenticated Chat
+must answer `401 application/json` on a nested API route; the shell pages of PWA, manage, and control must answer
 `2xx` HTML or a redirect. Response API must answer `200` JSON at `/healthz`,
 and `live-quiz` requires live general and response-processor worker descendants
 of the exact managed Turbo process. Repeated `404 text/html` responses on such known-existing
@@ -167,21 +190,56 @@ Run `pnpm run test:dev-runtime` for the shell-level guard checks.
 Runs all services on your host machine. Needs Traefik (`*.klicker.com` reverse proxy), mkcert, `/etc/hosts` configurations, and Infisical for secret injection.
 
 ```bash
-pnpm --version        # must print 11.x
+pnpm --version        # must print 12.x
 pnpm install          # ~20s cold; peer warnings are pre-existing
 pnpm run build        # 21 production-mode turbo tasks, ~1.5min; needs NO secrets
 pnpm run check        # typecheck — only passes AFTER build (generated artifacts)
 ```
 
-Order matters: on a fresh clone, `pnpm run check` fails in ~19 packages until `pnpm run build` has produced the Prisma client, GraphQL codegen output, and package dists. The root build script forces `NODE_ENV=production`, even when the devcontainer exports `NODE_ENV=development` for live apps. Direct checks for the five Next apps are self-contained with respect to Next-generated route types: each app runs `next typegen` before `tsc --noEmit`, so those ignored types do not require a prior app build. Workspace dependency builds are still required; CI builds changed packages before checking them. Git hooks depend on the same broader workspace state: pre-commit runs `check:all`, pre-push runs `build` — both fail hard without `node_modules` and the required workspace-generated artifacts.
+Order matters: on a fresh clone, `pnpm run check` fails in ~19 packages until `pnpm run build` has produced the Prisma client, GraphQL codegen output, and package dists. The root build script forces `NODE_ENV=production`, even when the devcontainer exports `NODE_ENV=development` for live apps. Direct checks for the five Next apps are self-contained with respect to Next-generated route types: each app runs `next typegen` before `tsc --noEmit`, so those ignored types do not require a prior app build. Workspace dependency builds are still required; CI builds changed packages before checking them. Git hooks normally run the full pre-commit `check:all` and pre-push `build` paths, which fail hard without `node_modules` and the required workspace-generated artifacts. Regular, non-executable Markdown additions and modifications under `docs/`, `project/` and `.agents/skills/` can use host formatting, parsing and document-policy checks against exact Git content. A push qualifies only for one linear fast-forward of an existing non-integration branch from its checked-out HEAD. New branches, integration branches, multiple refs, mode changes and uncertain validation policy retain the full build. Secret and identity scans remain in place.
+
+### Git hooks with isolated container dependencies
+
+Git hooks use `util/run-git-hook.mjs` to run dependency-backed checks where
+dependencies are installed. By default, the dispatcher uses `devrouter exec` for the exact
+checkout; start that runtime explicitly before committing or pushing. Hooks
+never start services or disable pnpm dependency validation.
+
+In container mode, plain `node`/`bash` checks run in the container too. Only
+the host contract tests listed in `HOST_CHECK_TASKS` stay on the host, and a
+commit runs them only when it stages a root-level file or a path under
+`.devcontainer/`, `.github/`, `.husky/`, `packages/next-config/`, `playwright/` or `util/`; CI runs
+them on every change. Those commits need the root tooling dependencies in this
+checkout; an ancestor checkout's installation does not count. Install them
+explicitly:
+`pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts`.
+`--ignore-scripts` also skips husky, and Git silently runs no hooks when the
+worktree's `.husky/_` is missing, so install them once per worktree with
+`node util/run-git-hook.mjs install`. It fails when the hooks are still absent.
+This partial host install does not change the default container routing.
+`KLICKER_GIT_HOOK_RUNTIME=container` explicitly retains that routing.
+`KLICKER_GIT_HOOK_RUNTIME=host` explicitly selects a complete native installation.
+Hooks never install dependencies automatically.
+
+Secret scanning, identity checks, staged-file discovery and the listed host
+contract tests stay on the host. Container formatting reuses the staged-format rules with
+literal filenames and refuses partially staged files; fully stage or unstage
+those files first. It does not stash, rewrite files or modify the index.
+Independent checks do not inherit Git's hook environment, preventing temporary
+Git fixtures from operating on the committing repository.
+
+Manage, PWA and Control production builds opt into their existing strict
+`tsconfig.check.json`, excluding development-generated route validators.
+Development retains `tsconfig.json`; no type errors are ignored. This allows
+the pre-push build to run after local development without deleting `.next`.
 
 ## Failure signatures (fresh clone / wrong state)
 
 | Exact error                                                                                                                   | Cause                                                                                                                                          | Fix                                                                                             |
 | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `sh: run-p: command not found` + `husky - pre-commit script failed`                                                           | `node_modules` missing                                                                                                                         | `pnpm install` (pnpm 11)                                                                        |
-| `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`                                                                                  | pnpm 11 found `node_modules` from another pnpm major; headless shell can't confirm purge                                                       | `pnpm install --config.confirmModulesPurge=false`                                               |
-| `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH` … `"overrides" configuration doesn't match`                                               | `CI=true` forces frozen install after a wrong-major pnpm rewrote the lockfile                                                                  | `git checkout pnpm-lock.yaml`, non-frozen install with pnpm 11                                  |
+| `sh: run-p: command not found` + `husky - pre-commit script failed`                                                           | `node_modules` missing                                                                                                                         | `pnpm install` (pnpm 12)                                                                        |
+| `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`                                                                                  | pnpm 12 found `node_modules` from another pnpm major; headless shell can't confirm purge                                                       | `pnpm install --config.confirmModulesPurge=false`                                               |
+| `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH` … `"overrides" configuration doesn't match`                                               | `CI=true` forces frozen install after a wrong-major pnpm rewrote the lockfile                                                                  | `git checkout pnpm-lock.yaml`, non-frozen install with pnpm 12                                  |
 | `Bind for :::5432 failed: port is already allocated`                                                                          | another stack holds the host port (also seen on 6379, 7077/8888, 80/443)                                                                       | `lsof -nP -iTCP:5432 -sTCP:LISTEN`, stop the other stack                                        |
 | ~19 packages fail `pnpm run check` on fresh clone                                                                             | generated artifacts missing                                                                                                                    | `pnpm run build` once, then check                                                               |
 | A known page or nested API route answers HTML 404 although it exists in the checked-out branch (for example Chat's chat list) | stale Next.js development route state                                                                                                          | `devrouter ensure .`; it verifies and repairs this signature once                               |
@@ -214,7 +272,15 @@ Two paths, depending on whether you have Infisical access:
 1. **Full path**: `pnpm run dev` — injects secrets via `util/_run_with_infisical.sh` (requires an authenticated Infisical CLI; validates env names `dev`, `dev-assessment`, `dev-playwright`, `dev-cleverreach`, `stg`, `prd`) and serves via Traefik on `*.klicker.com` (needs `/etc/hosts` entries + mkcert certs; mirrors production cookie/domain behavior).
 2. **Localhost path (no secrets)**: `pnpm run dev:raw` — hit apps directly: backend 3000, pwa 3001, manage 3002, control 3003, chat 3004, auth 3010, response-api 7078.
 
-Compose infra needs no secrets; the app dev servers are the secret consumers. Database seeding: `pnpm run prisma:setup` (reset + push + seed — destructive, only on test-seeded state). Seeded test credentials are documented in the [AGENTS.md test-credentials section](../AGENTS.md) — never copy the values into other documents.
+Compose infra needs no secrets; the app dev servers are the secret consumers.
+The legacy Compose database is not a supported target for guarded reset, push,
+development migration or test seeds. Use the provisioned self-contained
+container and the [raw migration and seed sequence](./data-and-migrations.md)
+instead (config-derived). Retained volumes are not adopted automatically; see
+[retained PostgreSQL volumes](../.devcontainer/README.md#retained-postgresql-volumes)
+before rebuilding an old checkout. Seeded test credentials are documented in
+the [AGENTS.md test-credentials section](../AGENTS.md) — never copy the values
+into other documents.
 
 ## Agent addendum
 
@@ -225,14 +291,13 @@ Compose infra needs no secrets; the app dev servers are the secret consumers. Da
 
 ### Klicker chatbot evaluation
 
-Run the external evaluation framework from the main repository with:
-
-```bash
-pnpm run eval:klicker -- --mode eval --limit 20
-```
-
-The root-owned wrapper (`util/_run_klicker_eval.sh`) injects the `dev` Infisical environment without
-watch mode, selects the local `gpt-5.6-luna` judge with high reasoning effort, and passes
-`evaluation/framework/data/input/metrics/klicker_chatbot.yaml` through the framework's `--metrics`
-option. Additional arguments are forwarded unchanged. It does not start LiteLLM; recreate that
-container through Infisical if its upstream credentials are absent.
+The evaluation launcher, LiteLLM judge, metrics, ground truth and judge context
+live in the `klicker-uzh-catalyst` repository under `evaluation/` (run
+`pnpm run eval:klicker` there). Everything that runs Klicker chat code stays in
+`apps/chat/`: the local evaluation target, trajectory driver and runner,
+numeric reference, budget ledger, spend guard and context renderer in
+`scripts/`, and the synthetic trajectory corpora in `evaluation/`. The catalyst
+launcher loads the target from a klicker-uzh checkout set by
+`KLICKER_REPO_ROOT`.
+Eval mode judges an existing QA artifact; it does not test Klicker's
+authenticated chat target.

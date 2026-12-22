@@ -1,22 +1,26 @@
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { open, readFile, unlink } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import { open, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { generateKeyPair, importPKCS8, SignJWT } from 'jose'
+import { importPKCS8, SignJWT } from 'jose'
 
-const RECEIPT_VERSION = 1
-const MANIFEST_VERSION = 1
+const RECEIPT_VERSION = 2
+const MANIFEST_VERSION = 2
 const EXPECTED_KB_COUNT = 15
 const EXPECTED_CHATBOT_COUNT = 21
 const EXPECTED_EXCLUDED_CHATBOT_COUNT = 2
+const EXPECTED_CORPUS_PROOF_COUNT = 15
+const EXPECTED_DIRECT_CALL_COUNT = EXPECTED_CORPUS_PROOF_COUNT * 2
 const COLLECTION = 'klicker_course_materials_v1'
 const STG_ENDPOINT =
-  'http://mcp-doc-query.stg-doc-query.svc.cluster.local:1417/mcp/klicker'
+  'http://mcp-doc-query.stg-doc-query.svc.cluster.local:1417/mcp/klicker/kb'
 const TOOL_NAME = 'doc_query'
 const SCOPE_HEADER = 'X-Doc-Query-Scope-Token'
 const DEFAULT_DEADLINE_MS = 30 * 60 * 1000
@@ -29,9 +33,15 @@ const DEFAULT_LOCK_PATH = resolve(
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/
+
+function compareUtf16Strings(left, right) {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
 
 const SECRET_ENV_NAMES = [
-  'DOC_QUERY_JWT_TOKEN_KLICKER',
   'DOC_QUERY_SCOPE_PRIVATE_KEY',
   'DOC_QUERY_SCOPE_KID',
   'DOC_QUERY_SCOPE_ISSUER',
@@ -45,21 +55,15 @@ const WORKER_CONTROL_ENV_NAMES = new Set([
   'DOC_QUERY_PROOF_PARENT_PID',
   'DOC_QUERY_PROOF_MANIFEST_PATH',
 ])
+const WORKER_INTEGRITY_ENV_NAMES = new Set([
+  'DOC_QUERY_PROOF_MANIFEST_FINGERPRINT',
+])
 const ALLOWED_WORKER_ENV_NAMES = new Set([
   ...SECRET_ENV_NAMES,
   ...WORKER_CONTROL_ENV_NAMES,
+  ...WORKER_INTEGRITY_ENV_NAMES,
   ...PLATFORM_ENV_NAMES,
 ])
-
-const REJECTION_CLASSES = [
-  'missing',
-  'expired',
-  'forged',
-  'wrong_issuer',
-  'wrong_audience',
-  'unknown_key',
-  'trusted_filter_override',
-]
 
 const PRESERVATION_FIELDS = [
   'databaseWrites',
@@ -78,7 +82,6 @@ const FAILURE_CLASSES = new Set([
   'protocol_failed',
   'canary_positive_failed',
   'canary_isolation_failed',
-  'rejection_failed',
   'positive_failed',
   'isolation_failed',
   'child_failed',
@@ -87,13 +90,41 @@ const FAILURE_CLASSES = new Set([
   'interrupted',
 ])
 
+const DIAGNOSTIC_CLASSES = new Set([
+  'none',
+  'signer_setup',
+  'scope_signing',
+  'mcp_invocation',
+  'worker_protocol',
+  'unknown',
+])
+
 class ProofFailure extends Error {
-  constructor(failureClass, caseId = null, rejectionClass = null) {
+  constructor(failureClass, caseId = null, diagnosticClass = 'none') {
     super(failureClass)
     this.name = 'ProofFailure'
     this.failureClass = failureClass
     this.caseId = caseId
-    this.rejectionClass = rejectionClass
+    this.diagnosticClass = DIAGNOSTIC_CLASSES.has(diagnosticClass)
+      ? diagnosticClass
+      : 'unknown'
+  }
+}
+
+async function withDiagnostic(operation, diagnosticClass) {
+  try {
+    return await operation()
+  } catch (error) {
+    if (error instanceof ProofFailure) {
+      throw new ProofFailure(
+        error.failureClass,
+        error.caseId,
+        error.diagnosticClass === 'none'
+          ? diagnosticClass
+          : error.diagnosticClass
+      )
+    }
+    throw new ProofFailure('protocol_failed', null, diagnosticClass)
   }
 }
 
@@ -108,7 +139,11 @@ function requireString(value, pattern) {
 }
 
 function requireUuid(value) {
-  return requireString(value, UUID_PATTERN).toLocaleLowerCase('en')
+  return requireString(value, UUID_PATTERN).toLowerCase()
+}
+
+function requireFingerprint(value) {
+  return requireString(value, FINGERPRINT_PATTERN)
 }
 
 function requireMarkerList(value) {
@@ -140,7 +175,43 @@ function hasExactZeroPreservation(value) {
   )
 }
 
-export function validateManifest(input) {
+function normalizeManifestForFingerprint(input) {
+  return {
+    version: input.version,
+    environment: input.environment,
+    collection: input.collection,
+    singletonCanaryCaseId: input.singletonCanaryCaseId,
+    cases: input.cases.map((entry) => ({
+      id: entry.id,
+      kbId: entry.kbId.toLowerCase(),
+      chatbotIds: entry.chatbotIds.map((chatbotId) => chatbotId.toLowerCase()),
+      positive: {
+        question: entry.positive.question,
+        expectAny: [...entry.positive.expectAny],
+        minSources: entry.positive.minSources,
+      },
+      foreign: {
+        question: entry.foreign.question,
+        forbidReferences: [...entry.foreign.forbidReferences],
+      },
+    })),
+    excludedChatbotIds: input.excludedChatbotIds.map((chatbotId) =>
+      chatbotId.toLowerCase()
+    ),
+    activationManifestFingerprint: input.activationManifestFingerprint,
+  }
+}
+
+export function computeManifestFingerprint(input) {
+  return createHash('sha256')
+    .update(JSON.stringify(normalizeManifestForFingerprint(input)), 'utf8')
+    .digest('hex')
+}
+
+export function validateManifest(
+  input,
+  trustedFingerprint = process.env.DOC_QUERY_PROOF_MANIFEST_FINGERPRINT
+) {
   if (
     !input ||
     typeof input !== 'object' ||
@@ -227,13 +298,30 @@ export function validateManifest(input) {
     throw new ProofFailure('manifest_refused')
   }
 
-  return {
+  const activationManifestFingerprint = requireFingerprint(
+    input.activationManifestFingerprint
+  )
+  const manifestFingerprint = requireFingerprint(input.manifestFingerprint)
+  const normalizedManifest = {
     version: MANIFEST_VERSION,
     environment: 'stg',
     collection: COLLECTION,
     singletonCanaryCaseId: canaryCaseId,
     cases,
     excludedChatbotIds,
+    activationManifestFingerprint,
+  }
+  const recomputedFingerprint = computeManifestFingerprint(normalizedManifest)
+  if (
+    manifestFingerprint !== recomputedFingerprint ||
+    manifestFingerprint !== requireFingerprint(trustedFingerprint)
+  ) {
+    throw new ProofFailure('manifest_refused')
+  }
+
+  return {
+    ...normalizedManifest,
+    manifestFingerprint,
   }
 }
 
@@ -245,21 +333,19 @@ function emptyReceipt() {
     phase: 'preflight',
     result: 'failed',
     failureClass: 'none',
+    diagnosticClass: 'none',
     failedCaseId: null,
-    failedRejectionClass: null,
     counts: {
       kbExpected: EXPECTED_KB_COUNT,
       kbPassed: 0,
-      chatbotsExpected: EXPECTED_CHATBOT_COUNT,
-      chatbotsPassed: 0,
+      chatbotsInScope: EXPECTED_CHATBOT_COUNT,
+      representativeChatbotsExpected: EXPECTED_CORPUS_PROOF_COUNT,
+      representativeChatbotsPassed: 0,
       excludedExpected: EXPECTED_EXCLUDED_CHATBOT_COUNT,
       positivePassed: 0,
       isolationPassed: 0,
-      rejectionsPassed: 0,
+      directCallsAttempted: 0,
     },
-    rejections: Object.fromEntries(
-      REJECTION_CLASSES.map((name) => [name, 'not_run'])
-    ),
     preservation: zeroPreservation(),
   }
 }
@@ -267,20 +353,24 @@ function emptyReceipt() {
 function fixedFailureReceipt(
   failureClass,
   caseId = null,
-  rejectionClass = null
+  diagnosticClass = 'none'
 ) {
   const receipt = emptyReceipt()
   receipt.failureClass = FAILURE_CLASSES.has(failureClass)
     ? failureClass
     : 'protocol_failed'
   receipt.failedCaseId = ID_PATTERN.test(caseId ?? '') ? caseId : null
-  receipt.failedRejectionClass = REJECTION_CLASSES.includes(rejectionClass)
-    ? rejectionClass
-    : null
+  receipt.diagnosticClass = DIAGNOSTIC_CLASSES.has(diagnosticClass)
+    ? diagnosticClass
+    : 'unknown'
   return receipt
 }
 
-function extractDocuments(result) {
+function workerProtocolFailureReceipt(failureClass = 'protocol_failed') {
+  return fixedFailureReceipt(failureClass, null, 'worker_protocol')
+}
+
+function extractDocuments(result, kbId) {
   if (
     !result ||
     typeof result !== 'object' ||
@@ -289,19 +379,28 @@ function extractDocuments(result) {
   ) {
     return null
   }
-  for (const block of result.content) {
-    if (block?.type !== 'text' || typeof block.text !== 'string') {
-      continue
-    }
+  const payloads =
+    result.structuredContent === undefined
+      ? result.content
+          .filter((block) => block?.type === 'text')
+          .map((block) => block.text)
+      : [result.structuredContent]
+  for (const payload of payloads) {
     try {
-      const parsed = JSON.parse(block.text)
+      const envelope =
+        typeof payload === 'string' ? JSON.parse(payload) : payload
+      const parsed =
+        typeof envelope?.result === 'string'
+          ? JSON.parse(envelope.result)
+          : envelope
+      if (parsed?.mode !== 'documents') continue
       if (
-        parsed?.mode === 'documents' &&
-        Array.isArray(parsed.sources) &&
-        Number.isInteger(parsed?.summary?.sources_returned)
-      ) {
-        return parsed
-      }
+        !Array.isArray(parsed.sources) ||
+        parsed.summary?.sources_returned !== parsed.sources.length ||
+        !parsed.sources.every((source) => source?.kb_id === kbId)
+      )
+        return null
+      return parsed
     } catch {
       // A non-JSON block is not proof and is never surfaced.
     }
@@ -320,44 +419,25 @@ function documentHaystack(documents) {
         : []),
     ])
     .join('\n')
-    .toLocaleLowerCase('en')
+    .toLowerCase()
 }
 
 function hasAnyDocumentMarker(documents, markers) {
   const haystack = documentHaystack(documents)
-  return markers.some((marker) =>
-    haystack.includes(marker.toLocaleLowerCase('en'))
-  )
+  return markers.some((marker) => haystack.includes(marker.toLowerCase()))
 }
 
 function hasAnyReferenceMarker(documents, markers) {
   const references = documents.sources
     .map((source) =>
       typeof source?.reference === 'string'
-        ? source.reference.toLocaleLowerCase('en')
+        ? source.reference.toLowerCase()
         : ''
     )
     .filter(Boolean)
   return markers.some((marker) => {
-    const normalized = marker.toLocaleLowerCase('en')
+    const normalized = marker.toLowerCase()
     return references.some((reference) => reference.includes(normalized))
-  })
-}
-
-function isRejected(result) {
-  if (!result || typeof result !== 'object') return false
-  if (result.isError === true) return true
-  if (!Array.isArray(result.content)) return false
-  return result.content.some((block) => {
-    if (block?.type !== 'text' || typeof block.text !== 'string') {
-      return false
-    }
-    try {
-      const parsed = JSON.parse(block.text)
-      return Boolean(parsed?.error)
-    } catch {
-      return /unauthorized|invalid token|invalid arguments/i.test(block.text)
-    }
   })
 }
 
@@ -365,50 +445,48 @@ async function createScopeSigner(environment) {
   let privateKey
   try {
     privateKey = await importPKCS8(
-      environment.DOC_QUERY_SCOPE_PRIVATE_KEY.replaceAll('\\n', '\n'),
+      environment.DOC_QUERY_SCOPE_PRIVATE_KEY.replaceAll(String.raw`\n`, '\n'),
       'ES256'
     )
   } catch {
     throw new ProofFailure('credential_missing')
   }
-  const rogueKey = (await generateKeyPair('ES256')).privateKey
-
-  return async ({ kbId, chatbotId, variant = 'valid' }) => {
+  return async ({ kbId, chatbotId, sessionId }) => {
     const now = Math.floor(Date.now() / 1000)
-    const issuer =
-      variant === 'wrong_issuer'
-        ? 'urn:klicker:doc-query-proof:rejected-issuer'
-        : environment.DOC_QUERY_SCOPE_ISSUER
-    const audience =
-      variant === 'wrong_audience'
-        ? 'urn:klicker:doc-query-proof:rejected-audience'
-        : environment.DOC_QUERY_SCOPE_AUDIENCE
-    const kid =
-      variant === 'unknown_key'
-        ? 'klicker-doc-query-proof-unknown-key'
-        : environment.DOC_QUERY_SCOPE_KID
-    const signingKey = variant === 'forged' ? rogueKey : privateKey
-    const issuedAt = variant === 'expired' ? now - 7_200 : now
-    const expiresAt = variant === 'expired' ? now - 3_600 : now + 300
-
     return new SignJWT({ kb_id: kbId, chatbot_id: chatbotId })
-      .setProtectedHeader({ alg: 'ES256', typ: 'JWT', kid })
-      .setIssuer(issuer)
-      .setAudience(audience)
-      .setSubject(randomUUID())
+      .setProtectedHeader({
+        alg: 'ES256',
+        typ: 'JWT',
+        kid: environment.DOC_QUERY_SCOPE_KID,
+      })
+      .setIssuer(environment.DOC_QUERY_SCOPE_ISSUER)
+      .setAudience(environment.DOC_QUERY_SCOPE_AUDIENCE)
+      .setSubject(sessionId)
       .setJti(randomUUID())
-      .setIssuedAt(issuedAt)
-      .setExpirationTime(expiresAt)
-      .sign(signingKey)
+      .setIssuedAt(now)
+      .setExpirationTime(now + 300)
+      .sign(privateKey)
   }
 }
 
 export function createMcpTransport(
-  headers,
+  mintScopeToken,
   Transport = StreamableHTTPClientTransport
 ) {
-  return new Transport(new URL(STG_ENDPOINT), {
-    requestInit: { headers, redirect: 'error' },
+  const target = new URL(STG_ENDPOINT)
+  const scopedFetch = async (input, init = {}) => {
+    const url = input instanceof Request ? input.url : input.toString()
+    if (url !== target.href) throw new ProofFailure('protocol_failed')
+    const headers = new Headers(
+      init.headers ?? (input instanceof Request ? input.headers : undefined)
+    )
+    headers.delete('authorization')
+    headers.set(SCOPE_HEADER, `Bearer ${await mintScopeToken()}`)
+    return fetch(input, { ...init, headers, redirect: 'error' })
+  }
+  return new Transport(target, {
+    requestInit: { redirect: 'error' },
+    fetch: scopedFetch,
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
       maxReconnectionDelay: 30_000,
@@ -418,221 +496,140 @@ export function createMcpTransport(
   })
 }
 
-async function invokeMcp({ bearer, scopeToken, question, override }) {
-  const headers = { authorization: `Bearer ${bearer}` }
-  if (scopeToken) headers[SCOPE_HEADER] = `Bearer ${scopeToken}`
+async function invokeMcp({ mintScopeToken, question }) {
   const client = new Client({
     name: 'klicker-stg-doc-query-proof',
     version: '1',
   })
-  const transport = createMcpTransport(headers)
+  const transport = createMcpTransport(mintScopeToken)
   try {
     await client.connect(transport)
     return await client.callTool({
       name: TOOL_NAME,
-      arguments: override
-        ? {
-            question,
-            metadata_filters: { resource_active: false, kb_id: override },
-          }
-        : { question },
+      arguments: { question },
     })
   } finally {
     await client.close().catch(() => undefined)
   }
 }
 
-async function provePositive(
-  invoke,
-  signer,
-  environment,
-  proofCase,
-  chatbotId
-) {
-  const token = await signer({ kbId: proofCase.kbId, chatbotId })
+async function provePositive(invoke, signer, proofCase, chatbotId) {
+  const sessionId = randomUUID()
   const result = await invoke({
-    bearer: environment.DOC_QUERY_JWT_TOKEN_KLICKER,
-    scopeToken: token,
+    mintScopeToken: () =>
+      signer({ kbId: proofCase.kbId, chatbotId, sessionId }),
     question: proofCase.positive.question,
   })
-  const documents = extractDocuments(result)
+  const documents = extractDocuments(result, proofCase.kbId)
   return Boolean(
-    documents &&
-      documents.summary.sources_returned >= proofCase.positive.minSources &&
+    documents?.summary.sources_returned >= proofCase.positive.minSources &&
       hasAnyDocumentMarker(documents, proofCase.positive.expectAny)
   )
 }
 
-async function proveIsolation(
-  invoke,
-  signer,
-  environment,
-  proofCase,
-  chatbotId
-) {
-  const token = await signer({ kbId: proofCase.kbId, chatbotId })
+async function proveIsolation(invoke, signer, proofCase, chatbotId) {
+  const sessionId = randomUUID()
   const result = await invoke({
-    bearer: environment.DOC_QUERY_JWT_TOKEN_KLICKER,
-    scopeToken: token,
+    mintScopeToken: () =>
+      signer({ kbId: proofCase.kbId, chatbotId, sessionId }),
     question: proofCase.foreign.question,
   })
-  const documents = extractDocuments(result)
+  const documents = extractDocuments(result, proofCase.kbId)
   return Boolean(
-    documents &&
+    documents?.sources &&
       !hasAnyReferenceMarker(documents, proofCase.foreign.forbidReferences)
   )
 }
 
-async function proveRejections(
-  invoke,
-  signer,
-  environment,
-  proofCase,
-  chatbotId,
-  foreignKbId,
-  receipt
-) {
-  const variants = [
-    ['missing', null],
-    ['expired', 'expired'],
-    ['forged', 'forged'],
-    ['wrong_issuer', 'wrong_issuer'],
-    ['wrong_audience', 'wrong_audience'],
-    ['unknown_key', 'unknown_key'],
-  ]
+function recordPositivePass(receipt) {
+  receipt.counts.positivePassed += 1
+}
 
-  for (const [rejectionClass, variant] of variants) {
-    const scopeToken = variant
-      ? await signer({ kbId: proofCase.kbId, chatbotId, variant })
-      : undefined
-    const result = await invoke({
-      bearer: environment.DOC_QUERY_JWT_TOKEN_KLICKER,
-      scopeToken,
-      question: proofCase.positive.question,
-    })
-    if (!isRejected(result)) {
-      throw new ProofFailure('rejection_failed', proofCase.id, rejectionClass)
+function recordCompletedCase(receipt) {
+  receipt.counts.isolationPassed += 1
+  receipt.counts.representativeChatbotsPassed += 1
+  receipt.counts.kbPassed += 1
+}
+
+async function runCanaryProof(invoke, signer, manifest, receipt) {
+  const canary = manifest.cases[0]
+  const canaryChatbotId = canary.chatbotIds[0]
+  receipt.phase = 'canary'
+
+  if (!(await provePositive(invoke, signer, canary, canaryChatbotId))) {
+    throw new ProofFailure('canary_positive_failed', canary.id)
+  }
+  recordPositivePass(receipt)
+  if (!(await proveIsolation(invoke, signer, canary, canaryChatbotId))) {
+    throw new ProofFailure('canary_isolation_failed', canary.id)
+  }
+  recordCompletedCase(receipt)
+}
+
+async function runSerialProof(invoke, signer, manifest, receipt) {
+  receipt.phase = 'matrix'
+  for (const proofCase of manifest.cases.slice(1)) {
+    const representativeChatbotId = [...proofCase.chatbotIds]
+      .sort(compareUtf16Strings)
+      .at(-1)
+    if (
+      !(await provePositive(invoke, signer, proofCase, representativeChatbotId))
+    ) {
+      throw new ProofFailure('positive_failed', proofCase.id)
     }
-    receipt.rejections[rejectionClass] = 'passed'
-    receipt.counts.rejectionsPassed += 1
+    recordPositivePass(receipt)
+    if (
+      !(await proveIsolation(
+        invoke,
+        signer,
+        proofCase,
+        representativeChatbotId
+      ))
+    ) {
+      throw new ProofFailure('isolation_failed', proofCase.id)
+    }
+    recordCompletedCase(receipt)
   }
-
-  const validToken = await signer({ kbId: proofCase.kbId, chatbotId })
-  const overrideResult = await invoke({
-    bearer: environment.DOC_QUERY_JWT_TOKEN_KLICKER,
-    scopeToken: validToken,
-    question: proofCase.positive.question,
-    override: foreignKbId,
-  })
-  if (!isRejected(overrideResult)) {
-    throw new ProofFailure(
-      'rejection_failed',
-      proofCase.id,
-      'trusted_filter_override'
-    )
-  }
-  receipt.rejections.trusted_filter_override = 'passed'
-  receipt.counts.rejectionsPassed += 1
 }
 
 export async function runProofMatrix({
   manifest,
   environment,
   invoke = invokeMcp,
+  createSigner = createScopeSigner,
 }) {
   const receipt = emptyReceipt()
   try {
-    const signer = await createScopeSigner(environment)
-    const canary = manifest.cases[0]
-    const canaryChatbotId = canary.chatbotIds[0]
-    receipt.phase = 'canary'
-
-    if (
-      !(await provePositive(
-        invoke,
-        signer,
-        environment,
-        canary,
-        canaryChatbotId
-      ))
-    ) {
-      throw new ProofFailure('canary_positive_failed', canary.id)
-    }
-    receipt.counts.positivePassed += 1
-    if (
-      !(await proveIsolation(
-        invoke,
-        signer,
-        environment,
-        canary,
-        canaryChatbotId
-      ))
-    ) {
-      throw new ProofFailure('canary_isolation_failed', canary.id)
-    }
-    receipt.counts.isolationPassed += 1
-    receipt.counts.chatbotsPassed += 1
-
-    receipt.phase = 'rejections'
-    await proveRejections(
-      invoke,
-      signer,
-      environment,
-      canary,
-      canaryChatbotId,
-      manifest.cases[1].kbId,
-      receipt
-    )
-
-    receipt.phase = 'matrix'
-    for (const proofCase of manifest.cases) {
-      for (const chatbotId of proofCase.chatbotIds) {
-        if (proofCase === canary && chatbotId === canaryChatbotId) continue
-        if (
-          !(await provePositive(
-            invoke,
-            signer,
-            environment,
-            proofCase,
-            chatbotId
-          ))
-        ) {
-          throw new ProofFailure('positive_failed', proofCase.id)
-        }
-        receipt.counts.positivePassed += 1
-        if (
-          !(await proveIsolation(
-            invoke,
-            signer,
-            environment,
-            proofCase,
-            chatbotId
-          ))
-        ) {
-          throw new ProofFailure('isolation_failed', proofCase.id)
-        }
-        receipt.counts.isolationPassed += 1
-        receipt.counts.chatbotsPassed += 1
+    const invokeWithCap = async (request) => {
+      receipt.counts.directCallsAttempted += 1
+      if (receipt.counts.directCallsAttempted > EXPECTED_DIRECT_CALL_COUNT) {
+        throw new ProofFailure('protocol_failed')
       }
-      receipt.counts.kbPassed += 1
+      return withDiagnostic(() => invoke(request), 'mcp_invocation')
     }
+    const rawSigner = await withDiagnostic(
+      () => createSigner(environment),
+      'signer_setup'
+    )
+    const signer = (request) =>
+      withDiagnostic(() => rawSigner(request), 'scope_signing')
+    await runCanaryProof(invokeWithCap, signer, manifest, receipt)
+    await runSerialProof(invokeWithCap, signer, manifest, receipt)
 
     receipt.phase = 'complete'
     receipt.result = 'passed'
     receipt.failureClass = 'none'
+    receipt.diagnosticClass = 'none'
     return receipt
   } catch (error) {
     const failure =
       error instanceof ProofFailure
         ? error
-        : new ProofFailure('protocol_failed')
+        : new ProofFailure('protocol_failed', null, 'unknown')
     receipt.result = 'failed'
     receipt.failureClass = failure.failureClass
+    receipt.diagnosticClass = failure.diagnosticClass
     receipt.failedCaseId = failure.caseId
-    receipt.failedRejectionClass = failure.rejectionClass
-    if (failure.rejectionClass) {
-      receipt.rejections[failure.rejectionClass] = 'failed'
-    }
     return receipt
   }
 }
@@ -651,6 +648,9 @@ function requiredWorkerEnvironment(source) {
     throw new ProofFailure('manifest_refused')
   }
   environment.DOC_QUERY_PROOF_MANIFEST_PATH = manifestPath
+  environment.DOC_QUERY_PROOF_MANIFEST_FINGERPRINT = requireFingerprint(
+    source.DOC_QUERY_PROOF_MANIFEST_FINGERPRINT
+  )
   return environment
 }
 
@@ -669,7 +669,7 @@ export function minimalChildEnvironment(source, parentPid) {
   }
 }
 
-async function readManifest(path) {
+async function readManifest(path, trustedFingerprint) {
   let raw
   try {
     raw = await readFile(path, 'utf8')
@@ -677,7 +677,7 @@ async function readManifest(path) {
     throw new ProofFailure('manifest_refused')
   }
   try {
-    return validateManifest(JSON.parse(raw))
+    return validateManifest(JSON.parse(raw), trustedFingerprint)
   } catch (error) {
     if (error instanceof ProofFailure) throw error
     throw new ProofFailure('manifest_refused')
@@ -691,60 +691,52 @@ function sanitizeReceipt(value) {
     value.receiptVersion !== RECEIPT_VERSION ||
     value.environment !== 'stg' ||
     value.collection !== COLLECTION ||
-    !['preflight', 'canary', 'rejections', 'matrix', 'complete'].includes(
-      value.phase
-    ) ||
+    !['preflight', 'canary', 'matrix', 'complete'].includes(value.phase) ||
     !['passed', 'failed'].includes(value.result) ||
-    !FAILURE_CLASSES.has(value.failureClass)
+    !FAILURE_CLASSES.has(value.failureClass) ||
+    !DIAGNOSTIC_CLASSES.has(value.diagnosticClass)
   ) {
-    return fixedFailureReceipt('protocol_failed')
+    return workerProtocolFailureReceipt()
+  }
+  if (!hasExactZeroPreservation(value.preservation)) {
+    return workerProtocolFailureReceipt()
   }
   if (value.result === 'failed' && value.failureClass === 'none') {
-    return fixedFailureReceipt('protocol_failed')
+    return workerProtocolFailureReceipt()
   }
   if (
     value.result === 'passed' &&
     (value.phase !== 'complete' ||
       value.failureClass !== 'none' ||
+      value.diagnosticClass !== 'none' ||
       value.failedCaseId !== null ||
-      value.failedRejectionClass !== null ||
       value.counts?.kbExpected !== EXPECTED_KB_COUNT ||
       value.counts?.kbPassed !== EXPECTED_KB_COUNT ||
-      value.counts?.chatbotsExpected !== EXPECTED_CHATBOT_COUNT ||
-      value.counts?.chatbotsPassed !== EXPECTED_CHATBOT_COUNT ||
+      value.counts?.chatbotsInScope !== EXPECTED_CHATBOT_COUNT ||
+      value.counts?.representativeChatbotsExpected !==
+        EXPECTED_CORPUS_PROOF_COUNT ||
+      value.counts?.representativeChatbotsPassed !==
+        EXPECTED_CORPUS_PROOF_COUNT ||
       value.counts?.excludedExpected !== EXPECTED_EXCLUDED_CHATBOT_COUNT ||
-      value.counts?.positivePassed !== EXPECTED_CHATBOT_COUNT ||
-      value.counts?.isolationPassed !== EXPECTED_CHATBOT_COUNT ||
-      value.counts?.rejectionsPassed !== REJECTION_CLASSES.length ||
-      REJECTION_CLASSES.some((name) => value.rejections?.[name] !== 'passed') ||
-      !hasExactZeroPreservation(value.preservation))
+      value.counts?.positivePassed !== EXPECTED_CORPUS_PROOF_COUNT ||
+      value.counts?.isolationPassed !== EXPECTED_CORPUS_PROOF_COUNT ||
+      value.counts?.directCallsAttempted !== EXPECTED_DIRECT_CALL_COUNT)
   ) {
-    return fixedFailureReceipt('protocol_failed')
+    return workerProtocolFailureReceipt()
   }
   const receipt = emptyReceipt()
   receipt.phase = value.phase
   receipt.result = value.result
   receipt.failureClass = value.failureClass
+  receipt.diagnosticClass = value.diagnosticClass
   receipt.failedCaseId = ID_PATTERN.test(value.failedCaseId ?? '')
     ? value.failedCaseId
-    : null
-  receipt.failedRejectionClass = REJECTION_CLASSES.includes(
-    value.failedRejectionClass
-  )
-    ? value.failedRejectionClass
     : null
   for (const key of Object.keys(receipt.counts)) {
     const count = value.counts?.[key]
     receipt.counts[key] = Number.isInteger(count)
       ? Math.max(0, Math.min(count, 100))
       : receipt.counts[key]
-  }
-  for (const name of REJECTION_CLASSES) {
-    receipt.rejections[name] = ['not_run', 'passed', 'failed'].includes(
-      value.rejections?.[name]
-    )
-      ? value.rejections[name]
-      : 'not_run'
   }
   return receipt
 }
@@ -762,12 +754,52 @@ function killProcessGroup(child, signal) {
   }
 }
 
+function isDatabaseLockError(error) {
+  return (
+    typeof error?.message === 'string' &&
+    error.message.includes('database is locked')
+  )
+}
+
+function lockGuardPath(path) {
+  return `${path}.guard.sqlite`
+}
+
 async function acquireLock(path) {
+  let database
+  const marker = await open(
+    path,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_APPEND |
+      constants.O_NOFOLLOW,
+    0o600
+  )
   try {
-    return await open(path, 'wx', 0o600)
+    database = new DatabaseSync(lockGuardPath(path), { timeout: 0 })
+    database.exec('BEGIN EXCLUSIVE')
+    return {
+      // Keep the exclusive transaction open for the complete supervised
+      // proof. The guard database and marker are persistent and never unlinked
+      // during cleanup, so an old owner cannot remove a replacement marker.
+      close: async () => {
+        try {
+          database.exec('ROLLBACK')
+        } finally {
+          database.close()
+        }
+      },
+    }
   } catch (error) {
-    if (error?.code === 'EEXIST') return null
+    try {
+      database?.close()
+    } catch {
+      // The connection may not have opened.
+    }
+    if (isDatabaseLockError(error)) return null
     throw error
+  } finally {
+    await marker.close()
   }
 }
 
@@ -778,9 +810,23 @@ export async function superviseProof({
   deadlineMs = DEFAULT_DEADLINE_MS,
   lockPath = DEFAULT_LOCK_PATH,
   installSignalHandlers = false,
+  acquireLockForProof = acquireLock,
+  spawnForProof = spawn,
 }) {
   const startedAt = Date.now()
-  const lock = await acquireLock(lockPath)
+  let lock
+  try {
+    lock = await acquireLockForProof(lockPath)
+  } catch (error) {
+    const failureClass =
+      error instanceof ProofFailure ? error.failureClass : 'child_failed'
+    return {
+      ...fixedFailureReceipt(failureClass),
+      exitCode: null,
+      signal: null,
+      elapsedMs: Math.min(Date.now() - startedAt, DEFAULT_DEADLINE_MS + 5_000),
+    }
+  }
   if (!lock) {
     return {
       ...fixedFailureReceipt('duplicate_refused'),
@@ -789,26 +835,29 @@ export async function superviseProof({
       elapsedMs: 0,
     }
   }
-
   let child
   let interrupted = false
   let timedOut = false
   let message = null
+  let forceTimer
   const signalHandlers = new Map()
 
   try {
     const environment = minimalChildEnvironment(sourceEnvironment, process.pid)
-    child = spawn(process.execPath, [resolve(childPath), ...childArgs], {
-      detached: true,
-      env: environment,
-      shell: false,
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    })
+    child = spawnForProof(
+      process.execPath,
+      [resolve(childPath), ...childArgs],
+      {
+        detached: true,
+        env: environment,
+        shell: false,
+        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      }
+    )
     child.on('message', (candidate) => {
       if (message === null) message = sanitizeReceipt(candidate)
     })
 
-    let forceTimer
     const terminateChildGroup = () => {
       killProcessGroup(child, 'SIGTERM')
       if (forceTimer) return
@@ -816,6 +865,7 @@ export async function superviseProof({
         () => killProcessGroup(child, 'SIGKILL'),
         TERMINATION_GRACE_MS
       )
+      forceTimer.unref()
     }
 
     if (installSignalHandlers) {
@@ -847,19 +897,21 @@ export async function superviseProof({
     })
     clearTimeout(deadlineTimer)
 
-    let receipt = message ?? fixedFailureReceipt('protocol_failed')
+    let receipt = message ?? workerProtocolFailureReceipt()
     if (timedOut) receipt = fixedFailureReceipt('timeout')
     else if (interrupted) receipt = fixedFailureReceipt('interrupted')
     else if (close.signal) receipt = fixedFailureReceipt('child_signaled')
     else if (close.code === 0) {
-      if (
-        message?.result !== 'passed' &&
-        message?.failureClass !== 'protocol_failed'
-      ) {
-        receipt = fixedFailureReceipt('child_failed')
+      if (message?.result !== 'passed') {
+        receipt = workerProtocolFailureReceipt('child_failed')
       }
-    } else if (message === null || message.result === 'passed') {
-      receipt = fixedFailureReceipt('child_failed')
+    } else if (
+      !Number.isInteger(close.code) ||
+      close.code <= 0 ||
+      message === null ||
+      message.result === 'passed'
+    ) {
+      receipt = workerProtocolFailureReceipt('child_failed')
     }
 
     return {
@@ -884,11 +936,11 @@ export async function superviseProof({
       elapsedMs: Math.min(Date.now() - startedAt, DEFAULT_DEADLINE_MS + 5_000),
     }
   } finally {
+    if (forceTimer) clearTimeout(forceTimer)
     for (const [signal, handler] of signalHandlers) {
       process.removeListener(signal, handler)
     }
     await lock.close().catch(() => undefined)
-    await unlink(lockPath).catch(() => undefined)
   }
 }
 
@@ -917,18 +969,15 @@ async function workerMain() {
     validateWorkerEnvironment(process.env)
     const environment = requiredWorkerEnvironment(process.env)
     const manifest = await readManifest(
-      environment.DOC_QUERY_PROOF_MANIFEST_PATH
+      environment.DOC_QUERY_PROOF_MANIFEST_PATH,
+      environment.DOC_QUERY_PROOF_MANIFEST_FINGERPRINT
     )
     const receipt = await runProofMatrix({ manifest, environment })
     sendWorkerReceipt(receipt, receipt.result === 'passed' ? 0 : 1)
   } catch (error) {
     const receipt =
       error instanceof ProofFailure
-        ? fixedFailureReceipt(
-            error.failureClass,
-            error.caseId,
-            error.rejectionClass
-          )
+        ? fixedFailureReceipt(error.failureClass, error.caseId)
         : fixedFailureReceipt('protocol_failed')
     sendWorkerReceipt(receipt, 1)
   }

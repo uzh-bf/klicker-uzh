@@ -1,4 +1,15 @@
 import { routing } from '@klicker-uzh/i18n'
+import type {
+  ChatbotCustomModeConfig,
+  StoredChatbotStandardModeConfig,
+} from '@klicker-uzh/types'
+
+declare global {
+  namespace PrismaJson {
+    type PrismaChatbotCustomModeConfig = ChatbotCustomModeConfig
+    type PrismaChatbotStandardModeConfig = StoredChatbotStandardModeConfig
+  }
+}
 
 type EnglishMessages = typeof import('@klicker-uzh/i18n/messages/en').default
 type GermanMessages = typeof import('@klicker-uzh/i18n/messages/de').default

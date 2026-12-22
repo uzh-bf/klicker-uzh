@@ -1,20 +1,42 @@
-import { useTranslations } from 'next-intl'
 import { useParams } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { useCallback, useRef } from 'react'
-import { hasAllImageAttachmentsHydrated } from '../lib/attachments/attachmentState'
+import {
+  hasAllImageAttachmentsHydrated,
+  setPendingDocumentPages,
+  takePendingDocumentPages,
+} from '../lib/attachments/attachmentState'
+import {
+  type ImageSupport,
+  withoutPageReview,
+} from '../lib/attachments/documentText'
 import { authedFetch } from '../lib/client/authedFetch'
-import { type ReasoningEffort } from '../lib/config/reasoning'
+import type { ReasoningEffort } from '../lib/config/reasoning'
+import { historyTextFromParts } from '../lib/feedback'
+import { readHandoffSource } from '../lib/handoff'
+import {
+  hasMeaningfulAssistantContent,
+  withEmptyResponseError,
+} from '../lib/server/persistedAssistantContent'
 import { normalizeLiveToolOutput } from '../lib/toolOutput'
 import { generateId } from '../lib/utils/chatUtils'
 import { useChatContextStore } from '../stores/chatContextStore'
 import {
-  useChatStore,
   type ExtendedThreadMessageLike,
+  type MeetingClockAnchor,
   type ThreadRunOutcome,
+  useChatStore,
 } from '../stores/chatStore'
-import { useSettingsStore } from '../stores/settingsStore'
+import {
+  selectModelReadsDocumentPages,
+  useSettingsStore,
+} from '../stores/settingsStore'
+import { requestFreshElearningChatContext } from './useEmbeddedChatContext'
 
-type ApprovedPlan = { messageId: string; toolCallId: string }
+type GenerateChatResponseOptions = {
+  allowRegeneration?: boolean
+  approvedPlan?: { messageId: string; toolCallId: string }
+}
 
 /**
  * Hook for handling streaming chat responses from the backend.
@@ -41,6 +63,11 @@ export function useChatResponse(
   const t = useTranslations()
 
   const loadCredits = useSettingsStore((state) => state.loadCredits)
+  const answerStyle = useSettingsStore((state) => state.answerStyle)
+  const answerTone = useSettingsStore((state) => state.answerTone)
+  const modelReadsImages = useSettingsStore((state) =>
+    selectModelReadsDocumentPages(state, selectedModel)
+  )
 
   // AbortController to handle request cancellation
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -63,7 +90,7 @@ export function useChatResponse(
     async (
       messagesToSend: ExtendedThreadMessageLike[],
       threadId: string,
-      approvedPlan?: ApprovedPlan
+      options: GenerateChatResponseOptions = {}
     ) => {
       const abortController = new AbortController()
       abortControllerRef.current = abortController
@@ -106,6 +133,17 @@ export function useChatResponse(
       const parentId = triggerMessage?.parentId
       let resolvedTriggerMessage = triggerMessage
       let resolvedMessagesToSend = messagesToSend
+      // Taken up front so no early return can strand them; given back when
+      // the request failed for a transient reason, so "Try again" sends them.
+      // A model switched to one without image support drops them.
+      const takenDocumentPages = takePendingDocumentPages(triggerMessage?.id)
+      const documentPages = modelReadsImages ? takenDocumentPages : []
+      let requestAccepted = false
+      const restoreDocumentPages = () => {
+        if (!requestAccepted && triggerMessage?.id && documentPages.length) {
+          setPendingDocumentPages(triggerMessage.id, documentPages)
+        }
+      }
 
       // generate assistant message ID; also sent to backend for consistency
       const assistantMessageId = generateId()
@@ -123,25 +161,52 @@ export function useChatResponse(
             return String(message.content ?? '')
           }
 
-          const text = message.content
-            .filter(
-              (
-                part
-              ): part is {
-                type: 'text'
-                text: string
-              } =>
-                typeof part === 'object' &&
-                part !== null &&
-                'type' in part &&
-                part.type === 'text' &&
-                'text' in part &&
-                typeof part.text === 'string'
-            )
-            .map((part) => part.text)
-            .join('')
+          return historyTextFromParts(message.content)
+        }
 
-          return text
+        // Pages that will not be sent must not stay announced as reviewed.
+        const dropPageReview = (
+          supportsImages: ImageSupport = modelReadsImages
+        ) => {
+          const message = resolvedTriggerMessage
+          if (message?.role !== 'user' || !Array.isArray(message.content)) {
+            return
+          }
+          const updated: ExtendedThreadMessageLike = {
+            ...message,
+            content: message.content.map((part) =>
+              part.type === 'text'
+                ? {
+                    ...part,
+                    text: withoutPageReview(part.text, { supportsImages }),
+                  }
+                : part
+            ),
+          }
+          resolvedTriggerMessage = updated
+          resolvedMessagesToSend = [
+            ...resolvedMessagesToSend.slice(0, -1),
+            updated,
+          ]
+          // Both arrays carry the message; branch switches rebuild the
+          // visible path from allMessages.
+          useChatStore.setState((state) => ({
+            threads: state.threads.map((thread) =>
+              thread.id === threadId
+                ? {
+                    ...thread,
+                    messages: resolvedMessagesToSend,
+                    allMessages: thread.allMessages.map((existing) =>
+                      existing.id === updated.id ? updated : existing
+                    ),
+                  }
+                : thread
+            ),
+          }))
+        }
+        // Runs before image hydration, which may return early.
+        if (documentPages.length === 0) {
+          dropPageReview()
         }
 
         if (
@@ -183,6 +248,7 @@ export function useChatResponse(
             console.error(
               'Image attachments for this message could not be loaded.'
             )
+            restoreDocumentPages()
             return
           }
 
@@ -193,7 +259,24 @@ export function useChatResponse(
           ]
         }
 
+        // Hydration can restore stored headers from an earlier attempt.
+        if (documentPages.length === 0) dropPageReview()
+        // A new embedded eLearning question re-requests the page snapshot from
+        // the host: the launch snapshot can expire or describe a page the
+        // student has left, and a completion change arrives without navigation.
+        // Edits and regenerations keep the server-side historical context.
+        const isBranchOrRegeneration = Boolean(
+          options.allowRegeneration ||
+            resolvedTriggerMessage?.attachmentSourceMessageId
+        )
+        const requestChatContext =
+          !isBranchOrRegeneration &&
+          (chatContext?.source === 'elearning' || chatContext == null)
+            ? await requestFreshElearningChatContext()
+            : chatContext
+
         // send request to API with streaming enabled
+        const handoffSource = readHandoffSource()
         const response = await authedFetch(`/api/chatbots/${chatbotId}/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -218,9 +301,17 @@ export function useChatResponse(
             selectedModel,
             selectedMode,
             reasoningEffort: selectedReasoningEffort,
-            chatContext: chatContext ?? undefined,
+            answerStyle,
+            answerTone,
+            chatContext: requestChatContext ?? undefined,
             parentId: parentId || undefined,
+            // A branch (edit) keeps the original question's learning context
+            // instead of the page that happens to be live now.
+            sourceMessageId:
+              resolvedTriggerMessage?.attachmentSourceMessageId || undefined,
             assistantMessageId,
+            ...(options.allowRegeneration ? { allowRegeneration: true } : {}),
+            ...(handoffSource ? { handoffSource } : {}),
             images: (resolvedTriggerMessage?.imageAttachments ?? [])
               .filter(
                 (
@@ -231,7 +322,10 @@ export function useChatResponse(
                 } => typeof attachment.imageBase64 === 'string'
               )
               .map((attachment) => attachment.imageBase64),
-            ...(approvedPlan ? { approvedPlan } : {}),
+            ...(documentPages.length > 0 ? { documentPages } : {}),
+            ...(options.approvedPlan
+              ? { approvedPlan: options.approvedPlan }
+              : {}),
           }),
         })
 
@@ -240,8 +334,11 @@ export function useChatResponse(
           // localized generic message instead (server text may be unlocalized or
           // leak implementation detail)
           let errorDetail = `HTTP error! status: ${response.status}`
+          let errorCode: string | null = null
           try {
             const errorPayload = await response.json()
+            errorCode =
+              typeof errorPayload?.code === 'string' ? errorPayload.code : null
             if (errorPayload?.error) {
               errorDetail = `${errorPayload.error}`
             } else if (errorPayload?.message) {
@@ -259,6 +356,22 @@ export function useChatResponse(
           }
           console.error('Chat request failed:', errorDetail)
 
+          // Only a rejection of the pages themselves repeats on every retry:
+          // a model that cannot read them, a body that failed validation or a
+          // request that is too large. After any other error, such as missing
+          // credits or a concurrent run, "Try again" sends them again.
+          const pagesRejected =
+            errorCode === 'DOCUMENT_PAGES_NOT_SUPPORTED' ||
+            response.status === 413 ||
+            (response.status === 400 && errorDetail === 'Invalid request body')
+          if (!pagesRejected) {
+            restoreDocumentPages()
+          } else if (documentPages.length > 0) {
+            dropPageReview(
+              errorCode === 'DOCUMENT_PAGES_NOT_SUPPORTED' ? false : undefined
+            )
+          }
+
           const assistantMessage: ExtendedThreadMessageLike = {
             id: assistantMessageId,
             role: 'assistant',
@@ -268,7 +381,10 @@ export function useChatResponse(
                 name: 'chat-error',
                 data: {
                   errorLabel: t('chat.response.errorLabel'),
-                  message: t('chat.response.genericError'),
+                  message:
+                    errorCode === 'CHAT_TURN_IN_PROGRESS'
+                      ? t('chat.response.turnInProgress')
+                      : t('chat.response.genericError'),
                 },
               },
             ],
@@ -281,6 +397,7 @@ export function useChatResponse(
         }
 
         // setup streaming response parsing
+        requestAccepted = true
         const reader = response.body?.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
@@ -289,6 +406,7 @@ export function useChatResponse(
         let currentTextContent = ''
         let currentReasoningContent = ''
         const toolCallsMap: Map<string, any> = new Map()
+        const completedToolCalls = new Set<string>()
         let finishReason: string | null = null
         let messageMetadata: {
           chatMode?: string | null
@@ -299,6 +417,7 @@ export function useChatResponse(
         } | null = null
         let hasFinishEvent = false
         let hasStreamError = false
+        let meetingClock: MeetingClockAnchor | null = null
 
         const buildAssistantMessage = (): ExtendedThreadMessageLike => ({
           id: assistantMessageId,
@@ -313,6 +432,7 @@ export function useChatResponse(
             (messageMetadata?.reasoningContent ?? currentReasoningContent) ||
             null,
           creditsUsed: messageMetadata?.creditsUsed ?? null,
+          meetingClock,
         })
 
         if (reader) {
@@ -359,6 +479,8 @@ export function useChatResponse(
             for (const line of lines) {
               if (!line.trim()) continue
               if (line === 'data: [DONE]') continue
+              // SSE comments (e.g. the server's `: keepalive`) carry no data
+              if (line.startsWith(':')) continue
 
               try {
                 // standard SSE format: "data: {json}" or raw JSON
@@ -438,8 +560,10 @@ export function useChatResponse(
                       type: 'text',
                       text: currentTextContent,
                     })
-                    currentTextContent = ''
                   }
+                  // Text after the tool starts a new part, so it must not
+                  // repeat the text before it.
+                  currentTextContent = ''
 
                   // create tool call object and track by ID
                   const toolCall = {
@@ -474,6 +598,7 @@ export function useChatResponse(
                   const existingToolCall = toolCallsMap.get(jsonData.toolCallId)
                   if (existingToolCall) {
                     const output = normalizeLiveToolOutput(jsonData.output)
+                    completedToolCalls.add(jsonData.toolCallId)
                     existingToolCall.result = output.result
                     existingToolCall.isError = output.isError
 
@@ -487,6 +612,7 @@ export function useChatResponse(
                   const existingToolCall = toolCallsMap.get(jsonData.toolCallId)
                   if (existingToolCall) {
                     const output = normalizeLiveToolOutput(undefined, true)
+                    completedToolCalls.add(jsonData.toolCallId)
                     existingToolCall.result = output.result
                     existingToolCall.isError = output.isError
 
@@ -570,6 +696,18 @@ export function useChatResponse(
                 } else if (jsonData.type === 'message-metadata') {
                   // No UI update needed
                 } else if (
+                  jsonData.type === 'start' &&
+                  typeof jsonData.messageMetadata?.meetingClockStartedAt ===
+                    'string' &&
+                  typeof jsonData.messageMetadata?.serverNow === 'string'
+                ) {
+                  meetingClock = {
+                    startedAt: jsonData.messageMetadata.meetingClockStartedAt,
+                    skewMs:
+                      Date.parse(jsonData.messageMetadata.serverNow) -
+                      Date.now(),
+                  }
+                } else if (
                   [
                     'start', // stream started
                     'start-step', // processing step started
@@ -622,7 +760,22 @@ export function useChatResponse(
             })
           }
 
-          if (finishReason === 'length') {
+          if (
+            hasFinishEvent &&
+            !hasStreamError &&
+            !hasMeaningfulAssistantContent(
+              orderedContentParts.filter(
+                (part) =>
+                  part.type !== 'tool-call' ||
+                  completedToolCalls.has(part.toolCallId)
+              )
+            )
+          ) {
+            hasStreamError = true
+            orderedContentParts.push(...withEmptyResponseError([]))
+          }
+
+          if (finishReason === 'length' && !hasStreamError) {
             orderedContentParts.push({
               type: 'text',
               text: `\n\n_(${t('chat.response.truncated')})_`,
@@ -723,16 +876,24 @@ export function useChatResponse(
           hasStreamError || !hasFinishEvent ? 'error' : 'completed'
         )
       } catch (error) {
+        restoreDocumentPages()
         if (error instanceof Error && error.name === 'AbortError') {
           // request was cancelled by user — keep the turn: whatever streamed
           // plus a `chat-stopped` marker (mirrors what the server persists in
-          // its own onAbort path, so a reload shows the same stopped turn)
+          // its own onAbort path, so a reload shows the same stopped turn).
+          // Only this client knows the stop was deliberate: the server sees
+          // the same aborted request when the connection drops, so `by` is
+          // set here and never on the persisted marker.
           const stoppedAssistantMessage: ExtendedThreadMessageLike = {
             id: assistantMessageId,
             role: 'assistant',
             content: [
               ...orderedContentParts,
-              { type: 'data', name: 'chat-stopped', data: {} },
+              {
+                type: 'data',
+                name: 'chat-stopped',
+                data: { by: 'participant' },
+              },
             ],
             createdAt: new Date(),
             parentId: triggerMessage?.id || null,
@@ -828,9 +989,12 @@ export function useChatResponse(
       }
     },
     [
+      modelReadsImages,
       selectedModel,
       selectedMode,
       selectedReasoningEffort,
+      answerStyle,
+      answerTone,
       chatbotId,
       chatContext,
       loadCredits,

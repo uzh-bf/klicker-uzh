@@ -1,10 +1,7 @@
-import type { PrismaClient } from '@klicker-uzh/prisma/client'
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import {
-  seedChatbotMCPConfigurations,
-  seedMCPServers,
-} from '../src/data/seedMCPServers.js'
+import type { PrismaClient } from '@klicker-uzh/prisma/client'
+import { seedChatbotMCPConfigurations } from '../src/data/seedMCPServers.js'
 
 const KB_SERVER = {
   id: 'kb-server',
@@ -12,18 +9,28 @@ const KB_SERVER = {
 }
 
 function createPrismaMock({
-  hasBinding,
+  enabledKbIds,
   hasExistingConfig,
+  existingParameters = null,
 }: {
-  hasBinding: boolean
+  enabledKbIds: string[]
   hasExistingConfig: boolean
+  existingParameters?: unknown
 }) {
   const updates: Array<Record<string, unknown>> = []
   const creates: Array<Record<string, unknown>> = []
 
   const prisma = {
     kBChatbot: {
-      findFirst: async () => (hasBinding ? { id: 'binding' } : null),
+      findMany: async ({
+        where,
+      }: {
+        where: { isEnabled: boolean; kb: { deletedAt: null } }
+      }) => {
+        assert.equal(where.isEnabled, true)
+        assert.equal(where.kb.deletedAt, null)
+        return enabledKbIds.map((kbId) => ({ kbId }))
+      },
     },
     chatbotMCPConfig: {
       findUnique: async ({
@@ -36,6 +43,7 @@ function createPrismaMock({
         hasExistingConfig
           ? {
               id: `config-${where.chatbotId_mcpServerId_chatMode.chatMode}`,
+              parameters: existingParameters,
             }
           : null,
       update: async ({ data }: { data: Record<string, unknown> }) => {
@@ -53,12 +61,27 @@ function createPrismaMock({
 }
 
 describe('KB chatbot MCP seed reconciliation', () => {
-  for (const hasBinding of [true, false]) {
+  for (const [enabledKbIds, expectedKbIds] of [
+    [[], []],
+    [['kb-single'], ['kb-single']],
+    [
+      ['kb-z', 'kb-a', 'kb-z'],
+      ['kb-a', 'kb-z'],
+    ],
+  ]) {
     for (const hasExistingConfig of [true, false]) {
-      test(`${hasExistingConfig ? 'updates' : 'creates'} ${hasBinding ? 'enabled' : 'disabled'} tutor and explainer configs`, async () => {
+      test(`${hasExistingConfig ? 'updates' : 'creates'} ${enabledKbIds.length} KB configs`, async () => {
+        const existingParameters = {
+          unrelated: 'preserved',
+          required: true,
+          toolAlias: 'doc_query',
+          kb_id: 'legacy-kb',
+          kb_ids: ['stale-kb'],
+        }
         const { prisma, updates, creates } = createPrismaMock({
-          hasBinding,
+          enabledKbIds,
           hasExistingConfig,
+          existingParameters,
         })
 
         await seedChatbotMCPConfigurations(prisma, [KB_SERVER] as Awaited<
@@ -72,41 +95,32 @@ describe('KB chatbot MCP seed reconciliation', () => {
         for (const data of writes) {
           assert.deepEqual(data.allowedTools, ['doc_query'])
           assert.equal(data.priority, 0)
-          assert.equal(data.isEnabled, hasBinding)
+          assert.equal(data.isEnabled, enabledKbIds.length > 0)
+          assert.deepEqual(
+            data.parameters,
+            hasExistingConfig
+              ? enabledKbIds.length > 0
+                ? {
+                    unrelated: 'preserved',
+                    required: true,
+                    toolAlias: 'doc_query',
+                    kb_ids: expectedKbIds,
+                  }
+                : {
+                    unrelated: 'preserved',
+                    required: true,
+                    toolAlias: 'doc_query',
+                  }
+              : enabledKbIds.length > 0
+                ? {
+                    required: true,
+                    toolAlias: 'doc_query',
+                    kb_ids: expectedKbIds,
+                  }
+                : {}
+          )
         }
       })
     }
   }
-
-  test('does not inspect or rewrite the local KB row outside development', async () => {
-    const previousNodeEnvironment = process.env.NODE_ENV
-    const previousFixtureFlag = process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED
-    process.env.NODE_ENV = 'staging'
-    process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED = 'true'
-    const inspectedNames: string[] = []
-    const prisma = {
-      chatbotMCPServer: {
-        findUnique: async ({ where }: { where: { name: string } }) => {
-          inspectedNames.push(where.name)
-          return { id: 'context7', name: where.name }
-        },
-      },
-    } as unknown as PrismaClient
-
-    try {
-      await seedMCPServers(prisma)
-      assert.deepEqual(inspectedNames, ['Context7'])
-    } finally {
-      if (previousNodeEnvironment === undefined) {
-        delete process.env.NODE_ENV
-      } else {
-        process.env.NODE_ENV = previousNodeEnvironment
-      }
-      if (previousFixtureFlag === undefined) {
-        delete process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED
-      } else {
-        process.env.LOCAL_DOC_QUERY_FIXTURE_ENABLED = previousFixtureFlag
-      }
-    }
-  })
 })

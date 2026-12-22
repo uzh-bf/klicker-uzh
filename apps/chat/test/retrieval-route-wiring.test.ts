@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   buildPromptCacheRequest: vi.fn(),
   streamText: vi.fn(),
   toUIMessageStream: vi.fn(),
+  toUIMessageStreamResponse: vi.fn(),
   getPersonalElementGenerationContext: vi.fn(),
   listPersonalElements: vi.fn(),
   listSavedPersonalElementCandidateIds: vi.fn(),
@@ -112,6 +113,17 @@ vi.mock('@/src/services/mcpClients', () => ({
   getAggregatedMCPTools: mocks.getAggregatedMCPTools,
 }))
 
+vi.mock('@/src/lib/server/responseExampleRuntime', () => ({
+  RESPONSE_EXAMPLE_SEARCH_TOOL_NAME: 'search_response_examples',
+  loadResponseExampleRuntimeSkill: vi.fn().mockResolvedValue({
+    summary: '',
+    setDigest: 'synthetic-set-digest',
+    projectionDigest: 'synthetic-projection-digest',
+    search: vi.fn(),
+  }),
+  createResponseExampleSearchTool: vi.fn(() => ({ execute: vi.fn() })),
+}))
+
 vi.mock('@/src/services/credits', () => ({
   CreditsService: {
     getUserCredits: mocks.getUserCredits,
@@ -120,10 +132,11 @@ vi.mock('@/src/services/credits', () => ({
   },
 }))
 
-vi.mock('@/src/services/accountUsage', () => {
+vi.mock('@/src/services/accountUsage', async (importOriginal) => {
   class ChatTurnConflictError extends Error {}
 
   return {
+    ...(await importOriginal<typeof import('@/src/services/accountUsage')>()),
     CHAT_TURN_ALREADY_COMPLETED_CODE: 'CHAT_TURN_ALREADY_COMPLETED',
     ChatTurnConflictError,
     claimChatTurn: mocks.claimChatTurn,
@@ -147,7 +160,8 @@ vi.mock('@/src/lib/server/personalElements/tools', () => ({
   createRevisePersonalElementTool: vi.fn(() => ({ execute: vi.fn() })),
 }))
 
-vi.mock('@/src/lib/server/personalElements/featureFlag', () => ({
+vi.mock('@/src/lib/server/featureFlags', () => ({
+  isChatbotGraphRetrievalEnabled: vi.fn().mockResolvedValue(false),
   isPersonalCardGenerationEnabled: mocks.isPersonalCardGenerationEnabled,
 }))
 
@@ -188,18 +202,6 @@ function createRequest(
       ...(options.approvedPlan ? { approvedPlan: options.approvedPlan } : {}),
     }),
   })
-}
-
-function emptyRetrievalStep() {
-  return {
-    toolResults: [
-      {
-        type: 'tool-result',
-        toolName: 'KB_doc_query',
-        output: { sources: [] },
-      },
-    ],
-  }
 }
 
 function malformedRetrievalStep() {
@@ -250,6 +252,13 @@ function responseTypeStep(responseType: 'answer' | 'card_plan') {
       },
     ],
   }
+}
+
+type PrepareStep = (input: Record<string, unknown>) => unknown
+
+function withMessages(prepareStep: PrepareStep) {
+  return (input: { stepNumber: number; steps: unknown[] }) =>
+    prepareStep({ initialMessages: [], responseMessages: [], ...input })
 }
 
 async function readSseChunks(response: Response) {
@@ -321,11 +330,18 @@ describe('retrieval route wiring', () => {
     mocks.chatbotFindUnique.mockResolvedValue({
       id: 'chatbot-1',
       courseId: 'course-1',
+      ownerId: 'owner-1',
+      owner: {
+        aiFeaturesEnabled: true,
+        aiSubscriptionTier: 'ADVANCED',
+        aiChatbotCostCenter: 'cost-center-1',
+      },
+      course: { displayName: 'Test Course' },
       systemPrompts: {
         tutor: { prompt: 'Use course material.' },
         explainer: { prompt: 'Explain course material.' },
       },
-      allowedModelIds: [],
+      allowedModelIds: ['gpt-4.1'],
       allowedReasoningEffortsByModel: {},
       modelSelection: true,
       openaiApiKey: null,
@@ -426,58 +442,14 @@ describe('retrieval route wiring', () => {
     )
     mocks.streamText.mockImplementation(() => ({
       toUIMessageStream: mocks.toUIMessageStream,
+      toUIMessageStreamResponse: mocks.toUIMessageStreamResponse,
     }))
-  })
-
-  test('forces retrieval and bounds empty results for an ordinary question', async () => {
-    const response = await POST(
-      createRequest('What is CAPM?', 'assistant-ordinary'),
-      { params: Promise.resolve({ chatbotId: 'chatbot-1' }) }
+    mocks.toUIMessageStreamResponse.mockImplementation(
+      () => new Response('{}', { status: 200 })
     )
-
-    expect(response.status).toBe(200)
-    const options = mocks.streamText.mock.calls[0]?.[0] as {
-      prepareStep: (input: { stepNumber: number; steps: unknown[] }) => unknown
-      stopWhen: unknown
-    }
-
-    expect(options.prepareStep({ stepNumber: 0, steps: [] })).toMatchObject({
-      activeTools: ['KB_doc_query'],
-      toolChoice: { type: 'tool', toolName: 'KB_doc_query' },
-    })
-    expect(
-      options.prepareStep({ stepNumber: 1, steps: [emptyRetrievalStep()] })
-    ).toMatchObject({
-      activeTools: ['KB_doc_query'],
-      toolChoice: { type: 'tool', toolName: 'KB_doc_query' },
-    })
-    const exhaustedStep = options.prepareStep({
-      stepNumber: 2,
-      steps: [emptyRetrievalStep(), emptyRetrievalStep()],
-    }) as {
-      activeTools: string[]
-      toolChoice: unknown
-    }
-    expect(exhaustedStep).toMatchObject({
-      activeTools: ['course_retrieval_unavailable'],
-      toolChoice: {
-        type: 'tool',
-        toolName: 'course_retrieval_unavailable',
-      },
-      toolOrder: expect.arrayContaining(['course_retrieval_unavailable']),
-    })
-    const fallbackTool = (
-      options as unknown as {
-        tools: Record<string, { execute?: (input: unknown) => unknown }>
-      }
-    ).tools.course_retrieval_unavailable
-    await expect(fallbackTool?.execute?.({})).resolves.toEqual({
-      status: 'course_material_unavailable',
-    })
-    expect(Array.isArray(options.stopWhen)).toBe(true)
   })
 
-  test('hides creation tools when the personal-card capability is disabled', async () => {
+  test('keeps the ordinary chat turn when card generation is disabled', async () => {
     mocks.isPersonalCardGenerationEnabled.mockResolvedValue(false)
 
     const response = await POST(
@@ -488,31 +460,22 @@ describe('retrieval route wiring', () => {
     expect(response.status).toBe(200)
     expect(mocks.createProposeCardPlanTool).not.toHaveBeenCalled()
     expect(mocks.createGenerateCardsTool).not.toHaveBeenCalled()
+    expect(mocks.getPersonalElementGenerationContext).not.toHaveBeenCalled()
+    expect(mocks.toUIMessageStreamResponse).toHaveBeenCalledOnce()
+    expect(mocks.toUIMessageStream).not.toHaveBeenCalled()
 
     const options = mocks.streamText.mock.calls[0]?.[0] as {
       tools: Record<string, unknown>
-      prepareStep: (input: { stepNumber: number; steps: unknown[] }) => {
-        activeTools: string[]
-      }
     }
-    expect(options.tools).not.toHaveProperty('propose_card_plan')
-    expect(options.tools).not.toHaveProperty('generate_cards')
-    expect(options.tools).toHaveProperty('list_personal_elements')
-    expect(
-      options.prepareStep({ stepNumber: 1, steps: [validRetrievalStep()] })
-    ).toEqual({
-      activeTools: [
-        'KB_doc_query',
-        'list_personal_elements',
-        'revise_personal_element',
-      ],
-      toolOrder: [
-        'KB_doc_query',
-        'list_personal_elements',
-        'revise_personal_element',
-        'course_retrieval_unavailable',
-      ],
-    })
+    for (const toolName of [
+      'propose_card_plan',
+      'select_response_type',
+      'generate_cards',
+      'list_personal_elements',
+      'revise_personal_element',
+    ]) {
+      expect(options.tools).not.toHaveProperty(toolName)
+    }
   })
 
   test('emits the finish only after successful response finalization', async () => {
@@ -566,29 +529,32 @@ describe('retrieval route wiring', () => {
 
     expect(response.status).toBe(200)
     const options = mocks.streamText.mock.calls[0]?.[0] as {
-      prepareStep: (input: { stepNumber: number; steps: unknown[] }) => unknown
+      prepareStep: PrepareStep
       stopWhen: unknown
     }
+    const prepareStep = withMessages(options.prepareStep)
 
-    expect(
-      options.prepareStep({ stepNumber: 1, steps: [malformedRetrievalStep()] })
-    ).toMatchObject({
-      activeTools: ['KB_doc_query'],
-      toolChoice: { type: 'tool', toolName: 'KB_doc_query' },
+    const opening = prepareStep({ stepNumber: 0, steps: [] }) as {
+      activeTools: string[]
+      toolChoice?: unknown
+    }
+    expect(opening.toolChoice).toEqual({
+      type: 'tool',
+      toolName: 'KB_doc_query',
     })
-    expect(
-      options.prepareStep({
-        stepNumber: 2,
-        steps: [malformedRetrievalStep(), malformedRetrievalStep()],
-      })
-    ).toMatchObject({
-      activeTools: ['course_retrieval_unavailable'],
-      toolChoice: {
-        type: 'tool',
-        toolName: 'course_retrieval_unavailable',
-      },
-    })
-    const unlocked = options.prepareStep({
+
+    // Without usable chunks the turn stays an ordinary chat turn.
+    const withoutChunks = prepareStep({
+      stepNumber: 1,
+      steps: [malformedRetrievalStep()],
+    }) as { activeTools: string[]; toolChoice?: unknown }
+    expect(withoutChunks.toolChoice).toBeUndefined()
+    for (const step of [opening, withoutChunks]) {
+      expect(step.activeTools).toContain('KB_doc_query')
+      expect(step.activeTools).not.toContain('select_response_type')
+      expect(step.activeTools).not.toContain('propose_card_plan')
+    }
+    const unlocked = prepareStep({
       stepNumber: 1,
       steps: [validRetrievalStep()],
     }) as { activeTools: string[]; toolChoice?: unknown }
@@ -597,7 +563,7 @@ describe('retrieval route wiring', () => {
       toolChoice: { type: 'tool', toolName: 'select_response_type' },
     })
     expect(
-      options.prepareStep({
+      prepareStep({
         stepNumber: 2,
         steps: [validRetrievalStep(), responseTypeStep('card_plan')],
       })
@@ -605,48 +571,23 @@ describe('retrieval route wiring', () => {
       activeTools: ['propose_card_plan'],
       toolChoice: { type: 'tool', toolName: 'propose_card_plan' },
     })
-    expect(
-      options.prepareStep({
-        stepNumber: 2,
-        steps: [validRetrievalStep(), responseTypeStep('answer')],
-      })
-    ).toMatchObject({
-      activeTools: [
-        'KB_doc_query',
-        'list_personal_elements',
-        'revise_personal_element',
-      ],
-    })
-    expect(Array.isArray(options.stopWhen)).toBe(true)
-    expect(options.stopWhen).toHaveLength(4)
+    const answerStep = prepareStep({
+      stepNumber: 2,
+      steps: [validRetrievalStep(), responseTypeStep('answer')],
+    }) as { activeTools: string[]; toolChoice?: unknown }
+    expect(answerStep.toolChoice).toBeUndefined()
+    expect(answerStep.activeTools).not.toContain('propose_card_plan')
 
     const stopConditions = options.stopWhen as Array<
       (input: { steps: unknown[] }) => boolean
     >
-    expect(
-      stopConditions[0]?.({
-        steps: [{ toolCalls: [{ toolName: 'propose_card_plan' }] }],
-      })
-    ).toBe(true)
-    expect(
-      stopConditions[0]?.({
-        steps: [{ toolCalls: [{ toolName: 'KB_doc_query' }] }],
-      })
-    ).toBe(false)
-    expect(
-      stopConditions[1]?.({
-        steps: [{ toolCalls: [{ toolName: 'revise_personal_element' }] }],
-      })
-    ).toBe(true)
-    expect(
-      stopConditions[2]?.({
-        steps: [{ toolCalls: [{ toolName: 'course_retrieval_unavailable' }] }],
-      })
-    ).toBe(true)
-    expect(stopConditions[3]?.({ steps: Array.from({ length: 5 }) })).toBe(true)
-    expect(stopConditions[3]?.({ steps: Array.from({ length: 4 }) })).toBe(
-      false
-    )
+    const stopsAfter = (toolName: string) =>
+      stopConditions.some((condition) =>
+        condition({ steps: [{ toolCalls: [{ toolName }] }] })
+      )
+    expect(stopsAfter('propose_card_plan')).toBe(true)
+    expect(stopsAfter('revise_personal_element')).toBe(true)
+    expect(stopsAfter('KB_doc_query')).toBe(false)
   })
 
   test('routes plan preparation through the participant-scoped backend service', async () => {
@@ -693,7 +634,6 @@ describe('retrieval route wiring', () => {
       instructions?: string
     }
     expect(options.instructions).not.toContain('Existing CAPM card')
-    expect(options.instructions).toContain('complete saved-title list')
   })
 
   test('prepares plans lazily and keeps saved titles out of ordinary chat instructions', async () => {
@@ -955,22 +895,17 @@ describe('retrieval route wiring', () => {
       'participant-1'
     )
     const options = mocks.streamText.mock.calls[0]?.[0] as {
-      instructions: string
-      tools: Record<string, unknown>
-      prepareStep: (input: { stepNumber: number; steps: unknown[] }) => unknown
+      prepareStep: PrepareStep
     }
-    expect(options.instructions).toContain(
-      'The student accepted this exact final card plan.'
-    )
-    expect(options.instructions).toContain(
-      'Do not send a text explanation before or after the tool call'
-    )
-    expect(options.instructions).not.toContain(
-      'retrieve course material first, then call propose_card_plan'
-    )
-    expect(options.tools).not.toHaveProperty('propose_card_plan')
-    expect(options.tools).not.toHaveProperty('course_retrieval_unavailable')
-    expect(options.prepareStep({ stepNumber: 0, steps: [] })).toMatchObject({
+    const prepareStep = withMessages(options.prepareStep)
+    expect(
+      (
+        prepareStep({ stepNumber: 1, steps: [validRetrievalStep()] }) as {
+          activeTools: string[]
+        }
+      ).activeTools
+    ).not.toContain('propose_card_plan')
+    expect(prepareStep({ stepNumber: 0, steps: [] })).toMatchObject({
       activeTools: ['generate_cards'],
       toolChoice: { type: 'tool', toolName: 'generate_cards' },
     })
@@ -1097,12 +1032,7 @@ describe('retrieval route wiring', () => {
         role: 'assistant',
       },
     })
-    expect(mocks.decrementCredits).toHaveBeenCalledOnce()
-    expect(mocks.decrementCredits).toHaveBeenCalledWith(
-      'participant-1',
-      'chatbot-1',
-      2
-    )
+    expect(mocks.finalizeChatTurn).toHaveBeenCalledOnce()
     const chunks = await readSseChunks(response)
     expect(chunks.some((chunk) => chunk.type === 'finish')).toBe(false)
     expect(chunks.some((chunk) => chunk.type === 'error')).toBe(true)

@@ -3,17 +3,14 @@ import {
   faPlayCircle,
   faQuestionCircle,
 } from '@fortawesome/free-regular-svg-icons'
-import {
-  faBolt,
-  faUser,
-  faWandMagicSparkles,
-} from '@fortawesome/free-solid-svg-icons'
+import { faBolt, faUser } from '@fortawesome/free-solid-svg-icons'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import {
   CountCatalogSharingRequestsDocument,
   GetUserCoursesDocument,
   GetUserRunningLiveQuizzesDocument,
-  type UserProfileQuery,
+  type ManageUserProfileQuery,
+  UserLoginScope,
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
@@ -25,21 +22,38 @@ import {
   Tooltip,
 } from '@uzh-bf/design-system'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { useAiFeaturesEnabled } from '../../lib/hooks/useAiFeaturesEnabled'
+import { useManageAiCapability } from '../featureFlags/ManageFeatureFlagProvider'
 import SupportModal from './SupportModal'
 
-type UserProfile = NonNullable<UserProfileQuery['userProfile']>
+type UserProfile = NonNullable<ManageUserProfileQuery['userProfile']>
 
-function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
+function Header({
+  user,
+  userScope,
+}: {
+  user?: UserProfile | null
+  userScope?: ManageUserProfileQuery['userScope']
+}): React.ReactElement {
   const router = useRouter()
   const t = useTranslations()
   const [showSupportModal, setShowSupportModal] = useState(false)
   const learningAnalyticsEnabled = useFeatureFlag('learning-analytics')
-  const aiFeaturesEnabled = useAiFeaturesEnabled()
+  const { state: aiCapability, betaEnabled } = useManageAiCapability()
+  const showBroaderAi =
+    aiCapability === 'enabled' || aiCapability === 'temporarilyUnavailable'
+  const aiBetaEnabled = useFeatureFlag('ai-beta')
+  const canAuthorChatbots =
+    showBroaderAi &&
+    aiBetaEnabled &&
+    betaEnabled &&
+    user?.catalyst === true &&
+    (userScope === UserLoginScope.FullAccess ||
+      userScope === UserLoginScope.AccountOwner)
 
   const { data: pendingRequestData } = useQuery(
     CountCatalogSharingRequestsDocument
@@ -107,6 +121,24 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
         badge: 'bg-green-700 hover:bg-green-800',
       },
     },
+    ...(showBroaderAi
+      ? [
+          {
+            key: 'knowledge-bases-item',
+            disabled: aiCapability !== 'enabled',
+            type: 'link' as const,
+            label: t('kb.title'),
+            onClick: () => router.push('/resources/knowledgeBases'),
+            badge: t('manage.general.betaFeatures'),
+            data: { cy: 'knowledge-bases' },
+            className: {
+              label: 'bg-opacity-100',
+              text: 'mr-8',
+              badge: 'bg-green-700 hover:bg-green-800',
+            },
+          },
+        ]
+      : []),
   ]
 
   const leftNavigation: NavigationItemProps[] = [
@@ -115,7 +147,8 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
       key: 'library-menubar-item',
       label: t('manage.general.library'),
       onClick: () => router.push('/'),
-      active: router.pathname === '/',
+      active:
+        router.pathname === '/' || router.pathname === '/elements/generate',
       data: { cy: 'library' },
     },
     {
@@ -134,88 +167,29 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
       active: router.pathname === '/courses',
       data: { cy: 'courses' },
     },
-
-    {
-      type: 'dropdown',
-      key: 'resources-menubar-item',
-      label: t('manage.general.resources'),
-      icon: faBolt,
-      active:
-        router.pathname === '/resources/answerCollections' ||
-        router.pathname === '/resources/catalog' ||
-        router.pathname === '/resources/userGroups' ||
-        router.pathname === '/resources/mediaLibrary',
-      notification:
-        pendingRequestData &&
-        pendingRequestData.countCatalogSharingRequests !== 0,
-      elements: resourceElements,
-      data: { cy: 'resources' },
-      className: {
-        icon: 'text-orange-400',
-        content: 'flex flex-col gap-0.5',
-      },
-    },
-    ...(aiFeaturesEnabled
-      ? [
-          {
-            type: 'dropdown',
-            key: 'ai-menubar-item',
-            label: t('manage.general.ai'),
-            icon: faWandMagicSparkles,
-            active:
-              router.pathname.startsWith('/resources/knowledgeBases') ||
-              router.pathname === '/resources/chatbots' ||
-              router.pathname === '/elements/generate',
-            elements: [
-              {
-                key: 'element-generation-item',
-                type: 'link' as const,
-                label: t('manage.elementGeneration.title'),
-                onClick: () => router.push('/elements/generate'),
-                badge: t('manage.general.betaFeatures'),
-                data: { cy: 'element-generation' },
-                className: {
-                  label: 'bg-opacity-100',
-                  text: 'mr-8',
-                  badge: 'bg-green-700 hover:bg-green-800',
-                },
-              },
-              {
-                key: 'knowledge-bases-item',
-                type: 'link' as const,
-                label: t('kb.title'),
-                onClick: () => router.push('/resources/knowledgeBases'),
-                badge: t('manage.general.betaFeatures'),
-                data: { cy: 'knowledge-bases' },
-                className: {
-                  label: 'bg-opacity-100',
-                  text: 'mr-8',
-                  badge: 'bg-green-700 hover:bg-green-800',
-                },
-              },
-              {
-                key: 'chatbots-item',
-                type: 'link' as const,
-                label: t('manage.resources.chatbots'),
-                onClick: () => router.push('/resources/chatbots'),
-                badge: t('manage.general.betaFeatures'),
-                data: { cy: 'chatbots' },
-                className: {
-                  label: 'bg-opacity-100',
-                  text: 'mr-8',
-                  badge: 'bg-green-700 hover:bg-green-800',
-                },
-              },
-            ],
-            data: { cy: 'ai' },
-            className: {
-              icon: 'text-orange-400',
-              content: 'flex flex-col gap-0.5',
-            },
-          } as NavigationItemProps,
-        ]
-      : []),
   ]
+
+  const resourcesNavigation: NavigationDropdownItemProps = {
+    type: 'dropdown',
+    key: 'resources-menubar-item',
+    label: t('manage.general.resources'),
+    icon: faBolt,
+    active:
+      router.pathname === '/resources/answerCollections' ||
+      router.pathname === '/resources/catalog' ||
+      router.pathname === '/resources/userGroups' ||
+      router.pathname === '/resources/mediaLibrary' ||
+      router.pathname.startsWith('/resources/knowledgeBases'),
+    notification:
+      pendingRequestData &&
+      pendingRequestData.countCatalogSharingRequests !== 0,
+    elements: resourceElements,
+    data: { cy: 'resources' },
+    className: {
+      icon: 'text-orange-400',
+      content: 'flex flex-col gap-0.5',
+    },
+  }
 
   const analyticsElements: NavigationDropdownItemProps['elements'] = [
     ...(courses?.slice(0, 5).map<NavigationSubmenuProps>((course) => ({
@@ -344,6 +318,7 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
         },
       ],
       className: {
+        label: 'hidden lg:block',
         content: 'mr-1',
       },
     },
@@ -352,10 +327,10 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
   return (
     <>
       <div
-        className="print:hidden! flex h-full w-full flex-row items-center justify-between border-b border-slate-300 bg-slate-100 font-bold text-slate-700"
+        className="print:hidden! flex h-full w-full flex-row flex-wrap items-center justify-between border-b border-slate-300 bg-slate-100 font-bold text-slate-700"
         data-cy="navigation"
       >
-        <div className="ml-4 flex flex-row items-center gap-1.5">
+        <div className="ml-4 flex min-w-0 max-w-[calc(100%-1rem)] flex-row items-center gap-1.5 overflow-x-auto max-sm:flex-wrap">
           <Image
             priority
             src="/img/klicker_icon_transparent.png"
@@ -367,8 +342,23 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
           />
           <Navigation
             items={leftNavigation}
-            className={{ root: 'shadow-none' }}
+            className={{
+              root: 'shadow-none max-sm:gap-0 max-sm:px-0 max-sm:[&>button]:px-2',
+            }}
           />
+          {canAuthorChatbots && (
+            <Link
+              href="/resources/chatbots"
+              aria-current={
+                router.pathname === '/resources/chatbots' ? 'page' : undefined
+              }
+              data-cy="chatbots"
+              className="shrink-0 rounded-sm px-3 py-1 text-base font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:text-black aria-[current=page]:underline"
+            >
+              {t('manage.resources.chatbots')}
+            </Link>
+          )}
+          <Navigation items={[resourcesNavigation]} />
           {learningAnalyticsEnabled ? (
             analyticsMenu
           ) : (
@@ -384,7 +374,7 @@ function Header({ user }: { user?: UserProfile | null }): React.ReactElement {
         </div>
         <Navigation
           items={rightNavigation}
-          className={{ root: '-gap-1 flex h-10 flex-row shadow-none' }}
+          className={{ root: '-gap-1 ml-auto flex h-10 flex-row shadow-none' }}
         />
       </div>
       {showSupportModal && (
