@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'A portability test must also control its subprocesses'
+description: A test run with Bash 3.2 can still start its subprocesses with another Bash from PATH.
 module: evaluation
 date: 2026-09-08
 problem_type: test_failure
@@ -9,22 +12,25 @@ root_cause: The test parent used Bash 3.2 while launcher subprocesses selected H
 tags: [evaluation, bash, portability, testing]
 ---
 
-# Shell subprocesses can invalidate a portability test
+# A portability test must also control its subprocesses
 
-Running `/bin/bash evaluation/tests/test-klicker-eval-wrapper.sh` initially passed even
-though the launcher failed on macOS's Bash 3.2. The fixture executed the
-launcher through its `#!/usr/bin/env bash` shebang, and its `PATH` selected
-Homebrew Bash. Testing the parent interpreter did not test the child interpreter.
+## Key points
 
-Bash 3.2 treats an empty array expansion under `set -u` as an unbound variable.
-The launcher uses conditional array expansion when forwarding an empty argument
-list or iterating optional source aliases. Its test fixture puts a symlink to
-the actual `$BASH` interpreter first in each child search path, and uses portable
-variable-presence checks in its stubs.
+- **Symptom:** the test passes under Bash 3.2, but the launcher fails on macOS with an unbound array.
+- **Cause:** the test ran in Bash 3.2, but the launcher it started used a newer Bash from `PATH`.
+- **Fix:** the test puts a link to its own `$BASH` first in the `PATH` of every subprocess.
+- In Bash 3.2, an empty array counts as unbound under `set -u`.
 
-The launcher now lives in `klicker-uzh-catalyst`. The regression lives in its wrapper suite
-(`evaluation/tests/test-klicker-eval-wrapper.sh`).
-Run it with `/bin/bash` on macOS and with Bash on Linux. The same suite must
-exercise the same selected interpreter in its subprocesses. Keep the separate
-real-framework loopback test (`evaluation/tests/test-klicker-eval-integration.py`)
-for runner and artifact behavior; mocked executable wiring cannot prove that path.
+## Problem
+
+`/bin/bash evaluation/tests/test-klicker-eval-wrapper.sh` succeeded on macOS. The launcher starts with `#!/usr/bin/env bash` and therefore ran in Homebrew's Bash. The test had never checked the launcher under the old version.
+
+## Solution
+
+The launcher expands arrays only if they have entries. The test's stubs check variables in a way that Bash 3.2 supports.
+
+The launcher and its test now live in `klicker-uzh-catalyst`.
+
+## Prevention
+
+Run the test with `/bin/bash` on macOS and with Bash on Linux. Keep the separate test with the real framework (`evaluation/tests/test-klicker-eval-integration.py`), because stubs cannot prove that the runner works.

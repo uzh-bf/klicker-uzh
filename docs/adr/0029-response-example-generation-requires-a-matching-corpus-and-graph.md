@@ -1,4 +1,16 @@
+---
+type: Decision Record
+title: 'Response-example generation requires a matching corpus and graph'
+description: Response examples are generated only when the published graph matches the ingested documents.
+---
+
 # 29. Response-example generation requires a matching corpus and graph
+
+## Key points
+
+- Generation needs an enabled knowledge base and a published graph that matches its current documents.
+- If something is missing, the owner sees what. There is no fallback to general model knowledge.
+- Documents and graph therefore need a shared identity that can be checked.
 
 ## Status
 

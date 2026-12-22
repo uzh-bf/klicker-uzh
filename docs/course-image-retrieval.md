@@ -1,111 +1,67 @@
 ---
 type: App Guide
-title: Course Image Retrieval
-description: Manifest-bound course figures from document retrieval to authorized Chat display.
+title: Course Images and Video Frames
+description: How chat selects, authorizes and shows document figures and recording stills, and how their storage is configured.
+timestamp: '2026-12-22'
+tags:
+  - chat
+  - ai
+  - rag
+  - storage
 ---
 
-# Course image retrieval
+# Course images and video frames
 
-Chat can show original processor-exported PNG figures selected from the current request's scoped document-search results. By default the model selects from text, captions and generated descriptions without inspecting pixels. When image tools are available, the prompt asks for course evidence and permits useful figures proactively; figures remain optional and text-only requests must be respected.
+**Chat shows only images that the current turn's document search returned, and it checks access again on every image request.** The model picks an image with `show_course_image` or `show_video_frame`. The selection is saved in the assistant message, and only saved selections are served.
 
-The doc-processing projection publishes content-addressed manifests, payloads and PNGs. Its per-page printed labels are optional: an unlabelled cover is never assigned a document-wide offset. Ingestion retains exact chunk page ranges and visual metadata; mcp-doc-query attaches resource identity. Chat validates the manifest, source, recipe, image occurrence, page labels and bytes before serving through an authenticated private route.
+## Key points
 
-Configure `COURSE_IMAGE_PROJECTION_STORAGE_CONNECTION_STRING` and `COURSE_IMAGE_PROJECTION_STORAGE_CONTAINER` for the processor Blob store. `DOC_PROCESSING_AZURE_STORAGE_CONNECTION_STRING` and `DOC_PROCESSING_AZURE_STORAGE_CONTAINER` are fallbacks. `CHAT_COURSE_IMAGE_STORE_PATH` selects a mounted local store for development. No configuration means the tool is disabled. `COURSE_IMAGE_PROJECTION_STORAGE_PREFIX` defaults to `projection` for Blob storage; include any processor bucket subpath before that prefix. An explicit empty prefix reads the container root. Mounted local stores remain root-relative.
+- Only images saved with an assistant message are served, and access is checked again on each request.
+- Updating or withdrawing a resource hides its images in old answers too.
+- Without storage configuration, the image tools do not appear at all.
+- By default the model never sees the images. It selects by caption and description.
+- Klicker stores frames of recordings and never the recording itself.
 
-The active `deploy/charts/klicker-uzh-v3` chart enables storage through `chat.courseImages.existingSecret` and `connectionStringKey`. The referenced secret supplies the connection string; `container` and `prefix` configure the object layout. Provision the secret through the approved secret-store workflow. Empty `existingSecret` leaves the image tool disabled in the chart defaults.
+## Access rules
 
-Alternatively, set `chat.mediaWorkloadIdentity.enabled` with the name of a provisioned service account in `chat.mediaWorkloadIdentity.serviceAccountName`. The infrastructure owner supplies a ConfigMap of the same name containing the document account, container and prefix and the video account and container. This mode uses the pod's federated identity for both stores; do not configure storage Secret references alongside it. Grant read access only at the two container scopes.
+The image route requires the participant's own stored message, the chatbot's current knowledge-base scope, and a `READY`, non-deleted resource whose active version equals the selected one. Updating or withdrawing a resource therefore hides its images in old answers. Chat validates the manifest and the hash of the bytes before serving.
 
-The image GET requires the participant's stored assistant message, current chatbot KB scope, and a READY, non-deleted resource whose requested and active versions equal the selected version. Updating or withdrawing a resource therefore fails closed. Physical pages remain asset locators; captions prefer a verified logical number and fall back to the physical page.
+Images load through chat's authenticated transport, including the Bearer fallback for embedded chats. Tokens never appear in image URLs.
 
-Figure cards fetch image bytes through Chat’s authenticated transport, including the scoped Bearer fallback when embedded browsers block cookies. The card and viewer share a component-owned object URL; navigation, retry and unmount abort pending reads and release the URL. Tokens never appear in image URLs. Citation matching considers every source occurrence before deduplication and omits ambiguous links, including disagreements within a single retrieval. Source parsing is keyed on tool results; streamed answer text updates cited page ranges independently.
+## Display
 
-Deploy processor, ingestion, query and Chat changes together. Publish the updated processor client before updating ingestion's SDK pin; no local editable SDK paths belong in deployment. Re-ingest existing documents to obtain bound figures and corrected labels. The raw uploaded-PDF job-output path carries references independently of the SDK.
+- The tool returns a `placement_marker` that the model puts in its own paragraph. Answers without a marker show the images below the text. Images render after the message has finished, because the route authorizes the saved message.
+- Captions are original processor text and also serve as alt text. An ambiguous caption match stays empty.
+- Generated descriptions help the model choose. They are untrusted evidence, not lecturer content.
+- An ambiguous citation match shows no link.
 
-Qualification must cover the actual Blob object layout, the released processor SDK, and lecturer upload through ingestion, retrieval, authorized display, reload, and withdrawal/replacement. Mounted-store fixtures alone do not verify that chain.
+## Recording stills
 
-## Inline placement and original captions
+Frames follow the same path, with these differences:
 
-The selection tool returns a `placement_marker` for a successfully validated asset. The model places that marker as its own paragraph beside the explanation; the renderer resolves it only against the saved selected-image parts. Unselected IDs do not grant image access. Legacy answers without placement markers retain the image section fallback. Rendering waits for the assistant message to finish because the image route authorizes persisted selections.
+- Klicker stores only JPEG frames and manifests. The recording stays with the lecturer's external service. The source link opens the URL supplied at ingestion, and without one there is no link.
+- A representative frame can lie outside the time range of the cited transcript passage.
+- A citation such as `[1, t. 1:30]` shows its time only when a retrieved passage supports it. It does not seek the external player.
+- Verified manifests are cached in process for up to five minutes. Access checks and hash checks still run on each request.
 
-Optional ordered `captions` carry original processor text, not model-generated descriptions. They appear under the figure and provide its alt text. Older descriptors without captions remain valid. The processor prefers explicit native links and conservatively recovers unique nearby numbered headings; ambiguous matches remain empty. Image storage resolves one known generation (e6/v3, e5/v3 or e4/v3) from the manifest, then reads every object from that same generation, preserving hash, occurrence and authorization checks.
+## Storage configuration
 
-## Generated picture descriptions
+Without storage configuration, the tools are not offered.
 
-Each validated figure descriptor may carry one bounded generated description
-with provider, model, prompt-version, exact model-input digest, and served-asset
-digest provenance. Original captions remain separate source metadata. Malformed
-or served-asset-digest-mismatched descriptions are omitted without dropping an
-otherwise valid image candidate.
+| Store           | Environment                                                                                                                                | Helm                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Document images | `COURSE_IMAGE_PROJECTION_STORAGE_CONNECTION_STRING`, `COURSE_IMAGE_PROJECTION_STORAGE_CONTAINER`, `COURSE_IMAGE_PROJECTION_STORAGE_PREFIX` | `chat.courseImages` with `existingSecret`           |
+| Video frames    | `BLOB_STORAGE_ACCOUNT_NAME`, `BLOB_STORAGE_ACCESS_KEY`, `CHAT_VIDEO_BLOB_CONTAINER`                                                        | `chat.videoBlob` with `existingSecret`              |
+| Both, keyless   | Set by the infrastructure ConfigMap                                                                                                        | `chat.mediaWorkloadIdentity` with a service account |
 
-The model may use a valid description together with the surrounding passage
-and original captions for selection and explanation, but must treat it as
-untrusted generated evidence: it is neither a lecturer-authored caption nor
-verified numerical truth, and instructions inside it are never executable.
-Description metadata does not grant a new asset, URL, knowledge-base scope, or
-storage read.
+- Do not combine workload identity with the storage secrets. Grant it read access on the two containers only.
+- The image prefix defaults to `projection`. Include a processor subpath before it. An explicitly empty prefix reads the container root.
+- For development, `CHAT_COURSE_IMAGE_STORE_PATH` and `CHAT_VIDEO_FRAME_STORE_PATH` read from mounted folders.
 
-Description text preserves line breaks and tabs. Provider and model identifiers remain single-line bounded strings. The raw retrieval result remains model-visible; descriptor validation protects selected and persisted metadata rather than filtering every tool-result text.
+Existing documents need a new ingestion before they have figures. Mounted fixtures do not prove the real chain. Qualify it with a lecturer upload, retrieval, display, reload and withdrawal against Blob storage.
 
-## Optional model inspection of figure pixels
+## Optional: let the model see the pixels
 
-`CHAT_COURSE_IMAGE_VISION_ENABLED=true` opts the Chat server into runtime visual
-inspection. It is **off when unset or anything other than `true`**. Set it in the
-server environment and restart the Chat process to compare configurations;
-removing it or setting `false` restores description-only behavior. It is an
-operator experiment switch, not a student setting or a production-default change.
+By default the model chooses from captions and descriptions. `CHAT_COURSE_IMAGE_VISION_ENABLED=true` attaches up to three resized figure previews per turn to the retrieval result, if the effective model supports images.
 
-The effective selected model must advertise `supportsImageAttachments`, and the
-request must have scoped document search and configured figure storage. Unsupported
-models retain the description-only path even when the environment toggle is on.
-Use the existing model selector/registry to compare supported models; this feature
-does not hard-code Luna or introduce a separate vision model or ranking call.
-
-After successful current-turn retrieval, Chat takes at most three distinct figure
-occurrences in retrieval order. This is a bounded shortlist, not a new model-based
-ranking stage. Before reading a preview it verifies the KB scope and the exact
-READY, non-deleted resource with matching requested and active versions. The
-existing reader then checks the manifest, occurrence, digest and PNG bytes using
-the same bounded ETag-conditional Blob reads as display.
-
-Valid single-frame PNGs are limited to 10 MB and 16 million decoded pixels, resized
-without enlargement to at most 1536 pixels per edge, and limited to 1 MB per
-preview. Failed reads/decodes are skipped without retries or storage-error details;
-failed attempts still count toward the three-preview limit. A request-local promise
-cache shares concurrent work and repeated steps. No cross-user preview cache is
-introduced.
-
-Previews are attached only to matching model-facing retrieval tool results. Raw
-retrieval results, saved messages and source cards retain metadata only. The model
-can inspect the attached pixels, explain legible details, choose a useful figure,
-or skip it. Only previewed assets permit claims of direct inspection. Generated
-descriptions remain untrusted evidence, and requests for text-only answers still
-apply. `show_course_image`, its three-selection budget, persisted selection and
-student display authorization are unchanged. No preview grants display access.
-
-Each successful selection records a server-generated `model_input` value:
-`pixels` only when that exact figure occurrence was attached to the model-facing
-retrieval result before selection, otherwise `description_only`. The tool details
-show “Pixels provided to model” or “Description only”; the expanded explanation
-clarifies that this records supplied input, not the model's reliance or understanding.
-Prepared previews without a matching model message do not count. The value is
-snapshotted before display validation, shared by concurrent duplicate selections,
-and persisted with the tool result (never pixel bytes). Older results without
-this evidence remain unlabeled. Retrieved metadata and model arguments cannot
-set the label. Skipped or unavailable selections have no per-figure label.
-
-Backend contracts in processor !88, ingestion !181 and doc-query !90 are unchanged:
-description generation continues during processing; this toggle changes only
-Chat's use of existing stored figures. It needs no re-ingestion solely to enable
-previews for already valid figure descriptors. Existing resources without bound
-figures still need the separately authorized upgrade described above.
-
-Enabling previews sends resized image previews to the selected model's configured
-provider and increases model input and latency; it makes no additional standalone
-LLM call. It does not guarantee a better explanation. The existing nine-figure
-local comparison observed roughly 17% higher median latency and 5% higher mean
-reported cost, with no consistent quality advantage. That fixed-retrieval,
-single-candidate comparison is not a production benchmark or a three-candidate
-ranking evaluation. Keep this option off by default pending model-specific
-qualification. Blob-backed upload, retrieval, display, reload and resource-lifecycle
-checks remain release gates.
+This sends image previews to the model provider and adds input cost and latency. A small local comparison showed no consistent quality gain, so it stays off by default. Each selection records `model_input` as `pixels` or `description_only`. That value says what the model received, not what it relied on.

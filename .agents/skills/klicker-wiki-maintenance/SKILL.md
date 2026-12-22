@@ -19,19 +19,26 @@ A PR updates the affected pages in `docs/` and relevant skills in `.agents/skill
 
 ## Change-type → page map
 
-| You changed…                                        | Update                                                            |
-| --------------------------------------------------- | ----------------------------------------------------------------- |
-| Toolchain, setup, compose services, env bring-up    | `getting-started.md`                                              |
-| App/package layout, request flow, middleware        | `architecture-overview.md`                                        |
-| Prisma models, enums, gamification rules            | `domain-model.md` (+ `data-and-migrations.md` for ritual/gotchas) |
-| Pothos schema, auth scopes/permissions, ops/codegen | `graphql-api-layer.md`                                            |
-| Hatchet tasks, workers, response pipeline           | `async-and-workers.md`                                            |
-| Login flows, cookies, JWT, LTI                      | `auth-model.md`                                                   |
-| Frontend conventions, i18n, design system, CSP      | `frontend-conventions.md` (chat app → `chat-platform.md`)         |
-| Test stacks, seeds, CI test matrix                  | `testing.md`                                                      |
-| Workflows, image builds, release, helm values       | `ci-and-deployment.md`                                            |
-| Feature lifecycle                                   | `developing-a-feature.md`                                         |
-| Skill roster or procedure                           | The relevant skill plus `AGENTS.md` when routing changes          |
+| You changed…                                           | Update                                                                |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| Toolchain, setup, compose services, git hooks          | `getting-started.md`                                                  |
+| App/package layout, request flow, middleware           | `architecture-overview.md`                                            |
+| Product concepts, enums, gamification rules            | `domain-model.md`                                                     |
+| Prisma schema, migrations, seeds                       | `data-and-migrations.md`                                              |
+| Pothos schema, auth scopes/permissions, ops/codegen    | `graphql-api-layer.md`                                                |
+| Hatchet tasks, workers, response pipeline              | `async-and-workers.md`                                                |
+| Knowledge bases, ingestion, graphs, generated elements | `knowledge-bases.md`                                                  |
+| Login flows, cookies, JWT, LTI                         | `auth-model.md`                                                       |
+| Feature flags, AI entitlements                         | `feature-flags.md`                                                    |
+| Frontend conventions, i18n, design system, CSP         | `frontend-conventions.md`                                             |
+| Chat app, modes, prompts, publication                  | `chat-platform.md`                                                    |
+| Chat models, routing, credits                          | `chat-models-and-credits.md`                                          |
+| Chat retrieval, citations, sources                     | `chat-retrieval-and-sources.md` (images: `course-image-retrieval.md`) |
+| Test stacks, CI test matrix                            | `testing.md`                                                          |
+| Workflows, image builds, release, helm values          | `ci-and-deployment.md`                                                |
+| Self-hosted runners, OpenCodeReview runtime            | `ci-runners.md`, `ocr-runtime.md`                                     |
+| Feature lifecycle                                      | `developing-a-feature.md`                                             |
+| Skill roster or procedure                              | The relevant skill plus `AGENTS.md` when routing changes              |
 
 New durable, non-obvious patterns discovered during a task go to the matching page above — `project/CODEBASE_NOTES.md` is a retired pointer stub; do not add entries there. Procedures belong in a skill, facts in the engineering guides, decisions in ADRs, and resolved failure knowledge in solutions. Skills may link to engineering pages; engineering pages must remain understandable without skill content.
 
@@ -43,6 +50,10 @@ New durable, non-obvious patterns discovered during a task go to the matching pa
 - Mark commands **verified** (you ran them) or **config-derived** (read from config). Never quote seeded credential values — reference the AGENTS.md test-credentials section.
 - Links: relative (`./page.md`, `../apps/...`) so GitHub renders them. Link new pages directly from the closest relevant guide, skill, or `AGENTS.md`; do not create a central inventory. One concept per file, descriptive kebab-case names, no numeric prefixes outside ADRs.
 - Each page leads with its single most non-obvious point.
+- Every page has a `## Key points` section with 3 to 6 short bullets that stand on their own. In guides it follows the lead. In ADRs and solutions it follows the title and status. Update it whenever the page changes. For a solution, cover symptom, cause, fix and rule.
+- Write plain English: short sentences, one idea each, active voice, and the same term for the same thing.
+- **Replace, do not append.** State the current behavior once, on the page that owns it, and link from elsewhere. Leave out incident history, counts, version changelogs and anything a reader can see in the code. Split a guide by subject when it passes about 4,000 words.
+- Plans, specs and screenshots go to `project/`, never to `docs/`.
 
 ## On every wiki edit
 

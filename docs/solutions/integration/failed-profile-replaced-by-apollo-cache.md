@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'A failed identity query must not recover from cached data'
+description: Use a purpose-scoped no-cache query when identity gates a feature, because other Apollo queries can replace a failed result.
 module: frontend-manage
 date: 2026-09-06
 problem_type: integration
@@ -9,38 +12,24 @@ root_cause: Shared Apollo profile data could replace a failed cache-and-network 
 tags: [apollo, growthbook, identity, feature-entitlement]
 ---
 
-# A failed identity query must not recover from unrelated cached data
+# A failed identity query must not recover from cached data
+
+## Key points
+
+- **Symptom:** the AI navigation appears although the identity query behind it failed.
+- **Cause:** other queries fill the shared Apollo cache, and `cache-and-network` replaces the failed result with their data.
+- **Fix:** a query that decides access to a feature has its own operation and uses `no-cache`.
+- Missing, loading and failed identity all mean "not available".
+- The backend checks access on its own. This bug affected only what was shown.
 
 ## Problem
 
-Manage resolves a user before requesting the backend-owned AI capability.
-During integration, a fault-injected profile error still left AI navigation
-visible. Other profile queries on the page succeeded and shared the same Apollo
-cache. Testing only the initial error result missed the later cache update.
-The backend authorization gates remained independent of this presentation bug.
-
-## What did not work
-
-Checking `loading` and `error` on a `cache-and-network` query did not isolate
-identity resolution from other cache writers. Reusing the narrower existing
-Manage profile operation also omitted `aiFeaturesEnabled`, which the provider
-needs before requesting the capability.
+Manage loads the user before it asks for the AI capability. In a test where the profile request failed, the navigation still appeared. Checking `loading` and `error` was not enough, because a later cache update from another query changed the result. A test that looks only at the first error misses this.
 
 ## Solution
 
-[ManageFeatureFlagProvider](../../../apps/frontend-manage/src/components/featureFlags/ManageFeatureFlagProvider.tsx)
-uses a purpose-scoped
-[profile operation](../../../packages/graphql/src/graphql/ops/QManageFeatureFlagProfile.graphql)
-with `no-cache`. It selects identity, role, Catalyst, and AI entitlement without
-changing the existing persisted operation. Missing, loading, or failed identity
-remains fail closed. The separate capability query retains its retry and cache
-policy; this correction does not turn cached presentation into authorization.
+[ManageFeatureFlagProvider](../../../apps/frontend-manage/src/components/featureFlags/ManageFeatureFlagProvider.tsx) uses [its own profile operation](../../../packages/graphql/src/graphql/ops/QManageFeatureFlagProfile.graphql) with `no-cache`. It reads identity, role, Catalyst and the AI approval. The existing profile operation did not contain `aiFeaturesEnabled` and was left unchanged. The capability query keeps its own retry and cache settings.
 
 ## Prevention
 
-The [availability browser suite](../../../playwright/tests/Y-ai-beta-availability.spec.ts)
-opens a fresh page, fails only the purpose-scoped profile operation, and waits
-for that interception and ordinary navigation to render. It then requires AI
-navigation to remain absent and the capability-request count to stay zero.
-Other profile requests remain real so shared-cache interactions are exercised.
-The same suite covers explicit denial, temporary unavailability, and recovery.
+The [browser test](../../../playwright/tests/Y-ai-beta-availability.spec.ts) lets only this one operation fail and keeps all other profile requests real, so that they fill the cache. It then requires that the navigation stays hidden and that no capability request is sent. It also covers denial, temporary failure and recovery.

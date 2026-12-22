@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-08-10)
 
+## Key points
+
+- The full Git history of `kg-content-generation` is merged into the existing Catalyst `main`, without squashing or rewriting.
+- Authors, dates and graph assets stay reachable. Refactoring happens only in later commits.
+- The source repository stays until history and files are verified. This replaces [ADR 0012](./0012-catalyst-imports-complete-graph-history.md).
+
+## Context and decision
+
 Catalyst pull requests 2 and 3 have been merged, and `main` contains later
 merged work as well. The graph-runtime migration therefore starts from the
 latest fetched Catalyst `main` and integrates the complete

@@ -1,4 +1,16 @@
+---
+type: Decision Record
+title: 'One response-example set has run-scoped roles'
+description: One set of approved examples guides normal chats and serves as the reference in evaluations.
+---
+
 # 28. One response-example set has run-scoped roles
+
+## Key points
+
+- Lecturers maintain one set of examples. There is no separate evaluation set.
+- Normal chats receive the examples. An evaluation run leaves them out and compares its answers with them.
+- Such an evaluation says nothing about the normal chatbot, which does see the examples. Reports must say so.
 
 ## Status
 

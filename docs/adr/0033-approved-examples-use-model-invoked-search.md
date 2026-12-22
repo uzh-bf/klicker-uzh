@@ -1,4 +1,17 @@
+---
+type: Decision Record
+title: 'Approved examples use model-invoked search'
+description: The model searches approved examples itself, with bounded PostgreSQL full-text search.
+---
+
 # 33. Approved examples use model-invoked search
+
+## Key points
+
+- The model calls `search_response_examples` when an example would help. Other turns cost nothing.
+- The search uses PostgreSQL full-text search and returns at most three complete examples from the same chatbot and mode.
+- Example citations are separate from the citations of the current answer.
+- If loading or searching fails, the chat continues without examples. A set with more than 200 examples is left out completely.
 
 ## Status
 

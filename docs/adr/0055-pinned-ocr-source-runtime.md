@@ -1,4 +1,19 @@
+---
+type: Decision Record
+title: 'Distribute the OCR runtime through immutable source releases'
+description: Repositories use the review runtime as a GitHub action pinned to one full commit.
+---
+
 # Distribute the OCR runtime through immutable source releases
+
+## Key points
+
+- One public repository owns the runtime. Others use its action, pinned to a full commit SHA, and copy no code.
+- A manifest binds all runtime files by hash. Every change to the runtime needs a new pin.
+- Each repository keeps its own triggers, permissions and budgets, and upgrades when it wants to.
+- GitLab needs its own qualified setup. Copying the workflow is not enough.
+
+## Context and decision
 
 Repeated OCR adoption copies controller steps and behavioral tests while already
 sharing a pinned engine. Those copies drift across repositories and obscure

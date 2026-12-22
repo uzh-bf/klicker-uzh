@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Do Not Share a Deleted Rollup Output Directory with TypeScript Incremental State
+title: "Do not keep TypeScript's incremental state in a folder that Rollup deletes"
 description: Keep Prisma declaration rebuilds deterministic when Rollup deletes its output directory at build start.
 module: build-tooling
 date: 2026-07-19
@@ -18,32 +18,31 @@ tags:
   - prisma
 ---
 
-# Do Not Share a Deleted Rollup Output Directory with TypeScript Incremental State
+# Do not keep TypeScript's incremental state in a folder that Rollup deletes
+
+## Key points
+
+- **Symptom:** the second Prisma build succeeds, but `dist` has no `client.d.ts` and `index.d.ts`. The next package then fails with missing exports.
+- **Cause:** Rollup deletes `dist` at the start, while TypeScript reads its incremental state from the same folder.
+- **Fix:** `packages/prisma/tsconfig.json` uses neither `incremental` nor `tsBuildInfoFile`.
+- One clean build does not show this problem. Build twice.
 
 ## Problem
 
-After enabling `incremental` in emitted packages, the production build passed but the immediately following all-Turbopack test build failed in `@klicker-uzh/types`. Prisma's second Rollup build exited successfully while leaving JavaScript and `tsconfig.tsbuildinfo` in `dist`, but no `client.d.ts` or `index.d.ts` for downstream packages.
+After `incremental` was switched on, the production build passed. The test build directly afterwards failed in `@klicker-uzh/types`: exports such as `AppliedPointCorrection` were missing, and enums were treated as types. Prisma's `dist` contained JavaScript and `tsconfig.tsbuildinfo`, but no declarations.
 
-## Symptoms
+Root typechecks passed as long as the declarations of an earlier build were still there.
 
-The downstream compiler reported missing exports such as `AppliedPointCorrection` and treated Prisma enum and client imports as values rather than types. Inspecting `packages/prisma/dist` after the successful Rollup command showed that its declaration files were absent.
+## Cause
 
-## What Didn't Work
-
-- A single clean production build passed, so it did not exercise the stale incremental state.
-- Running only root typechecks passed while the earlier declaration output still existed.
-- Keeping `tsBuildInfoFile` inside `dist` did not preserve a usable cache because Prisma's Rollup config deletes that directory at build start.
+The `buildStart` hooks of Rollup plugins can overlap. TypeScript may read its state before the delete plugin (`packages/prisma/rollup.config.js`) removes the folder. It then believes that the declarations are current and does not write them.
 
 ## Solution
 
-Keep Prisma's declaration-emitting config non-incremental: remove both `incremental` and `tsBuildInfoFile` from `packages/prisma/tsconfig.json`. The Rollup build still emits declarations, but each invocation computes them from the generated source instead of consulting state stored in the directory it cleans.
-
-The relevant cleanup is `packages/prisma/rollup.config.js:16`, and the declaration settings remain in `packages/prisma/tsconfig.json:24`. [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167) contains the sequential production and all-Turbopack build evidence.
-
-## Why This Works
-
-Rollup plugin `buildStart` hooks can overlap. The TypeScript plugin's incremental program and the delete plugin therefore must not share state in the directory being removed. Disabling incremental mode for this one build makes declaration emission independent of hook timing; Turbo remains the outer build cache.
+Prisma's build computes its declarations from the source every time. Turbo remains the cache around it. The evidence is in [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167).
 
 ## Prevention
 
-For Rollup packages that delete their output directory, verify two consecutive uncached builds and inspect required declaration artifacts after the second. Enable TypeScript incremental state only when the build owner preserves or recreates the matching outputs and compiler state atomically. Give every compiler invocation its own build-info file; for example, Export's library, CLI, and no-output check each use separate state.
+- For packages that delete their output, run two uncached builds in a row and look at the declaration files after the second.
+- Use `incremental` only when the output and the state are kept or removed together.
+- Give every compiler run its own state file, as Export does for its library, CLI and check.

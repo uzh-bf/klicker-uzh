@@ -13,6 +13,15 @@ tags:
 
 Status: Accepted (2026-10-11). Supersedes the October 9 canonical-ingestion design.
 
+## Key points
+
+- Document search and graph building each read the original sources themselves. Neither waits for the other.
+- Klicker sends source references and expected hashes. A graph build with changed source bytes is rejected.
+- Sources are checked again before a graph is published. A build that is out of date by then costs quota but is not published.
+- Changes to a parser alone do not trigger a rebuild.
+
+## Context and decision
+
 The KB owns its source set and both derived projections, following
 [ADR 0009](0009-kb-owns-two-derived-projections.md). Vector ingestion and KG
 operate independently. KG does not consume ingestion operation IDs, reader

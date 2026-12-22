@@ -1,7 +1,20 @@
+---
+type: Decision Record
+title: 'Permit backend-enforced GrowthBook feature entitlements'
+description: A GrowthBook flag may restrict a feature if the backend checks it in addition to all permissions.
+---
+
 # 38. Permit backend-enforced GrowthBook feature entitlements
 
 - **Status:** Accepted — 2026-08-25. The Manage assistant no longer requires
   `aiFeaturesEnabled`; see [ADR 0056](./0056-lecturer-ai-access-by-feature.md).
+
+## Key points
+
+- A flag may deny access to a feature when the backend evaluates it. It never grants access on its own.
+- The browser's evaluation is presentation only. A backend `false` always wins.
+- "Denied" and "GrowthBook has no answer" are different states. Neither one allows the operation.
+- If GrowthBook is down, these features become unavailable, but Klicker still starts and everything else works.
 
 ## Context
 

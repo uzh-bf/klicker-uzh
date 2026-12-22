@@ -1,4 +1,16 @@
+---
+type: Decision Record
+title: 'Sonar analysis credentials stay out of contributor-controlled execution'
+description: The SonarCloud token never reaches code from contributors, and unverified coverage is left out.
+---
+
 # 43. Sonar analysis credentials stay out of contributor-controlled execution
+
+## Key points
+
+- Only the trusted analysis workflow gets the SonarCloud token, and it never runs contributor code.
+- Pull requests from forks and Dependabot cannot be analyzed. They show a named "unavailable" result, and the check is not required.
+- Coverage is imported only from a run that belongs to the analyzed commit. Otherwise it is missing, not zero.
 
 ## Status
 
@@ -6,48 +18,21 @@ Accepted
 
 ## Context
 
-SonarCloud is the repository's maintainability and duplication analysis, and it
-now consumes test coverage. Two properties of that analysis are hard to change
-later without invalidating historic results.
+SonarCloud checks maintainability and duplication, and it also receives test coverage. Two things are hard to correct later:
 
-First, the analysis needs a token that can upload to a project the repository
-owns. Public pull requests from forks and pull requests opened by Dependabot
-cannot receive repository secrets, so the token cannot be made available to
-every event that wants analysis. A workflow that runs contributor-authored code
-with that token in scope would let the contributor influence the upload, the
-artifacts, or the credentials of a privileged run.
-
-Second, SonarCloud reports coverage only for reports it is given. A report
-produced from a different revision, or from a merge tree that does not match the
-analyzed checkout, produces a metric that looks authoritative while describing
-other source.
+- **The token.** It allows uploads to our project. If a workflow ran contributor code while the token is available, that code could influence the upload or steal the token. GitHub gives no secrets to pull requests from forks and Dependabot.
+- **The coverage.** SonarCloud believes any report. A report from another commit looks reliable but describes different code.
 
 ## Decision
 
-- The analysis credential is issued only to the trusted analysis workflow, at the
-  point of upload. Contributor-controlled execution never receives it: the
-  analysis job checks out the revision as data and runs no contributor build,
-  test, or lifecycle script.
-- Where an event cannot receive the credential, the analysis fails closed with a
-  named unavailable result instead of an authorization error, and the check is
-  not made a required status for that route. Making SonarCloud required for
-  untrusted routes requires a trusted analysis path that is reviewed first.
-- Coverage is imported only when the producing run belongs to the analyzed head
-  according to GitHub's run metadata and recorded the tested source tree it
-  tested. A missing, pending, or unverified report is reported and left out, so
-  coverage reads as not computed rather than as a satisfied metric, and
-  mismatched identity fails the step.
-- One analysis per revision and context remains authoritative: pull-request
-  analysis evaluates the pull-request base, branch analysis evaluates the branch,
-  and obsolete runs for the same pull request are cancelled.
+- Only the trusted workflow receives the token, and only for the upload. It checks out the code as data and runs no build, test or lifecycle script of the contributor.
+- Where the token is not available, the analysis ends with a named "unavailable" result. The check is not required there. Making it required needs a reviewed trusted way to analyze such pull requests first.
+- Coverage is imported only if GitHub's metadata links the run to the analyzed commit and the run recorded which source it tested. A missing or unverified report is left out and reported, and coverage then reads "not computed". A wrong identity fails the step.
+- A pull request is compared with its base, and a branch is analyzed as itself. Outdated runs of the same pull request are canceled.
 
 ## Consequences
 
-Fork and Dependabot pull requests show a clear unavailable Sonar result until a
-trusted analysis route covers them, and no Sonar result is treated as proof for
-their merge. Coverage enforcement is deliberately not armed while the baseline is
-unknown, because a coverage condition cannot be satisfied by absent data.
-
-The scanner, the quality-gate wait, and the coverage import are only meaningful
-together with a live Sonar project configuration, so their effective settings
-remain a separate, authorized activation step rather than part of this record. The quality gate is awaited on a pull request only, where new code is the diff against the base; a branch analysis is published without awaiting it because a short-lived branch measures its new code against the merge base and cannot satisfy a branch gate, and a branch-type correction remains an operator action on the project.
+- Forks and Dependabot have no Sonar result, and none may be used as proof for their merge.
+- There is no minimum for coverage as long as the baseline is unknown.
+- The quality gate is awaited only for pull requests. A short-lived branch measures its new code against the merge base and cannot pass a branch gate.
+- The settings in SonarCloud itself, including a corrected branch type, are a separate step that needs approval.

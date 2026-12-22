@@ -1,4 +1,17 @@
+---
+type: Decision Record
+title: 'Evidence eligibility gates live response examples'
+description: An approved example is used only while all its sources are still current and accessible.
+---
+
 # 34. Evidence eligibility gates live response examples
+
+## Key points
+
+- An example stays active only while the chatbot has exactly one knowledge base and all cited resources are live and unchanged.
+- If a source changes or disappears, the example moves to `NEEDS_REVIEW` and is no longer used.
+- The check runs on every read. The stored `evidenceEligible` value is only a hint.
+- Rebuilding the graph alone does not affect examples.
 
 ## Status
 

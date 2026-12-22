@@ -1,4 +1,19 @@
+---
+type: Decision Record
+title: 'Keep paid Playwright admission outside candidate execution'
+description: A private coordinator reserves the budget before a Playwright run may use paid runners.
+---
+
 # Keep paid Playwright admission outside candidate execution
+
+## Key points
+
+- A private service with a SQLite ledger reserves budget for a whole run before a paid runner is chosen.
+- It identifies the workflow through GitHub OIDC. Pull-request code sees only the decision.
+- If the service is missing or the identity is unclear, the run uses the normal runners.
+- A reservation stays until an operator has reconciled it. Unused budget is preferred to paying twice.
+
+## Context and decision
 
 Cloud admission must reserve a whole validation before runner selection. Exact
 repository-variable tickets protect identity but cannot serialize monetary

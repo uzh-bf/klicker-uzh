@@ -211,7 +211,7 @@ probes, then inspect logs for the expected `semantic_keyword_match` or
 or embedding failure is only heuristic fallback and does not prove Auto V2.
 The local aliases and generic upstream differ from deployment infrastructure,
 so never report local routing as live production behaviour
-([docs/chat-platform.md](../../../docs/chat-platform.md)).
+([docs/chat-models-and-credits.md](../../../docs/chat-models-and-credits.md)).
 For Auto reasoning, use the Responses endpoint and omit a request-level effort:
 require the routed target alias to retain its configured effort, a reasoning
 summary part to reach the Chat stream, and the reasoning-effort selector to

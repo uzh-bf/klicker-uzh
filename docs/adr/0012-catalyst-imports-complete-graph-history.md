@@ -12,6 +12,14 @@ tags:
 
 Status: Superseded by ADR 0016 (2026-08-10)
 
+## Key points
+
+- Superseded by [ADR 0016](./0016-catalyst-integrates-complete-graph-history.md). Kept for the reasoning only.
+- The plan was to start the empty Catalyst repository with the full Git history of `kg-content-generation`.
+- The goal, to keep authorship and context visible, still holds. The starting point changed because Catalyst already had other work.
+
+## Context and decision
+
 The empty Catalyst repository starts by importing the complete
 `kg-content-generation` Git history after that history passes a secrets and
 private-data audit. The migration preserves commit authors, dates, ancestry,

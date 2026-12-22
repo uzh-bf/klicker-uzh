@@ -1,4 +1,17 @@
+---
+type: Decision Record
+title: 'Personal elements are a separate participant-owned model'
+description: Cards that students create live in their own table and never mix with lecturer content.
+---
+
 # 26. Personal elements are a separate participant-owned model
+
+## Key points
+
+- Student cards live in `PersonalElement`, never in `Element`, `PracticeQuiz` or `QuestionResponse`.
+- Unchecked content therefore cannot reach other students or lecturer analytics.
+- Personal cards give no points and no XP, and they are not part of research or analytics data.
+- A lecturer who verifies a card copies it into a real `Element`.
 
 ## Status
 

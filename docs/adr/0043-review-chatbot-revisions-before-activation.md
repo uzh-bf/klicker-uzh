@@ -1,4 +1,17 @@
+---
+type: Decision Record
+title: 'Review chatbot revisions while the approved configuration stays live'
+description: Edits to a published chatbot wait for approval while students keep the approved version.
+---
+
 # 43. Review chatbot revisions while the approved configuration stays live
+
+## Key points
+
+- Owners can edit a published chatbot at any time. Students keep the last approved version until an administrator approves the exact new one.
+- There is one saved revision per chatbot with a status and an increasing version. There is no history.
+- Knowledge bases, response examples, custom prompts, ownership and funding are not part of a revision.
+- Approving a new credit policy changes no existing balance. It applies from the next regular reset.
 
 ## Status
 

@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Make built Node ESM package imports explicit
+title: 'Built Node services need explicit ESM imports'
 description: Catch package-directory imports that TypeScript and Vitest accept but the production Node ESM loader rejects.
 module: mcp-student
 date: 2026-08-26
@@ -20,55 +20,23 @@ tags:
   - runtime
 ---
 
-# Make built Node ESM package imports explicit
+# Built Node services need explicit ESM imports
+
+## Key points
+
+- **Symptom:** the container exits at startup with `ERR_UNSUPPORTED_DIR_IMPORT` for `@apollo/client/core`.
+- **Cause:** Apollo Client 3 has no package exports for its folders. TypeScript and Vitest accept such imports, but Node does not.
+- **Fix:** import the file, for example `@apollo/client/core/index.js`.
+- Compiling, unit tests and a successful image build do not prove that Node can load the result. Import the built file once.
 
 ## Problem
 
-The student MCP image built successfully but crashed before serving its health
-endpoint. Its compiled GraphQL client retained directory imports for Apollo
-Client 3 subpaths.
-
-## Symptoms
-
-- Kubernetes reported a `CrashLoopBackOff` with exit code 1.
-- Node raised `ERR_UNSUPPORTED_DIR_IMPORT` for `@apollo/client/core`.
-- TypeScript compilation and all package unit tests passed.
-- Importing the emitted `dist/graphqlClient.js` reproduced the container error
-  locally without credentials or backing services.
-
-## What didn't work
-
-- TypeScript's `NodeNext` check accepted the source import and preserved it in
-  the emitted JavaScript.
-- Vitest resolved the package directory through its own transform pipeline, so
-  source-level tests did not exercise Node's production ESM resolver.
-- A successful image build proved compilation and assembly only; it did not
-  execute the emitted service module.
+The student MCP image was built without errors and crashed before its health endpoint answered. TypeScript copies the import path into the output unchanged, and Vitest resolves it with its own rules. Loading `dist/graphqlClient.js` with Node showed the same error locally, without credentials or services.
 
 ## Solution
 
-Import Apollo Client 3 through the explicit ESM files
-`@apollo/client/core/index.js` and
-`@apollo/client/link/persisted-queries/index.js`. The student MCP build now
-imports `dist/graphqlClient.js` with Node immediately after TypeScript emits it.
-This is a credential-free runtime-resolution smoke at the same module seam that
-failed in the container.
-
-## Why this works
-
-The explicit files exist in Apollo Client 3 and export the required symbols as
-ES modules. Node no longer has to resolve a directory subpath without an
-`exports` mapping. Running the emitted import during every package build makes
-the image workflow fail before publication if a future dependency or import
-change recreates the mismatch.
+[graphqlClient.ts](../../../apps/mcp-student/src/graphqlClient.ts) imports `@apollo/client/core/index.js` and `@apollo/client/link/persisted-queries/index.js`. The build in [package.json](../../../apps/mcp-student/package.json) then loads the compiled file with Node. A wrong import now fails the build before an image is published.
 
 ## Prevention
 
-For unbundled Node ESM services, do not treat compilation or transformed unit
-tests as runtime module-resolution proof. Add a fast Node import of the emitted
-entrypoint or the smallest emitted module that loads all external imports.
-
-The correction is in
-[graphqlClient.ts](../../../apps/mcp-student/src/graphqlClient.ts), and the
-build-time smoke is in
-[package.json](../../../apps/mcp-student/package.json).
+Give every Node service that is not bundled such a step. Load the entrypoint, or the smallest built file that contains all external imports.

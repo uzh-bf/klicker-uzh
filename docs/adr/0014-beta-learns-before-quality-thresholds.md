@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-08-10)
 
+## Key points
+
+- The graph beta opened with the existing tests and an internal trial, without a quality threshold.
+- Widening the beta, general availability and quality claims need evidence from 30 to 50 reviewed examples.
+- Publishing evaluation results on a hosted service needs a separate decision about the data.
+
+## Context and decision
+
 Existing system testing and the internal production canary are sufficient to
 open the feature as an explicitly labeled beta. Catalyst then builds a versioned
 quality dataset of 30–50 reviewed, non-personal goldens from approved or

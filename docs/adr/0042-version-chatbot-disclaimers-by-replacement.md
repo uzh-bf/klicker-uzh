@@ -1,4 +1,17 @@
+---
+type: Decision Record
+title: 'Version chatbot disclaimers by replacement'
+description: Changing a chatbot disclaimer creates a new row, so students accept the new text.
+---
+
 # 42. Version chatbot disclaimers by replacement
+
+## Key points
+
+- A changed disclaimer becomes a new row with a new ID. The old row is never edited.
+- Students accepted an ID, so they are asked again when the new text goes live.
+- For a published chatbot, the new text goes live only with the approved revision.
+- A save from an outdated page fails with a conflict and leaves nothing behind.
 
 ## Status
 

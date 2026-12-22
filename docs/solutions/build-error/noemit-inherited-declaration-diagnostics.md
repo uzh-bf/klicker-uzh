@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: noEmit Does Not Disable Inherited Declaration Diagnostics
+title: 'noEmit does not switch off inherited declaration checks'
 description: Keep declaration analysis explicit when a no-output check extends an emitting TypeScript config.
 module: typescript
 date: 2026-07-19
@@ -17,25 +17,20 @@ tags:
   - typecheck
 ---
 
-# `noEmit` Does Not Disable Inherited Declaration Diagnostics
+# `noEmit` does not switch off inherited declaration checks
+
+## Key points
+
+- **Symptom:** a check that writes no files still reports `TS2883` about declarations.
+- **Cause:** `noEmit` only stops the output. The inherited `declaration: true` still runs its analysis.
+- **Fix:** set `declaration`, `declarationMap` and `noEmit` together in the check configuration.
+- Do not weaken the emitting configuration. The real build should keep showing these errors.
 
 ## Problem
 
-While simplifying the TypeScript check configs, replacing their overrides with only `noEmit: true` caused the GraphQL check to report 33 `TS2883` declaration-portability diagnostics. The source had not changed, and the package build still intentionally emits declarations.
-
-## Symptoms
-
-The failure appears only in a check config that extends a declaration-emitting base. A standalone `noEmit` setting looks sufficient because no files are written, but TypeScript still analyzes whether inferred public types can be named portably.
-
-## What Didn't Work
-
-- Setting only `noEmit: true` stopped output but retained the inherited `declaration: true` and `declarationMap: true` analysis.
-- Retaining `composite: false` did not describe the check's real role and did not disable declaration analysis.
-- Weakening the package's main declaration-emitting config would have hidden existing public-type debt from the actual library build.
+While the check configurations were simplified, their overrides were replaced with only `noEmit: true`. The GraphQL check then reported 33 `TS2883` errors, although the source had not changed. TypeScript still analyzed whether every inferred public type can be named in a declaration file. Setting `composite: false` does not change that.
 
 ## Solution
-
-Keep the emitting base config unchanged. In the check-only config, set all three role-defining overrides:
 
 ```json
 {
@@ -47,12 +42,8 @@ Keep the emitting base config unchanged. In the check-only config, set all three
 }
 ```
 
-The live examples are `packages/graphql/tsconfig.check.json:3` and `packages/prisma/tsconfig.check.json:3`. [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167) contains the TypeScript 6 compiler audit and verification evidence.
-
-## Why This Works
-
-`noEmit` controls whether TypeScript writes files. The declaration options separately control declaration-oriented analysis. Overriding them in the check config keeps fast source checking independent from the package's real declaration build without weakening that build.
+Examples are `packages/graphql/tsconfig.check.json` and `packages/prisma/tsconfig.check.json`. The background is in [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167).
 
 ## Prevention
 
-When a check config extends an emitting config, inspect the resolved compiler options instead of assuming `noEmit` resets emit-related behavior. Run the package check after generated dependencies exist, then run the actual declaration build as a separate gate. The repository's `klicker-testing-verification` procedure now records this distinction.
+When a check configuration extends an emitting one, look at the resolved options (`tsc --showConfig`). Run the check after the generated dependencies exist, and run the declaration build as a separate step.

@@ -1,18 +1,25 @@
+---
+type: Reference
+title: 'Triage Labels'
+description: Maps the five triage roles that skills use to the tags in ClickUp.
+---
+
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+**The five triage roles are ClickUp tags, and each tag has the same name as its role.**
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+## Key points
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+- When a skill names a role, set the tag from this table.
+- Tags are not statuses. A task keeps its list status while it has a triage tag.
+- If the workspace ever uses other tag names, change only the middle column.
 
-In ClickUp these are applied as **tags** (`clickup_add_tag_to_task` /
-`clickup_remove_tag_from_task`), not as statuses — a task keeps its list status
-while carrying a triage tag. Edit the right-hand column if the workspace later
-settles on different tag names.
+| Role in the skills | Tag in ClickUp    | Meaning                                   |
+| ------------------ | ----------------- | ----------------------------------------- |
+| `needs-triage`     | `needs-triage`    | A maintainer has to evaluate the ticket   |
+| `needs-info`       | `needs-info`      | Waiting for information from the reporter |
+| `ready-for-agent`  | `ready-for-agent` | Fully specified, an agent can do it alone |
+| `ready-for-human`  | `ready-for-human` | A person has to implement it              |
+| `wontfix`          | `wontfix`         | Will not be done                          |
+
+Set tags with `clickup_add_tag_to_task` and remove them with `clickup_remove_tag_from_task`.

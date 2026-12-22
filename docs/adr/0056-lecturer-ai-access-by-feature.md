@@ -1,4 +1,18 @@
+---
+type: Decision Record
+title: 'Grant lecturer AI features by feature, with UZH approval by default'
+description: Each lecturer AI feature has its own access rule, and UZH accounts are approved automatically.
+---
+
 # 56. Grant lecturer AI features by feature, with UZH approval by default
+
+## Key points
+
+- **Manage assistant:** Catalyst, beta preference and `ai-beta`.
+- **Knowledge bases and chatbots:** additionally the account approval `aiFeaturesEnabled`, which UZH accounts get when they are created.
+- **Question and flashcard generation:** additionally the `question-generation` flag.
+- Removing the account approval does not switch off the assistant.
+- The current table is in [Feature flags](../feature-flags.md#who-can-use-lecturer-ai-features).
 
 ## Status
 

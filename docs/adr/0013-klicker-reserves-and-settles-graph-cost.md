@@ -12,6 +12,16 @@ tags:
 
 Status: Accepted (2026-08-10)
 
+## Key points
+
+- Before a graph build starts, Klicker reserves its estimated maximum cost. Afterwards it books the measured cost and releases the rest.
+- The limit applies per lecturer and semester, in integer minor units. A build that exceeds it is rejected.
+- Failed builds cost the lecturer nothing. A successful build whose sources changed in the meantime is charged but not published. The provider's measured usage is kept for diagnosis.
+- Question and flashcard generation uses the same quota with fixed prices. An attempt that may have reached the provider is never sent again.
+- Billing details stay outside this ledger.
+
+## Context and decision
+
 Klicker owns a non-sensitive monetary quota for each lecturer and semester,
 stored as a currency plus integer minor units. Before graph dispatch, Klicker
 atomically reserves a conservative estimated maximum and rejects work that

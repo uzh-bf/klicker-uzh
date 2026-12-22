@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Force One-Shot Rollup Builds to Exit After the TypeScript Plugin Closes
+title: 'One-shot Rollup builds need --forceExit'
 description: Stop concurrent Turbo builds from leaving a Rollup process alive after it has written its output.
 module: build-tooling
 date: 2026-10-20
@@ -18,33 +18,30 @@ tags:
   - devcontainer
 ---
 
-# Force One-Shot Rollup Builds to Exit After the TypeScript Plugin Closes
+# One-shot Rollup builds need `--forceExit`
+
+## Key points
+
+- **Symptom:** `rollup -c` prints `created dist` and never exits. A new devcontainer then never starts its dev servers.
+- **Cause:** a timer in TypeScript's watch program fires after the program was closed and opens new file watchers.
+- **Fix:** every one-shot `rollup -c` script passes `--forceExit`. Watch scripts stay as they are.
+- It is a race, so different packages hang in different runs.
+- Keep the flag until a TypeScript or plugin release fixes the timer.
 
 ## Problem
 
-Fresh devcontainers stalled in `.devcontainer/post-create.sh` during the Turbo package build. Some Rollup builds, for example Grading, Knowledge Graph and Export, printed `created dist` and then waited forever. Turbo waited on them, so post-create never finished and the dev servers never started. Which packages hung varied between runs.
+`.devcontainer/post-create.sh` stalled during the Turbo build. Grading, Knowledge Graph or Export had written their output and then waited forever, and Turbo waited for them. Each hung process held about 1,250 `FSEventWrap` and 125 `StatWatcher` handles (`process.getActiveResourcesInfo()`). A healthy build holds none.
 
-## Symptoms
+Redirecting the output does not help. Running the builds one after another only makes the race rarer, because Knowledge Graph and Export watch their own output folder.
 
-The leaf `rollup -c` processes sat in `epoll_pwait`; `run-s`, `cross-env` and Turbo only waited on their children. Each hung process held an `inotify` descriptor. Through the Node inspector, `process.getActiveResourcesInfo()` reported about 1,250 `FSEventWrap` and 125 `StatWatcher` handles. A healthy one-shot build holds none.
+## Cause
 
-## What Didn't Work
+`@rollup/plugin-typescript` runs a watch program even for a single build and closes it in `buildEnd`. A changed file schedules an update 250 ms later. `close()` does not cancel that timer. If a file changes shortly before `buildEnd`, the update runs afterwards and registers watchers that nothing closes. Parallel builds write into watched folders all the time.
 
-- Redirecting Turbo output to a log file with `</dev/null` did not help; the hang is not console back-pressure.
-- Serializing Turbo would only shrink the race window and slow every bootstrap. Knowledge Graph and Export include their own directory in `tsconfig.json`, so their own build output can still trigger it.
+To reproduce it, build a copy of Grading while touching `src/index.ts` every 20 ms.
 
-## Solution
-
-Every one-shot `rollup -c` script passes `--forceExit`. Rollup exits once it has written all outputs, even when a plugin leaves handles open. Watch scripts (`rollup -c --watch`) stay unchanged.
-
-## Why This Works
-
-`@rollup/plugin-typescript` runs a TypeScript watch program even for a one-shot build and closes it in `buildEnd`. A watched file change schedules a program update 250 ms later. TypeScript's `close()` clears the failed-lookup timer but not that update timer. When a change lands shortly before `buildEnd`, the timer fires after `close()`, rebuilds the program and registers a fresh set of watchers that nothing closes. Concurrent Turbo builds write to watched directories, so the race is common during post-create.
-
-Deterministic reproduction: build a copy of Grading while touching `src/index.ts` every 20 ms. Plain `rollup -c` then hangs after `created dist`; `rollup -c --forceExit` exits in about two seconds.
-
-Upstream: [microsoft/TypeScript#64450](https://github.com/microsoft/TypeScript/issues/64450) and the unreleased plugin fix [rollup/plugins#2025](https://github.com/rollup/plugins/pull/2025).
+Upstream: [microsoft/TypeScript#64450](https://github.com/microsoft/TypeScript/issues/64450) and [rollup/plugins#2025](https://github.com/rollup/plugins/pull/2025).
 
 ## Prevention
 
-Add `--forceExit` to any new one-shot Rollup script that uses the TypeScript plugin. Remove the flags only after a plugin or TypeScript release clears the pending update timer on close.
+Add `--forceExit` to every new one-shot Rollup script that uses the TypeScript plugin.

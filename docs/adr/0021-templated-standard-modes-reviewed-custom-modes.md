@@ -1,120 +1,64 @@
+---
+type: Decision Record
+title: 'Standard modes are templated, custom modes are reviewed; both layer over fixed scaffolding'
+description: Lecturers shape chat modes through bounded fields or reviewed personas, on top of platform rules that cannot be removed.
+---
+
 # 21. Standard modes are templated, custom modes are reviewed; both layer over fixed scaffolding
 
 ## Status
 
-Accepted
+Accepted. Later changes, already included below:
 
-Lecturer setup editing after publication is superseded by
-[ADR 0043](./0043-review-chatbot-revisions-before-activation.md). Its saved
-revision and approval contract leaves unrelated runtime dependencies unchanged.
+- [ADR 0043](./0043-review-chatbot-revisions-before-activation.md): edits to a published chatbot need approval.
+- [ADR 0050](./0050-per-mode-retrieval-scope-and-kb-attachment.md): a mode without a document search is no longer hidden.
+- Writing Coach was added as the fourth standard mode, and `scopeNote` allows 1,000 characters everywhere.
 
-The required-MCP visibility rule below is superseded by
-[ADR 0050](./0050-per-mode-retrieval-scope-and-kb-attachment.md), which makes
-availability per mode and resolves retrieval scope for the selected mode.
+## Key points
 
-Writing Coach amends the mode and context clauses below: `writing-coach` is a
-fourth platform standard mode and starts disabled. A draft may have no modes. Submission and approval require at least one mode
-that participants can select, including Quizzer alone or a reviewed custom mode.
-Historical configurations without `writingCoachEnabled` keep it disabled, while
-an older update that omits the flag preserves an explicit stored choice. Writing
-Coach receives the same full typed lecturer context as Tutor and Explainer.
-Manage and the server now share the 1,000-character `scopeNote` limit, replacing
-the earlier 200-character authoring limit. These rules supersede the three-mode,
-Tutor-or-Explainer and shorter authoring-limit statements below.
+- Lecturer text is added to the platform's rules and can never replace them.
+- **Standard modes** (Tutor, Explainer, Quizzer, Writing Coach) belong to the platform. Lecturers fill in a few bounded fields.
+- **Custom modes** contain free persona text and need approval before students can use them.
+- A change to a platform prompt reaches all chatbots at once, without a migration.
+- A chatbot needs at least one enabled mode to be submitted. Any single one is enough.
+- Current behavior is described in [Chat platform](../chat-platform.md#chat-modes).
 
 ## Context
 
-Historically a chatbot's `systemPrompts[mode].prompt` fully replaced the
-built-in default prompt, so exposing prompt editing to lecturers could silently
-drop the platform scaffolding (mode behavior, citation and source grounding,
-safety, language, and output formatting). Raw prompt access is also the knob
-most likely to degrade answer quality and the main liability surface, yet
-lecturers legitimately need to aim a bot at their course and, in advanced
-cases, define their own interaction styles.
+A stored prompt used to replace the platform's prompt completely. A lecturer who edited it could remove the rules for citations, safety, language and formatting without noticing. Free prompt text is also the setting that most easily lowers the quality of answers. Still, lecturers need to aim a chatbot at their course, and some want their own style of interaction.
 
 ## Decision
 
-Prompt influence is two-tier, and prompt compilation is layered, not
-replacing:
+### Standard modes
 
-- **Standard modes** (`tutor`, `explainer`, `quizzer`) are maintained by the
-  platform and compose additively with stored modes. A stored standard-mode
-  prompt is delimited lower-priority lecturer guidance; it cannot replace the
-  platform mode contract. A missing entry uses only the platform contract. The
-  platform owns standard-mode labels and descriptions. A stored
-  `enabled: false` explicitly opts a chatbot out of one mode without a schema
-  migration.
-- Tutor and Explainer also accept the bounded lecturer-owned fields `courseName`,
-  `subjectDomain`, `languageOfInstruction`, and `scopeNote`, plus explicit
-  `tutorEnabled`, `explainerEnabled`, and `quizzerEnabled` flags, in the nullable
-  typed `Chatbot.standardModeConfig` value. A valid mutation value requires all
-  three flags. A lecturer can explicitly turn off every standard mode. Tutor and Explainer do not require a knowledge base. Missing
-  or malformed persisted values derive all three flags from legacy opt-outs and
-  defaults, while a valid pre-flag value with only Tutor and Explainer flags
-  derives Quizzer from its legacy opt-out/default. This keeps existing rows
-  compatible without a backfill. The owner-only replacement mutation trims and
-  bounds the fields, and the Manage owner projection returns only the combined
-  effective settings, never raw `systemPrompts`.
-- Tutor and Explainer are general standard candidates. Quizzer is independently
-  configurable. Without a retrieval binding it offers topic-based practice. An exact Quizzer MCP configuration takes
-  precedence per server. Otherwise Quizzer may inherit only a Tutor binding
-  that exposes an exact `doc_query` tool or a required single-tool alias named
-  `doc_query`; unrestricted and wildcard configurations are never inherited.
-  A disabled exact Quizzer row blocks inheritance from that server. After MCP
-  discovery, a Quizzer request fails closed with the existing required-tool
-  response if a configured retrieval binding cannot supply its `doc_query` tool; optional retrieval outages keep
-  their existing graceful-degradation behavior in Tutor and Explainer.
-  Runtime scope checks reject conflicting stored bindings across modes, while
-  authorizing the selected request from the effective configuration produced by
-  this inheritance rule.
-- The server may hide any mode that cannot satisfy the chatbot's required-MCP
-  policy. The same effective-mode resolver drives participant presentation,
-  settings data, request validation, and request-time MCP selection, so a
-  hidden mode cannot be selected with a crafted request. **Superseded by
-  [ADR 0050](./0050-per-mode-retrieval-scope-and-kb-attachment.md):** the
-  resolver no longer hides an unbound mode, and retrieval scope is resolved for
-  the selected mode.
-- Lecturers may later edit a small set of constrained persona fields — course
-  name, subject domain, language of instruction, optional scope note — that
-  the server compiles into standard prompts. No approval is needed because
-  these fields can only aim the bot, not disarm it. The Manage framing field
-  limits newly entered or edited scope notes to 200 characters, while the
-  persisted parser accepts up to 1000 characters so existing longer notes
-  survive mode-only saves unchanged. The compiler gives Tutor and Explainer
-  the complete typed persona; Quizzer receives only `scopeNote`.
-- **Custom modes** let a lecturer author a name, description, and free persona
-  text. That text is compiled as the persona section on top of the same
-  scaffolding; publication of a new or edited custom mode requires team
-  review (per ADR 0020). Participants can select only the modes the chatbot
-  carries as approved configuration; a saved but unapproved mode stays visible
-  in the owner preview. An approved custom mode inherits the required
-  `doc_query` binding of Tutor or Explainer for the same server, retagged to
-  the selected mode key (ADR 0050).
-- In both tiers the platform scaffolding is non-removable: lecturer-authored
-  content is layered onto it by the compile step. The scaffolding owns course
-  scope and evidence, privacy and safety, non-disclosure, epistemic integrity,
-  Markdown/mathematics/code formatting, conditional citations, and the final
-  language contract.
-- For Tutor and Explainer, the compiler places the normalized typed context
-  after legacy guidance and before the platform mode contract. It serializes
-  the context as one labelled JSON data value, so instruction-like field text
-  cannot gain prompt authority. Server course identity and the final
-  conversation-language policy remain authoritative.
-- Every compiled prompt identifies the owning course with the server-sourced
-  `Course.displayName`. The compiler serializes it as JSON inside a labelled
-  data section, so course text is context and never an instruction.
-- The raw compiled prompt is not displayed to lecturers in the first version.
+- The platform owns their labels, descriptions and prompts. An older stored prompt counts only as guidance with lower priority.
+- `Chatbot.standardModeConfig` holds the lecturer's fields `courseName`, `subjectDomain`, `languageOfInstruction` and `scopeNote`, and one switch per mode. Tutor, Explainer and Writing Coach receive all fields. Quizzer receives only `scopeNote`.
+- The fields need no approval of their own kind, because they can aim the chatbot but not switch off its rules. The server trims and limits them.
+- Missing or invalid stored values fall back to the older settings, so existing chatbots needed no migration. Writing Coach starts disabled, and an update that does not mention it keeps the stored choice.
+- Tutor and Explainer work without a knowledge base.
+
+### Quizzer
+
+- Without a document search, Quizzer practises on the student's topic.
+- Its own configuration has priority. Otherwise it inherits Tutor's, but only if that exposes exactly a `doc_query` tool. Open or wildcard configurations are never inherited. A disabled own row blocks inheritance.
+- If a configured document search is unavailable, Quizzer fails instead of answering without sources. Optional searches in Tutor and Explainer are skipped.
+- It does not claim access to lecturer questions, personal cards or official exam questions.
+
+### Custom modes
+
+- The lecturer writes a name, a description and a persona text. The platform rules are added in the same way as for standard modes.
+- Students can select only approved custom modes. The owner sees unapproved ones in the preview.
+- An approved custom mode inherits the document search of Tutor or Explainer.
+
+### Compiling the prompt
+
+- The fixed rules cover course scope and evidence, privacy and safety, confidentiality of the prompt, honesty about uncertainty, formatting, citations and language.
+- Lecturer fields and the course name are inserted as labelled JSON data. Text that looks like an instruction gains no authority.
+- One function decides which modes are available for display, settings, validation and tools. A crafted request cannot select a hidden mode.
+- Lecturers do not see the compiled prompt in the first version.
 
 ## Consequences
 
-- Custom-mode review checks pedagogy and scope, not whether scaffolding
-  survived — the compile step guarantees that.
-- The compile step becomes the contract every runtime must honor (ADR 0019).
-- Few-shot examples, not prompt text, are the primary self-service steering
-  lever for behavior.
-- Existing chatbots receive changed platform contracts automatically without a
-  data migration. Stored standard-mode text remains lower-priority guidance;
-  only an explicit opt-out removes that mode. Stage 1
-  Quizzer presents course-grounded, exam-style practice questions without
-  implying access to lecturer-authored questions, personal practice cards, or
-  an official exam question bank.
+- The review of a custom mode checks teaching and scope. The compiler guarantees the platform rules.
+- Every runtime must compile in the same way ([ADR 0019](./0019-chatbot-config-postgresql-authoritative.md)).
+- Examples, and not prompt text, are the main tool for lecturers to steer behavior.

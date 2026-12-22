@@ -1,116 +1,56 @@
+---
+type: Decision Record
+title: 'Use GrowthBook for shared feature flags'
+description: Klicker uses one typed package and one GrowthBook project for flags in browsers and services.
+---
+
 # 8. Use GrowthBook for shared feature flags
 
 - **Status:** Accepted — 2026-08-06; authorization constraint partially
   superseded by [ADR 0038](./0038-backend-enforced-feature-entitlements.md)
 - **Deciders:** KlickerUZH maintainers
 
+## Key points
+
+- One package, `@klicker-uzh/feature-flags`, defines all flags. Missing or invalid configuration means `false`.
+- Browsers use the public SDK endpoint, servers the internal one. Management keys never reach a browser, and email is never an attribute.
+- A flag never replaces login, role, ownership or account approval. It can be an additional backend condition ([ADR 0038](./0038-backend-enforced-feature-entitlements.md)).
+- The lecturer's beta preference is stored in the database (`User.betaEnabled`), not in GrowthBook.
+- Current behavior is described in [Feature flags](../feature-flags.md).
+
 ## Context
 
-Klicker has used `User.publicPreview` and `User.privatePreview` as coarse
-database-backed gates. They require a database mutation for every rollout,
-cannot express environment or percentage rules cleanly, and couple preview
-membership to the user profile queried by each frontend. GrowthBook is already
-self-hosted in the same Kubernetes cluster and can target a stable actor id.
+Klicker used `User.publicPreview` and `User.privatePreview` as simple switches in the database. Each rollout needed a database change, and rules per environment or percentage were not possible. GrowthBook already ran in the same cluster.
 
-The same flag vocabulary must work in browser applications and concurrent
-backend requests. The browser cannot reach a cluster-internal DNS name, while
-exposing a management key or forwarding all flag decisions through the main API
-would add either a security problem or an avoidable request boundary.
+The same flags must work in browsers and in backend requests that run in parallel. A browser cannot reach an address inside the cluster, and a management key must never reach a browser.
 
 ## Decision
 
-Use one typed `@klicker-uzh/feature-flags` package and one GrowthBook project as
-the feature-flag contract for Klicker.
+- **Browser:** apps use GrowthBook's public HTTPS endpoint. They mount the shared React provider only when the user is known, and only if the app uses a flag.
+- **Services:** one `GrowthBookClient` per process uses the internal endpoint. Every check passes the attributes of its own request, so parallel users cannot affect each other.
+- **Attributes:** the Klicker ID, the actor type and the role. Each adapter adds the environment.
+- **Failures:** missing configuration, an invalid environment or an unknown flag means `false`.
+- **Authorization:** a flag can restrict access further, but it never replaces login, role, login scope, ownership or account approval ([ADR 0038](./0038-backend-enforced-feature-entitlements.md)).
 
-Browser-only flags use GrowthBook's public HTTPS SDK endpoint and client-side
-evaluation. Apps mount the shared React provider only after the actor is known,
-and only after that app adopts a flag. Client keys are public SDK identifiers;
-management/admin keys are never shipped to a browser.
+### Beta preference (added 2026-09-06)
 
-Node.js services use a process-level `GrowthBookClient` configured with the
-cluster-internal SDK endpoint. Every evaluation supplies request-scoped actor
-attributes instead of mutating global client state, so concurrent users cannot
-leak targeting context into one another.
+- `User.betaEnabled` (default `true`) is the lecturer's own choice and lives in the database. The backend reads it for each request and passes it to the `ai-beta` flag. The rule requires `betaEnabled` and `catalyst`. If the preference is off or cannot be read, the result is `false`.
+- Joining the beta uses no GrowthBook group, management API or additional flag.
+- Only `FULL_ACCESS` and `ACCOUNT_OWNER` sessions can change it. Opting in needs Catalyst, and opting out does not.
+- `User.aiFeaturesEnabled` (default `false`) remains the only account approval for knowledge bases, generation, chatbots and model usage. Neither the preference nor `ai-beta` grants it. See [ADR 0020](./0020-two-tier-chatbot-approval.md) and [ADR 0056](./0056-lecturer-ai-access-by-feature.md).
 
-The shared actor attributes are stable Klicker id, actor type, and role. Each
-adapter owns the normalized deployment environment and adds it to evaluations.
-Email is excluded. Missing configuration, an invalid non-empty environment,
-and unavailable boolean definitions fail closed to false. At the time of this
-decision, flags controlled rollout and presentation only. ADR 0038 later
-permits a flag to become an additional backend-enforced feature entitlement;
-it still cannot replace authentication or resource authorization. A server-side
-flag may be a restrictive condition in an authorization gate, but it never
-replaces authentication, role, login-scope, ownership, or account-approval
-checks.
-
-Amendment, 2026-09-06: the approved beta authoring gate uses the database-owned
-`User.betaEnabled` preference, default `true`, as a trusted input to the
-server-side, read-only `ai-beta` rollout. The backend reads the authenticated
-actor's preference per request with request-local reuse, then evaluates
-GrowthBook with the existing stable actor id, user actor type, role, and
-Catalyst attributes. The rollout rule must require `betaEnabled: true`,
-`catalyst: true`, and the existing actor conditions; browser evaluation is not
-authoritative. A false or unreadable preference stays false even when a remote
-definition would otherwise force the flag on.
-
-The preference is not stored in GrowthBook. Beta enrollment uses no saved group,
-management API, `beta-signup` flag, or Redis membership lock. The separate
-backend management API configuration remains available for other flag-control
-use cases; beta enrollment does not depend on it.
-`FULL_ACCESS` and `ACCOUNT_OWNER` sessions may edit
-the preference; the enrollment capability returns unknown membership for weaker
-scopes without reading the preference. Catalyst is required to opt in, while full-access opt-out remains
-available without Catalyst.
-
-The database-owned `User.aiFeaturesEnabled`, default `false`, remains the sole
-account approval gate for Knowledge Base access, question/graph generation,
-chatbot publication, and model usage, even when budget enforcement is
-disabled. Chatbot creation now also requires that approval
-([ADR 0056](./0056-lecturer-ai-access-by-feature.md)); the beta preference and
-`ai-beta` rollout never grant it.
-Per-chatbot publication review and published participant access remain separate
-and unchanged. Token provisioning and validation belong to v3-ai, not this flag
-contract. See the
-[approved beta authoring plan](../../project/2026-09-05-v3-beta-authoring-gate-plan.md)
-and [the publication approval decision](./0020-two-tier-chatbot-approval.md).
-
-Existing preview booleans migrate incrementally. A field remains authoritative
-until every consumer for that behavior has moved; deleting the database or
-GraphQL field is a separate compatibility decision.
+The old preview fields stay valid until everything that reads them has moved. Deleting them is a separate decision.
 
 ## Considered options
 
-**Keep only database preview booleans.** This is operationally simple but does
-not provide per-environment rules, percentage rollout, or targeting without
-schema/profile coupling.
-
-**Proxy all browser decisions through the Klicker backend.** This keeps rules
-off the client, but adds an API contract, cache policy, and request dependency
-for ordinary UI rollout. It remains appropriate for sensitive decisions, not
-the default.
-
-**Use separate frontend and backend flag registries.** This avoids a shared
-package but permits key and fallback drift precisely where cross-layer flags
-need consistency.
-
-**Use GrowthBook remote evaluation for every browser flag.** This hides rules
-and attributes from the browser but adds infrastructure and latency before any
-flag has that privacy requirement. Remote evaluation remains the explicit
-upgrade path for a sensitive flag.
+- **Only database fields:** simple, but without percentages or rules per environment.
+- **All browser decisions through the backend:** hides the rules, but adds an API, caching and another request. Useful only for sensitive decisions.
+- **Separate flag lists for frontend and backend:** keys and defaults would drift apart.
+- **GrowthBook remote evaluation for all flags:** hides rules and attributes, but adds infrastructure and delay. It remains the option for a sensitive flag.
 
 ## Consequences
 
-The cluster must expose a browser-accessible, CORS-enabled HTTPS SDK endpoint in
-addition to its internal service. GrowthBook feature definitions and ordinary
-client-side targeting rules are observable in browser traffic, so sensitive
-attributes must not appear there. Client-side decisions cannot authorize backend
-operations; the authoring restriction above is independently evaluated by the
-backend.
-
-Each adopting app or service owns its connectivity configuration and must be
-tested with missing configuration. Browser definitions load on provider mount;
-this first adapter requires a reload or remount to observe a changed flag.
-
-The package creates a new review boundary: adding a flag requires a typed
-fallback and tests, while rollout rules remain an operational GrowthBook change
-rather than a Klicker code or database change.
+- The cluster needs a public endpoint with CORS in addition to the internal one.
+- Flag definitions and rules are visible in browser traffic. Never use sensitive attributes in them.
+- A browser loads the flags once. A change is visible after a reload.
+- A new flag needs a typed default and tests. Its rollout rules are changed in GrowthBook without a release.

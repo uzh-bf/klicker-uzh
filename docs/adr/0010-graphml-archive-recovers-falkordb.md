@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-08-10)
 
+## Key points
+
+- The archived GraphML file is the durable record of a graph. FalkorDB can be rebuilt from it.
+- The beta therefore needs no high availability or backup for FalkorDB.
+- **The restore path does not exist yet.** Until then, losing FalkorDB means rebuilding every graph ([Knowledge bases](../knowledge-bases.md#knowledge-graphs)).
+
+## Context and decision
+
 FalkorDB is a reconstructible serving projection rather than the durable graph
 record. Every completed graph build is archived as GraphML from the first
 release, and operational recovery imports and validates that artifact before

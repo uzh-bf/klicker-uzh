@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-11-09)
 
+## Key points
+
+- Everything needed to rework one generated question is stored in PostgreSQL when its build completes.
+- A revision therefore still works after the build's working files were deleted.
+- Deleting the knowledge base also deletes the stored evidence text. A later revision then runs without it.
+
+## Context and decision
+
 A revision request reworks one slot of an element generation build, possibly
 long after the build ran. The build's working files (start manifest, design,
 plan, bank and the pinned graph bundle) live on blob storage and are purged

@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'next build inherits development mode'
+description: Production build scripts must set NODE_ENV themselves, because the devcontainer exports development.
 module: chat
 date: 2026-07-25
 problem_type: build_error
@@ -16,49 +19,27 @@ tags:
   - chat
 ---
 
-# Next build inherited development mode
+# `next build` inherits development mode
+
+## Key points
+
+- **Symptom:** the production build fails on `/_global-error` with `Cannot read properties of null (reading 'useContext')`, while the dev server works.
+- **Cause:** the devcontainer exports `NODE_ENV=development`, and `next build` inherits it.
+- **Fix:** every production build script sets `NODE_ENV=production` itself.
+- The error points at React providers, but the code there is fine.
 
 ## Problem
 
-The chat production-readiness gate failed while prerendering Next's generated
-`/_global-error` page. The stack's long-running dev process worked, but a direct
-package production build in the same devcontainer did not.
+The chat build failed while Next.js prerendered its generated `/_global-error` page. It also printed React key warnings for generated head metadata. The app has no `global-error.tsx` of its own, and the same code ran in the development server.
 
-## Symptoms
-
-The failing build reported
-`TypeError: Cannot read properties of null (reading 'useContext')` for
-`/_global-error`, alongside React key warnings for generated head metadata. The
-failure pointed at rendering and provider code even though no application
-`global-error.tsx` existed.
-
-## What Didn't Work
-
-Treating the generated error page, the root internationalization provider, or
-the head metadata as the root cause followed the failure site rather than the
-build environment. Those components also ran in the development server, so
-changing them would not explain why only the package production command failed.
+Looking at the error page, the translation provider or the metadata leads nowhere. They are only the place where the failure shows.
 
 ## Solution
 
-Make the package command select its own mode:
-`apps/chat/package.json:73` runs
-`cross-env NODE_ENV=production next build --turbopack`. The repository root
-build follows the same rule at `package.json:45`.
+`apps/chat/package.json` runs `cross-env NODE_ENV=production next build --turbopack`, and the root build follows the same rule ([PR #5197](https://github.com/uzh-bf/klicker-uzh/pull/5197)).
 
-[PR #5197](https://github.com/uzh-bf/klicker-uzh/pull/5197) contains the fix and
-the successful package and CI build evidence.
-
-## Why This Works
-
-`next build` is a production operation, but an inherited `NODE_ENV` still
-affects which React and framework branches load before and during prerendering.
-Setting it at the script boundary makes the command deterministic regardless of
-the shell or devcontainer that invokes it.
+`NODE_ENV` decides which React and framework code is loaded during prerendering. Setting it in the script makes the result independent of the shell.
 
 ## Prevention
 
-Every production build script must select `NODE_ENV=production` explicitly.
-Run package builds inside the devcontainer, where inherited development
-variables reproduce this class of failure, and require the CI build gate before
-calling a framework upgrade production-ready.
+Run package builds inside the devcontainer, where inherited development variables reproduce this kind of failure. Before you call a framework upgrade ready, require the build in CI.

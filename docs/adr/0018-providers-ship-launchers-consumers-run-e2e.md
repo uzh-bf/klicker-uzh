@@ -12,6 +12,15 @@ tags:
 
 Status: Accepted (2026-08-19)
 
+## Key points
+
+- A provider ships a documented launcher that starts its own services locally. The consumer's end-to-end test calls it.
+- The consumer never copies the provider's process list or configuration.
+- The launcher change lands first, then the consumer that needs it.
+- What a provider cannot offer locally stays missing. The test reports the gap and never simulates it.
+
+## Context and decision
+
 ADR 0011 assigns cross-system knowledge-graph tests to Catalyst and leaves each
 AI-infrastructure service responsible for its own provider contract. This record
 fixes the seam those two halves meet at, because a cross-system test needs the

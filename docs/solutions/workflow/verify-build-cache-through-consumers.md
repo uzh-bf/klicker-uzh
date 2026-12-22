@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Test a build cache through the packages that use it'
+description: Prove a Turbo cache by restoring it and compiling a cold consumer.
 module: ci
 date: 2026-09-06
 problem_type: workflow
@@ -6,40 +9,29 @@ severity: low
 tags: [turbo, cache, generated-code, ci]
 ---
 
-# Verify build caches through their consumers
+# Test a build cache through the packages that use it
+
+## Key points
+
+- A cache is complete when a fresh consumer compiles and passes its tests with it.
+- A missing folder of generated source is not automatically a problem. Prisma and GraphQL export files from `dist`.
+- Check the exports of the package before you add more folders to the Turbo outputs.
+- Caches of different tasks are not interchangeable. `build:test` does not fill the cache for `build`.
 
 ## Context
 
-Prisma and GraphQL generate source files outside `dist`. That alone does not
-prove the current Turbo outputs are incomplete for a particular CI consumer.
+Prisma and GraphQL generate source files outside `dist`. That suggests incomplete caches, but a test showed otherwise. After Prisma was restored from the cache, `src/prisma/client` was missing, and GraphQL and the general worker still compiled. The GraphQL tests passed as well.
 
 ## Guidance
 
-Remove the producer's generated and built outputs in an isolated checkout,
-restore its cache, and compile a cold downstream consumer. Run that consumer's
-tests as well. Check the package's exported interfaces, not just its generator
-output directory. Preserve the original outputs in a task-local backup when
-testing restoration.
+1. In a separate checkout, delete the generated and built files of the package. Keep a copy.
+2. Restore its cache.
+3. Compile a consumer that has no cache, and run its tests.
 
-## Why this matters
+A consumer that imports generated source directly needs its own test.
 
-The hosted dependency-build probe restored Prisma's bundled client and Pothos
-declarations from `dist` while `src/prisma/client` remained absent. GraphQL and
-the general worker still compiled, and the GraphQL tests passed. Expanding
-cached source outputs was unnecessary for these consumers. Other consumers
-that import generated source directly need their own proof.
+## Source
 
-## When to apply
-
-Use this check before changing Turbo output declarations or sharing caches
-between workflows. Matching files do not establish matching task identities:
-the Playwright `build:test` seed is not a cache seed for hosted `build` tasks.
-
-## Examples
-
-[Prisma exports](../../../packages/prisma/package.json) point at built files;
-[its Rollup configuration](../../../packages/prisma/rollup.config.js) emits
-declarations there. [GraphQL's Rollup configuration](../../../packages/graphql/rollup.config.js)
-copies generated public maps into `dist`. The
-[hosted build verification](../../../project/2026-09-06-hosted-build-cache-compatibility.md)
-records cold, restored, and mixed-hit results without claiming hosted speedup.
+- [Prisma exports](../../../packages/prisma/package.json) and [Rollup configuration](../../../packages/prisma/rollup.config.js)
+- [GraphQL Rollup configuration](../../../packages/graphql/rollup.config.js), which copies the public maps into `dist`
+- [Results of the hosted test](../../../project/2026-09-06-hosted-build-cache-compatibility.md)

@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Rich-text clearing can outrun Slate selection
+title: "Clearing a rich-text field can be faster than Slate's selection"
 description: Verify a bounded keyboard clear before filling another value in Slate editors.
 module: playwright
 date: 2026-09-08
@@ -13,49 +13,27 @@ root_cause: A delete can reach Slate before its deferred selection matches the b
 tags: [playwright, slate, flaky-tests]
 ---
 
-# Rich-text clearing can outrun Slate selection
+# Clearing a rich-text field can be faster than Slate's selection
+
+## Key points
+
+- **Symptom:** a cleared answer keeps its text, so **Save** stays enabled. Or new feedback contains a part of the old text.
+- **Cause:** the delete key reaches Slate before Slate has taken over the browser's selection.
+- **Fix:** use `clearEditorField` from `playwright/util/fixtures/elements.ts` for every Slate field.
+- `Locator.clear()` alone is not enough, and repeating the whole test hides the problem.
 
 ## Problem
 
-Single-choice and multiple-choice creation intermittently fail after clearing
-an answer. The answer remains present, so the assertion that Save becomes
-disabled fails. Dependent persistence checks can then fail because creation
-never completed. This has occurred on both hosted and public ARM64 CI.
+Tests that create single-choice and multiple-choice questions failed from time to time ([example](https://github.com/uzh-bf/klicker-uzh/actions/runs/34257127977)). In the browser, the whole text was selected. Slate still had the cursor at the end of the text, so the delete key removed nothing. The selection was updated afterwards. Slowing down this one step reproduces the failure at once. The runners and the ports are not involved.
 
-## Evidence
+[Playwright's `clear`](https://playwright.dev/docs/api/class-locator#locator-clear) supports such fields, but it does not guarantee that this editor has processed the selection.
 
-The first failure in [the ARM64 run](https://github.com/uzh-bf/klicker-uzh/actions/runs/34257127977)
-is in shard four's single-choice creation test. A local multi-editor probe
-captures a fully selected browser range while Slate still has a collapsed
-selection at the end of the answer when Delete arrives. Slate updates its
-selection afterward. The delete has already done nothing.
+## Solution
 
-Throttling only that interaction reproduces the old single-choice and
-multiple-choice paths on their first iteration. The corrected helper completes
-ten clears of each under the same conditions. This isolates a browser/editor
-selection race; it does not implicate Next.js route discovery or runner ports.
+`clearEditorField` repeats select-all and Backspace for up to five seconds, until the field contains neither `data-slate-string` nor `data-slate-void`. It also checks that the field still exists, so a missing editor does not count as empty. Repeating is safe, and a lasting failure still throws an error.
 
-## What did not work
+## Prevention
 
-Switching to `Locator.clear()` alone is insufficient. Playwright's
-[clear contract](https://playwright.dev/docs/api/class-locator#locator-clear)
-supports contenteditable elements, but completion is not a guarantee that this
-editor has consumed the intended selection. A one-shot select-all and
-Backspace also lacks an editor-empty postcondition. Retrying the whole test
-can hide the symptom without fixing the interaction.
-
-## Solution and prevention
-
-Use `clearEditorField` from `playwright/util/fixtures/elements.ts` for Slate
-fields, including the clear-before-fill path for answers and feedback. It
-retries only select-all and Backspace, for up to five seconds, until the
-attached field has neither `data-slate-string` nor `data-slate-void` nodes.
-Checking the attached field prevents a missing editor from passing as empty.
-Images currently use markdown text, which the text-node check covers. The
-void-node check also rejects any non-text Slate embeds if an editor gains them.
-
-The operation is idempotent, so a delayed selection update can settle before
-the next attempt without adding fixed sleeps or replaying a save. Persistent
-failure still throws. Keep the caller's save-state and persisted-content
-assertions: an empty editor alone does not prove form validation or persistence.
-Ordinary text inputs keep their existing `fill`, `clear` and value assertions.
+- Use the helper also before you fill in a new value.
+- Keep the checks for the save button and the stored content. An empty editor does not prove that the form or the storage works.
+- Normal text inputs keep `fill` and `clear`.

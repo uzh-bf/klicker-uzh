@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-07-31)
 
+## Key points
+
+- The knowledge base owns both the document search and the knowledge graph. Chatbots select nothing of their own.
+- Several chatbots with the same knowledge base share one graph and one paid build.
+- The two are built separately. A failed graph build never affects document search.
+- A stale graph keeps serving and is marked for lecturers. Student concept maps and graph-assisted search reject it.
+- **Changed since:** graphs can now also be built on a [nightly schedule](../knowledge-bases.md#scheduled-preparation) for knowledge bases that opted in.
+
 ## Context
 
 A knowledge base feeds two different AI capabilities: semantic RAG over a Milvus

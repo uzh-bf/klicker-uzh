@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Toasts from a workspace package vanish in a production build'
+description: Two installed copies of the design system hold separate toast stores in production builds only.
 module: frontend
 concept: shared toast store
 created: 2026-09-22
@@ -15,99 +18,47 @@ tags: [pnpm, uzh-bf-design-system, sonner, turbopack, nextjs, exports]
 
 # Toasts from a workspace package vanish in a production build
 
+## Key points
+
+- **Symptom:** toasts raised in a workspace package never appear in a built app. There is no error, and development works.
+- **Cause:** two installed copies of the design system. In a production build, each has its own toast store.
+- **Fix:** align the peer dependency that splits them, here `postcss`, in the overrides of [pnpm-workspace.yaml](../../../pnpm-workspace.yaml).
+- A dev server or a screenshot of it proves nothing here. Build the app.
+- Check inside the devcontainer. An incomplete `node_modules` on the host can look healthy.
+
 ## Problem
 
-`packages/kb-management` raises toasts through `toast()` from
-`@uzh-bf/design-system`, and `apps/frontend-manage` mounts the matching
-`<Toaster>` in `_app`. In development every toast appears. In a production build
-none of them do, silently: no error, no console warning, no failed request. The
-first evidence was a Playwright case that passed against the local dev server and
-failed in CI, where the Playwright workflow builds the app with
-`NODE_ENV=test next build --turbopack`.
-
-A dev run is not evidence for this class of defect. Neither is a screenshot taken
-against `turbo dev`.
+`packages/kb-management` calls `toast()` from `@uzh-bf/design-system`, and `apps/frontend-manage` shows the toasts with `<Toaster>`. A Playwright test passed locally and failed in CI, where the app is built. **No** toast of the package appeared there, not even from unrelated components. That pointed to the package and away from the change under test.
 
 ## Cause
 
-Two effects combine, and each one alone is harmless.
+Two things come together:
 
-The design system's `exports` map has a `development` condition that resolves to
-`src/`, and an `import` condition that resolves to `dist/`. `src/` imports
-`sonner` by name, so every importer reaches the one installed `sonner` and shares
-its module-level store. `dist/` **inlines** sonner into its own chunk, so each
-copy of the design system that a bundle loads carries a private store.
+1. **Different files per mode.** In development, the design system resolves to `src/`, which imports the one installed `sonner`. In production, it resolves to `dist/`, which contains its own copy of `sonner`.
+2. **Two copies.** The frontends declare a newer `postcss` than the version that the packages inherit from Next.js. `postcss` is a peer of the design system, so pnpm installs the design system twice.
 
-pnpm then installed more than one copy. The frontends declare `postcss ~8.5.26`
-while the workspace packages declare no postcss at all and inherit next's 8.5.18.
-postcss is a peer of the design system, so it is part of the peer-context hash,
-and `apps/frontend-manage` and `packages/kb-management` resolved to different
-`.pnpm` directories for the same `@uzh-bf/design-system@4.1.8`.
+In production, the package therefore writes into a store that the app never shows. The [translation context split](next-intl-shared-context-split.md) has the same shape.
 
-In development both copies loaded `src/` and shared the single sonner instance.
-In a production build each loaded its own `dist/`, so the package wrote to a
-store that the app's mounted `<Toaster>` does not render.
-
-This is the same failure shape as
-[the next-intl context split](next-intl-shared-context-split.md): one logical
-module, two physical copies, module-level state that does not cross between them.
-Only the symptom differs.
-
-## Correction
-
-Raise the existing postcss lift in the `overrides` block of
-[pnpm-workspace.yaml](../../../pnpm-workspace.yaml) so the whole patch line
-consolidates and the app and the packages it bundles resolve one copy:
+## Solution
 
 ```yaml
 'postcss@>=8.0.0 <8.5.26': 8.5.26
 ```
 
-Prefer consolidating the peer that causes the split over aliasing the package in
-one app's bundler configuration. The override is read by every consumer and by
-CI; a bundler alias fixes one app and leaves the next one to rediscover this.
+Prefer this over an alias in one app's bundler. The override helps every consumer, and an alias only one.
 
-`apps/chat` keeps a copy of its own because it pins `tw-animate-css` at exactly
-`1.3.4` where the other consumers take `1.3.7`. It bundles no workspace package
-that raises a toast, so it is left alone. Consolidate a peer when a split
-actually separates a stateful module from its consumer, not on sight.
+`apps/chat` still has its own copy, because it pins `tw-animate-css` to another version. It uses no package that raises toasts, so this is harmless. Merge copies only when a split separates a stateful module from its consumer.
 
 ## Verification
 
-Count the copies of the store in the built client bundle. Two chunks means two
-stores:
-
-```sh
-NODE_ENV=test turbo run build:test --filter=@klicker-uzh/frontend-manage
-grep -rl dismissedToasts apps/frontend-manage/.next/static/chunks
-```
-
-Before the correction this listed two chunks; afterwards, one. Confirm the
-install side as well — these must print the same `.pnpm` directory:
+Both paths must be the same, and the search must find **one** file:
 
 ```sh
 readlink -f apps/frontend-manage/node_modules/@uzh-bf/design-system
 readlink -f packages/kb-management/node_modules/@uzh-bf/design-system
+
+NODE_ENV=test turbo run build:test --filter=@klicker-uzh/frontend-manage
+grep -rl dismissedToasts apps/frontend-manage/.next/static/chunks
 ```
 
-Run both inside the devcontainer. A host worktree whose `node_modules` is
-incomplete reports a single variant and looks healthy while the container and CI
-resolve two.
-
-A lockfile change of this kind is wide, so run `pnpm run build` and
-`turbo run check` across the workspace before committing it.
-
-## Failed approaches and limits
-
-Reading the component was a dead end: the dropzone, its error handling and the
-message keys were all correct, and the toast call is reached. The CI trace showed
-the network settling seconds before the assertion timed out, which rules out a
-timing problem but names no cause. The decisive observation was that **no**
-kb-management toast rendered in CI, including one raised by an unrelated
-component — the failure belonged to the package, not the change under test.
-
-Checking `node_modules` on the host refuted the duplicate-install theory and was
-simply wrong; only the container answers this question.
-
-The chunk count and the matching realpaths prove one store exists. They do not
-prove the toast renders; the CI Playwright run remains the behavioural evidence.
+This proves that one store exists. Only the browser test proves that the toast appears. A lockfile change like this has wide effects, so run the build and the check for the whole workspace.

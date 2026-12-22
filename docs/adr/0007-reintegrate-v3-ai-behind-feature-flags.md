@@ -1,81 +1,44 @@
+---
+type: Decision Record
+title: 'Reintegrate `v3-ai` into `v3` behind feature flags, after VK2'
+description: Plan to merge v3-ai back into v3 with every new surface switched off by default.
+---
+
 # 7. Reintegrate `v3-ai` into `v3` behind feature flags, after VK2
 
 - **Status:** Accepted — 2026-08-16
 
+## Key points
+
+- `v3-ai` is to be merged back into `v3`, with every new feature behind a flag that is off by default. Afterwards `v3-ai` is retired.
+- **This has not happened yet.** As of December 2026, `v3-ai` is the main production branch: features target it and production images are built from it ([ADR 0051](./0051-ai-releases-tag-v3-ai-with-deploy-parity.md)).
+- Enabling a feature is a separate decision with its own test, not a result of the merge.
+- The dates, branch distances and pull requests below describe August 2026.
+
 ## Context
 
-`v3-ai` is not a stale branch. Verified against the repository on 2026-08-16, it
-holds an entire merged-but-unreleased product capability that does not exist on
-`v3` at all:
+In August 2026, `v3-ai` contained finished features that did not exist on `v3`: the student MCP server (PR #5090), the lecturer MCP server and assistant (PR #5109), and guest access to chat through LTI (PR #5083). At the same time, `v3` had moved ahead with Next.js 16, React 19 and the removal of Cypress.
 
-| Source   | What                                                            |
-| -------- | --------------------------------------------------------------- |
-| PR #5080 | Planning record for the Klicker MCP server and chat integration |
-| PR #5090 | `apps/mcp-student` — the student practice MCP server            |
-| PR #5083 | LTI semi-anonymous guest access for `apps/chat`                 |
-| PR #5109 | `apps/mcp-lecturer` and the embedded lecturer assistant         |
-| PR #5295 | AI assistant surface documentation and wiki alignment           |
-
-A tree comparison confirms that `apps/mcp-lecturer` and `apps/mcp-student` exist
-only on `v3-ai`. Meanwhile `v3` has moved 67 commits ahead of it (as of
-2026-08-16, and growing), absorbing the entire student chat delivery through an
-unrelated series and taking Next.js 16, React 19, and the removal of Cypress with
-it.
-
-Two forces are in tension. The capability is finished enough to be worth shipping
-and stale enough that every additional week of divergence makes the merge harder.
-But the merge would land lecturer-facing and student-facing AI surfaces into `v3`
-roughly two weeks before VK2 (31.08.–04.09.2026), which is already the first
-full-stack run of the new infrastructure, UI, and tutoring.
-
-Shipping it dark is only possible if a feature-flag mechanism exists. At the time
-of this decision it does not: PR #5322 (shared GrowthBook foundation) and PR #5323
-(manage-side gating) are both open drafts.
+Every week made the merge harder. But an immediate merge would have brought new AI features into `v3` two weeks before VK2 (31 August to 4 September 2026), the first full test of the new infrastructure. Shipping them switched off needed feature flags, which existed only as drafts (PR #5322 and PR #5323).
 
 ## Decision
 
-`v3-ai` is reintegrated into `v3` behind GrowthBook flags, **after VK2**, in this
-order:
+Merge after VK2, in this order:
 
-1. Land #5322 and #5323 on `v3` first. They gate three independent rollouts — the
-   lecturer assistant, the MCP servers, and learning analytics — which makes them
-   shared infrastructure rather than a feature of any one of them.
-2. Merge `v3` into `v3-ai` and stabilise there, absorbing Next.js 16, React 19, and
-   the Cypress removal away from the release branch.
-3. Test the assistant and both MCP servers thoroughly on the reintegrated branch.
-4. Merge `v3-ai` into `v3` with every new surface flagged **default-off**.
-5. Retire `v3-ai` once nothing targets it, retargeting PR #5174 (production-ready
-   knowledge base management) at whichever repository owns KB lifecycle under
-   ADR 0006.
-
-GrowthBook is consequently a hard-locked v3.5 dependency. It is not an isolated
-feature-flag convenience; three separate releases block on it.
+1. Bring the feature flags to `v3` first. The lecturer assistant, the MCP servers and learning analytics all depend on them.
+2. Merge `v3` into `v3-ai` and stabilize there.
+3. Test the assistant and both MCP servers on that branch.
+4. Merge `v3-ai` into `v3` with every new feature **off by default**.
+5. Retire `v3-ai` when nothing targets it any more. Work on knowledge bases (PR #5174) goes to the repository that owns it under [ADR 0006](./0006-public-catalyst-capability-floor.md).
 
 ## Considered options
 
-**Merge before VK2.** Rejected. VK2 is already the first live exercise of
-everything else that changed since VK1, which validated only the new ingestion
-pipeline and the auto router on the old infrastructure. Adding a branch this far
-behind to that window multiplies the number of untested interactions at exactly
-the moment the system is under real student load.
-
-**Abandon `v3-ai` and rebuild on `v3`.** Rejected. The capability is complete and
-was reviewed when it merged; discarding it to re-derive the same result is waste.
-
-**Keep `v3-ai` as a permanent second integration line.** Rejected. It has no owner,
-no release process, and no CI parity with `v3`, and the divergence is already large
-enough to be the main obstacle to shipping.
+- **Merge before VK2:** rejected. It would add many untested combinations at the moment of the first real student load.
+- **Drop `v3-ai` and rebuild:** rejected. The features were finished and reviewed.
+- **Keep `v3-ai` as a permanent second line:** rejected at the time, because it had no owner, no release process and no equal CI. Releases from `v3-ai` have since received a documented process ([ADR 0051](./0051-ai-releases-tag-v3-ai-with-deploy-parity.md)).
 
 ## Consequences
 
-- The lecturer assistant and MCP servers do not appear in VK2. VK2 tests the student
-  chat path only.
-- Anything on `v3-ai` that has to be demonstrated before reintegration needs its own
-  deployable environment, which does not exist today.
-- The GrowthBook stack becomes critical path. If #5322 and #5323 slip, three
-  rollouts slip with them.
-- Step 2 concentrates the merge pain on `v3-ai`, where a broken build blocks nobody
-  else. `v3` stays releasable throughout.
-- Flags shipped default-off mean the code is in production untested by real use.
-  Enabling each surface is a separate decision with its own verification, not a
-  consequence of the merge.
+- VK2 tested only the student chat, without the assistant and MCP servers.
+- The difficult part of the merge happens on `v3-ai`, and `v3` stays releasable.
+- A feature that is switched off is in production without real use. Test it before you switch it on.

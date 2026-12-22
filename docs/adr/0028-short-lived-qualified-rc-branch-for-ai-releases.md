@@ -1,4 +1,16 @@
+---
+type: Decision Record
+title: 'AI releases ship from a short-lived qualified RC branch with a clean-schema gate'
+description: Superseded plan to release AI features from a short-lived release-candidate branch.
+---
+
 # 28. AI releases ship from a short-lived qualified RC branch with a clean-schema gate
+
+## Key points
+
+- **Superseded by [ADR 0051](./0051-ai-releases-tag-v3-ai-with-deploy-parity.md) and never put into practice.** Releases are tagged on `v3-ai`.
+- Two of its rules still apply: every schema in a release must be ready for production, and faulty migrations are repaired by a new migration.
+- The branch, the staging reset and the merge hold described below do not exist.
 
 ## Status
 
