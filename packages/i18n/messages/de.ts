@@ -1800,7 +1800,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Falls Studierende in der eingebetteten Ansicht nicht angemeldet werden (manche Browser blockieren Cookies in eingebetteten Seiten), wählen Sie unter «Anzeige» die Option «Neues Fenster öffnen».',
       docsLink: 'Ausführliche Anleitung mit Screenshots',
       connectIntro:
-        'OLAT vergibt jedem LTI-Kursbaustein eine eigene Kontext-ID und zeigt sie nirgends an. KlickerUZH erfasst deshalb jeden OLAT-Kurs, aus dem dieser Kurs geöffnet wird. Erlauben Sie die OLAT-Kurse, die zu diesem Kurs gehören.',
+        'OLAT vergibt jedem LTI-Kursbaustein eine eigene Kontext-ID und zeigt sie nirgends an. KlickerUZH erfasst deshalb jeden Kursbaustein, der diesen Kurs öffnet, gruppiert nach OLAT-Kurs. Erlauben Sie die Kursbausteine, die zu diesem Kurs gehören.',
       notRestricted:
         'Noch nicht eingeschränkt: Jeder OLAT-Kurs mit einem KlickerUZH-Link auf diesen Kurs kann Studierende anmelden und aufnehmen. Sobald Sie unten einen OLAT-Kurs erlauben, ist dieser Kurs auf die erlaubten beschränkt.',
       restricted:

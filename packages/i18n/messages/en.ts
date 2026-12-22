@@ -1790,7 +1790,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'If students are not signed in within the embedded view (some browsers block cookies in embedded pages), choose "Open in new window" under "Display".',
       docsLink: 'Detailed guide with screenshots',
       connectIntro:
-        'OLAT gives every LTI element its own context ID and does not show it anywhere. KlickerUZH therefore records each OLAT course whose elements open this course. Allow the OLAT courses that belong to this course.',
+        'OLAT gives every LTI element its own context ID and does not show it anywhere. KlickerUZH therefore records every element that opens this course, grouped by OLAT course. Allow the elements that belong to this course.',
       notRestricted:
         'Not restricted yet: any OLAT course with a KlickerUZH link to this course can sign students in and enrol them. Allowing an OLAT course below restricts this course to the allowed ones.',
       restricted:
