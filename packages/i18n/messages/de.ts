@@ -2952,6 +2952,13 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationMatriculationNumber: 'Matrikelnummer',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Eingeladen',
+      invitationExtraTime: 'Zusatzzeit (Min.)',
+      invitationExtraTimeLabel:
+        'Zusätzliche Prüfungszeit in Minuten für {email}',
+      invitationExtraTimeInvalid:
+        'Ganze Minuten zwischen 0 und {max} eingeben oder das Feld leer lassen.',
+      invitationExtraTimeFailed:
+        'Die Zusatzzeit konnte nicht gespeichert werden.',
       invitationActions: 'Aktionen',
       invitationStatusPending: 'Ausstehend',
       invitationStatusAccepted: 'Angenommen',
@@ -5571,6 +5578,24 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotUnsubmittedSections:
         'Gespeichert, aber noch nicht eingereicht: {sections}.',
       chatbotUsageNoneYet: 'Noch keine',
+      chatbotExamScheduleTitle: 'Prüfungsfenster',
+      chatbotExamScheduleDescription:
+        'Studierende können nur schreiben, solange die Prüfung offen ist. Die Dauer zählt ab ihrer ersten Nachricht, endet aber spätestens zur Schlusszeit. Zusatzzeit aus den Einladungen kommt zu beidem hinzu. Die Einstellungen gelten sofort und brauchen keine neue Revision.',
+      chatbotExamOpensAt: 'Öffnet um',
+      chatbotExamClosesAt: 'Schliesst um',
+      chatbotExamDuration: 'Dauer (Min.)',
+      chatbotExamDurationTooltip:
+        'Schreibzeit pro Person, gezählt ab der ersten Nachricht.',
+      chatbotExamScheduleCloseAfterOpen:
+        'Die Schlusszeit muss nach der Öffnungszeit liegen.',
+      chatbotExamOpenNow: 'Jetzt öffnen',
+      chatbotExamCloseNow: 'Jetzt schliessen',
+      chatbotExamExtendMinutes: 'Minuten',
+      chatbotExamExtend: 'Für alle verlängern',
+      chatbotExamControlsHint:
+        'Jetzt schliessen behält die Zusatzzeit jeder Person. Verlängern addiert die Minuten zur Schlusszeit und zur Dauer.',
+      chatbotExamScheduleError:
+        'Das Prüfungsfenster konnte nicht geändert werden.',
       chatbotUsageCreditsValue: 'USD {current} von USD {total}',
       chatbotUsageStudentInformationValue:
         '{accepted} akzeptiert, {declined} abgelehnt, {pending} noch offen',

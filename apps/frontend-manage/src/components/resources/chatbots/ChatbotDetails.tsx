@@ -50,6 +50,7 @@ import ChatbotAuthoring, {
 import { getSuggestedDisclaimer } from './ChatbotCreateModal'
 import ChatbotCreditPolicy from './ChatbotCreditPolicy'
 import ChatbotDisclaimerPreview from './ChatbotDisclaimerPreview'
+import ChatbotExamSchedule from './ChatbotExamSchedule'
 import ChatbotKnowledgeBaseSetup from './ChatbotKnowledgeBaseSetup'
 import ChatbotResponseExampleReview from './ChatbotResponseExampleReview'
 import ChatbotSetupSection from './ChatbotSetupSection'
@@ -1945,6 +1946,13 @@ function ChatbotDetails({
               </div>
             ))}
           </dl>
+        ) : null}
+
+        {chatbot.examSchedule ? (
+          <ChatbotExamSchedule
+            chatbotId={chatbot.id}
+            schedule={chatbot.examSchedule}
+          />
         ) : null}
 
         <div

@@ -16,6 +16,7 @@ query GetAssessmentParticipantInvitations(
       status
       invitedAt
       acceptedAt
+      extraTimeMinutes
     }
   }
 }

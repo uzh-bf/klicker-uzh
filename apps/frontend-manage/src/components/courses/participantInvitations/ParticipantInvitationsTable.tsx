@@ -4,6 +4,7 @@ import {
   AssessmentParticipantInvitationStatus,
   DeletePendingAssessmentParticipantInvitationDocument,
   GetAssessmentParticipantInvitationsDocument,
+  MSetAssessmentParticipantInvitationExtraTimeDocument,
   type GetAssessmentParticipantInvitationsQuery,
   type GetAssessmentParticipantInvitationsQueryVariables,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -21,10 +22,91 @@ import {
 } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useState } from 'react'
+import { MAX_EXTRA_TIME_MINUTES, parseExtraTimeInput } from './extraTime'
 
 type Invitation = NonNullable<
   GetAssessmentParticipantInvitationsQuery['assessmentParticipantInvitations']
 >['invitations'][number]
+
+/**
+ * Inline editor for a student's extra exam time in minutes. An empty value
+ * clears the extra time; the change is saved when the field loses focus.
+ */
+function ExtraTimeCell({
+  courseId,
+  invitation,
+}: {
+  courseId: string
+  invitation: Invitation
+}) {
+  const t = useTranslations()
+  const saved =
+    invitation.extraTimeMinutes === null ||
+    invitation.extraTimeMinutes === undefined
+      ? ''
+      : String(invitation.extraTimeMinutes)
+  const [value, setValue] = useState(saved)
+  const [setExtraTime, { loading }] = useMutation(
+    MSetAssessmentParticipantInvitationExtraTimeDocument
+  )
+
+  async function commit() {
+    if (value.trim() === saved) return
+    const parsed = parseExtraTimeInput(value)
+    if (!parsed.ok) {
+      toast({
+        type: 'error',
+        message: t('manage.assessment.invitationExtraTimeInvalid', {
+          max: MAX_EXTRA_TIME_MINUTES,
+        }),
+      })
+      setValue(saved)
+      return
+    }
+    const minutes = parsed.minutes
+
+    try {
+      await setExtraTime({
+        variables: {
+          courseId,
+          invitationId: invitation.id,
+          extraTimeMinutes: minutes,
+        },
+      })
+      if (minutes === null) setValue('')
+    } catch (error) {
+      console.error(error)
+      toast({
+        type: 'error',
+        message: t('manage.assessment.invitationExtraTimeFailed'),
+      })
+      setValue(saved)
+    }
+  }
+
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={MAX_EXTRA_TIME_MINUTES}
+      step={1}
+      value={value}
+      disabled={loading}
+      placeholder="0"
+      aria-label={t('manage.assessment.invitationExtraTimeLabel', {
+        email: invitation.email,
+      })}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => void commit()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+      className="h-9 w-20 rounded-md border border-slate-300 px-2 text-sm"
+      data-cy={`assessment-invitation-extra-time-${invitation.id}`}
+    />
+  )
+}
 
 function ParticipantInvitationsTable({
   courseId,
@@ -100,6 +182,9 @@ function ParticipantInvitationsTable({
               <ShadcnTableHead>
                 {t('manage.assessment.invitationInvitedAt')}
               </ShadcnTableHead>
+              <ShadcnTableHead>
+                {t('manage.assessment.invitationExtraTime')}
+              </ShadcnTableHead>
               <ShadcnTableHead className="w-20 text-right">
                 <span className="sr-only">
                   {t('manage.assessment.invitationActions')}
@@ -141,6 +226,12 @@ function ParticipantInvitationsTable({
                       timeStyle: 'short',
                     })}
                   </ShadcnTableCell>
+                  <ShadcnTableCell>
+                    <ExtraTimeCell
+                      courseId={courseId}
+                      invitation={invitation}
+                    />
+                  </ShadcnTableCell>
                   <ShadcnTableCell className="text-right">
                     {invitation.status ===
                     AssessmentParticipantInvitationStatus.Pending ? (
@@ -167,7 +258,7 @@ function ParticipantInvitationsTable({
             ) : (
               <ShadcnTableRow>
                 <ShadcnTableCell
-                  colSpan={5}
+                  colSpan={6}
                   className="h-28 text-center text-slate-600"
                   data-cy="assessment-invitations-empty"
                 >

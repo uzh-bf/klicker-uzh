@@ -2900,6 +2900,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationMatriculationNumber: 'Matriculation number',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Invited',
+      invitationExtraTime: 'Extra time (min)',
+      invitationExtraTimeLabel: 'Extra exam time in minutes for {email}',
+      invitationExtraTimeInvalid:
+        'Enter whole minutes between 0 and {max}, or leave the field empty.',
+      invitationExtraTimeFailed: 'The extra time could not be saved.',
       invitationActions: 'Actions',
       invitationStatusPending: 'Pending',
       invitationStatusAccepted: 'Accepted',
@@ -5447,6 +5452,23 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotUnsubmittedSections:
         'Saved changes not yet submitted: {sections}.',
       chatbotUsageNoneYet: 'None yet',
+      chatbotExamScheduleTitle: 'Exam window',
+      chatbotExamScheduleDescription:
+        'Students can write only while the exam is open. Each student has the duration from their first message, but never past the closing time. Extra time from the invitations is added to both. These settings take effect immediately and need no new revision.',
+      chatbotExamOpensAt: 'Opens at',
+      chatbotExamClosesAt: 'Closes at',
+      chatbotExamDuration: 'Duration (min)',
+      chatbotExamDurationTooltip:
+        'Writing time per student, counted from their first message.',
+      chatbotExamScheduleCloseAfterOpen:
+        'The closing time must be after the opening time.',
+      chatbotExamOpenNow: 'Open now',
+      chatbotExamCloseNow: 'Close now',
+      chatbotExamExtendMinutes: 'Minutes',
+      chatbotExamExtend: 'Extend for everyone',
+      chatbotExamControlsHint:
+        "Close now keeps each student's extra time. Extend adds the minutes to the closing time and to the duration.",
+      chatbotExamScheduleError: 'The exam window could not be changed.',
       chatbotUsageCreditsValue: 'USD {current} of USD {total}',
       chatbotUsageStudentInformationValue:
         '{accepted} accepted, {declined} declined, {pending} not answered yet',
