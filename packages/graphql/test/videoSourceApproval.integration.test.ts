@@ -16,6 +16,7 @@ import {
   approveVideoSourceByLink,
   getKbVideoSources,
   getVideoApprovalLink,
+  handleVideoSourceList,
   handleVideoSourceScope,
   rejectVideoSource,
   requestVideoSourceApproval,
@@ -629,5 +630,156 @@ describe('gateway scope check', () => {
         env,
       })
     ).toEqual({ statusCode: 200, body: { source: null } })
+  })
+})
+
+describe('source list for the ingestion worker', () => {
+  const env = { VIDEO_SOURCE_SCOPE_TOKEN: 'fake-scope-credential' }
+  const authorization = 'Bearer fake-scope-credential'
+
+  async function listed(sourceId: string, iso: string) {
+    const result = await handleVideoSourceList({
+      prisma,
+      authorization,
+      env,
+      now: at(iso),
+    })
+    if (result.statusCode !== 200) throw new Error('list refused')
+    return result.body.sources.find((s) => s.sourceId === sourceId)
+  }
+
+  // One full round: request, recipient approval, admin approval.
+  async function approve(
+    sourceId: string,
+    admin: ContextWithUser,
+    periodProvider: CourseSourcesProvider = provider
+  ) {
+    const result = await requestVideoSourceApproval({ sourceId }, admin, {
+      provider: periodProvider,
+      now: at('2026-11-23T10:00:00Z'),
+    })
+    await approveVideoSourceByLink(
+      { token: tokenFor(HEAD_EMAIL) },
+      await user('recipient'),
+      { now: at('2026-11-24T10:00:00Z') }
+    )
+    await adminApproveVideoSourceRequest(
+      { requestId: result.requestId },
+      admin,
+      { now: at('2026-11-25T10:00:00Z') }
+    )
+    return { requestId: result.requestId, token: tokenFor(HEAD_EMAIL) }
+  }
+
+  async function firstApproval() {
+    const { admin, source } = await setup()
+    const result = await verify({ sourceId: source.id }, admin, {
+      provider,
+      now: at('2026-11-23T10:00:00Z'),
+    })
+    expect(await listed(source.id, '2026-11-23T11:00:00Z')).toBeUndefined()
+    const token = tokenFor(HEAD_EMAIL)
+    await approveVideoSourceByLink({ token }, await user('recipient'), {
+      now: at('2026-11-24T10:00:00Z'),
+    })
+    await adminApproveVideoSourceRequest(
+      { requestId: result.requestId },
+      admin,
+      { now: at('2026-11-25T10:00:00Z') }
+    )
+    return { admin, source, requestId: result.requestId, token }
+  }
+
+  it('answers only an authorized caller', async () => {
+    expect(
+      await handleVideoSourceList({ prisma, authorization: 'Bearer x', env })
+    ).toMatchObject({ statusCode: 401 })
+    expect(
+      await handleVideoSourceList({ prisma, authorization, env: {} })
+    ).toMatchObject({ statusCode: 503 })
+  })
+
+  it('keeps a renewed approval and the revoked one before it apart', async () => {
+    const { admin, source, requestId, token } = await firstApproval()
+    const next: CourseSourcesProvider = {
+      ...provider,
+      async directory(input) {
+        const answer = await provider.directory(input)
+        return {
+          ...answer,
+          period: {
+            label: 'FS27',
+            start: PERIOD.end,
+            end: new Date('2027-08-01T00:00:00Z'),
+          },
+        }
+      },
+    }
+    const renewed = await approve(source.id, admin, next)
+    expect(await listed(source.id, '2026-12-01T00:00:00Z')).toEqual({
+      sourceId: source.id,
+      kbId: source.kbId,
+      kbDeleted: false,
+      captionLanguage: 'de',
+      activeRequestId: renewed.requestId,
+      approved: true,
+      approvals: [
+        {
+          requestId,
+          status: 'ACTIVE',
+          validUntil: '2027-02-01T00:00:00.000Z',
+        },
+        {
+          requestId: renewed.requestId,
+          status: 'ACTIVE',
+          validUntil: '2027-08-01T00:00:00.000Z',
+        },
+      ],
+    })
+
+    // Revoking the older request shows only in its own status.
+    await revokeVideoSourceByLink({ token }, await user('recipient'))
+    expect(await listed(source.id, '2026-12-01T00:00:00Z')).toMatchObject({
+      approved: true,
+      approvals: [
+        { requestId, status: 'REVOKED' },
+        { requestId: renewed.requestId, status: 'ACTIVE' },
+      ],
+    })
+  })
+
+  it('still reports a revoked approval while and after a new one is asked for', async () => {
+    const { admin, source, requestId, token } = await firstApproval()
+    await revokeVideoSourceByLink({ token }, await user('recipient'))
+    await requestVideoSourceApproval({ sourceId: source.id }, admin, {
+      provider,
+      now: at('2026-11-26T10:00:00Z'),
+    })
+    // The source status is PENDING_APPROVAL by now.
+    expect(await listed(source.id, '2026-12-01T00:00:00Z')).toMatchObject({
+      approved: false,
+      approvals: [{ requestId, status: 'REVOKED' }],
+    })
+
+    const again = await approve(source.id, admin)
+    expect(await listed(source.id, '2026-12-01T00:00:00Z')).toMatchObject({
+      approved: true,
+      activeRequestId: again.requestId,
+      approvals: [
+        { requestId, status: 'REVOKED' },
+        { requestId: again.requestId, status: 'ACTIVE' },
+      ],
+    })
+  })
+
+  it('flags a deleted knowledge base instead of dropping the source', async () => {
+    const { source } = await firstApproval()
+    await prisma.kB.update({
+      where: { id: source.kbId },
+      data: { deletedAt: new Date('2026-12-02T00:00:00Z') },
+    })
+    expect(await listed(source.id, '2026-12-03T00:00:00Z')).toMatchObject({
+      kbDeleted: true,
+    })
   })
 })

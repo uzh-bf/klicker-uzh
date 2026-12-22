@@ -6,6 +6,7 @@ import test from 'node:test'
 import type {
   handleKBIngestionWebhook,
   handleKBSourceGateway,
+  handleVideoSourceList,
   handleVideoSourceScope,
 } from '@klicker-uzh/graphql'
 import express from 'express'
@@ -202,4 +203,25 @@ test('passes the scope check body and bearer to the handler', async () => {
     body: { sourceId: RESOURCE_ID },
     authorization: 'Bearer fake-scope-credential',
   })
+})
+
+test('passes the source list bearer to the handler', async () => {
+  let seen: string | undefined
+  const videoSourceList = (async ({ authorization }) => {
+    seen = authorization
+    return { statusCode: 200, body: { sources: [] } }
+  }) as typeof handleVideoSourceList
+
+  await withRoutes(
+    { ...routeDependencies(), videoSourceList },
+    async (origin) => {
+      const response = await fetch(`${origin}/api/video-sources`, {
+        headers: { Authorization: 'Bearer fake-scope-credential' },
+      })
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+      assert.deepEqual(await response.json(), { sources: [] })
+    }
+  )
+  assert.equal(seen, 'Bearer fake-scope-credential')
 })

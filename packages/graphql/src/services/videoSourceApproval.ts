@@ -1138,4 +1138,86 @@ export async function handleVideoSourceScope({
   }
 }
 
+export type VideoSourceListResult =
+  | { statusCode: 401 | 503; body: { error: string } }
+  | {
+      statusCode: 200
+      body: {
+        sources: Array<{
+          sourceId: string
+          kbId: string
+          kbDeleted: boolean
+          captionLanguage: string | null
+          activeRequestId: string | null
+          approved: boolean
+          approvals: Array<{
+            requestId: string
+            status: DB.KBVideoApprovalRequestStatus
+            validUntil: string
+          }>
+        }>
+      }
+    }
+
+/**
+ * Every source that was ever approved, for the worker that ingests and purges
+ * recordings. `approvals` holds each request that ever became active, oldest
+ * first. The worker purges by the status of these requests: the source status
+ * is overwritten when a new request follows a revocation. Sources of a deleted
+ * knowledge base stay listed so their recordings are purged too.
+ */
+export async function handleVideoSourceList({
+  prisma,
+  authorization,
+  env = process.env,
+  now = () => new Date(),
+}: {
+  prisma: DB.PrismaClient
+  authorization?: string
+  env?: NodeJS.ProcessEnv
+  now?: () => Date
+}): Promise<VideoSourceListResult> {
+  const secret = env.VIDEO_SOURCE_SCOPE_TOKEN?.trim()
+  if (!secret) {
+    return { statusCode: 503, body: { error: 'Service unavailable' } }
+  }
+  if (!bearerMatches(authorization, secret)) {
+    return { statusCode: 401, body: { error: 'Unauthorized' } }
+  }
+
+  // Only admin approval sets validUntil, and nothing clears it afterwards.
+  const everActive = { validUntil: { not: null } }
+  const sources = await prisma.kBVideoSource.findMany({
+    where: { requests: { some: everActive } },
+    orderBy: { id: 'asc' },
+    include: {
+      kb: { select: { deletedAt: true } },
+      requests: {
+        where: everActive,
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, status: true, validUntil: true },
+      },
+    },
+  })
+  const checkedAt = now()
+  return {
+    statusCode: 200 as const,
+    body: {
+      sources: sources.map((source) => ({
+        sourceId: source.id,
+        kbId: source.kbId,
+        kbDeleted: source.kb.deletedAt !== null,
+        captionLanguage: source.captionLanguage,
+        activeRequestId: source.activeRequestId,
+        approved: isVideoSourceApprovedAt(source, checkedAt),
+        approvals: source.requests.map((request) => ({
+          requestId: request.id,
+          status: request.status,
+          validUntil: request.validUntil!.toISOString(),
+        })),
+      })),
+    },
+  }
+}
+
 // #endregion

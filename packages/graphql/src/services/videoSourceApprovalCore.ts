@@ -164,7 +164,7 @@ export function identityMatchesRecipient(
 /** Shown on the approval page. Pending legal review. */
 export const VIDEO_APPROVAL_CONSENT_TEXT = [
   'I agree that KlickerUZH processes the edited recordings published in the channel shown above for the semester shown above, so that the course chatbot can answer questions about the lectures.',
-  'KlickerUZH takes the slide video and the captions Kaltura created. It does not process the audio track or the camera stream. Frames and captions are analysed by an AI model hosted in the EU. Full videos and transcripts are deleted after processing; the chatbot keeps text excerpts with timestamps.',
+  'KlickerUZH takes the slide video and the captions Kaltura created. It does not process the audio track or the camera stream. Frames and captions are analysed by an AI model hosted in the EU. The full video is deleted after processing. Processing results, including the transcript, are kept for up to 180 days; the chatbot keeps text excerpts with timestamps and slide images.',
   'I can exclude single recordings with the MediaSpace tag ai-skip. I can revoke this approval at any time with the link from the email, also after it expired; KlickerUZH then stops processing and removes everything it created from these recordings.',
 ].join('\n\n')
 

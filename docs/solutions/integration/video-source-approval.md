@@ -106,6 +106,18 @@ reads the database without caching (`Cache-Control: no-store`). Unknown sources 
 id 400. The gateway proceeds only when `approved` is true and records the
 `activeRequestId` in its own audit.
 
+## Source list for the ingestion worker
+
+`GET /api/video-sources` on the backend, with the same bearer
+`VIDEO_SOURCE_SCOPE_TOKEN`, answers
+`{sources: [{sourceId, kbId, kbDeleted, captionLanguage, activeRequestId, approved, approvals: [{requestId, status, validUntil}]}]}`.
+It lists every source with at least one request that ever became active, and
+`approvals` holds those requests, oldest first. Requests nobody approved are
+left out, because nothing was ingested under them. The Catalyst worker uses
+the list to find work and to purge. Sources of a soft-deleted knowledge base
+stay listed with `kbDeleted: true` so their recordings are purged; the hard
+delete later removes the source from the list.
+
 ## Link semantics
 
 - Token: 32 random bytes (base64url), only in the email; the database stores
@@ -120,10 +132,11 @@ id 400. The gateway proceeds only when `approved` is true and records the
   superseded link forwards to the same person's place in the newest request,
   for revoking only.
 - Revoking the request a source runs on sets the source to `REVOKED` at once
-  and keeps `activeRequestId` pointing at the revoked request. When the scope
-  check answers `REVOKED`, the discovery worker must remove everything
-  ingested under that request; recordings therefore need to record the
-  request they were ingested under.
+  and keeps `activeRequestId` pointing at the revoked request. The worker must
+  not purge by the source status, because a new request after a revocation
+  overwrites it, and revoking an older request does not change it. It purges
+  by `approvals[].status` from the source list: a `REVOKED` request removes
+  everything ingested under it and under the source's earlier requests.
 
 ## Consent record
 
