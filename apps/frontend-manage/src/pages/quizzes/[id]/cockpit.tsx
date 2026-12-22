@@ -7,7 +7,7 @@ import {
   GetUserRunningLiveQuizzesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { toast } from '@uzh-bf/design-system'
+import { toast, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
@@ -78,6 +78,7 @@ function Cockpit() {
     isLiveQAEnabled,
     isGamificationEnabled,
     isAssessmentEnabled,
+    isSecretVote,
     isConfusionFeedbackEnabled,
     isModerationEnabled,
     startedAt,
@@ -90,6 +91,14 @@ function Cockpit() {
   return (
     <Layout>
       <div className="mb-8 print:hidden">
+        {isSecretVote ? (
+          <UserNotification
+            type="info"
+            message={t('manage.cockpit.secretVote')}
+            className={{ root: 'mb-4' }}
+            data={{ cy: 'cockpit-secret-vote' }}
+          />
+        ) : null}
         <LiveQuizTimeline
           assessmentMode={isAssessmentEnabled}
           quizId={id}
@@ -112,13 +121,20 @@ function Cockpit() {
             router.push('/activities')
           }}
           handleOpenBlock={async (blockId: number) => {
-            await activateLiveQuizBlock({
+            const result = await activateLiveQuizBlock({
               variables: { quizId: id, blockId },
               // high stakes mutation where cache updates are hard due to cached and db data
               refetchQueries: [
                 { query: GetCockpitQuizDocument, variables: { id } },
               ],
             })
+            if (isSecretVote && !result.data?.activateLiveQuizBlock) {
+              toast({
+                type: 'error',
+                message: t('manage.cockpit.secretVoteBlockRejected'),
+                options: { duration: 10000 },
+              })
+            }
           }}
           handleCloseBlock={async (blockId: number) => {
             await deactivateLiveQuizBlock({

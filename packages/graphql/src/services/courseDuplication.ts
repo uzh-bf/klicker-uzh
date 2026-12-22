@@ -1387,7 +1387,10 @@ async function copyCourseLiveQuizzes({
 
     await prisma.liveQuiz.update({
       where: { id: copiedLiveQuiz.id },
-      data: { accessMode: oldLiveQuiz.accessMode },
+      data: {
+        accessMode: oldLiveQuiz.accessMode,
+        isSecretVote: oldLiveQuiz.isSecretVote,
+      },
     })
   }
 

@@ -1856,6 +1856,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Dieses Microlearning ist abgelaufen und es können keine Antworten mehr eingereicht werden.',
     },
     liveQuiz: {
+      secretVote:
+        'Dies ist eine geheime Abstimmung. Klicker speichert, dass Sie abgestimmt haben, aber nicht, welche Option Sie gewählt haben; nur dieser Browser merkt sich Ihre Wahl. Sie können einmal abstimmen und Ihre Stimme danach nicht mehr ändern.',
       noActiveQuestion:
         'Aktuell ist keine Frage aktiv... Sobald eine neue Frage aktiviert wird, wird sie automatisch angezeigt. Alternativ können Sie auch die Seite <reload>aktualisieren</reload>, um ein Update zu erzwingen.',
       allQuestionsAnswered:
@@ -4229,6 +4231,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       liveQuizBlocks: 'Fragen & Blöcke',
       liveQuizDragDrop:
         'Fügen Sie mittels Drag&Drop auf das Plus-Icon Fragen zu Ihren Blöcken hinzu. Neue Blöcke können entweder ebenfalls durch Drag&Drop auf das entsprechende Feld oder durch Klicken auf den Button erstellt werden.',
+      liveQuizSecretVote:
+        'Dieses Live-Quiz ist eine geheime Abstimmung. Klicker speichert, wer abgestimmt hat, aber nicht, was gewählt wurde. Es muss in einem Assessment-Kurs bleiben und darf nur Single-Choice-Fragen ohne Zeitlimit enthalten.',
       liveQuizCreationFailed: 'Anpassen des Live Quizzes fehlgeschlagen...',
       liveQuizEditingFailed: 'Erstellen des Live Quizzes fehlgeschlagen...',
       liveQuizName:
@@ -4754,6 +4758,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       duplicateGroupActivity: 'Gruppenaktivität duplizieren',
     },
     cockpit: {
+      secretVote:
+        'Dieses Live-Quiz ist eine geheime Abstimmung. Klicker speichert, wer abgestimmt hat, aber nicht, was gewählt wurde. Resultate erscheinen kurz nach dem Schliessen eines Blocks, und ein geschlossener Block kann nicht erneut geöffnet werden.',
+      secretVoteBlockRejected:
+        'Der Block konnte nicht geöffnet werden. Eine geheime Abstimmung braucht einen Assessment-Kurs und Single-Choice-Fragen ohne Zeitlimit, und jeder Block kann nur einmal geöffnet werden.',
       liveQuizQRCodes: 'Live Quiz QR-Codes',
       qrCodeAccountLinkTitle: 'Konto-Link',
       qrCodeAccountLinkPinWarning: 'PIN nicht enthalten',

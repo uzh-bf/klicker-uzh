@@ -112,6 +112,7 @@ export const LiveQuiz = LiveQuizRef.implement({
     isModerationEnabled: t.exposeBoolean('isModerationEnabled'),
     isGamificationEnabled: t.exposeBoolean('isGamificationEnabled'),
     isAssessmentEnabled: t.exposeBoolean('isAssessmentEnabled'),
+    isSecretVote: t.exposeBoolean('isSecretVote'),
     isPartOfGamifiedCourse: t.exposeBoolean('isPartOfGamifiedCourse', {
       nullable: true,
     }),

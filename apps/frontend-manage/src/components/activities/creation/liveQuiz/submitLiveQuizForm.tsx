@@ -17,6 +17,7 @@ interface LiveQuizFormSubmissionProps {
   id?: string
   previousCourseId?: string | null
   editMode: boolean
+  duplicationMode: boolean
   values: LiveQuizFormValues
   createLiveQuiz: (
     options?:
@@ -46,6 +47,7 @@ async function submitLiveQuizForm({
   id,
   previousCourseId,
   editMode,
+  duplicationMode,
   values,
   createLiveQuiz,
   editLiveQuiz,
@@ -172,6 +174,7 @@ async function submitLiveQuizForm({
           isConfusionFeedbackEnabled: values.isConfusionFeedbackEnabled,
           isLiveQAEnabled: values.isLiveQAEnabled,
           isModerationEnabled: values.isModerationEnabled,
+          duplicatedFromId: duplicationMode ? id : undefined,
         },
         update: (cache, { data: res }) => {
           // if the mutation was not successful, return early
