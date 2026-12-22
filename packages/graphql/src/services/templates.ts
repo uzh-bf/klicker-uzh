@@ -9,6 +9,7 @@ import {
 import {
   getInitialInstanceResults,
   getInitialInstanceStatistics,
+  lockPermissionChanges,
   MISSING_CATALOG_COLLECTION_ID,
   PrismaTransactionClient,
   processElementData,
@@ -957,6 +958,8 @@ export async function deleteActivityTemplate(
 
     const deletedId = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const deletedLiveQuiz = await prisma.liveQuiz.delete({
           where: {
             id: activityId,
@@ -998,6 +1001,8 @@ export async function deleteActivityTemplate(
 
     const deletedId = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const deletedPracticeQuiz = await prisma.practiceQuiz.delete({
           where: {
             id: activityId,
@@ -1039,6 +1044,8 @@ export async function deleteActivityTemplate(
 
     const deletedId = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const deletedMicroLearning = await prisma.microLearning.delete({
           where: {
             id: activityId,
@@ -1080,6 +1087,8 @@ export async function deleteActivityTemplate(
 
     const deletedId = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const deletedGroupActivity = await prisma.groupActivity.delete({
           where: {
             id: activityId,

@@ -25,6 +25,7 @@ import {
   removeUserFromGroup,
   revokeObjectAccess,
   shareObject,
+  transferAnswerCollectionOwnership,
   transferGroupOwnership,
 } from '../src/services/sharing.js'
 import {
@@ -2247,6 +2248,86 @@ describe('Integration tests for user group management', () => {
       )
 
       expect(await getAccess(unsharedCollectionId, userTwo.id)).toBeNull()
+    })
+
+    it('Removing a member should also remove a role that is being granted at the same time', async () => {
+      const { collectionId, groupId } = await shareAnswerCollectionWithGroup()
+
+      const result = await runBehindPermissionChange(
+        async (transaction) => {
+          await transaction.userGroup.update({
+            where: { id: groupId },
+            data: {
+              members: { disconnect: { id: userTwo.id } },
+              admins: { connect: { id: userTwo.id } },
+            },
+          })
+        },
+        () => removeUserFromGroup({ groupId, userId: userTwo.id }, userOneCtx)
+      )
+
+      expect(result).toBe(true)
+      const group = await prisma.userGroup.findUniqueOrThrow({
+        where: { id: groupId },
+        include: { members: true, admins: true },
+      })
+      expect([...group.members, ...group.admins]).toHaveLength(0)
+      expect(await getAccess(collectionId, userTwo.id)).toBeNull()
+    })
+
+    it('Promoting a member should not add a user back who is being removed at the same time', async () => {
+      const { groupId } = await shareAnswerCollectionWithGroup()
+
+      await expect(
+        runBehindPermissionChange(
+          async (transaction) => {
+            await transaction.userGroup.update({
+              where: { id: groupId },
+              data: { members: { disconnect: { id: userTwo.id } } },
+            })
+          },
+          () =>
+            promoteGroupMemberToAdmin(
+              { groupId, memberId: userTwo.id },
+              userOneCtx
+            )
+        )
+      ).rejects.toThrow()
+
+      const group = await prisma.userGroup.findUniqueOrThrow({
+        where: { id: groupId },
+        include: { admins: true },
+      })
+      expect(group.admins).toHaveLength(0)
+    })
+
+    it('Transferring ownership should fail when the owner is changing at the same time', async () => {
+      const { collectionId } = await shareAnswerCollectionWithGroup()
+
+      await expect(
+        runBehindPermissionChange(
+          async (transaction) => {
+            await transaction.answerCollection.update({
+              where: { id: collectionId },
+              data: { ownerId: userTwo.id },
+            })
+            await recomputeDerivedPermissions(
+              { answerCollectionId: collectionId },
+              transaction
+            )
+          },
+          () =>
+            transferAnswerCollectionOwnership(
+              { id: collectionId, shortnameOrEmail: userThree.shortname },
+              userOneCtx
+            )
+        )
+      ).rejects.toThrow()
+
+      expect(await getAccess(collectionId, userTwo.id)).toBe(
+        PermissionLevel.OWNER
+      )
+      expect(await getAccess(collectionId, userThree.id)).toBeNull()
     })
 
     it('A recomputation without a surrounding transaction should wait for concurrent permission changes', async () => {

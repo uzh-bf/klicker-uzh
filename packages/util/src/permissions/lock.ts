@@ -35,29 +35,29 @@ export async function lockPermissionChanges(prisma: PrismaTransactionClient) {
 }
 
 /**
- * Runs a permission recomputation under the permission change lock. The lock
+ * Runs a permission change under the permission change lock. The lock
  * only lasts as long as a transaction, so a client without a transaction gets
- * one for the duration of the recomputation.
+ * one for the duration of the change. Changes to a permission source and the
+ * following recomputation belong into the same call.
  *
  * @param prisma - Prisma client or transaction client for database operations
- * @param recompute - Recomputation to run with the locked transaction client
+ * @param change - Change to run with the locked transaction client
  */
-export async function withPermissionChangeLock(
+export async function withPermissionChangeLock<T>(
   prisma: PrismaTransactionClient,
-  recompute: (prisma: PrismaTransactionClient) => Promise<void>
-) {
+  change: (prisma: PrismaTransactionClient) => Promise<T>
+): Promise<T> {
   // transaction clients also expose $transaction, but never $connect
   if (typeof (prisma as DB.PrismaClient).$connect === 'function') {
-    await (prisma as DB.PrismaClient).$transaction(
+    return await (prisma as DB.PrismaClient).$transaction(
       async (transaction) => {
         await lockPermissionChanges(transaction)
-        await recompute(transaction)
+        return await change(transaction)
       },
       { maxWait: 10000, timeout: 60000 }
     )
-    return
   }
 
   await lockPermissionChanges(prisma)
-  await recompute(prisma)
+  return await change(prisma)
 }

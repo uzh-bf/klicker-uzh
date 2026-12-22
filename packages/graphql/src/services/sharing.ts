@@ -1923,7 +1923,7 @@ export async function changeObjectPermissionLevel(
   },
   ctx: ContextWithUser
 ) {
-  const previousPermission = await ctx.prisma.permission.findUnique({
+  const existingPermission = await ctx.prisma.permission.findUnique({
     where: {
       id: permissionId,
       // the owner's permission is only changed through an ownership transfer
@@ -1939,7 +1939,7 @@ export async function changeObjectPermissionLevel(
     },
   })
 
-  if (!previousPermission) {
+  if (!existingPermission) {
     return false
   }
 
@@ -1947,6 +1947,11 @@ export async function changeObjectPermissionLevel(
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
       await lockPermissionChanges(prisma)
+
+      // another change can have been committed while waiting for the lock
+      const previousPermission = await prisma.permission.findUniqueOrThrow({
+        where: { id: permissionId },
+      })
 
       // read the group members under the lock to not miss concurrent additions
       const userGroup =
@@ -2305,7 +2310,7 @@ export async function revokeObjectAccess(
       }
 
       // if an admin permission was revoked, update the access request instances
-      if (permission.permissionLevel === DB.PermissionLevel.ADMIN) {
+      if (deleted.permissionLevel === DB.PermissionLevel.ADMIN) {
         if (typeof catalogCollectionId !== 'undefined') {
           await updateAccessRequestInstances(
             { catalogCollectionId, userId: permission.userId ?? undefined },
@@ -2388,7 +2393,7 @@ export async function transferCatalogCollectionOwnership(
 
       // update the owner of the collection and grant admin permissions to the current user
       const updated = await prisma.catalogCollection.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3056,7 +3061,7 @@ export async function transferAnswerCollectionOwnership(
 
       // update the owner of the collection and grant admin permissions to the current user
       const updated = await prisma.answerCollection.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3176,7 +3181,7 @@ export async function transferElementOwnership(
 
       // update the owner of the element and grant admin permissions to the current user
       const updated = await prisma.element.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3288,7 +3293,7 @@ export async function transferCourseOwnership(
 
       // update the owner of the course and grant admin permissions to the current user
       const updated = await prisma.course.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3400,7 +3405,7 @@ export async function transferLiveQuizOwnership(
 
       // update the owner of the live quiz and grant admin permissions to the current user
       const updated = await prisma.liveQuiz.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3512,7 +3517,7 @@ export async function transferPracticeQuizOwnership(
 
       // update the owner of the practice quiz and grant admin permissions to the current user
       const updated = await prisma.practiceQuiz.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3628,7 +3633,7 @@ export async function transferMicroLearningOwnership(
 
       // update the owner of the microlearning and grant admin permissions to the current user
       const updated = await prisma.microLearning.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -3748,7 +3753,7 @@ export async function transferGroupActivityOwnership(
 
       // update the owner of the group activity and grant admin permissions to the current user
       const updated = await prisma.groupActivity.update({
-        where: { id },
+        where: { id, ownerId: ctx.user.sub },
         data: {
           owner: { connect: { id: newOwner.id } },
           directPermissions: {
@@ -6869,14 +6874,9 @@ export async function leaveUserGroup(
       const updated = await prisma.userGroup.update({
         where: { id: groupId },
         data: {
-          members:
-            userGroup.members.length > 0
-              ? { disconnect: { id: ctx.user.sub } }
-              : undefined,
-          admins:
-            userGroup.admins.length > 0
-              ? { disconnect: { id: ctx.user.sub } }
-              : undefined,
+          // the role can have changed since the check above
+          members: { disconnect: { id: ctx.user.sub } },
+          admins: { disconnect: { id: ctx.user.sub } },
         },
         include: {
           permissions: true,
@@ -7025,7 +7025,8 @@ export async function promoteGroupMemberToAdmin(
 
       // disconnect the member from the members and add them to the admins
       await prisma.userGroup.update({
-        where: { id: groupId },
+        // fails if the member was removed in the meantime
+        where: { id: groupId, members: { some: { id: memberId } } },
         data: {
           members: { disconnect: { id: memberId } },
           admins: { connect: { id: memberId } },
@@ -7077,7 +7078,8 @@ export async function demoteGroupAdminToMember(
 
       // disconnect the admin from the admins and add them to the members
       await prisma.userGroup.update({
-        where: { id: groupId },
+        // fails if the admin was removed in the meantime
+        where: { id: groupId, admins: { some: { id: adminId } } },
         data: {
           admins: { disconnect: { id: adminId } },
           members: { connect: { id: adminId } },
@@ -7140,8 +7142,9 @@ export async function removeUserFromGroup(
       const updatedUserGroup = await prisma.userGroup.update({
         where: { id: groupId },
         data: {
-          admins: userIsAdmin ? { disconnect: { id: userId } } : undefined,
-          members: userIsMember ? { disconnect: { id: userId } } : undefined,
+          // the role can have changed since the check above
+          admins: { disconnect: { id: userId } },
+          members: { disconnect: { id: userId } },
         },
         include: {
           permissions: true,
@@ -7266,7 +7269,12 @@ export async function transferGroupOwnership(
 
       // update the user group
       await prisma.userGroup.update({
-        where: { id },
+        // fails if the owner or the admins have changed in the meantime
+        where: {
+          id,
+          ownerId: ctx.user.sub,
+          admins: { some: { id: newOwnerId } },
+        },
         data: {
           name: groupName,
           owner: { connect: { id: newOwnerId } },
@@ -7344,7 +7352,13 @@ export async function addUserToUserGroup(
 
       // add the user to the group
       const updatedUserGroup = await prisma.userGroup.update({
-        where: { id: groupId },
+        // fails if the user was added in the meantime
+        where: {
+          id: groupId,
+          ownerId: { not: userId },
+          members: { none: { id: userId } },
+          admins: { none: { id: userId } },
+        },
         data: {
           members: !asAdmin ? { connect: { id: userId } } : undefined,
           admins: asAdmin ? { connect: { id: userId } } : undefined,
