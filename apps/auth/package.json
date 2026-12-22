@@ -36,7 +36,7 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/js-cookie": "^3.0.6",
     "@types/node": "^24.10.1",
-    "@types/oidc-provider": "9.16.0",
+    "@types/oidc-provider": "^9.16.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "autoprefixer": "~10.4.20",
