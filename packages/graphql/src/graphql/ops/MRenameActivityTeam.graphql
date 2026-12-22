@@ -1,0 +1,11 @@
+mutation RenameActivityTeam(
+  $groupActivityId: String!
+  $teamId: String!
+  $name: String!
+) {
+  renameActivityTeam(
+    groupActivityId: $groupActivityId
+    teamId: $teamId
+    name: $name
+  )
+}

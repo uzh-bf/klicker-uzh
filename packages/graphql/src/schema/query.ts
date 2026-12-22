@@ -9,6 +9,7 @@ import builder from '../builder.js'
 import * as AiFeatureGateService from '../lib/manageAiFeatureGate.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivityService from '../services/activities.js'
+import * as ActivityTeamService from '../services/activityTeams.js'
 import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
@@ -90,6 +91,8 @@ import {
 import { EscapeRoomHint, EscapeRoomSessionPhase } from './escapeRoomConfig.js'
 import { ActivityEvaluation } from './evaluation.js'
 import {
+  ActivityTeamPlay,
+  EscapeRoomJoinInfo,
   GroupActivity,
   GroupActivityDetails,
   GroupActivityInstance,
@@ -783,6 +786,32 @@ export const Query = builder.queryType({
         resolve: async (_, args, ctx) => {
           return await EscapeRoomService.getEscapeRoomSessionPhase(args, ctx)
         },
+      }),
+
+      // Public facts for the join page of an escape room.
+      escapeRoomJoinInfo: t.field({
+        nullable: true,
+        type: EscapeRoomJoinInfo,
+        args: { groupActivityId: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.getEscapeRoomJoinInfo(args, ctx),
+      }),
+
+      // Null without a valid seat, so the join page can ask without an error.
+      activityTeamPlay: t.field({
+        nullable: true,
+        type: ActivityTeamPlay,
+        args: { groupActivityId: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.getActivityTeamPlay(args, ctx),
+      }),
+
+      activityTeamSessionPhase: t.field({
+        nullable: true,
+        type: EscapeRoomSessionPhase,
+        args: { groupActivityId: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.getActivityTeamSessionPhase(args, ctx),
       }),
 
       // Open to anonymous callers holding the block's projector digest;

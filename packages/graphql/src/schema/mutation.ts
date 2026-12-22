@@ -3,8 +3,10 @@ import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
 import { z } from 'zod'
 import builder from '../builder.js'
+import { requireBetaPreference } from '../lib/featureFlags.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivitiesService from '../services/activities.js'
+import * as ActivityTeamService from '../services/activityTeams.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
@@ -59,6 +61,7 @@ import {
   EscapeRoomConfigRef,
   EscapeRoomRulesInputRef,
   EscapeRoomSessionPhase,
+  EscapeTeamSource,
 } from './escapeRoomConfig.js'
 import {
   ElementGenerationBuildInputRef,
@@ -175,6 +178,11 @@ const withPermission = SharingService.withPermission
 export const Mutation = builder.mutationType({
   fields(t) {
     const asParticipant = { authenticated: true, role: DB.UserRole.PARTICIPANT }
+    const asActivityTeamMember = (
+      _parent: unknown,
+      args: Record<string, unknown>
+      // an empty id must fail the scope instead of leaving it out
+    ) => ({ activityTeamMember: (args.groupActivityId as string) || 'none' })
     const asTemporaryParticipant = {
       authenticated: true,
       role: DB.UserRole.TEMPORARY_PARTICIPANT,
@@ -1223,6 +1231,8 @@ export const Mutation = builder.mutationType({
               ctx
             )
             if (!validAccess) return null
+          } else {
+            await requireBetaPreference(ctx)
           }
 
           return await ElementService.manipulateElement(
@@ -4206,6 +4216,11 @@ export const Mutation = builder.mutationType({
               required: false,
             }),
             escapeRoomSessionClock: t.arg.boolean({ required: false }),
+            escapeTeamSource: t.arg({
+              type: EscapeTeamSource,
+              required: false,
+            }),
+            escapeJoinPin: t.arg.string({ required: false }),
           },
           resolve: async (_, args, ctx) => {
             return await GroupService.manipulateGroupActivity(args, ctx)
@@ -4237,6 +4252,11 @@ export const Mutation = builder.mutationType({
               required: false,
             }),
             escapeRoomSessionClock: t.arg.boolean({ required: false }),
+            escapeTeamSource: t.arg({
+              type: EscapeTeamSource,
+              required: false,
+            }),
+            escapeJoinPin: t.arg.string({ required: false }),
           },
           resolve: withPermission(
             (args) => ({ groupActivityId: args.id }),
@@ -4352,6 +4372,115 @@ export const Mutation = builder.mutationType({
                 ctx
               )
             }
+          ),
+        }),
+
+      // Anonymous activity teams. Joining is open to everybody with the
+      // activity link; the service enforces the PIN, the caps and the limits.
+      createActivityTeam: t.boolean({
+        args: {
+          groupActivityId: t.arg.string({ required: true }),
+          name: t.arg.string({ required: true }),
+          pin: t.arg.string({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.createActivityTeam(args, ctx),
+      }),
+
+      joinActivityTeam: t.boolean({
+        args: {
+          groupActivityId: t.arg.string({ required: true }),
+          code: t.arg.string({ required: true }),
+          pin: t.arg.string({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.joinActivityTeam(args, ctx),
+      }),
+
+      leaveActivityTeam: t.withAuth(asActivityTeamMember).boolean({
+        args: { groupActivityId: t.arg.string({ required: true }) },
+        resolve: async (_, _args, ctx) =>
+          ActivityTeamService.leaveActivityTeam(ctx),
+      }),
+
+      startActivityTeamAttempt: t.withAuth(asActivityTeamMember).field({
+        type: EscapeRoomAttempt,
+        args: { groupActivityId: t.arg.string({ required: true }) },
+        resolve: async (_, _args, ctx) =>
+          EscapeRoomService.startActivityTeamAttempt(
+            ctx.activityTeamMember,
+            ctx
+          ),
+      }),
+
+      submitActivityTeamResponse: t.withAuth(asActivityTeamMember).boolean({
+        args: {
+          groupActivityId: t.arg.string({ required: true }),
+          responses: t.arg({ type: [StackResponseInput], required: true }),
+        },
+        resolve: async (_, args, ctx) =>
+          ActivityTeamService.submitActivityTeamResponse(args, ctx),
+      }),
+
+      requestActivityTeamHint: t.withAuth(asActivityTeamMember).field({
+        type: EscapeRoomHintResult,
+        args: {
+          groupActivityId: t.arg.string({ required: true }),
+          instanceId: t.arg.int({ required: true }),
+          hintIndex: t.arg.int({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          EscapeRoomService.requestActivityTeamHint(
+            args,
+            ctx.activityTeamMember,
+            ctx
+          ),
+      }),
+
+      skipActivityTeamStage: t.withAuth(asActivityTeamMember).field({
+        type: EscapeRoomAttempt,
+        args: {
+          groupActivityId: t.arg.string({ required: true }),
+          stageId: t.arg.int({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          EscapeRoomService.skipActivityTeamStage(
+            args.stageId,
+            ctx.activityTeamMember,
+            ctx
+          ),
+      }),
+
+      renameActivityTeam: t
+        .withAuth(asUserFullAccessForStandardActivities)
+        .boolean({
+          nullable: true,
+          args: {
+            groupActivityId: t.arg.string({ required: true }),
+            teamId: t.arg.string({ required: true }),
+            name: t.arg.string({ required: true }),
+          },
+          resolve: withPermission(
+            (args) => ({ groupActivityId: args.groupActivityId }),
+            DB.PermissionLevel.WRITE,
+            async (_, args, ctx) =>
+              ActivityTeamService.renameActivityTeam(args, ctx)
+          ),
+        }),
+
+      removeActivityTeam: t
+        .withAuth(asUserFullAccessForStandardActivities)
+        .boolean({
+          nullable: true,
+          args: {
+            groupActivityId: t.arg.string({ required: true }),
+            teamId: t.arg.string({ required: true }),
+          },
+          resolve: withPermission(
+            (args) => ({ groupActivityId: args.groupActivityId }),
+            DB.PermissionLevel.WRITE,
+            async (_, args, ctx) =>
+              ActivityTeamService.removeActivityTeam(args, ctx)
           ),
         }),
 

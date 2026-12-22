@@ -1,0 +1,9 @@
+mutation SubmitActivityTeamResponse(
+  $groupActivityId: String!
+  $responses: [StackResponseInput!]!
+) {
+  submitActivityTeamResponse(
+    groupActivityId: $groupActivityId
+    responses: $responses
+  )
+}

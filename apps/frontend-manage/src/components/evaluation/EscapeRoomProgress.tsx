@@ -2,10 +2,17 @@ import { useMutation } from '@apollo/client'
 import {
   EscapeRoomProgressStatus,
   EscapeRoomProgress as EscapeRoomProgressType,
+  RemoveActivityTeamDocument,
+  RenameActivityTeamDocument,
   ResetEscapeRoomAttemptDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
-import { Button, Switch, UserNotification } from '@uzh-bf/design-system'
+import {
+  Button,
+  Switch,
+  TextField,
+  UserNotification,
+} from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
@@ -16,6 +23,8 @@ interface EscapeRoomProgressProps {
   progress: EscapeRoomProgressType
   onReset: () => Promise<unknown>
   canReset?: boolean
+  // the teams are anonymous activity teams instead of course groups
+  isActivityTeams?: boolean
 }
 
 function formatDuration(seconds: number) {
@@ -99,12 +108,151 @@ function StatusPill({ status }: { status: EscapeRoomProgressStatus }) {
   )
 }
 
+// Rename or remove one anonymous team. Removing it also deletes its members
+// and its result.
+function ActivityTeamActions({
+  groupActivityId,
+  teamId,
+  name,
+  onChanged,
+}: {
+  groupActivityId: string
+  teamId: string
+  name: string
+  onChanged: () => Promise<unknown>
+}) {
+  const t = useTranslations()
+  const [mode, setMode] = useState<'rename' | 'remove' | null>(null)
+  const [newName, setNewName] = useState(name)
+  const [failed, setFailed] = useState(false)
+  const [renameTeam, { loading: renaming }] = useMutation(
+    RenameActivityTeamDocument
+  )
+  const [removeTeam, { loading: removing }] = useMutation(
+    RemoveActivityTeamDocument
+  )
+
+  async function apply(action: () => Promise<boolean | null | undefined>) {
+    setFailed(false)
+    try {
+      if (!(await action())) {
+        setFailed(true)
+        return
+      }
+      setMode(null)
+      await onChanged()
+    } catch {
+      setFailed(true)
+    }
+  }
+
+  const buttonClass = { root: 'px-2 py-1 text-xs' }
+
+  if (!mode) {
+    return (
+      <div className="flex justify-end gap-1">
+        <Button
+          className={buttonClass}
+          onClick={() => {
+            setNewName(name)
+            setMode('rename')
+          }}
+          data={{ cy: `escape-team-rename-${name}` }}
+        >
+          <Button.Label>{t('manage.evaluation.escapeTeamRename')}</Button.Label>
+        </Button>
+        <Button
+          className={buttonClass}
+          onClick={() => setMode('remove')}
+          data={{ cy: `escape-team-remove-${name}` }}
+        >
+          <Button.Label>{t('manage.evaluation.escapeTeamRemove')}</Button.Label>
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {mode === 'rename' ? (
+        <TextField
+          label={t('manage.evaluation.escapeTeamName')}
+          value={newName}
+          onChange={setNewName}
+          data={{ cy: 'escape-team-name' }}
+        />
+      ) : (
+        <div className="text-xs">
+          {t('manage.evaluation.escapeTeamRemoveNote')}
+        </div>
+      )}
+      {failed && (
+        <div className="text-xs text-red-600" role="alert">
+          {t('manage.evaluation.escapeTeamActionError')}
+        </div>
+      )}
+      <div className="flex gap-1">
+        {mode === 'rename' ? (
+          <Button
+            primary
+            className={buttonClass}
+            loading={renaming}
+            disabled={newName.trim().length < 2 || newName.trim().length > 30}
+            onClick={() =>
+              apply(async () => {
+                const { data } = await renameTeam({
+                  variables: { groupActivityId, teamId, name: newName },
+                })
+                return data?.renameActivityTeam
+              })
+            }
+            data={{ cy: 'escape-team-rename-confirm' }}
+          >
+            <Button.Label>{t('shared.generic.save')}</Button.Label>
+          </Button>
+        ) : (
+          <Button
+            destructive
+            className={buttonClass}
+            loading={removing}
+            onClick={() =>
+              apply(async () => {
+                const { data } = await removeTeam({
+                  variables: { groupActivityId, teamId },
+                })
+                return data?.removeActivityTeam
+              })
+            }
+            data={{ cy: 'escape-team-remove-confirm' }}
+          >
+            <Button.Label>
+              {t('manage.evaluation.escapeTeamRemoveConfirm')}
+            </Button.Label>
+          </Button>
+        )}
+        <Button
+          basic
+          className={buttonClass}
+          onClick={() => {
+            setFailed(false)
+            setMode(null)
+          }}
+          data={{ cy: 'escape-team-action-cancel' }}
+        >
+          <Button.Label>{t('shared.generic.cancel')}</Button.Label>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 function EscapeRoomProgress({
   activityType,
   activityId,
   progress,
   onReset,
   canReset = false,
+  isActivityTeams = false,
 }: EscapeRoomProgressProps) {
   const t = useTranslations()
   const [resetEscapeRoomAttempt] = useMutation(ResetEscapeRoomAttemptDocument)
@@ -265,9 +413,11 @@ function EscapeRoomProgress({
               data-not-started={counts.notStarted}
             >
               {t(
-                activityType === 'groupActivity'
-                  ? 'manage.evaluation.escapeRoomSummaryGroups'
-                  : 'manage.evaluation.escapeRoomSummaryParticipants',
+                isActivityTeams
+                  ? 'manage.evaluation.escapeRoomSummaryTeams'
+                  : activityType === 'groupActivity'
+                    ? 'manage.evaluation.escapeRoomSummaryGroups'
+                    : 'manage.evaluation.escapeRoomSummaryParticipants',
                 counts
               )}
             </div>
@@ -345,7 +495,7 @@ function EscapeRoomProgress({
                     <tr
                       key={
                         attempt.id ??
-                        `participant-${attempt.participantId ?? attempt.groupId}`
+                        `participant-${attempt.participantId ?? attempt.groupId ?? attempt.activityTeamId}`
                       }
                       className="border-b last:border-b-0"
                       data-cy={`escape-room-attempt-${attempt.displayName}`}
@@ -358,6 +508,13 @@ function EscapeRoomProgress({
                       </td>
                       <td className="p-2">
                         <div className="font-bold">{attempt.displayName}</div>
+                        {attempt.teamMemberCount != null && (
+                          <div className="text-xs text-gray-600">
+                            {t('manage.evaluation.escapeTeamMembers', {
+                              count: attempt.teamMemberCount,
+                            })}
+                          </div>
+                        )}
                         {lockedOut && (
                           <div className="text-xs text-red-600">
                             {t('manage.evaluation.escapeRoomLockedOut')}
@@ -415,7 +572,19 @@ function EscapeRoomProgress({
                         )}
                       </td>
                       <td className="p-2 text-right">
-                        {attempt.id != null && confirmingId === attempt.id ? (
+                        {attempt.activityTeamId ? (
+                          canReset ? (
+                            <ActivityTeamActions
+                              groupActivityId={activityId}
+                              teamId={attempt.activityTeamId}
+                              name={attempt.displayName}
+                              onChanged={onReset}
+                            />
+                          ) : (
+                            '–'
+                          )
+                        ) : attempt.id != null &&
+                          confirmingId === attempt.id ? (
                           <div className="flex justify-end gap-1">
                             <Button
                               destructive

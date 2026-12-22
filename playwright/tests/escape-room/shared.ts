@@ -108,6 +108,13 @@ export const GROUP_SESSION = {
   name: 'Escape Room Session Group Activity',
   displayName: 'Escape Room Session Group Activity Display',
 }
+// Played by anonymous activity teams that join by link, code and PIN.
+export const GROUP_TEAMS = {
+  ...GROUP,
+  name: 'Escape Room Activity Teams',
+  displayName: 'Escape Room Activity Teams Display',
+  pin: '2468',
+}
 export const LIVE = {
   name: 'Escape Room Live Quiz',
   displayName: 'Escape Room Live Quiz Display',

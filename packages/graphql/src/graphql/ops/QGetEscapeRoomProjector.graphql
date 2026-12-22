@@ -18,6 +18,9 @@ query GetEscapeRoomProjector(
     totalStages
     startedCount
     rankedCount
+    teamJoin {
+      pin
+    }
     rows {
       rank
       displayName

@@ -40,6 +40,21 @@ const supportFields = new Set([
   'Mutation.changeParticipantLocale',
 ])
 
+// Anonymous team play uses no account data, so an account that still has to
+// complete its data-use choice does not block it.
+const anonymousTeamFields = new Set([
+  'Query.escapeRoomJoinInfo',
+  'Query.activityTeamPlay',
+  'Query.activityTeamSessionPhase',
+  'Mutation.createActivityTeam',
+  'Mutation.joinActivityTeam',
+  'Mutation.leaveActivityTeam',
+  'Mutation.startActivityTeamAttempt',
+  'Mutation.submitActivityTeamResponse',
+  'Mutation.requestActivityTeamHint',
+  'Mutation.skipActivityTeamStage',
+])
+
 export async function requireParticipantAccountCompletion(ctx: Context) {
   if (ctx.user?.role !== UserRole.PARTICIPANT) return
   const participant = await ctx.prisma.participant.findUnique({
@@ -54,7 +69,8 @@ export async function requireParticipantAccountCompletion(ctx: Context) {
 }
 
 function isSupportField(fieldConfig: PothosOutputFieldConfig<SchemaTypes>) {
-  return supportFields.has(`${fieldConfig.parentType}.${fieldConfig.name}`)
+  const field = `${fieldConfig.parentType}.${fieldConfig.name}`
+  return supportFields.has(field) || anonymousTeamFields.has(field)
 }
 
 // Root fields carry the account boundary; nested object resolvers reuse the

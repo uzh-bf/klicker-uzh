@@ -289,6 +289,16 @@ Hints and penalties are shared across every member and restored after reload. A 
 - **Projector for group activities.** `escapeRoomProjector` accepts `groupActivityId`. Digest: `HMAC-SHA256(APP_SECRET, 'escape-projector:groupActivity:<id>')`, or READ access without a digest. With the clock on, the phase is the effective session phase, and `PAUSED` is returned as running with `paused`. Without it, `SCHEDULED` is lobby, `PUBLISHED` running, and `ENDED`/`GRADED` closed. Rows use course group names, no ids, and the debrief is withheld until closed. Page: `/courses/grading/groupActivity/<id>/escape-projector`.
 - **Load smoke.** `util/load-test/escape-room-group.js` polls the phase query for about 400 students plus the dashboard and the projector.
 
+#### Anonymous activity teams
+
+`GroupActivity.escapeTeamSource` selects who plays a Group Activity escape room: `COURSE_GROUPS` (default) or `ACTIVITY_TEAMS`. It cannot change after publication. Activity teams belong to one activity, never to the course, and earn no course points, leaderboard entries or `QuestionResponse` rows. `packages/graphql/src/services/activityTeams.ts` owns them; login is described in the [auth model](auth-model.md#anonymous-escape-room-teams).
+
+- **Owner of an attempt.** An `EscapeRoomAttempt` has exactly one of `participantId`, `groupId` and `activityTeamId` (database check constraint).
+- **Visibility.** Course-group queries, starts and subscriptions exclude `ACTIVITY_TEAMS` activities. Members play on `/escape/<activityId>` in the PWA. All members see all clues, because seats come and go. Team answers stay on the attempt: they are not added to the shared instance results and write no group decisions.
+- **Joining.** At most 6 members per team and 200 teams per activity, enforced under row locks. Team names are unique per activity. The optional PIN is encrypted at rest (`APP_SECRET`) so that the projector and the wizard can show it; participants only learn whether one is required. Failed PIN and code entries are limited per hashed address and per activity in Redis for 10 minutes.
+- **Lecturer.** The shared dashboard lists every team, also before it starts. Removing a team deletes its members and attempt.
+- **Retention.** `pruneEscapeRooms` deletes teams, members and attempts 30 days after the activity ended. In the same transaction it adds the per-stage counts to `EscapeRoomConfig.retainedStageCounts`, which the debrief table adds to live attempts.
+
 ### Live Quiz
 
 A Live Quiz Escape Room is scoped to one non-assessment `ElementBlock` and one attempt per regular participant. It supports SC, MC, KPRIM, numerical, free-text, and QR Scan questions; temporary participants and assessment Live Quizzes are rejected. Participants explicitly start after the lecturer activates the block, and participant payloads reveal only the current uncleared question.

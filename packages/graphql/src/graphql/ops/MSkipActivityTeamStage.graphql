@@ -1,0 +1,22 @@
+mutation SkipActivityTeamStage($groupActivityId: String!, $stageId: Int) {
+  skipActivityTeamStage(groupActivityId: $groupActivityId, stageId: $stageId) {
+    id
+    startedAt
+    timeLimit
+    penaltySeconds
+    remainingSeconds
+    expiresInSeconds
+    lockoutUntil
+    lockoutRemainingSeconds
+    sessionPhase
+    hintsUsed
+    status
+    completedAt
+    stageOutcomes {
+      stageKey
+      wrongAttempts
+      outcome
+      at
+    }
+  }
+}

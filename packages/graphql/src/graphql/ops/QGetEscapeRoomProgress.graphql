@@ -20,6 +20,8 @@ query GetEscapeRoomProgress(
       id
       participantId
       groupId
+      activityTeamId
+      teamMemberCount
       displayName
       avatar
       status

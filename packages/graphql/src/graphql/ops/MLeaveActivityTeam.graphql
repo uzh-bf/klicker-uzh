@@ -1,0 +1,3 @@
+mutation LeaveActivityTeam($groupActivityId: String!) {
+  leaveActivityTeam(groupActivityId: $groupActivityId)
+}

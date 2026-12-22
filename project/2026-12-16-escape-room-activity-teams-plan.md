@@ -51,3 +51,10 @@ DB-backed GraphQL tests and Playwright run in CI. Browser evidence for the PR is
 ## Progress
 
 - 2026-12-16: plan written; data-protection decisions recorded above.
+- 2026-12-22: implemented; verification pending. Deviations from the plan:
+  - The member token is separate from the user token and is read next to it, so a logged-in student can join anonymously.
+  - The PIN is encrypted rather than hashed, because the projector and the wizard show it again.
+  - `EscapeRoomConfig.retainedStageCounts` keeps the per-stage counts when teams are deleted.
+  - Team answers are not added to the shared instance results.
+  - All team members see all clues.
+  - The join limit counts failed entries only, per hashed address and per activity.

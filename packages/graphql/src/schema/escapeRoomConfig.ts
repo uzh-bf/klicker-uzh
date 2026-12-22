@@ -6,6 +6,10 @@ export const EscapeRoomSessionPhase = builder.enumType(
   { values: Object.values(DB.EscapeRoomSessionPhase) }
 )
 
+export const EscapeTeamSource = builder.enumType('EscapeTeamSource', {
+  values: Object.values(DB.EscapeTeamSource),
+})
+
 export const EscapeRoomConfigRef =
   builder.objectRef<DB.EscapeRoomConfig>('EscapeRoomConfig')
 

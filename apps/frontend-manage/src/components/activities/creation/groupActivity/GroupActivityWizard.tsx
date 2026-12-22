@@ -6,6 +6,7 @@ import {
   type Element,
   type GroupActivity,
   ElementType,
+  EscapeTeamSource,
   ParameterType,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
@@ -182,6 +183,9 @@ function GroupActivityWizard({
       .string()
       .required(t('manage.activityWizard.groupActivityCourse')),
     ...escapeRoomYupFields,
+    escapeJoinPin: yup.string().matches(/^([A-Za-z0-9]{4,12})?$/, {
+      message: t('manage.activityWizard.escapeJoinPinInvalid'),
+    }),
   })
 
   const stackCluesValiationSchema = yup.object().shape({
@@ -289,6 +293,8 @@ function GroupActivityWizard({
     escapeRoomHintPenalty: '0',
     escapeRoomIntroText: '',
     escapeRoomSessionClock: false,
+    escapeTeamSource: EscapeTeamSource.CourseGroups,
+    escapeJoinPin: '',
     ...getEscapeRoomRulesFormValues(),
   }
 
@@ -383,6 +389,10 @@ function GroupActivityWizard({
     escapeRoomSessionClock:
       initialValues?.escapeRoomConfig?.sessionClock ??
       formDefaultValues.escapeRoomSessionClock,
+    escapeTeamSource:
+      initialValues?.escapeTeamSource ?? formDefaultValues.escapeTeamSource,
+    escapeJoinPin:
+      initialValues?.escapeJoinPin ?? formDefaultValues.escapeJoinPin,
     ...getEscapeRoomRulesFormValues(initialValues?.escapeRoomConfig),
   })
 
