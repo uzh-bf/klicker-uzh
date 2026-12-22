@@ -1,5 +1,9 @@
 import type { Hatchet } from '@hatchet-dev/typescript-sdk/index.js'
-import { ElementOrderType, PrismaClient } from '@klicker-uzh/prisma/client'
+import {
+  ElementOrderType,
+  ParameterType,
+  PrismaClient,
+} from '@klicker-uzh/prisma/client'
 import { EventEmitter } from 'events'
 import { v4 as uuid } from 'uuid'
 import type { ContextWithUser } from '../src/lib/context.js'
@@ -931,6 +935,15 @@ describe('Integration tests for assessment configuration functionalities', () =>
         { elements: [], courseId: gamified.id },
         userOneCtx
       )
+      await prisma.groupActivityClue.create({
+        data: {
+          name: 'clue',
+          displayName: 'Clue',
+          type: ParameterType.STRING,
+          value: 'saved',
+          groupActivityId: groupActivity6.id,
+        },
+      })
       await expect(
         manipulateGroupActivity(
           {
@@ -948,6 +961,11 @@ describe('Integration tests for assessment configuration functionalities', () =>
           userOneCtx
         )
       ).rejects.toMatchObject(unsupportedInAssessment)
+      // the rejected edit must not remove the saved clues
+      const clues = await prisma.groupActivityClue.findMany({
+        where: { groupActivityId: groupActivity6.id },
+      })
+      expect(clues).toMatchObject([{ name: 'clue', value: 'saved' }])
 
       // Case 4: Manipulate a group assigned to a gamified assessment course (rejected on create and edit)
       await expect(
