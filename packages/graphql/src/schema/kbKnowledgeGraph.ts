@@ -83,6 +83,7 @@ export const KBKnowledgeGraphConfigType = KBKnowledgeGraphConfigRef.implement({
   fields: (t) => ({
     kbId: t.exposeID('kbId'),
     isEnabled: t.exposeBoolean('isEnabled'),
+    includesImportedContent: t.exposeBoolean('includesImportedContent'),
     buildId: t.exposeID('buildId', { nullable: true }),
     status: t.expose('status', { type: KBGraphBuildStatus, nullable: true }),
     statusMessage: t.exposeString('statusMessage', { nullable: true }),

@@ -8,6 +8,7 @@ import {
   type KbSourceInventoryDeps,
 } from '../src/services/docQuerySources.js'
 import { getKbImportedSourcesConnection } from '../src/services/knowledge.js'
+import { exportKBGraphImportedSources } from '../src/services/knowledgeGraphImportedSources.js'
 
 const KB_ID = '11111111-1111-4111-8111-111111111111'
 const OWNER_ID = '22222222-2222-4222-8222-222222222222'
@@ -184,6 +185,8 @@ describe('fetchKbSourceInventory', () => {
     expect(inventory.items).toHaveLength(2)
     expect(inventory.items[0]).toEqual({
       id: expectedSourceId('video_source_id', 'vid-1'),
+      identityField: 'video_source_id',
+      identityValue: 'vid-1',
       externalResourceId: null,
       title: 'Synthetic lecture recording',
       sourceType: 'video',
@@ -769,5 +772,150 @@ describe('getKbImportedSourcesConnection', () => {
     expect((error as GraphQLError).message).toBe(
       'Imported sources could not be loaded'
     )
+  })
+})
+
+describe('exportKBGraphImportedSources', () => {
+  const server = {
+    id: MCP_SERVER_ID,
+    url: MCP_URL,
+    authType: 'scope_token',
+    authSecret: null,
+  }
+
+  function textPage(overrides: Record<string, unknown> = {}) {
+    return {
+      content_sha256: 'text-version',
+      total_chunks: 1,
+      chunks: [{ text: 'Synthetic text', start_sec: 0, end_sec: 61 }],
+      next_cursor: null,
+      ...overrides,
+    }
+  }
+
+  function exportSources(
+    results: unknown[],
+    resourceIds: string[] = [],
+    overrides: Partial<KbSourceInventoryDeps> = {}
+  ) {
+    const factory = createClientFactory(results.map(textResult))
+    const prisma = {
+      kBResource: {
+        findMany: vi.fn(async () => resourceIds.map((id) => ({ id }))),
+      },
+    } as unknown as Parameters<typeof exportKBGraphImportedSources>[0]
+    return {
+      factory,
+      result: exportKBGraphImportedSources(
+        prisma,
+        { server, kbId: KB_ID },
+        createDeps(factory, overrides)
+      ),
+    }
+  }
+
+  it('reads imported sources completely and skips app-managed ones', async () => {
+    const signScopeToken = vi.fn(async () => 'synthetic-scope-token')
+    const { factory, result } = exportSources(
+      [
+        envelope({
+          sources: [
+            videoSource(),
+            documentSource({ external_resource_id: MANAGED_RESOURCE_ID }),
+          ],
+        }),
+        textPage({
+          total_chunks: 2,
+          next_cursor: 'cursor-2',
+          chunks: [
+            {
+              text: 'Transcript context:\nrepeated\n\nTranscript excerpt:\nfirst',
+              start_sec: 0,
+              end_sec: 61,
+            },
+          ],
+        }),
+        textPage({
+          total_chunks: 2,
+          chunks: [
+            {
+              text: 'Transcript context: repeated\nTranscript excerpt: second',
+              start_sec: 61,
+              end_sec: 3661,
+            },
+          ],
+        }),
+      ],
+      [MANAGED_RESOURCE_ID],
+      { signScopeToken }
+    )
+
+    const [snapshot, ...others] = await result
+
+    expect(others).toEqual([])
+    expect(snapshot?.resourceId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    )
+    expect(snapshot?.contentSha256).toBe(
+      createHash('sha256').update(snapshot!.markdown).digest('hex')
+    )
+    expect(snapshot?.markdown).toContain('first')
+    expect(snapshot?.markdown).toContain('second')
+    expect(snapshot?.markdown).not.toContain('repeated')
+    expect(factory.toolCalls).toHaveLength(3)
+    // Only the text export carries the grant; the inventory does not need it.
+    expect(signScopeToken.mock.calls).toEqual([
+      [{ kbIds: [KB_ID] }],
+      [{ kbIds: [KB_ID], sourceText: true }],
+    ])
+  })
+
+  it('refuses a partial inventory', async () => {
+    const { result } = exportSources([envelope({ truncated: true })])
+
+    await expect(result).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_TOO_LARGE' },
+    })
+  })
+
+  it('refuses sources whose text cannot be addressed', async () => {
+    const { result } = exportSources([
+      envelope({ sources: [documentSource({ identity_field: 'file' })] }),
+    ])
+
+    await expect(result).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE' },
+    })
+  })
+
+  it('refuses web pages the service failed to filter out', async () => {
+    const { result } = exportSources([
+      envelope({ sources: [documentSource({ source_type: 'webpage' })] }),
+    ])
+
+    await expect(result).rejects.toThrow('source types')
+  })
+
+  it.each([
+    ['chunks are missing', { total_chunks: 2 }],
+    ['the service reports an error', { error: 'source_too_large' }],
+  ])('refuses a source when %s', async (_, overrides) => {
+    const { result } = exportSources([
+      envelope({ sources: [videoSource()] }),
+      textPage(overrides),
+    ])
+
+    await expect(result).rejects.toThrow()
+  })
+
+  it('refuses imported content without a stored source identity', async () => {
+    const { result } = exportSources([
+      envelope({ sources: [videoSource()], unidentified_chunks: 1 }),
+      textPage({}),
+    ])
+
+    await expect(result).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE' },
+    })
   })
 })

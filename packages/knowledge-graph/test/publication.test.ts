@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { hashKBContentDigestEntries } from '../src/digest.js'
 import {
-  KnowledgeGraphNotPublishedError,
   getPublishedKnowledgeGraph,
+  KnowledgeGraphNotPublishedError,
 } from '../src/publication.js'
 
 type MockKB = {
@@ -38,6 +38,7 @@ function mockPrisma({
       findFirst: vi.fn().mockResolvedValue(latestBuild),
       findUnique: vi.fn().mockResolvedValue(publishedBuild),
     },
+    kBGraphBuildSource: { findMany: vi.fn().mockResolvedValue([]) },
     kBResource: { findMany: vi.fn().mockResolvedValue(servingResources) },
   } as unknown as PrismaClient
 }

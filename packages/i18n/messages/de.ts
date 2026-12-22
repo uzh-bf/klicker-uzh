@@ -2527,6 +2527,14 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       'Die Kostenkontrollen für Graphen sind noch nicht konfiguriert. Der Aufbau bleibt deaktiviert.',
     graphEnableError:
       'Die Einstellung des Wissensgraphen konnte nicht aktualisiert werden.',
+    graphImportedContentLabel:
+      'Importierte Aufzeichnungen und Dokumente einbeziehen',
+    graphImportedContentDescription:
+      'Der nächste von Ihnen gestartete Aufbau liest auch Vorlesungsaufzeichnungen und Dokumente, die für diese Wissensdatenbank importiert wurden. Importierte Webseiten bleiben ausgeschlossen.',
+    graphImportedContentTooLarge:
+      'Die importierten Inhalte sind zu umfangreich für einen Graphaufbau. Schalten Sie importierte Inhalte aus oder wenden Sie sich an den Support.',
+    graphImportedContentUnavailable:
+      'Die importierten Inhalte konnten nicht gelesen werden, deshalb wurde kein Aufbau gestartet. Versuchen Sie es später erneut oder schalten Sie importierte Inhalte aus.',
     graphBillingLabel: 'Abrechnungsmodus',
     graphBillingSemesterQuota: 'Semesterkontingent',
     graphBillingProvider: 'Durch Anbieter abgerechnet',

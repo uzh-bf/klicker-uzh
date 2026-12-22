@@ -3831,6 +3831,7 @@ type KBKnowledgeGraphConfig {
   finishedAt: Date
   focusTopic: String
   highEstimateMinorUnits: Int
+  includesImportedContent: Boolean!
   isEnabled: Boolean!
   isStale: Boolean!
   kbId: ID!
@@ -4371,6 +4372,7 @@ type Mutation {
   setCourseAdaptiveLearningEnabled(courseId: String!, enabled: Boolean!): Course!
   setGeneratedElementDecision(input: SetGeneratedElementDecisionInput!): GeneratedElementDraft!
   setKbKnowledgeGraphEnabled(enabled: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
+  setKbKnowledgeGraphImportedContent(included: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
   setLearningAnalyticsConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
   setLiveQuizPin(liveQuizId: String!, pin: String!): Boolean!
   setResearchConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse

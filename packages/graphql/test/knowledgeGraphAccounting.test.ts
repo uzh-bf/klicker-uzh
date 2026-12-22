@@ -1226,6 +1226,12 @@ describe('KB graph cost accounting', () => {
         client: {
           runs: {
             get_status: vi.fn().mockResolvedValue('RUNNING'),
+            get: vi.fn().mockResolvedValue({
+              run: {
+                output: null,
+                startedAt: new Date(NOW.getTime() - 7200_000).toISOString(),
+              },
+            }),
             cancel: vi.fn().mockResolvedValue(undefined),
           },
         } as never,

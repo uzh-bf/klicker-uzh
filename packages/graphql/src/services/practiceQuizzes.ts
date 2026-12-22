@@ -26,7 +26,7 @@ import {
 import dayjs from 'dayjs'
 import { GraphQLError } from 'graphql'
 import type { Context, ContextWithUser } from '../lib/context.js'
-import { orderStacks } from '../lib/util.js'
+import { orderStacks } from '../lib/spacedRepetition.js'
 import { UNPUBLISHED_ACTIVITY_STATUSES } from './activities.js'
 import { sendTeamsNotification } from './notifications.js'
 import { computeStackEvaluation } from './stacks.js'

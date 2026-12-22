@@ -63,6 +63,12 @@ const KB_GRAPH_DISPATCH_CLAIM_GRACE_MS = 15 * 60 * 1000
 // build keeps its failure code as the record of why nothing was charged.
 const KB_GRAPH_COST_HOLD_RELEASE_MS = 24 * 60 * 60 * 1000
 
+// The graph provider admits one build at a time and queues the rest, so a build
+// can wait for hours before it starts. The graph timeout therefore counts from
+// the provider's start of the run, and only this allowance on top of it bounds
+// a build that never leaves the queue or whose start cannot be read.
+const KB_GRAPH_QUEUE_ALLOWANCE_MS = 24 * 60 * 60 * 1000
+
 // Terminal results that arrived but could not become metered spend, and runs
 // that ended without one. The dispatch sweep owns the ambiguous-dispatch hold,
 // and a result parked after cleanup belongs to the build that already replaced
@@ -1296,6 +1302,28 @@ async function monitorTimedOutKBGraphBuilds(
   })
 }
 
+// Reads when the provider started the run. Returns null when the start is not
+// known yet or cannot be read, so the caller skips the run timeout for this
+// sweep instead of measuring from the dispatch time.
+async function getExternalKBGraphRunStartedAt(
+  client: ExternalKBGraphClient,
+  runId: string,
+  providerOperationTimeoutMs: number
+): Promise<Date | null> {
+  try {
+    const details = await withProviderTimeout(
+      (signal) => client.runs.get(runId, { signal }),
+      providerOperationTimeoutMs
+    )
+    const startedAt = details.run.startedAt
+      ? new Date(details.run.startedAt)
+      : null
+    return startedAt && !Number.isNaN(startedAt.getTime()) ? startedAt : null
+  } catch {
+    return null
+  }
+}
+
 export async function monitorActiveKBGraphBuilds(
   dependencies: MonitorKBGraphBuildsDependencies
 ): Promise<void> {
@@ -1423,10 +1451,21 @@ export async function monitorActiveKBGraphBuilds(
         return
       }
 
-      if (
+      const runStartedAt =
+        externalStatus === 'RUNNING'
+          ? await getExternalKBGraphRunStartedAt(
+              client,
+              externalOperationId,
+              providerOperationTimeoutMs
+            )
+          : null
+      const exceededRunTimeout =
+        runStartedAt !== null &&
+        observedAt.getTime() - runStartedAt.getTime() > timeoutMilliseconds
+      const exceededQueueAllowance =
         observedAt.getTime() - build.externalStartedAt.getTime() >
-        timeoutMilliseconds
-      ) {
+        timeoutMilliseconds + KB_GRAPH_QUEUE_ALLOWANCE_MS
+      if (exceededRunTimeout || exceededQueueAllowance) {
         await withProviderTimeout(
           (signal) =>
             cancelExternalKBGraphRunBestEffort({
