@@ -32,9 +32,13 @@ function mockRedis(hashes: Record<string, Record<string, string>>) {
 function mockPrisma({
   activeBlockId,
   blockStatus,
+  escapeRoomConfig = null,
+  claimCount = 1,
 }: {
   activeBlockId: number | null
   blockStatus: string
+  escapeRoomConfig?: { id: string } | null
+  claimCount?: number
 }) {
   const update = vi.fn(async () => ({ id: QUIZ_ID, blocks: [] }))
   const block = {
@@ -44,11 +48,12 @@ function mockPrisma({
     execution: 0,
     startedAt: new Date('2026-01-01T00:00:00.000Z'),
     elements: [instance(1), instance(2)],
+    escapeRoomConfig,
   }
   const transaction = {
     elementBlock: { findUnique: vi.fn(async () => block) },
     liveQuiz: {
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async () => ({ count: claimCount })),
       update,
     },
   }
@@ -78,13 +83,14 @@ const redis = mockRedis({
 
 function run(
   prisma: ReturnType<typeof mockPrisma>['prisma'],
-  closeBlock: boolean
+  closeBlock: boolean,
+  redisExec: unknown = redis
 ) {
   return updateLiveQuizBlockResultsFromCache({
     quizId: QUIZ_ID,
     blockId: BLOCK_ID,
     prisma: prisma as never,
-    redisExec: redis as never,
+    redisExec: redisExec as never,
     redisAssessmentExec: redis as never,
     updateResults: true,
     updateLeaderboards: false,
@@ -161,5 +167,58 @@ describe('updateLiveQuizBlockResultsFromCache', () => {
 
     expect(await run(prisma, true)).toBeNull()
     expect(update).not.toHaveBeenCalled()
+  })
+
+  describe('escape room response gate', () => {
+    // records which gate scripts ran: 'close' claims the gate, 'reopen' frees it
+    function gatedRedis() {
+      const gateCalls: string[] = []
+      return {
+        gateCalls,
+        ...redis,
+        eval: async (script: string) => {
+          const action = script.match(/escape-room-response-(\w+)/)![1]!
+          gateCalls.push(action)
+          return action === 'close' ? [1, 0, 0] : 1
+        },
+      }
+    }
+
+    it('keeps the gate closed after a successful closure', async () => {
+      const { prisma } = mockPrisma({
+        activeBlockId: BLOCK_ID,
+        blockStatus: 'ACTIVE',
+        escapeRoomConfig: { id: 'config-1' },
+      })
+      const gated = gatedRedis()
+
+      expect(await run(prisma, true, gated)).not.toBeNull()
+      expect(gated.gateCalls).toEqual(['close'])
+    })
+
+    it('reopens the gate when the block execution changed meanwhile', async () => {
+      const { prisma } = mockPrisma({
+        activeBlockId: BLOCK_ID,
+        blockStatus: 'ACTIVE',
+        escapeRoomConfig: { id: 'config-1' },
+        claimCount: 0,
+      })
+      const gated = gatedRedis()
+
+      expect(await run(prisma, true, gated)).toBeNull()
+      expect(gated.gateCalls).toEqual(['close', 'reopen'])
+    })
+
+    it('re-aggregates a closed block without claiming the gate', async () => {
+      const { prisma } = mockPrisma({
+        activeBlockId: null,
+        blockStatus: 'EXECUTED',
+        escapeRoomConfig: { id: 'config-1' },
+      })
+      const gated = gatedRedis()
+
+      expect(await run(prisma, false, gated)).not.toBeNull()
+      expect(gated.gateCalls).toEqual([])
+    })
   })
 })
