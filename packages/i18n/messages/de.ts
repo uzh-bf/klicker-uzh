@@ -710,6 +710,16 @@ export default {
       meetingClockNotStarted: 'Die Uhr startet mit Deiner ersten Nachricht',
       meetingClockElapsed: '{minutes} Min. seit Deiner ersten Nachricht',
       meetingClockTime: '{time} Uhr (Zürcher Zeit)',
+      examOpensAt: 'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit).',
+      examOpensIn:
+        'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit), in {minutes} Min.',
+      examDuration: 'Du hast {minutes} Min. ab Deiner ersten Frage.',
+      examTimeLeft: 'Noch {minutes} Min.',
+      examTimeLeftUntil: 'Noch {minutes} Min., bis {time} Uhr',
+      examEndingSoon:
+        'Weniger als {minutes} Min. übrig. Schliesse Deine letzte Frage ab.',
+      examEnded:
+        'Die Prüfung ist um {time} Uhr zu Ende gegangen. Du kannst Dein Gespräch weiterhin lesen.',
       modeUnavailable:
         'Für diesen Chatbot ist derzeit kein Chatmodus verfügbar. Wende Dich bitte an Deine Dozierenden.',
       send: 'Nachricht senden',
@@ -848,6 +858,10 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      examNotOpen:
+        'Die Prüfung hat noch nicht begonnen. Deine Nachricht wurde nicht gesendet.',
+      examClosed:
+        'Die Prüfung ist zu Ende. Deine Nachricht wurde nicht gesendet.',
       turnInProgress:
         'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:

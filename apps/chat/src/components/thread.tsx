@@ -46,6 +46,11 @@ import {
 } from 'react'
 import { twMerge } from 'tailwind-merge'
 import LearningContextCard from '@/src/components/learning-context-card'
+import {
+  ExamWindowStatus,
+  useExamWindow,
+  useExamWindowRefresh,
+} from '@/src/components/exam-window-status'
 import { ModeSessionStatus } from '@/src/components/mode-session-status'
 import { useMessageSources } from '@/src/hooks/useMessageSources'
 import {
@@ -372,6 +377,11 @@ export const Thread: FC<ThreadProps> = ({
   )
   const showHistoryRail = !embedded && historyEntries.length > 0
   const hasAvailableMode = useHasAvailableChatMode()
+  // Exam chat: outside the window the status replaces the composer; the
+  // server rejects any question sent anyway.
+  const examWindow = useExamWindow()
+  useExamWindowRefresh()
+  const examBlocked = examWindow !== null && examWindow.phase !== 'OPEN'
 
   return (
     <ThreadPrimitive.Root
@@ -474,7 +484,9 @@ export const Thread: FC<ThreadProps> = ({
       >
         <div className="from-background bg-linear-to-t pointer-events-none absolute inset-x-0 bottom-full h-12 to-transparent" />
         {!embedded && <ThreadScrollToBottom />}
-        {hasAvailableMode ? (
+        {examBlocked && examWindow ? (
+          <ExamWindowStatus view={examWindow} prominent />
+        ) : hasAvailableMode ? (
           <Composer
             maxImageAttachments={maxImageAttachments}
             allowDocumentAttachments={allowDocumentAttachments}
@@ -488,8 +500,9 @@ export const Thread: FC<ThreadProps> = ({
             {t('chat.composer.modeUnavailable')}
           </p>
         )}
+        {examWindow && !examBlocked && <ExamWindowStatus view={examWindow} />}
         {hasAvailableMode && <ModeSessionStatus />}
-        {hasAvailableMode && <ComposerHint />}
+        {hasAvailableMode && !examBlocked && <ComposerHint />}
       </div>
     </ThreadPrimitive.Root>
   )
@@ -702,8 +715,11 @@ const ThreadWelcome: FC<{
   const modeDescription = activeMode
     ? getModeDescription(t, activeMode, modeOptions)
     : null
+  // Before an exam opens, the mode's welcome and starters stay hidden: they
+  // can reveal the scenario.
+  const examNotOpen = useExamWindow()?.phase === 'NOT_OPEN'
   const customModeWelcome =
-    !welcomeMessage && !isKnownMode(activeMode)
+    !welcomeMessage && !isKnownMode(activeMode) && !examNotOpen
       ? modeOptions[activeMode]?.welcomeMessage
       : undefined
   return (
@@ -834,11 +850,13 @@ const ThreadWelcome: FC<{
             )}
           </div>
         </div>
-        <ThreadWelcomeSuggestions
-          suggestions={suggestions}
-          initialModeOptions={initialModeOptions}
-          initialModeOptionsAreFallback={initialModeOptionsAreFallback}
-        />
+        {!examNotOpen && (
+          <ThreadWelcomeSuggestions
+            suggestions={suggestions}
+            initialModeOptions={initialModeOptions}
+            initialModeOptionsAreFallback={initialModeOptionsAreFallback}
+          />
+        )}
       </div>
     </AuiIf>
   )

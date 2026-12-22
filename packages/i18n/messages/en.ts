@@ -692,6 +692,15 @@ export default {
       meetingClockNotStarted: 'The clock starts with your first message',
       meetingClockElapsed: '{minutes} min since your first message',
       meetingClockTime: '{time} (Zurich time)',
+      examOpensAt: 'The exam opens at {time} (Zurich time).',
+      examOpensIn: 'The exam opens at {time} (Zurich time), in {minutes} min.',
+      examDuration: 'You have {minutes} min from your first question.',
+      examTimeLeft: '{minutes} min left',
+      examTimeLeftUntil: '{minutes} min left, until {time}',
+      examEndingSoon:
+        'Less than {minutes} min left. Finish your last question.',
+      examEnded:
+        'The exam ended at {time}. You can still read your conversation.',
       modeUnavailable:
         'No chat mode is currently available. Please contact your lecturer.',
       send: 'Send message',
@@ -826,6 +835,8 @@ export default {
         "I'm sorry, I couldn't reach the server. Please check your connection and try again.",
       genericError:
         "I'm sorry, something went wrong while processing your request. Please try again.",
+      examNotOpen: 'The exam has not started yet. Your message was not sent.',
+      examClosed: 'The exam has ended. Your message was not sent.',
       turnInProgress:
         'The previous answer is still being finished. Wait a moment, then send your message again.',
       connectionInterrupted:
