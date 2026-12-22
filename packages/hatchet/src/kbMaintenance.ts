@@ -815,6 +815,7 @@ export async function maintainKBResources(
       graphManifestArtifact: true,
       generationArtifactsPurgedAt: true,
       cleanedAt: true,
+      sources: { where: { isImported: true }, select: { blobName: true } },
       elementGenerationBuilds: {
         select: {
           id: true,
@@ -922,6 +923,11 @@ export async function maintainKBResources(
       }
       if (build.cleanedAt === null) {
         await deleteGraph(build.graphName)
+      }
+      // Text files exported from imported content belong to no resource, so
+      // nothing else removes them. Builds of one KB may share a file.
+      for (const { blobName } of build.sources) {
+        if (blobName) await deleteBlob(build.kb.ownerId, blobName)
       }
       if (build.generationArtifactsPurgedAt === null) {
         if (

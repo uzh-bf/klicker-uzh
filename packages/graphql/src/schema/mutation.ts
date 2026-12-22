@@ -2332,6 +2332,21 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      setKbKnowledgeGraphImportedContent: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBKnowledgeGraphConfigType,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          included: t.arg.boolean({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.setKbKnowledgeGraphImportedContent(
+            args,
+            ctx
+          )
+        },
+      }),
+
       startElementGeneration: t.withAuth(asUserFullAccess).field({
         nullable: false,
         type: ElementGenerationBuildRef,

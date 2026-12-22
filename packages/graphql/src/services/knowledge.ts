@@ -72,6 +72,10 @@ import {
   getKBGraphCostConfiguration,
   requireKBGraphCostConfiguration,
 } from './knowledgeGraphCost.js'
+import {
+  exportKBGraphImportedSources,
+  type KBGraphImportedSnapshot,
+} from './knowledgeGraphImportedSources.js'
 
 const MAX_KB_FILE_SIZE_BYTES = MAX_KB_SOURCE_SIZE_BYTES
 const KB_DELETE_QUEUE_CONCURRENCY = 8
@@ -2911,6 +2915,8 @@ export async function ingestAllKbResources(
 export interface KBKnowledgeGraphConfig {
   kbId: string
   isEnabled: boolean
+  /** The next lecturer-requested build reads imported recordings and documents. */
+  includesImportedContent: boolean
   buildId: string | null
   status: DB.KBGraphBuildStatus | null
   statusMessage: string | null
@@ -3208,6 +3214,7 @@ export function getKBGraphBuildConfig(
   kb: {
     id: string
     knowledgeGraphEnabled: boolean
+    graphIncludesImportedContent: boolean
     activeGraphBuildId: string | null
     publishedGraphBuildId: string | null
   },
@@ -3283,6 +3290,7 @@ export function getKBGraphBuildConfig(
   return {
     kbId: kb.id,
     isEnabled: kb.knowledgeGraphEnabled,
+    includesImportedContent: kb.graphIncludesImportedContent,
     buildId: build?.id ?? null,
     status: build?.status ?? null,
     statusMessage: build?.statusMessage ?? null,
@@ -3353,6 +3361,7 @@ export async function getKbKnowledgeGraphConfig(
             status: DB.KBGraphBuildStatus.SUCCEEDED,
           },
           select: {
+            id: true,
             sourceContentDigest: true,
             domainPolicyId: true,
             domainPolicyVersion: true,
@@ -3386,7 +3395,7 @@ export async function getKbKnowledgeGraphConfig(
   const isStale =
     publishedBuild !== null
       ? publishedBuild.sourceContentDigest !==
-        (await computeKBContentDigest(ctx.prisma, kb.id))
+        (await computeKBContentDigest(ctx.prisma, kb.id, publishedBuild.id))
       : false
   return getKBGraphBuildConfig(
     kb,
@@ -3474,6 +3483,29 @@ export async function setKbKnowledgeGraphEnabled(
     }
   })
 
+  return getKbKnowledgeGraphConfig({ kbId }, ctx)
+}
+
+/**
+ * Chooses whether the lecturer's next graph build reads imported recordings and
+ * documents. The setting alone changes neither the published graph nor what
+ * scheduled preparation considers due.
+ */
+export async function setKbKnowledgeGraphImportedContent(
+  { kbId, included }: { kbId: string; included: boolean },
+  ctx: ContextWithUser
+): Promise<KBKnowledgeGraphConfig> {
+  await assertManageAiEnabled(ctx)
+  if (included) {
+    await assertKbGraphGenerationEnabled(ctx)
+  }
+  await ctx.prisma.$transaction(async (prisma) => {
+    await lockOwnedKbOrThrow(prisma, kbId, ctx.user.sub)
+    await prisma.kB.update({
+      where: { id: kbId },
+      data: { graphIncludesImportedContent: included },
+    })
+  })
   return getKbKnowledgeGraphConfig({ kbId }, ctx)
 }
 
@@ -3925,12 +3957,79 @@ export type KBGraphBuildStart = {
   kb: {
     id: string
     knowledgeGraphEnabled: boolean
+    graphIncludesImportedContent: boolean
     activeGraphBuildId: string | null
     publishedGraphBuildId: string | null
   }
   build: DB.Prisma.KBGraphBuildGetPayload<{
     select: typeof KB_GRAPH_BUILD_CONFIG_SELECT
   }> | null
+}
+
+/**
+ * Reads the imported content a lecturer asked this KB's graph to include. It
+ * runs before the build transaction because it calls the retrieval service. Null
+ * means the KB does not include imported content, or a build is already active.
+ */
+async function prepareKBGraphImportedSnapshots(
+  prisma: KBGraphBuildServiceContext['prisma'],
+  kbId: string,
+  ownerId: string
+): Promise<KBGraphImportedSnapshot[] | null> {
+  const kb = await prisma.kB.findFirst({
+    where: { id: kbId, ownerId, deletedAt: null },
+    select: {
+      knowledgeGraphEnabled: true,
+      graphIncludesImportedContent: true,
+      activeGraphBuildId: true,
+    },
+  })
+  if (!kb?.knowledgeGraphEnabled || !kb.graphIncludesImportedContent) {
+    return null
+  }
+  if (kb.activeGraphBuildId) {
+    const active = await prisma.kBGraphBuild.count({
+      where: {
+        id: kb.activeGraphBuildId,
+        kbId,
+        status: {
+          in: [DB.KBGraphBuildStatus.QUEUED, DB.KBGraphBuildStatus.PROCESSING],
+        },
+      },
+    })
+    if (active > 0) return null
+  }
+
+  const server = await getKbMcpServerOrThrow(prisma)
+  try {
+    return await exportKBGraphImportedSources(prisma, { server, kbId })
+  } catch (error) {
+    if (error instanceof GraphQLError) throw error
+    console.error('Failed to export imported KB graph sources', { kbId, error })
+    throw new GraphQLError('Imported content could not be read', {
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+    })
+  }
+}
+
+/**
+ * Stores the text files an accepted build pinned. Only an accepted build writes
+ * them, so every file belongs to a build that maintenance can clean up.
+ */
+async function uploadKBGraphImportedSnapshots(
+  ownerId: string,
+  snapshots: KBGraphImportedSnapshot[]
+): Promise<void> {
+  if (snapshots.length === 0) return
+  const { containerClient } = getKbBlobContainer(ownerId)
+  await containerClient.createIfNotExists()
+  for (const { blobName, markdown } of snapshots) {
+    await containerClient
+      .getBlockBlobClient(blobName)
+      .uploadData(Buffer.from(markdown, 'utf8'), {
+        blobHTTPHeaders: { blobContentType: 'text/markdown' },
+      })
+  }
 }
 
 /**
@@ -3949,6 +4048,12 @@ export async function startKbKnowledgeGraphBuild(
 ): Promise<KBGraphBuildStart> {
   const { ownerId, qualityTier, focusTopic, domainCapabilityEnabled } =
     await admitKBGraphBuildTrigger(trigger, deps)
+  // Only a lecturer's request reads imported content anew, so an import alone
+  // can neither start a build nor spend quota.
+  const importedSnapshots =
+    trigger.kind === 'user'
+      ? await prepareKBGraphImportedSnapshots(deps.prisma, kbId, ownerId)
+      : null
   const result = await deps.prisma.$transaction(async (prisma) => {
     await lockOwnedKbOrThrow(prisma, kbId, ownerId)
     const kb = await prisma.kB.findUniqueOrThrow({
@@ -3956,6 +4061,7 @@ export async function startKbKnowledgeGraphBuild(
       select: {
         id: true,
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: true,
         activeGraphBuildId: true,
         publishedGraphBuildId: true,
         domainPolicyId: true,
@@ -4010,6 +4116,41 @@ export async function startKbKnowledgeGraphBuild(
       })
     }
 
+    // The setting or the active build can change between the export and the
+    // lock. Building without the requested content would go unnoticed.
+    if (
+      trigger.kind === 'user' &&
+      kb.graphIncludesImportedContent &&
+      importedSnapshots === null
+    ) {
+      throw new GraphQLError('Imported content was not read for this build', {
+        extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+      })
+    }
+
+    // A lecturer's build takes the sources it just exported, or none when the
+    // setting is off. Any other build keeps those of the published graph.
+    const importedSources =
+      trigger.kind === 'user'
+        ? kb.graphIncludesImportedContent
+          ? (importedSnapshots ?? [])
+          : []
+        : kb.publishedGraphBuildId
+          ? await prisma.kBGraphBuildSource.findMany({
+              where: {
+                buildId: kb.publishedGraphBuildId,
+                isImported: true,
+                build: { kbId, status: DB.KBGraphBuildStatus.SUCCEEDED },
+              },
+              select: {
+                resourceId: true,
+                title: true,
+                blobName: true,
+                contentSha256: true,
+              },
+            })
+          : []
+
     const resources = await prisma.kBResource.findMany({
       where: {
         kbId,
@@ -4030,7 +4171,7 @@ export async function startKbKnowledgeGraphBuild(
       },
       orderBy: { id: 'asc' },
     })
-    if (resources.length === 0) {
+    if (resources.length === 0 && importedSources.length === 0) {
       throw new GraphQLError(
         'KB has no course-content resources with served content',
         {
@@ -4039,10 +4180,24 @@ export async function startKbKnowledgeGraphBuild(
       )
     }
 
-    const validatedResources = resources.map((resource) => ({
-      resource,
-      contentSha256: validateGraphBuildSnapshotResource(resource),
-    }))
+    const validatedResources = [
+      ...resources.map((resource) => ({
+        resource,
+        contentSha256: validateGraphBuildSnapshotResource(resource),
+        isImported: false,
+      })),
+      ...importedSources.map((source) => ({
+        resource: {
+          id: source.resourceId,
+          title: source.title,
+          type: DB.KBResourceType.BLOB,
+          sourceUrl: null,
+          blobName: source.blobName,
+        },
+        contentSha256: source.contentSha256,
+        isImported: true,
+      })),
+    ]
     const sourceContentDigest = hashKBContentDigestEntries(
       validatedResources.map(({ resource, contentSha256 }) => ({
         resourceId: resource.id,
@@ -4125,14 +4280,17 @@ export async function startKbKnowledgeGraphBuild(
         semesterKey: reservation.semesterKey,
         quotaId: reservation.quotaId,
         sources: {
-          create: validatedResources.map(({ resource, contentSha256 }) => ({
-            resourceId: resource.id,
-            title: resource.title,
-            type: resource.type,
-            sourceUrl: resource.sourceUrl,
-            blobName: resource.blobName,
-            contentSha256,
-          })),
+          create: validatedResources.map(
+            ({ resource, contentSha256, isImported }) => ({
+              resourceId: resource.id,
+              title: resource.title,
+              type: resource.type,
+              sourceUrl: resource.sourceUrl,
+              blobName: resource.blobName,
+              contentSha256,
+              isImported,
+            })
+          ),
         },
       },
       select: KB_GRAPH_BUILD_CONFIG_SELECT,
@@ -4154,6 +4312,10 @@ export async function startKbKnowledgeGraphBuild(
 
   if (result.queueBuildId) {
     try {
+      await uploadKBGraphImportedSnapshots(
+        ownerId,
+        result.kb.graphIncludesImportedContent ? (importedSnapshots ?? []) : []
+      )
       const input = { buildId: result.queueBuildId }
       // Scheduled preparation yields worker slots to lecturer requests and
       // ingestion work queued at the default priority.
@@ -4222,7 +4384,7 @@ export async function rebuildKbKnowledgeGraph(
   const isStale =
     result.build?.status === DB.KBGraphBuildStatus.SUCCEEDED
       ? result.build.sourceContentDigest !==
-        (await computeKBContentDigest(ctx.prisma, kbId))
+        (await computeKBContentDigest(ctx.prisma, kbId, result.build.id))
       : false
   const costConfiguration = getKBGraphCostConfiguration()
   const quota = await ctx.prisma.kBGraphQuota.findUnique({
