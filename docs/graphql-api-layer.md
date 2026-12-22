@@ -59,6 +59,8 @@ are the `QPersonalElements` and `M*PersonalElement*` documents in
 `packages/graphql/src/graphql/ops/`; rerun codegen whenever these fields or
 their selection sets change. `getPracticeQuizList` includes courses that have
 personal cards and exposes `personalElementCount` and `personalDueCount`.
+`personalElements` without a `courseId` returns the cards whose course was
+deleted; for those cards, ownership alone grants access.
 
 The backend also owns card-plan preparation and candidate validation through
 `prepareCardPlan` and `validateCardCandidate`. `prepareCardPlan` returns the

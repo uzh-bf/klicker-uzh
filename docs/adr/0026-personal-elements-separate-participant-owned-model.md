@@ -44,3 +44,11 @@ the participant row or infer trust from a field on it.
   queries, processing, and exports until their governance is decided in the
   learning-analytics track. This boundary applies to consumers; the existing
   Prisma schema synchronization into Analytics is unchanged.
+
+## Amendment — 2026-12-22
+
+Personal cards belong to the student and outlive their course. Deleting a
+course sets `PersonalElement.courseId` to null instead of deleting the cards,
+and `courseName` keeps them identifiable. The records of discarded candidates
+are still deleted with the course, because they only matter in its chatbot.
+Deleting the participant account deletes all personal cards.
