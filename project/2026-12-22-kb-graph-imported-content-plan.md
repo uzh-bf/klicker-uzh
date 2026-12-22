@@ -12,8 +12,8 @@ Done when a staging knowledge base that holds only imported recordings gets a pu
 
 | Topic | Decision | Reason |
 | --- | --- | --- |
-| Web pages | Left out. Only sources stored as video, document, Word file, PDF or slides are read. | Several knowledge bases share one large web corpus. It is not specific to a course and would dominate the graph. |
-| Where the filter runs | In the retrieval service, before its scan limit. Klicker checks the answer and refuses other types. | With the web corpus included, the list exceeds the limit and is cut off. |
+| Web pages | Left out. Only sources stored as video, document, Word file, PDF or slides are read. | A crawled web corpus can serve several knowledge bases. It is not specific to a course and would dominate the graph. |
+| Where the filter runs | In the retrieval service, before its scan limit. Klicker checks the answer and refuses other types. | A large web corpus could fill the limit and cut off the recordings. |
 | Who triggers an export | Only a build a lecturer requests, with the setting switched on. | An import must not spend quota without a request. |
 | Where imported sources are kept | With the build, marked as imported. The content digest reads them from the build it is compared with. | A requested rebuild does not make the published graph stale. Students keep the concept map while the new build runs or if it fails. |
 | Scheduled preparation | Keeps the imported sources of the published build and never reads new ones. | The next requested build picks up new imports. |
@@ -33,7 +33,7 @@ Done when a staging knowledge base that holds only imported recordings gets a pu
 1. Retrieval service: return the stored text of one source, and filter the source list by type. Merge request 143 in `mcp-doc-query`.
 2. Klicker, one pull request into `v3-ai`: one migration, the setting in the graph panel, export and build, digest and preparation, cleanup when a knowledge base is deleted, user documentation.
 
-The retrieval service deploys first. Until then a build with the setting on is refused with a message and reserves no cost. Knowledge bases without the setting behave as before.
+The retrieval service deploys first. The backend and the general worker must both run the new version before the first build with imports, because an older worker would not publish its result. Until then a build with the setting on is refused with a message and reserves no cost. Knowledge bases without the setting behave as before.
 
 ## Checks on staging
 

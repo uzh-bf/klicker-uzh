@@ -12,7 +12,7 @@ import {
 
 /**
  * Stored source types a graph may read from imported content. Web pages stay
- * out: several knowledge bases share one large web corpus that is not specific
+ * out: a crawled web corpus can serve several knowledge bases, is not specific
  * to a course and would dominate its graph.
  */
 export const KB_GRAPH_IMPORTED_SOURCE_TYPES = [
