@@ -22,7 +22,13 @@ import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type ReactNode, useState } from 'react'
 import CourseProfileUpload from './CourseProfileUpload'
-import { mergeExtraction } from './extractCourseProfile'
+import {
+  applyProposal,
+  type CourseProfileField,
+  describeField,
+  mergeExtraction,
+  type PendingProposal,
+} from './extractCourseProfile'
 
 const EMPTY_CONTENT: CourseProfileContentInput = {
   goals: [],
@@ -113,6 +119,9 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
     toInput(profile?.draft ?? profile?.published)
   )
   const [unsupported, setUnsupported] = useState<string[]>([])
+  const [pending, setPending] = useState<
+    Partial<Record<CourseProfileField, PendingProposal>>
+  >({})
   const [dirty, setDirty] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [extracted, setExtracted] = useState(false)
@@ -132,6 +141,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
   const discard = () => {
     setContent(toInput(profile?.draft ?? profile?.published))
     setUnsupported([])
+    setPending({})
     setExtracted(false)
     setDirty(false)
     setSaveError(null)
@@ -198,6 +208,60 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
     ) : null
   }
 
+  const decide = (field: CourseProfileField, use: boolean) => {
+    const proposal = pending[field]
+    if (proposal && use) {
+      const applied = applyProposal({ content, unsupported }, field, proposal)
+      change(applied.content)
+      setUnsupported(applied.unsupported)
+    }
+    setPending(({ [field]: _, ...rest }) => rest)
+  }
+
+  const otherProposal = (field: CourseProfileField) => {
+    const proposal = pending[field]
+    if (!proposal) return null
+    return (
+      <div
+        className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm"
+        role="group"
+        aria-label={t('otherProposal')}
+        data-cy={`course-profile-pending-${field}`}
+      >
+        <p className="font-medium">
+          {proposal.fileName
+            ? t('otherProposalFrom', { file: proposal.fileName })
+            : t('otherProposal')}
+        </p>
+        <ul className="my-2 max-h-40 list-disc overflow-y-auto pl-5">
+          {describeField(proposal.content, field).map((text, ix) => (
+            <li key={ix}>
+              {field === 'gradedWorkRule'
+                ? t(`gradedWork.${proposal.content.gradedWorkRule}`)
+                : text}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => decide(field, false)}
+            disabled={busy}
+            data={{ cy: `course-profile-keep-${field}` }}
+          >
+            <Button.Label>{t('keepCurrent')}</Button.Label>
+          </Button>
+          <Button
+            onClick={() => decide(field, true)}
+            disabled={busy}
+            data={{ cy: `course-profile-use-${field}` }}
+          >
+            <Button.Label>{t('useProposal')}</Button.Label>
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   const removeButton = (label: string, onClick: () => void, cy: string) => (
     <Button
       basic
@@ -217,6 +281,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
     description: string
   ) => (
     <Section title={title} description={description}>
+      {otherProposal(key)}
       <textarea
         value={content[key]?.text ?? ''}
         onChange={(event) =>
@@ -246,12 +311,17 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         extracting={extracting}
         setExtracting={setExtracting}
         onExtracted={(result, fileName) => {
-          const merged = mergeExtraction(content, result, fileName)
-          change(merged.content)
-          setUnsupported((current) => [
-            ...current.filter((key) => merged.keptKeys.has(key)),
-            ...result.unsupported,
-          ])
+          const merged = mergeExtraction(
+            { content, unsupported },
+            {
+              content: result.profile,
+              unsupported: result.unsupported,
+              fileName,
+            }
+          )
+          if (merged.content !== content) change(merged.content)
+          setUnsupported(merged.unsupported)
+          setPending((current) => ({ ...current, ...merged.pending }))
           setExtracted(true)
         }}
       />
@@ -287,6 +357,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
           </Button>
         }
       >
+        {otherProposal('goals')}
         <ol className="flex flex-col gap-3">
           {content.goals.map((goal, ix) => {
             const update = (value: Partial<typeof goal>) =>
@@ -387,6 +458,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
           </Button>
         }
       >
+        {otherProposal('topics')}
         <ol className="flex flex-col gap-3">
           {content.topics.map((topic, ix) => {
             const update = (value: Partial<typeof topic>) =>
@@ -443,6 +515,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         title={t('gradedWorkTitle')}
         description={t('gradedWorkDescription')}
       >
+        {otherProposal('gradedWorkRule')}
         <select
           value={content.gradedWorkRule}
           onChange={(event) =>

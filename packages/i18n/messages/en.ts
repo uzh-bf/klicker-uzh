@@ -5061,7 +5061,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       pasteToggle: 'Paste text instead',
       pasteSubmit: 'Propose entries',
       proposalNotice:
-        'The fields below now show the proposal from your document. Fields it says nothing about are unchanged. Nothing is saved yet. Please check every entry.',
+        'The proposal from your document is in the form below. Fields that you had already filled in are unchanged, and a different proposal is shown next to them. Nothing is saved yet. Please check every entry.',
+      otherProposal: 'Your document proposes something else:',
+      otherProposalFrom: '{file} proposes something else:',
+      keepCurrent: 'Keep my entry',
+      useProposal: 'Use the proposal',
       errors: {
         NO_TEXT:
           'The document contains no readable text. Scanned PDFs are not supported. Paste the text instead.',

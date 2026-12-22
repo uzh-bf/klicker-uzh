@@ -229,7 +229,7 @@ Lecturer-facing metrics are derived from these rows rather than stored counters.
 
 - **Draft and published:** `saveCourseProfile` replaces the whole content, either as `draft` or as `published`, and publishing clears the draft. Every save is fenced by `version`; an expected version of 0 means that no profile exists yet. Reading and saving need WRITE on the course, and saving also needs the Manage AI entitlement.
 - **Graded-work rule:** every value restricts the standard behavior and none loosens it, so a wrong extraction cannot make a chatbot more permissive. Keep that property when adding values.
-- **Extraction** runs in the chat app, the only app with model access, and stores nothing. The editor merges a proposal field by field, so goals and exam rules can come from separate documents; see [Chat platform](./chat-platform.md#course-profile-extraction).
+- **Extraction** runs in the chat app, the only app with model access, and stores nothing. The editor merges a proposal field by field, so goals and exam rules can come from separate documents. A proposal never replaces a filled field on its own, because a general document is often vaguer than a specific one; see [Chat platform](./chat-platform.md#course-profile-extraction).
 
 ## Course deletion
 

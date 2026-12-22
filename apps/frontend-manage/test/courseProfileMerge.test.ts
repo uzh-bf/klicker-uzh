@@ -4,79 +4,72 @@ import type {
   CourseProfileContentInput,
   CourseProfileGradedWorkRule,
 } from '@klicker-uzh/graphql/dist/ops'
-import { mergeExtraction } from '../src/components/courses/profile/extractCourseProfile.ts'
+import {
+  applyProposal,
+  mergeExtraction,
+} from '../src/components/courses/profile/extractCourseProfile.ts'
 
-const current: CourseProfileContentInput = {
-  goals: [{ id: 'g1', text: 'Goal' }],
-  topics: [],
-  audience: { text: 'Audience' },
-  examFormat: null,
-  gradedWorkRule: 'NO_HELP' as CourseProfileGradedWorkRule,
-  sourceFileName: 'goals.md',
+const STANDARD = 'STANDARD' as CourseProfileGradedWorkRule
+const NO_HELP = 'NO_HELP' as CourseProfileGradedWorkRule
+
+const current = {
+  content: {
+    goals: [{ id: 'g1', text: 'Goal' }],
+    topics: [],
+    audience: { text: 'Audience' },
+    examFormat: null,
+    gradedWorkRule: STANDARD,
+    sourceFileName: 'goals.md',
+  } satisfies CourseProfileContentInput as CourseProfileContentInput,
+  unsupported: ['g1', 'audience'],
 }
 
-test('a second document keeps the fields it says nothing about', () => {
-  const { content, keptKeys } = mergeExtraction(
-    current,
-    {
-      profile: {
-        goals: [],
-        topics: [],
-        audience: null,
-        examFormat: { text: 'Written exam' },
-        gradedWorkRule: 'STANDARD' as CourseProfileGradedWorkRule,
-      },
-    },
-    'exam.pdf'
-  )
+const proposal = {
+  content: {
+    goals: [{ id: 'g2', text: 'Vague goal' }],
+    topics: [{ id: 't1', period: 'Week 1', title: 'Bonds' }],
+    audience: { text: 'Audience' },
+    examFormat: { text: 'Written exam' },
+    gradedWorkRule: NO_HELP,
+  },
+  unsupported: ['g2', 't1', 'gradedWorkRule'],
+  fileName: 'course.pdf',
+}
+
+test('a proposal fills empty fields and leaves filled ones to the lecturer', () => {
+  const { content, unsupported, pending } = mergeExtraction(current, proposal)
 
   assert.deepEqual(content, {
-    ...current,
-    examFormat: { text: 'Written exam' },
-    sourceFileName: 'goals.md, exam.pdf',
+    ...proposal.content,
+    goals: current.content.goals,
+    sourceFileName: 'goals.md, course.pdf',
   })
-  assert.deepEqual(keptKeys, new Set(['g1', 'audience', 'gradedWorkRule']))
+  // The audience is the same in both, so there is nothing to decide.
+  assert.deepEqual(Object.keys(pending), ['goals'])
+  assert.deepEqual(unsupported, ['g1', 'audience', 't1', 'gradedWorkRule'])
 })
 
-test('a document that covers every filled field replaces them', () => {
-  const profile = {
-    goals: [{ id: 'g2', text: 'New goal' }],
-    topics: [{ id: 't1', title: 'Topic' }],
-    audience: { text: 'New audience' },
-    examFormat: null,
-    gradedWorkRule: 'HINTS_ONLY' as CourseProfileGradedWorkRule,
-  }
-  const { content, keptKeys } = mergeExtraction(
-    current,
-    { profile },
-    'syllabus.pdf'
-  )
+test('a document without new entries changes nothing', () => {
+  const merged = mergeExtraction(current, {
+    content: {
+      goals: [],
+      topics: [],
+      audience: null,
+      examFormat: null,
+      gradedWorkRule: STANDARD,
+    },
+    unsupported: [],
+    fileName: 'rules.pdf',
+  })
 
-  assert.deepEqual(content, { ...profile, sourceFileName: 'syllabus.pdf' })
-  assert.equal(keptKeys.size, 0)
+  assert.equal(merged.content, current.content)
+  assert.deepEqual(merged.pending, {})
 })
 
-test('an outline without weeks does not replace a week plan', () => {
-  const weekPlan = [{ id: 't1', period: 'Week 1', title: 'Bonds' }]
-  const merge = (topics: CourseProfileContentInput['topics']) =>
-    mergeExtraction(
-      { ...current, topics: weekPlan },
-      {
-        profile: {
-          goals: [],
-          topics,
-          audience: null,
-          examFormat: null,
-          gradedWorkRule: 'STANDARD' as CourseProfileGradedWorkRule,
-        },
-      },
-      'other.pdf'
-    )
+test('a chosen proposal replaces the field together with its marks', () => {
+  const { content, unsupported } = applyProposal(current, 'goals', proposal)
 
-  const outline = merge([{ id: 't2', period: null, title: 'Module 1' }])
-  assert.deepEqual(outline.content.topics, weekPlan)
-  assert.ok(outline.keptKeys.has('t1'))
-
-  const newPlan = [{ id: 't3', period: 'Week 1', title: 'Shares' }]
-  assert.deepEqual(merge(newPlan).content.topics, newPlan)
+  assert.deepEqual(content.goals, proposal.content.goals)
+  assert.deepEqual(content.audience, current.content.audience)
+  assert.deepEqual(unsupported, ['audience', 'g2'])
 })

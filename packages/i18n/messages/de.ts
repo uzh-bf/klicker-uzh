@@ -5179,7 +5179,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       pasteToggle: 'Stattdessen Text einfügen',
       pasteSubmit: 'Einträge vorschlagen',
       proposalNotice:
-        'Die Felder unten zeigen jetzt den Vorschlag aus Ihrem Dokument. Felder, zu denen es nichts sagt, bleiben unverändert. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
+        'Der Vorschlag aus Ihrem Dokument steht unten im Formular. Bereits ausgefüllte Felder bleiben unverändert, ein abweichender Vorschlag steht daneben. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
+      otherProposal: 'Ihr Dokument schlägt etwas anderes vor:',
+      otherProposalFrom: '{file} schlägt etwas anderes vor:',
+      keepCurrent: 'Meinen Eintrag behalten',
+      useProposal: 'Vorschlag übernehmen',
       errors: {
         NO_TEXT:
           'Das Dokument enthält keinen lesbaren Text. Gescannte PDFs werden nicht unterstützt. Fügen Sie stattdessen den Text ein.',
