@@ -16,13 +16,16 @@ import {
   FormikSelectField,
   FormikSwitchField,
   H1,
+  H2,
   Modal,
   RadioGroup,
   RadioGroupItem,
+  toast,
   UserNotification,
 } from '@uzh-bf/design-system'
 import { Form, Formik } from 'formik'
 import Link from 'next/link'
+import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import * as Yup from 'yup'
@@ -42,6 +45,7 @@ function SuspendedFirstLoginModal({
   const { data } = useSuspenseQuery(UserProfileDocument)
   const [changeInitialSettings] = useMutation(ChangeInitialSettingsDocument)
   const t = useTranslations()
+  const router = useRouter()
 
   const [checkShortnameAvailable] = useLazyQuery(
     CheckShortnameAvailableDocument
@@ -72,16 +76,14 @@ function SuspendedFirstLoginModal({
       <div className="mb-3 max-w-none">
         {t('manage.firstLogin.makeFirstSettings')}
       </div>
-      <BetaEnrollmentSettings dataCy="first-login-beta-enrollment" />
       {data.userProfile && (
         <Formik
-          isInitialValid={false}
           validateOnMount
           initialTouched={{
             shortname: false,
             locale: false,
             sendProjectUpdates: false,
-            seedDemoElements: true,
+            seedDemoElements: false,
           }}
           validationSchema={Yup.object().shape({
             shortname: Yup.string()
@@ -92,24 +94,14 @@ function SuspendedFirstLoginModal({
                 /^[a-zA-Z0-9]*$/,
                 t('manage.settings.shortnameAlphanumeric')
               ),
-            seedDemoElements: Yup.boolean().required(
-              t('manage.firstLogin.seedDemoElementsDecisionRequired')
-            ),
           })}
           initialValues={{
             shortname: data.userProfile.shortname,
             locale: data.userProfile.locale,
             sendProjectUpdates: data.userProfile.sendProjectUpdates,
-            seedDemoElements: undefined,
+            seedDemoElements: true,
           }}
           onSubmit={async (values, { setSubmitting, setErrors }) => {
-            // The required Yup check and disabled Save button already block
-            // submission while unset; keep that invariant explicit so
-            // undefined can never reach the required Boolean mutation.
-            if (values.seedDemoElements === undefined) {
-              return
-            }
-
             setShowGenericError(false)
             setSubmitting(true)
 
@@ -135,6 +127,20 @@ function SuspendedFirstLoginModal({
               })
             } else {
               setFirstLogin(false)
+
+              if (values.seedDemoElements) {
+                toast({
+                  type: 'success',
+                  message: t('manage.firstLogin.demoQuizReady'),
+                  options: {
+                    duration: 20000,
+                    action: {
+                      label: t('manage.firstLogin.showDemoQuiz'),
+                      onClick: () => router.push('/activities'),
+                    },
+                  },
+                })
+              }
             }
 
             setSubmitting(false)
@@ -215,13 +221,8 @@ function SuspendedFirstLoginModal({
                 name="seedDemoElements"
                 aria-labelledby="seed-demo-elements-label"
                 aria-describedby="seed-demo-elements-description"
-                aria-required="true"
                 className="mb-5"
-                value={
-                  values.seedDemoElements === undefined
-                    ? ''
-                    : String(values.seedDemoElements)
-                }
+                value={String(values.seedDemoElements)}
                 onValueChange={(nextValue) => {
                   // The radio group only carries string values; convert them
                   // back to real booleans at this UI boundary so Formik and
@@ -257,61 +258,13 @@ function SuspendedFirstLoginModal({
                 </div>
               </RadioGroup>
 
-              <div className="mb-1.5 max-w-none">
-                {t('manage.firstLogin.relevantLinks')}
-              </div>
-              <div className="mb-5 grid grid-cols-3 gap-4">
-                <Link
-                  href="https://www.klicker.uzh.ch/getting_started/welcome"
-                  target="_blank"
-                >
-                  <Button data={{ cy: 'first-login-documentation' }} fluid>
-                    <Button.Icon icon={faBook} />
-                    <Button.Label>
-                      {t('shared.generic.documentation')}
-                    </Button.Label>
-                  </Button>
-                </Link>
-                <Link href="https://community.klicker.uzh.ch" target="_blank">
-                  <Button data={{ cy: 'first-login-community' }} fluid>
-                    <Button.Icon icon={faPeopleGroup} />
-                    <Button.Label>{t('shared.generic.community')}</Button.Label>
-                  </Button>
-                </Link>
-                <Link
-                  href="https://www.klicker.uzh.ch/development"
-                  target="_blank"
-                >
-                  <Button data={{ cy: 'first-login-roadmap' }} fluid>
-                    <Button.Icon icon={faListCheck} />
-                    <Button.Label>{t('shared.generic.roadmap')}</Button.Label>
-                  </Button>
-                </Link>
-              </div>
-
-              <div className="mb-2 max-w-none">
-                {t('manage.firstLogin.watchVideo')}
-              </div>
-              <iframe
-                id="kmsembed-0_ugtkafd3"
-                width="100%"
-                height="400"
-                src="https://api.cast.switch.ch/p/106/sp/10600/embedIframeJs/uiconf_id/23448425/partner_id/106?iframeembed=true&playerId=kaltura_player&entry_id=0_ugtkafd3"
-                className="kmsembed"
-                allowFullScreen
-                allow="autoplay *; fullscreen *; encrypted-media *"
-                referrerPolicy="no-referrer-when-downgrade"
-                sandbox="allow-downloads allow-forms allow-same-origin allow-scripts allow-pointer-lock allow-popups allow-modals allow-orientation-lock allow-popups-to-escape-sandbox allow-presentation"
-                title="KlickerUZH_CoreConcepts_AudioEnhanced"
-              />
-
               <Button
                 fluid
                 primary
                 type="submit"
                 loading={isSubmitting}
                 disabled={!isValid}
-                className={{ root: 'mt-4 w-32 self-end' }}
+                className={{ root: 'w-32 self-end' }}
                 data={{ cy: 'first-login-save-settings' }}
               >
                 <Button.Label>{t('shared.generic.save')}</Button.Label>
@@ -320,6 +273,55 @@ function SuspendedFirstLoginModal({
           )}
         </Formik>
       )}
+
+      <section className="mt-6 border-t border-solid pt-4">
+        <H2>{t('manage.firstLogin.optionalTitle')}</H2>
+        <div className="mb-1.5 max-w-none">
+          {t('manage.firstLogin.relevantLinks')}
+        </div>
+        <div className="mb-5 grid gap-4 sm:grid-cols-3">
+          <Link
+            href="https://www.klicker.uzh.ch/getting_started/welcome"
+            target="_blank"
+          >
+            <Button data={{ cy: 'first-login-documentation' }} fluid>
+              <Button.Icon icon={faBook} />
+              <Button.Label>{t('shared.generic.documentation')}</Button.Label>
+            </Button>
+          </Link>
+          <Link href="https://community.klicker.uzh.ch" target="_blank">
+            <Button data={{ cy: 'first-login-community' }} fluid>
+              <Button.Icon icon={faPeopleGroup} />
+              <Button.Label>{t('shared.generic.community')}</Button.Label>
+            </Button>
+          </Link>
+          <Link href="https://www.klicker.uzh.ch/development" target="_blank">
+            <Button data={{ cy: 'first-login-roadmap' }} fluid>
+              <Button.Icon icon={faListCheck} />
+              <Button.Label>{t('shared.generic.roadmap')}</Button.Label>
+            </Button>
+          </Link>
+        </div>
+
+        <div className="mb-2 max-w-none">
+          {t('manage.firstLogin.watchVideo')}
+        </div>
+        <iframe
+          id="kmsembed-0_ugtkafd3"
+          width="100%"
+          height="400"
+          src="https://api.cast.switch.ch/p/106/sp/10600/embedIframeJs/uiconf_id/23448425/partner_id/106?iframeembed=true&playerId=kaltura_player&entry_id=0_ugtkafd3"
+          className="kmsembed"
+          allowFullScreen
+          allow="autoplay *; fullscreen *; encrypted-media *"
+          referrerPolicy="no-referrer-when-downgrade"
+          sandbox="allow-downloads allow-forms allow-same-origin allow-scripts allow-pointer-lock allow-popups allow-modals allow-orientation-lock allow-popups-to-escape-sandbox allow-presentation"
+          title="KlickerUZH_CoreConcepts_AudioEnhanced"
+        />
+        <div className="mt-5">
+          <BetaEnrollmentSettings dataCy="first-login-beta-enrollment" />
+        </div>
+      </section>
     </Modal>
   )
 }

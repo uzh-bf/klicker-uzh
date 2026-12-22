@@ -198,7 +198,6 @@ async function chooseDemoContent(
   ).toBeVisible()
 
   const saveButton = page.getByTestId('first-login-save-settings')
-  await expect(saveButton).toBeDisabled()
   await page
     .getByTestId(
       seedDemoElements
@@ -412,5 +411,12 @@ test.describe('Question library first-use baseline', () => {
         page.getByTestId(`element-item-${element.name}`)
       ).toBeVisible()
     }
+
+    // the confirmation leads to the quiz, which can be started from there
+    await page.locator('[data-sonner-toast] [data-button]').click()
+    await expect(page).toHaveURL(/\/activities/)
+    await expect(
+      page.getByTestId('start-live-quiz-Demo Live Quiz')
+    ).toBeVisible()
   })
 })
