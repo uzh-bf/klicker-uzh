@@ -1,77 +1,66 @@
-# 61. Private Study streaks on Participation
+# 61. Private weekly study streaks, derived at read time
 
-- **Status:** Accepted — 2026-08-23
+- **Status:** Accepted — 2026-08-23, revised 2026-12-22
 
 ## Context
 
-Students asked for lightweight progress feedback that is visible only to them,
-unlike course leaderboards which are an explicit opt-in. The approved
-gamification roadmap therefore defines a private "Study streak": a count of
-consecutive active weekdays (Europe/Zurich) on which a student completed at
-least five eligible responses in PracticeQuiz or MicroLearning activities.
-Live quizzes, content elements, and flashcards do not qualify because they are
-either synchronous or non-evaluable. The streak must respect course start and
-end dates, keep weekends neutral while treating holidays like ordinary
-weekdays, and survive server restarts and concurrent submissions without
-corrupting state.
+Students asked for lightweight progress feedback that is visible only to them.
+Course leaderboards compare students with each other and are an explicit opt-in.
+A study streak instead rewards coming back to practice quizzes and
+microlearnings over the semester.
+
+A daily streak does not fit how students study. Many of them practise on fixed
+days around their lectures, so a daily goal ends their streak every week
+although they practise regularly. It also punishes semester breaks.
 
 ## Decision
 
-Store the streak state directly on the existing `Participation` row as seven
-additive columns (current, longest, freeze balance, qualified-days counter,
-tracking-start timestamp, last qualified date, last processed date). No new
-tables are introduced; the streak is derived from `QuestionResponseDetail`
-rows that already exist for every tracked response, so no response-path write
-changes are needed beyond a missing `await` fix on the flashcard detail write.
+**A streak counts weeks.** A practice day is a Europe/Zurich calendar date on
+which the student answered at least five different questions in practice quizzes
+or microlearnings of the course. Correctness does not matter, flashcards count,
+and content elements do not. A week from Monday to Sunday counts once it holds
+two practice days, weekends included.
 
-A pure state machine (`applyQualifiedDate`) advances the streak one qualified
-day at a time: weekend dates are neutral, the first missed active weekday in a
-gap consumes one available freeze (initial balance two, maximum three), a
-second consecutive missed weekday or a miss without a freeze resets the
-current streak without consuming another freeze, and every seventh further
-qualified day completes one freeze-earning cycle. The cycle resets even at the
-maximum balance so students cannot bank a deferred refill. A reconciliation
-service (`reconcileStudyStreak`) reads the existing response details through
-Prisma, groups them by Zurich date, and applies all qualifying dates since
-tracking start exactly once in a serializable transaction. The transaction is
-separate from the main response transaction and retries serialization
-conflicts. Any reconciliation error is logged and swallowed so a streak
-failure never affects grading, XP, or leaderboard updates.
+**Missing a week is forgivable.** Each streak can skip two weeks. The third
+missed week ends it, and the next streak starts with two skips again. The
+running week, weeks that the course covers only partly, and lecture-free weeks
+(the week after Easter Sunday and the weeks of Christmas and New Year) are never
+missed. Practice in such a week still counts.
 
-The streak is self-only: GraphQL exposes its display and daily-progress fields
-through the existing `Participation` type, but every field resolver returns
-null unless the authenticated participant owns that `Participation`. The PWA
-renders the private card above the leaderboards. It shows exact remaining
-progress on eligible weekdays and neutral copy when no daily goal applies.
-Joining the leaderboard starts tracking; leaving resets current,
-today-qualified flag, and freeze-progress while preserving longest and freeze
-balance; rejoining after a leave restarts tracking from zero without backfill.
+**Every course participant has a streak.** It applies to gamified,
+non-assessment courses and does not depend on `Participation.isActive`, which
+only controls leaderboard participation. The goal is shown while the course runs
+and has at least five published practice quiz questions. Microlearnings alone
+cannot carry it, because each of them can be answered only once.
+
+**Nothing is stored.** `packages/graphql/src/services/studyStreak.ts` derives
+the streak from the existing `QuestionResponseDetail` rows on each read. The
+only schema change is an index on `(participationId, createdAt)`.
+
+**The streak is private.** `Participation.studyStreak` resolves to null for
+everyone except the participant who owns the row, also when a lecturer or
+another participant reaches the participation through a leaderboard entry.
+
+**The streak fails open.** A failed read is logged and hides the streak, but
+never the page around it. The backend environment variable
+`STUDY_STREAKS_ENABLED=false` hides streaks everywhere without a rollback.
+
+## Considered alternatives
+
+- **Streak state on `Participation`.** Stored counters need a write after every
+  answer batch, a rollout migration, repair logic, and join and leave rules.
+  Reading the answers of one student is cheap, and a change of the rules applies
+  to the whole semester at once.
+- **A separate opt-in or a tie to the leaderboard.** The streak is private and
+  uses data that exists anyway, so an additional choice protects nobody. Tying
+  it to the leaderboard would hide it from students who avoid comparison.
 
 ## Consequences
 
-- Streak state is denormalized but bounded (seven columns) and repairable by
-  replaying qualifying dates, so crashes between response commit and streak
-  update self-heal on the next qualifying submission, course overview, or
-  participation read.
-- Fail-open means a streak can remain stale until the next qualifying response
-  or streak-bearing read reconciles it; this is acceptable for motivational
-  feedback.
-- Because tracking begins at join (or rollout), historical responses never
-  backfill a streak; students start fresh, matching the roadmap contract.
-- The only off switch is an image rollback. All streak and receipt migrations
-  are additive, so the previous image runs against the newer schema; per-course
-  `isGamificationEnabled` hides streaks only together with leaderboards and
-  points. No dedicated feature flag is added because the feature is additive
-  and fail-open.
-- The achievement-receipt migration backfills `receiptAcknowledgedAt` with the
-  deploy timestamp for every existing instance. This is a one-way door: a
-  backfilled value cannot be told apart from a genuine acknowledgement, so the
-  column must not be read as student-generated activity. Nothing pre-existing
-  is lost, because the column is new.
-- Reversal path, should the feature be withdrawn: a compensating migration
-  drops the seven `studyStreak*` columns on `Participation`, the
-  `QuestionResponse_participationId_idx` and
-  `QuestionResponseDetail_participationId_createdAt_idx` indexes,
-  `Achievement.isDiscoverable`, and
-  `ParticipantAchievementInstance.receiptAcknowledgedAt`. Only the feature's
-  own state is lost.
+- A change of the rules also changes past weeks. Existing streaks can grow or
+  shrink with such a release.
+- Practice from before the rollout counts in running courses.
+- Extending the streak to other activities requires that they write
+  `QuestionResponseDetail` rows. Regular live quizzes do not.
+- Removing the feature takes no data migration beyond dropping the index
+  `QuestionResponseDetail_participationId_createdAt_idx`.

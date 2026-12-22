@@ -46,11 +46,10 @@ inventing `authScopes` variants.
 ### Private Participation fields
 
 The `Participation` object can be reached from both student course queries and
-lecturer leaderboard entries. Private Study streak fields therefore enforce
-ownership in each field resolver, not only at the root query. Current streak,
-longest streak, freeze balance, qualified-today status, and remaining daily
-responses all resolve to null unless the caller is the participant who owns
-the row (`packages/graphql/src/schema/participant.ts:canViewStudyStreak`).
+lecturer leaderboard entries. `Participation.studyStreak` therefore enforces
+ownership in its field resolver, not only at the root query: it resolves to null
+unless the caller is the participant who owns the row
+(`packages/graphql/src/schema/participant.ts:canViewStudyStreak`).
 
 ## Layering contract
 

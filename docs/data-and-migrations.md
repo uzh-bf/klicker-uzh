@@ -66,10 +66,11 @@ The owner lifecycle is documented in the [GraphQL API layer](./graphql-api-layer
 ## Migrations
 
 - Prisma migrations live in `packages/prisma/src/prisma/schema/migrations/` (~170 since 2022). Migrations may contain data backfills (SQL `ROW_NUMBER()` etc.), not just DDL.
-- Separately, the backend runs a **homegrown runtime data-migration runner** (`apps/backend-docker/src/migration.ts:migrate`) with its own `Migration` table for one-off data fixes; don't confuse it with `prisma migrate deploy`. Startup awaits the runner before the HTTP server starts listening, so keep entries short. If the runner fails, the backend logs the error and starts in a degraded state, and an unrecorded entry retries on the next restart. Transient database errors, classified by Prisma or driver error code first and by message as a fallback, receive up to three attempts with exponential backoff. Entries marked `isIdempotent` run without a transaction and tolerate a concurrent insert of their migration record. Other entries run in one transaction that first takes a transaction-scoped advisory lock on the entry id, so a second replica waits and then skips the recorded entry. The streak rollout entry is an idempotent Prisma `updateMany`. It initializes tracking only for active leaderboard participations in already-enabled, non-assessment courses whose `endDate` is on or after the current tracking-day start and whose `studyStreakTrackingStartedAt` is still null. It does not backfill earlier responses. The development `Testkurs` seed also initializes new and existing active participations because the seed can run after the runtime migration has already been recorded. Remove an entry once every environment has applied it.
-- The study-streak schema change ships as three migrations. `20260823120000_add_study_streak_state` adds the seven `Participation` columns in one `ALTER TABLE` statement. `20260823120001_add_question_response_streak_index` and `20260823120002_add_question_response_detail_streak_index` each build one response-table index. Each index migration is a single `CREATE INDEX CONCURRENTLY` statement. A `DROP INDEX CONCURRENTLY` guard cannot share the file: Prisma adds no `BEGIN`/`COMMIT`, but it sends a multi-statement file as one implicit transaction, and concurrent index statements cannot run inside a transaction. For the same reason, never wrap these files in a manual `BEGIN`/`COMMIT` block. Do not use `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: an invalid index satisfies the name check, so the build would be skipped silently.
+- `CREATE INDEX CONCURRENTLY` needs a migration file of its own with that single statement, as in `20260823120002_add_question_response_detail_streak_index`. Prisma adds no `BEGIN`/`COMMIT`, but it sends a multi-statement file as one implicit transaction, and concurrent index statements cannot run inside a transaction. A `DROP INDEX CONCURRENTLY` guard therefore cannot share the file. Do not use `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: an invalid index satisfies the name check, so the build would be skipped silently.
 
 The KB resource material category is an additive enum column with a database default of `UNCLASSIFIED`, so existing rows and legacy callers remain valid. Keep this kind of model change in one reviewable migration, run `prisma:sync` for the Analytics twin, and regenerate the shared client before building GraphQL dependents. The migration named `20260831165143_kb_resource_material_type` was isolated from unrelated pre-existing local drift because the development database was not schema-clean; do not reset that database to manufacture a migration.
+
+- Separately, the backend runs a **homegrown boot-time data-migration runner** (`apps/backend-docker/src/migration.ts:migrate`) with its own `Migration` table for one-off data fixes — currently an empty list; don't confuse it with `prisma migrate deploy`.
 
 ### Deployment migrations
 
@@ -109,15 +110,12 @@ WHERE finished_at IS NULL AND rolled_back_at IS NULL;
 
 SELECT c.relname, i.indisvalid
 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-WHERE c.relname IN (
-  'QuestionResponse_participationId_idx',
-  'QuestionResponseDetail_participationId_createdAt_idx'
-);
+WHERE c.relname = '<index name>';
 ```
 
 The first query names the failed migration. The second shows `indisvalid = false` for an index that an interrupted build left behind.
 
-For an index-only migration (`20260823120001_add_question_response_streak_index` or `20260823120002_add_question_response_detail_streak_index`), killing the hook job stops the Prisma client, not necessarily the Postgres backend, so the build may still be running. Check for an active build session from the killed run:
+Killing the hook job stops the Prisma client, not necessarily the Postgres backend, so the build may still be running. Check for an active build session from the killed run:
 
 ```sql
 SELECT p.pid, p.phase, p.relid::regclass, now() - a.query_start AS running_for
@@ -150,8 +148,6 @@ Then branch on what the two queries show:
 If the build cannot finish within the hook deadline, rolling back repeats the failure. Instead, drop the invalid index, run the migration's single `CREATE INDEX CONCURRENTLY` statement out of band, confirm `indisvalid = true`, and resolve with `--applied`.
 
 Use the environment's `prisma:resolve:*` script throughout: `prisma:resolve:prod` for production, `prisma:resolve:qa` for staging.
-
-The `ALTER TABLE` migration `20260823120000_add_study_streak_state` is a single atomic statement. Check which of the seven `studyStreak*` columns exist on `Participation`. Use `--applied` when all seven exist and `--rolled-back` when none do.
 
 Long DDL runs unattended against the live database with no `lock_timeout`: a statement waiting on an `ACCESS EXCLUSIVE` lock queues application queries behind it until the deadline. Review lock-heavy migrations before release.
 

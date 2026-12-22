@@ -190,6 +190,11 @@ reconciliation and the term review stay in [Keep later](#keep-later).
 
 ## Settled product contract
 
+> **Superseded in part on 2026-12-22:** the streak rules, the streak state on
+> `Participation` and the link between streak and leaderboard described below
+> and in S2 are replaced by
+> [ADR 0061](../docs/adr/0061-private-study-streaks.md).
+
 ### Participation and visibility
 
 - The lecturer enables the existing course gamification setting. There is no
@@ -1174,3 +1179,10 @@ Append entries; do not rewrite history.
   One confirmed open defect was found while triaging: `changeCourseSettings`
   enables gamification without starting streak tracking. No code changed in
   this reconciliation.
+- 2026-12-22 — Product ruling: the study streak becomes weekly and no longer
+  depends on joining the leaderboard. A week needs two practice days,
+  lecture-free weeks are neutral, and a streak can skip two weeks. It is derived
+  from recorded answers at read time, so the seven `Participation` columns,
+  their migration, the `QuestionResponse` index, the runtime rollout entry and
+  the tracking start in the course settings are gone. The label of a new
+  achievement now stays for the whole visit. ADR 0061 holds the rules.
