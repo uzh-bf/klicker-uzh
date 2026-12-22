@@ -95,6 +95,9 @@ function ParticipantInvitationsTable({
                 {t('manage.assessment.invitationMatriculationNumber')}
               </ShadcnTableHead>
               <ShadcnTableHead>
+                {t('manage.assessment.invitationLabels')}
+              </ShadcnTableHead>
+              <ShadcnTableHead>
                 {t('manage.assessment.invitationStatus')}
               </ShadcnTableHead>
               <ShadcnTableHead>
@@ -119,6 +122,22 @@ function ParticipantInvitationsTable({
                   </ShadcnTableCell>
                   <ShadcnTableCell>
                     {invitation.matriculationNumber ?? '—'}
+                  </ShadcnTableCell>
+                  <ShadcnTableCell>
+                    {invitation.labels.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {invitation.labels.map((label) => (
+                          <Badge
+                            key={label}
+                            className="bg-slate-100 text-slate-800 hover:bg-slate-100"
+                          >
+                            {label}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      '—'
+                    )}
                   </ShadcnTableCell>
                   <ShadcnTableCell>
                     <Badge

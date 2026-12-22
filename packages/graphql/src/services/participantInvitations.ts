@@ -25,11 +25,13 @@ import type { ContextWithUser } from '../lib/context.js'
 const invitationEmailSchema = z.string().email()
 const invitationTransactionRetryLimit = 3
 type InvitationTransactionErrorCode = 'P2002' | 'P2034'
-type InvitationResultErrorCode = 'invalid_email'
+type InvitationResultErrorCode = 'invalid_email' | 'invalid_label'
 
 export const MAX_PARTICIPANT_INVITATION_IMPORT_SIZE = 200
 export const DEFAULT_PARTICIPANT_INVITATION_PAGE_SIZE = 50
 export const MAX_PARTICIPANT_INVITATION_PAGE_SIZE = 50
+export const MAX_PARTICIPANT_INVITATION_LABEL_LENGTH = 50
+export const MAX_PARTICIPANT_INVITATION_LABELS = 20
 
 export interface InvitationResult {
   email: string
@@ -57,6 +59,36 @@ export interface CreateInvitationsResponse {
 export interface CreateParticipantInvitationInput {
   email: string
   matriculationNumber?: string | null
+  // Group labels of the list entry. A list replaces the labels of an existing
+  // entry, also of an accepted one; null or undefined leaves them as they are.
+  labels?: string[] | null
+}
+
+// Labels are compared exactly, so they are stored in one spelling: trimmed,
+// lowercase, without duplicates.
+export function normalizeInvitationLabel(label: string) {
+  return label.trim().toLowerCase()
+}
+
+// Returns null when no labels were given, or undefined when one is invalid.
+function normalizeInvitationLabels(
+  labels?: string[] | null
+): string[] | null | undefined {
+  if (labels == null) return null
+  const normalized = [
+    ...new Set(labels.map(normalizeInvitationLabel).filter(Boolean)),
+  ].sort()
+  if (
+    normalized.length > MAX_PARTICIPANT_INVITATION_LABELS ||
+    normalized.some(
+      (label) =>
+        label.length > MAX_PARTICIPANT_INVITATION_LABEL_LENGTH ||
+        /[,;|]/.test(label)
+    )
+  ) {
+    return undefined
+  }
+  return normalized
 }
 
 export function deduplicateParticipantInvitationInputs(
@@ -67,13 +99,23 @@ export function deduplicateParticipantInvitationInputs(
   for (const invitation of invitations) {
     const normalizedEmail = invitation.email.toLowerCase()
     const existingInvitation = uniqueInvitations.get(normalizedEmail)
+    // repeated rows of one address add up their labels
+    const labels =
+      existingInvitation?.labels != null || invitation.labels != null
+        ? [...(existingInvitation?.labels ?? []), ...(invitation.labels ?? [])]
+        : undefined
 
     if (
       !existingInvitation ||
       (existingInvitation.matriculationNumber == null &&
         invitation.matriculationNumber != null)
     ) {
-      uniqueInvitations.set(normalizedEmail, invitation)
+      uniqueInvitations.set(
+        normalizedEmail,
+        labels ? { ...invitation, labels } : invitation
+      )
+    } else if (labels) {
+      uniqueInvitations.set(normalizedEmail, { ...existingInvitation, labels })
     }
   }
 
@@ -189,10 +231,22 @@ export async function createParticipantInvitations(
       continue
     }
 
+    const labels = normalizeInvitationLabels(invitationInput.labels)
+    if (labels === undefined) {
+      results.push({
+        email: rawEmail,
+        status: 'error',
+        errorCode: 'invalid_label',
+        error: 'Invalid label',
+      })
+      continue
+    }
+
     const existingResult = await recordExistingInvitationIfPresent(
       normalizedEmail,
       courseId,
       normalizedMatriculationNumber,
+      labels,
       prismaClient
     )
 
@@ -215,6 +269,7 @@ export async function createParticipantInvitations(
           courseId,
           participantId,
           normalizedMatriculationNumber,
+          labels,
           emailMode,
           prismaClient
         )
@@ -238,6 +293,7 @@ export async function createParticipantInvitations(
         normalizedEmail,
         courseId,
         normalizedMatriculationNumber,
+        labels,
         prismaClient
       )
     )
@@ -265,6 +321,7 @@ async function recordExistingInvitationIfPresent(
   normalizedEmail: string,
   courseId: string,
   matriculationNumber: string | null,
+  labels: string[] | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult | null> {
   const existingInvitation =
@@ -295,6 +352,7 @@ async function recordExistingInvitationIfPresent(
       currentInvitation,
       normalizedEmail,
       matriculationNumber,
+      labels,
       tx
     )
   })
@@ -304,6 +362,7 @@ async function createOrRecordPendingInvitation(
   normalizedEmail: string,
   courseId: string,
   matriculationNumber: string | null,
+  labels: string[] | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult> {
   return withSerializableInvitationTransaction(
@@ -323,6 +382,7 @@ async function createOrRecordPendingInvitation(
           existingInvitation,
           normalizedEmail,
           matriculationNumber,
+          labels,
           tx
         )
 
@@ -335,6 +395,7 @@ async function createOrRecordPendingInvitation(
           courseId,
           status: InvitationStatus.PENDING,
           matriculationNumber,
+          labels: labels ?? [],
         },
       })
 
@@ -352,8 +413,23 @@ async function recordDuplicateInvitation(
   existingInvitation: ParticipantInvitation,
   normalizedEmail: string,
   normalizedMatriculationNumber: string | null,
+  labels: string[] | null,
   prismaClient: Pick<PrismaClient, 'participantInvitation'>
 ): Promise<InvitationResult | null> {
+  // Labels stay editable after acceptance: they do not decide who is in the
+  // course, only which secret votes of the course an entry belongs to. A
+  // running round is unaffected, its electorate was frozen when it opened.
+  const labelsUpdated =
+    labels != null && !R.isDeepEqual(existingInvitation.labels, labels)
+
+  if (labelsUpdated) {
+    const updateResult = await prismaClient.participantInvitation.updateMany({
+      where: { id: existingInvitation.id },
+      data: { labels },
+    })
+    if (updateResult.count === 0) return null
+  }
+
   const matriculationUpdated =
     existingInvitation.status === InvitationStatus.PENDING &&
     normalizedMatriculationNumber != null &&
@@ -379,7 +455,7 @@ async function recordDuplicateInvitation(
 
       return {
         email: normalizedEmail,
-        status: 'duplicate',
+        status: labelsUpdated ? 'duplicate_updated' : 'duplicate',
         invitationId: existingInvitation.id,
       }
     }
@@ -387,7 +463,8 @@ async function recordDuplicateInvitation(
 
   return {
     email: normalizedEmail,
-    status: matriculationUpdated ? 'duplicate_updated' : 'duplicate',
+    status:
+      matriculationUpdated || labelsUpdated ? 'duplicate_updated' : 'duplicate',
     invitationId: existingInvitation.id,
   }
 }
@@ -430,6 +507,7 @@ async function autoAcceptInvitation(
   courseId: string,
   participantId: string,
   matriculationNumber: string | null,
+  labels: string[] | null,
   emailMode: InvitationEmailMode,
   prismaClient: PrismaClient
 ): Promise<number | null> {
@@ -462,6 +540,7 @@ async function autoAcceptInvitation(
             participantId,
             acceptedAt: new Date(),
             matriculationNumber,
+            labels: labels ?? [],
           },
         })
 

@@ -503,6 +503,7 @@ export async function createActivityTemplate(
             isLiveQAEnabled: liveQuiz.isLiveQAEnabled,
             isModerationEnabled: liveQuiz.isModerationEnabled,
             isSecretVote: liveQuiz.isSecretVote,
+            secretVoteLabel: liveQuiz.secretVoteLabel,
             // add blocks with elements
             blocks: {
               create: liveQuiz.blocks.map((block) => ({
@@ -1907,6 +1908,7 @@ export async function createLiveQuizFromTemplate(
           isLiveQAEnabled: templateLiveQuiz.isLiveQAEnabled,
           isModerationEnabled: templateLiveQuiz.isModerationEnabled,
           isSecretVote: templateLiveQuiz.isSecretVote,
+          secretVoteLabel: templateLiveQuiz.secretVoteLabel,
           blocks: {
             create: liveQuizContent.blocks.map((block) => ({
               order: block.order,

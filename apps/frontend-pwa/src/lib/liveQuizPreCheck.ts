@@ -2,6 +2,7 @@
 // React and Apollo so they can be tested on their own.
 
 const NOT_ON_LIST = 'MISSING_ASSESSMENT_COURSE_PARTICIPATION'
+const NOT_IN_GROUP = 'NOT_IN_VOTER_GROUP'
 
 // A PIN prompt answers for an eligible participant of a running quiz, so the
 // pre-check is not needed there
@@ -10,7 +11,8 @@ export function needsPin(errorMessages: string[]) {
 }
 
 // Reload once the pre-check sees the quiz running for an eligible participant:
-// after the start, or after the organiser added them while it was running.
+// after the start, or after the organiser corrected the list while it was
+// running.
 // Any other error of the quiz query keeps the page as is, so a failing
 // backend cannot cause a reload loop.
 export function shouldLoadRunningQuiz({
@@ -25,7 +27,9 @@ export function shouldLoadRunningQuiz({
   return (
     status === 'ELIGIBLE' &&
     quizStatus === 'RUNNING' &&
-    errorMessages.every((message) => message === NOT_ON_LIST)
+    errorMessages.every((message) =>
+      [NOT_ON_LIST, NOT_IN_GROUP].includes(message)
+    )
   )
 }
 

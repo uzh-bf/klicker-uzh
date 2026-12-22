@@ -29,6 +29,7 @@ const MATRICULATION_NUMBER_HEADERS = new Set([
   'matrikelnummer',
   'studiid',
 ])
+const LABEL_HEADERS = new Set(['labels', 'label', 'groups', 'group', 'gruppen'])
 const CSV_TEMPLATE_FILENAME = 'assessment-participant-invitations-template.csv'
 const CSV_TEMPLATE_CONTENT = 'email,matriculationNumber\r\n'
 const MAX_INVITATION_ROWS = 200
@@ -195,6 +196,9 @@ function ParticipantInvitationCsvUpload({
       const matriculationNumberIndices = headers.flatMap((header, index) =>
         MATRICULATION_NUMBER_HEADERS.has(header) ? [index] : []
       )
+      const labelIndices = headers.flatMap((header, index) =>
+        LABEL_HEADERS.has(header) ? [index] : []
+      )
       if (
         emailIndices.length === 0 ||
         matriculationNumberIndices.length === 0
@@ -203,7 +207,11 @@ function ParticipantInvitationCsvUpload({
         return
       }
 
-      if (emailIndices.length > 1 || matriculationNumberIndices.length > 1) {
+      if (
+        emailIndices.length > 1 ||
+        matriculationNumberIndices.length > 1 ||
+        labelIndices.length > 1
+      ) {
         setParseError(t('manage.assessment.invitationCsvInvalidHeaders'))
         return
       }
@@ -220,10 +228,20 @@ function ParticipantInvitationCsvUpload({
 
       const emailIndex = emailIndices[0]
       const matriculationNumberIndex = matriculationNumberIndices[0]
+      // without a labels column the labels of existing entries stay untouched
+      const labelIndex = labelIndices[0]
       setInvitations(
         recordRows.map((record) => ({
           email: record[emailIndex] ?? '',
           matriculationNumber: record[matriculationNumberIndex]?.trim() || null,
+          ...(labelIndex !== undefined
+            ? {
+                labels: (record[labelIndex] ?? '')
+                  .split(/[|;,]/)
+                  .map((label) => label.trim())
+                  .filter(Boolean),
+              }
+            : {}),
         }))
       )
     } catch (error) {
@@ -403,7 +421,9 @@ function ParticipantInvitationCsvUpload({
                   {row.email}:{' '}
                   {row.errorCode === 'invalid_email'
                     ? t('manage.assessment.invitationImportInvalidEmail')
-                    : row.error}
+                    : row.errorCode === 'invalid_label'
+                      ? t('manage.assessment.invitationImportInvalidLabel')
+                      : row.error}
                 </li>
               ))}
             </ul>

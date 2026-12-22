@@ -1226,6 +1226,25 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     }
   }
 
+  async function loadAsParticipant(
+    { quizId, context }: { quizId: string; context: ContextWithUser },
+    participantId: string
+  ) {
+    const { pinCode } = await prisma.liveQuiz.findUniqueOrThrow({
+      where: { id: quizId },
+    })
+    return getRunningLiveQuiz({ id: quizId }, {
+      ...context,
+      req: { cookies: { [`live-quiz-pin-${quizId}`]: pinCode } },
+      user: {
+        ...context.user,
+        sub: participantId,
+        role: DB.UserRole.PARTICIPANT,
+        scope: DB.UserLoginScope.EDUID,
+      },
+    } as unknown as ContextWithUser)
+  }
+
   it('freezes the electorate before activation and keeps the round out of the result cache', async () => {
     const fixture = await createSecretVoteFixture()
 
@@ -1244,19 +1263,7 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     )
     expect(await assessmentRedis.exists(fixture.resultsKey)).toBe(0)
 
-    const { pinCode } = await prisma.liveQuiz.findUniqueOrThrow({
-      where: { id: fixture.quizId },
-    })
-    const running = await getRunningLiveQuiz({ id: fixture.quizId }, {
-      ...fixture.context,
-      req: { cookies: { [`live-quiz-pin-${fixture.quizId}`]: pinCode } },
-      user: {
-        ...fixture.context.user,
-        sub: fixture.participantId!,
-        role: DB.UserRole.PARTICIPANT,
-        scope: DB.UserLoginScope.EDUID,
-      },
-    } as unknown as ContextWithUser)
+    const running = await loadAsParticipant(fixture, fixture.participantId!)
     const [, claims] =
       running.activeBlock.elements[0]!.correlationKey.split('.')
     expect(JSON.parse(Buffer.from(claims!, 'base64url').toString())).toEqual(
@@ -1323,6 +1330,74 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     ).toEqual({ activeBlockId: null })
     expect(fixture.pubSubPublish).not.toHaveBeenCalled()
     expect(await assessmentRedis.exists(fixture.keys.eligible)).toBe(0)
+  })
+
+  it('admits only the voters who carry the label of a restricted round', async () => {
+    const fixture = await createSecretVoteFixture()
+    const { courseId } = await prisma.liveQuiz.findUniqueOrThrow({
+      where: { id: fixture.quizId },
+      select: { courseId: true },
+    })
+    const invitation = {
+      courseId: courseId!,
+      status: DB.InvitationStatus.ACCEPTED,
+    }
+    await prisma.participantInvitation.create({
+      data: {
+        ...invitation,
+        participantId: fixture.participantId!,
+        email: `${randomUUID()}@example.org`,
+        labels: ['professors'],
+      },
+    })
+    const open = async (secretVoteLabel: string) => {
+      await prisma.liveQuiz.update({
+        where: { id: fixture.quizId },
+        data: { secretVoteLabel },
+      })
+      return activateLiveQuizBlock(
+        { quizId: fixture.quizId, blockId: fixture.blockId },
+        fixture.context
+      )
+    }
+
+    // nobody would be able to vote
+    expect(await open('committee')).toBeNull()
+    expect(await assessmentRedis.exists(fixture.keys.eligible)).toBe(0)
+
+    const member = await prisma.participant.create({
+      data: {
+        username: `lq-${randomUUID().slice(0, 8)}`,
+        password: 'not-used',
+        isActive: true,
+        participations: { create: { courseId: courseId!, isActive: false } },
+        invitations: {
+          create: {
+            ...invitation,
+            email: `${randomUUID()}@example.org`,
+            labels: ['committee'],
+          },
+        },
+      },
+    })
+    try {
+      expect(await open('committee')).not.toBeNull()
+      expect(
+        await assessmentRedis.zrange(fixture.keys.eligible, 0, -1)
+      ).toEqual([member.id])
+
+      // the question reaches the same people as the ballot box
+      const running = await loadAsParticipant(fixture, member.id)
+      expect(running.activeBlock.elements).toHaveLength(1)
+      await expect(
+        loadAsParticipant(fixture, fixture.participantId!)
+      ).rejects.toThrow('NOT_IN_VOTER_GROUP')
+    } finally {
+      await prisma.participantInvitation.deleteMany({
+        where: { courseId: courseId! },
+      })
+      await prisma.participant.delete({ where: { id: member.id } })
+    }
   })
 
   it('never rebuilds a round that already has a voter', async () => {

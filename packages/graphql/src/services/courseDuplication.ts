@@ -1390,6 +1390,7 @@ async function copyCourseLiveQuizzes({
       data: {
         accessMode: oldLiveQuiz.accessMode,
         isSecretVote: oldLiveQuiz.isSecretVote,
+        secretVoteLabel: oldLiveQuiz.secretVoteLabel,
       },
     })
   }

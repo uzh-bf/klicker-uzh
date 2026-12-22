@@ -92,12 +92,20 @@ describe('Integration tests for assessment configuration functionalities', () =>
       )
       await prisma.liveQuiz.update({
         where: { id: source.id },
-        data: { isSecretVote: true },
+        data: { isSecretVote: true, secretVoteLabel: 'committee' },
       })
       await recomputeDerivedPermissions({ liveQuizId: source.id }, prisma)
-      const isSecretVote = async (id: string) =>
-        (await prisma.liveQuiz.findUniqueOrThrow({ where: { id } }))
-          .isSecretVote
+      const voteSettings = {
+        select: { isSecretVote: true, secretVoteLabel: true },
+        orderBy: { isSecretVote: 'asc' },
+      } as const
+      const regular = { isSecretVote: false, secretVoteLabel: null }
+      const secret = { isSecretVote: true, secretVoteLabel: 'committee' }
+      const settingsOf = (id: string) =>
+        prisma.liveQuiz.findUniqueOrThrow({
+          where: { id },
+          select: voteSettings.select,
+        })
 
       const copyArgs = {
         name: uuid(),
@@ -117,10 +125,10 @@ describe('Integration tests for assessment configuration functionalities', () =>
         { ...copyArgs, duplicatedFromId: source.id },
         userOneCtx
       )
-      expect(await isSecretVote(copy.id)).toBe(true)
+      expect(await settingsOf(copy.id)).toEqual(secret)
 
       const unrelated = await manipulateLiveQuiz(copyArgs, userOneCtx)
-      expect(await isSecretVote(unrelated.id)).toBe(false)
+      expect(await settingsOf(unrelated.id)).toEqual(regular)
 
       // without access to the source the copy fails instead of losing the flag
       await expect(
@@ -146,12 +154,9 @@ describe('Integration tests for assessment configuration functionalities', () =>
       )
       const copiedQuizzes = await prisma.liveQuiz.findMany({
         where: { courseId: copiedCourse!.id },
+        ...voteSettings,
       })
-      expect(copiedQuizzes.map((quiz) => quiz.isSecretVote).sort()).toEqual([
-        false,
-        true,
-        true,
-      ])
+      expect(copiedQuizzes).toEqual([regular, secret, secret])
     })
 
     it('Verify that booleans on live quizzes are set correctly when assigning it to courses', async () => {
