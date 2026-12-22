@@ -20,7 +20,9 @@ export {
   type QuestionGenerationRuntime as ElementGenerationRuntime,
 } from './services/questionGenerationRuntime.js'
 export {
+  handleVideoSourceList,
   handleVideoSourceScope,
+  type VideoSourceListResult,
   type VideoSourceScopeResult,
 } from './services/videoSourceApproval.js'
 

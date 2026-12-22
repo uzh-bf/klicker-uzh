@@ -1,6 +1,7 @@
 import {
   handleKBIngestionWebhook,
   handleKBSourceGateway,
+  handleVideoSourceList,
   handleVideoSourceScope,
 } from '@klicker-uzh/graphql'
 import express, { type Express } from 'express'
@@ -13,6 +14,7 @@ type KBHttpRouteDependencies = {
   sourceGateway?: typeof handleKBSourceGateway
   ingestionWebhook?: typeof handleKBIngestionWebhook
   videoSourceScope?: typeof handleVideoSourceScope
+  videoSourceList?: typeof handleVideoSourceList
 }
 
 export function registerKBHttpRoutes(
@@ -22,6 +24,7 @@ export function registerKBHttpRoutes(
     sourceGateway = handleKBSourceGateway,
     ingestionWebhook = handleKBIngestionWebhook,
     videoSourceScope = handleVideoSourceScope,
+    videoSourceList = handleVideoSourceList,
   }: KBHttpRouteDependencies
 ) {
   app.get(
@@ -107,4 +110,19 @@ export function registerKBHttpRoutes(
       }
     }
   )
+
+  // Ever-approved sources for the ingestion worker; read-only, never cached.
+  app.get('/api/video-sources', async (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try {
+      const result = await videoSourceList({
+        prisma,
+        authorization: req.headers.authorization,
+      })
+      res.status(result.statusCode).json(result.body)
+    } catch {
+      console.error('Video source list failed')
+      res.status(500).json({ error: 'Internal server error' })
+    }
+  })
 }
