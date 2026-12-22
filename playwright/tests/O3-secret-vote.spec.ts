@@ -7,7 +7,6 @@ import {
   ASSESSMENT_RESPONSE_URL,
   isSecretVote,
   readSecretVoteRecords,
-  SECRET_VOTE_PIN,
   seedSecretVote,
   startAssessmentServices,
 } from '../util/secretVote.js'
@@ -43,7 +42,8 @@ test.describe('Secret vote', () => {
   }) => {
     // the finalisation starts 35 seconds after the block is closed
     test.setTimeout(240_000)
-    const { quizId, instanceId, voters, outsider } = await seedSecretVote()
+    const { quizId, pinCode, instanceId, voters, outsider } =
+      await seedSecretVote()
 
     await loginLecturer()
     await page.goto(`${manageUrl}/quizzes/${quizId}/cockpit`)
@@ -51,15 +51,15 @@ test.describe('Secret vote', () => {
     await page.getByTestId('next-block-timeline').click()
     await expect(page.getByTestId('next-block-timeline')).toBeEnabled()
 
-    const first = await openVotingPage(browser, quizId, voters[0]!)
+    const first = await openVotingPage(browser, quizId, pinCode, voters[0]!)
     await expect(first.page.getByTestId('live-quiz-secret-vote')).toBeVisible()
     expect(await vote(first.page, 1)).toBe(200)
 
     // the same person cannot vote again from a browser without local state
-    const repeated = await openVotingPage(browser, quizId, voters[0]!)
+    const repeated = await openVotingPage(browser, quizId, pinCode, voters[0]!)
     expect(await vote(repeated.page, 2)).toBe(208)
 
-    const second = await openVotingPage(browser, quizId, voters[1]!)
+    const second = await openVotingPage(browser, quizId, pinCode, voters[1]!)
     expect(await vote(second.page, 0)).toBe(200)
 
     const excluded = await participantContext(browser, outsider)
@@ -159,6 +159,7 @@ async function participantContext(
 async function openVotingPage(
   browser: Browser,
   quizId: string,
+  pinCode: string,
   participantId: string
 ) {
   const context = await participantContext(browser, participantId)
@@ -168,7 +169,7 @@ async function openVotingPage(
     route.continue({ url: ASSESSMENT_RESPONSE_URL })
   )
   await page.goto(`${studentUrl}/session/${quizId}`)
-  await page.locator('input[data-input-otp="true"]').fill(SECRET_VOTE_PIN)
+  await page.locator('input[data-input-otp="true"]').fill(pinCode)
   await page.getByTestId('live-quiz-submit-pin').click()
   return { context, page }
 }
