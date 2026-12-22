@@ -35,7 +35,7 @@ Clearing `process.execArgv` inside the application did not help because the watc
 
 ## Solution
 
-Compile each worker before startup, keep Rollup watching the TypeScript sources, and let nodemon supervise a plain `node` process for the emitted JavaScript. The general-worker scripts implement this split at `apps/hatchet-worker-general/package.json:36`; the response processor mirrors it at `apps/hatchet-worker-response-processor/package.json:33`.
+Compile each worker before startup, keep Rollup watching the TypeScript sources, and let nodemon supervise a plain `node` process for the emitted JavaScript. The general-worker scripts implement this split at `apps/hatchet-worker-general/package.json`; the response processor mirrors it at `apps/hatchet-worker-response-processor/package.json`.
 
 ## Why This Works
 
@@ -43,4 +43,4 @@ Hatchet may create its heartbeat thread inside an ordinary Node process, so that
 
 ## Prevention
 
-Keep the loader-free worker scripts documented in `docs/async-and-workers.md`. Runtime verification must observe both worker PIDs beyond the SDK's four-second heartbeat interval; a successful initial connection is not proof that the worker remains usable.
+Keep the worker scripts free of loaders and in-process watchers. Runtime verification must observe both worker PIDs beyond the SDK's four-second heartbeat interval; a successful initial connection is not proof that the worker remains usable.

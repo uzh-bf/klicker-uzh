@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Evidence eligibility gates live response examples'
+---
+
 # 34. Evidence eligibility gates live response examples
 
 ## Status

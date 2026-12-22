@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'LTI crashed on a Node flag removed in Node 24'
+description: A removed Node flag stayed hidden until pods restarted, because a floating image tag had not been rolled out.
 module: lti
 date: 2026-08-05
 problem_type: runtime_error

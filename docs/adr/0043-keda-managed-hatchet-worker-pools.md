@@ -1,4 +1,6 @@
 ---
+type: Decision Record
+title: 'Use KEDA-managed regular and spot pools for Hatchet workers'
 status: proposed
 ---
 

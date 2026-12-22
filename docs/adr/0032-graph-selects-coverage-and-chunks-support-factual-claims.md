@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'The graph selects coverage; chunks support factual claims'
+---
+
 # 32. The graph selects coverage; chunks support factual claims
 
 ## Status

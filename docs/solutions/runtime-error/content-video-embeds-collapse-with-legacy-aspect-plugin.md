@@ -23,7 +23,7 @@ tags:
 
 Markdown video embeds rely on the wrapper's `aspect-video` class to establish
 their height before the iframe fills that box
-(`packages/markdown/src/VideoEmbed.tsx:10`). The PWA, Manage, and Control builds
+(`packages/markdown/src/VideoEmbed.tsx`). The PWA, Manage, and Control builds
 loaded the legacy `@tailwindcss/aspect-ratio` plugin alongside Tailwind v4, so
 their generated CSS omitted the native utility. The iframe kept its full width
 but fell back to a shallow browser-default height on participant devices.
@@ -48,13 +48,13 @@ left the generated CSS unchanged.
 Use Tailwind v4's native utilities in the three applications that consume the
 shared Markdown renderer. Their stylesheets now import Tailwind directly and do
 not load the legacy aspect-ratio plugin
-(`apps/frontend-pwa/src/globals.css:1`,
-`apps/frontend-manage/src/globals.css:1`, and
-`apps/frontend-control/src/globals.css:1`). Remove the corresponding unused
+(`apps/frontend-pwa/src/globals.css`,
+`apps/frontend-manage/src/globals.css`, and
+`apps/frontend-control/src/globals.css`). Remove the corresponding unused
 package dependencies while retaining Auth's separate plugin usage.
 
 Protect the browser contract in
-`playwright/tests/0-video-embed.spec.ts:42`: the Manage element editor and the
+`playwright/tests/0-video-embed.spec.ts`: the Manage element editor and the
 mobile PWA live-quiz flow measure the rendered iframe boxes and require a 16:9
 ratio within rounding tolerance.
 

@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'One response-example set has run-scoped roles'
+---
+
 # 28. One response-example set has run-scoped roles
 
 ## Status

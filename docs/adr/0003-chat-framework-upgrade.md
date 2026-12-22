@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Fold the chat framework upgrade into the v3 student-chat branch'
+---
+
 # 3. Fold the chat framework upgrade into the v3 student-chat branch
 
 The student-chat v3 branch already changes the assistant-ui composition, message parts, feedback

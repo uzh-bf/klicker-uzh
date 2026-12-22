@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Students choose how answers read, never how much help they get'
+---
+
 # 54. Students choose how answers read, never how much help they get
 
 ## Status

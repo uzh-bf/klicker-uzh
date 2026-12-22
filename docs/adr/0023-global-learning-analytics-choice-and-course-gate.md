@@ -1,4 +1,6 @@
 ---
+type: Decision Record
+title: 'Global Learning Analytics choice with an independent course gate'
 status: accepted
 ---
 

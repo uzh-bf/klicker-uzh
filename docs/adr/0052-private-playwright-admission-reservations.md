@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Keep paid Playwright admission outside candidate execution'
+---
+
 # Keep paid Playwright admission outside candidate execution
 
 Cloud admission must reserve a whole validation before runner selection. Exact

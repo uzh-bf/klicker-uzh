@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Candidate generation uses the platform base model'
+---
+
 # 36. Candidate generation uses the platform base model
 
 ## Status

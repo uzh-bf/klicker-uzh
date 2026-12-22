@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Sonar analysis credentials stay out of contributor-controlled execution'
+---
+
 # 43. Sonar analysis credentials stay out of contributor-controlled execution
 
 ## Status

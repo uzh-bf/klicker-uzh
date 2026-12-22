@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Image promotion leaves the control-source registry validator behind'
+description: Align the shared model-registry policy on v3 when a promotion releases images with a newer policy.
 module: chat-model-registry
 date: 2026-10-11
 problem_type: test_failure

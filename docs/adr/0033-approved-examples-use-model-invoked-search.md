@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Approved examples use model-invoked search'
+---
+
 # 33. Approved examples use model-invoked search
 
 ## Status

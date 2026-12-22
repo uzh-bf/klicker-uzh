@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Reintegrate `v3-ai` into `v3` behind feature flags, after VK2'
+---
+
 # 7. Reintegrate `v3-ai` into `v3` behind feature flags, after VK2
 
 - **Status:** Accepted — 2026-08-16

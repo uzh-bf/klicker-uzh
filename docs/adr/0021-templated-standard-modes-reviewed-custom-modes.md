@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Standard modes are templated, custom modes are reviewed; both layer over fixed scaffolding'
+---
+
 # 21. Standard modes are templated, custom modes are reviewed; both layer over fixed scaffolding
 
 ## Status

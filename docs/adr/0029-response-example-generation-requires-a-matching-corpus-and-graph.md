@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Response-example generation requires a matching corpus and graph'
+---
+
 # 29. Response-example generation requires a matching corpus and graph
 
 ## Status

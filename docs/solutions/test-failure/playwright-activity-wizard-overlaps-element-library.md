@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Activity wizard overlaps the element library'
+description: Pointer interception in the activity wizard is a flex layout defect, so fix the layout instead of adding waits.
 module: frontend-manage
 date: 2026-08-13
 problem_type: test_failure
@@ -38,13 +41,13 @@ the affected journeys, so no duplicate regression test was added.
 ## Solution
 
 The shared wizard wrapper in
-`apps/frontend-manage/src/components/activities/ActivityCreation.tsx:219` is
+`apps/frontend-manage/src/components/activities/ActivityCreation.tsx` is
 content-sized at desktop (`md:h-auto`), keeps its intentional minimum height,
 and is `shrink-0` so its navigation cannot be compressed by the parent flex
 column.
 
-The question-pool content region in `apps/frontend-manage/src/pages/index.tsx:307`
-and its inner list region at `apps/frontend-manage/src/pages/index.tsx:389` use
+The question-pool content region in `apps/frontend-manage/src/pages/index.tsx`
+and its inner list region at `apps/frontend-manage/src/pages/index.tsx` use
 `min-h-0 flex-1`. This lets the list consume only the space remaining below the
 wizard and scroll within that region instead of occupying the wizard's space.
 
@@ -64,7 +67,3 @@ taller than the old fixed wrapper.
 - When a page stacks a variable-height header or wizard above a scrollable
   region, use a non-shrinking content-sized header and `min-h-0 flex-1` for the
   remainder.
-- Re-run the full Playwright matrix after the fix. Local browser execution
-  remained unavailable in this run because the isolated devcontainer could not
-  complete its seed step due to a database credential mismatch; the local route
-  returned `502 Bad Gateway`.

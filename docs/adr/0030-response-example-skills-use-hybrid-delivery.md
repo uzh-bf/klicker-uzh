@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Response-example skills use hybrid delivery'
+---
+
 # 30. Response-example skills use hybrid delivery
 
 ## Status

@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'A successful release dry-run can skip packages'
+description: standard-version ignores missing bump targets, so check that every configured package was processed.
 module: release
 date: 2026-09-07
 problem_type: build_error

@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Klicker retains response-example lineage, not source copies'
+---
+
 # 35. Klicker retains response-example lineage, not source copies
 
 ## Status

@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Retrieved material can exist without a citation card'
+description: Read the retrieval status from the tool result, never from the filtered and capped citation cards.
 module: chat
 date: 2026-09-07
 problem_type: logic
@@ -50,7 +53,7 @@ The full text still reached the model: this was unavailable citation capacity,
 not missing retrieval content. The registry now admits up to 99 stable identities,
 within the existing two-digit parser, while the initial cited-card preview stays
 at 12. Citation navigation opens the disclosure before focusing a hidden card.
-See [the citation contract](../../chat-platform.md#sources-and-citations).
+See [the citation contract](../../chat-retrieval-and-sources.md#sources-and-citations).
 
 ## Prevention
 

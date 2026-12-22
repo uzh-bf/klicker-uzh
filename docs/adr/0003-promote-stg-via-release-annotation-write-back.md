@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Promote to staging by writing the built commit into a release annotation'
+---
+
 # 3. Promote to staging by writing the built commit into a release annotation
 
 - **Status:** Superseded — 2026-09-04

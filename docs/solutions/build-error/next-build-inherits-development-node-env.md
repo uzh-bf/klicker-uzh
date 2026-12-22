@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Next build inherited development mode'
+description: Production build scripts must set NODE_ENV themselves, because the devcontainer exports development.
 module: chat
 date: 2026-07-25
 problem_type: build_error
@@ -42,9 +45,9 @@ changing them would not explain why only the package production command failed.
 ## Solution
 
 Make the package command select its own mode:
-`apps/chat/package.json:73` runs
+`apps/chat/package.json` runs
 `cross-env NODE_ENV=production next build --turbopack`. The repository root
-build follows the same rule at `package.json:45`.
+build follows the same rule at `package.json`.
 
 [PR #5197](https://github.com/uzh-bf/klicker-uzh/pull/5197) contains the fix and
 the successful package and CI build evidence.

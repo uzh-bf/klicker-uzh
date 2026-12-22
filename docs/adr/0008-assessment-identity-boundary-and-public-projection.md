@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Keep assessment identity course-scoped and minimize public credential identity'
+---
+
 # 8. Keep assessment identity course-scoped and minimize public credential identity
 
 - **Status:** Accepted — 2026-08-20

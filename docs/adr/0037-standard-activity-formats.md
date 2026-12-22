@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Standard activity formats'
+---
+
 # 37. Standard activity formats
 
 - **Status:** Accepted — 2026-08-23

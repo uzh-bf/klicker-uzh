@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Grant lecturer AI features by feature, with UZH approval by default'
+---
+
 # 56. Grant lecturer AI features by feature, with UZH approval by default
 
 ## Status

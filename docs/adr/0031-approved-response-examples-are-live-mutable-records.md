@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Approved response examples are live mutable records'
+---
+
 # 31. Approved response examples are live mutable records
 
 ## Status

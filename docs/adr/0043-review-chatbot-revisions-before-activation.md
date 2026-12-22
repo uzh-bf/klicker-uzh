@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Review chatbot revisions while the approved configuration stays live'
+---
+
 # 43. Review chatbot revisions while the approved configuration stays live
 
 ## Status

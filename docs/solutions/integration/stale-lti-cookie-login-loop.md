@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Stale LTI cookies can cause a participant login loop'
+description: An LTI cookie that outlives its token takes precedence over the participant session and sends the participant back to login.
 module: participant-authentication
 date: 2026-09-07
 problem_type: integration

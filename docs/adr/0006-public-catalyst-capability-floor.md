@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'What public KlickerUZH keeps when Catalyst is absent'
+---
+
 # 6. What public KlickerUZH keeps when Catalyst is absent
 
 - **Status:** Accepted — 2026-08-16

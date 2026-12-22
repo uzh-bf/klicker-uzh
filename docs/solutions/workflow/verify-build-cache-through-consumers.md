@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Verify build caches through their consumers'
+description: Prove a Turbo cache by restoring it and compiling a cold consumer.
 module: ci
 date: 2026-09-06
 problem_type: workflow

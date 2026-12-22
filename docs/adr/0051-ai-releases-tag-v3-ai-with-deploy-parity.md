@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'AI releases are tagged on `v3-ai` and rendered from `v3` under deploy parity'
+---
+
 # 51. AI releases are tagged on `v3-ai` and rendered from `v3` under deploy parity
 
 ## Status

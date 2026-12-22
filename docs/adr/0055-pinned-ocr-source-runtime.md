@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Distribute the OCR runtime through immutable source releases'
+---
+
 # Distribute the OCR runtime through immutable source releases
 
 Repeated OCR adoption copies controller steps and behavioral tests while already

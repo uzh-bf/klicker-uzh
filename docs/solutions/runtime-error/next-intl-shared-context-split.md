@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Shared translations lose the app provider during production rendering'
+description: Different pnpm peer instances of next-intl give the app and shared components separate React contexts.
 module: frontend
 concept: shared translation context
 created: 2026-09-09

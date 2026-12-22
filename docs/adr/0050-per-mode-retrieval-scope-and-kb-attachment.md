@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Retrieval availability is per mode, and attaching a knowledge base reconciles the mode rows'
+---
+
 # 50. Retrieval availability is per mode, and attaching a knowledge base reconciles the mode rows
 
 ## Status

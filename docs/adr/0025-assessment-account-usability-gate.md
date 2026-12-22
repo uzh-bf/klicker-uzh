@@ -1,4 +1,6 @@
 ---
+type: Decision Record
+title: 'Assessment accounts remain unusable until required choices are complete'
 status: accepted
 ---
 

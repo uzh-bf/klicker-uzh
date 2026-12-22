@@ -1,4 +1,6 @@
 ---
+type: Decision Record
+title: 'Research eligibility is checked at export release'
 status: accepted
 ---
 

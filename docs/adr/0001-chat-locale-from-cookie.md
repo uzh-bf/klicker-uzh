@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Chat resolves its locale from a cookie, in a chat-local `getRequestConfig`'
+---
+
 # 1. Chat resolves its locale from a cookie, in a chat-local `getRequestConfig`
 
 `apps/chat` needs German alongside English but has no room in its URL space for a `[locale]` segment — chatbot links are handed out to students and embedded in LMS pages, so the paths have to stay stable. The locale therefore comes from the `NEXT_LOCALE` cookie (fallback `en`, no switcher in the chat UI).

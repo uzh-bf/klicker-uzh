@@ -1,3 +1,8 @@
+---
+type: Reference
+title: 'Issue tracker: ClickUp'
+---
+
 # Issue tracker: ClickUp
 
 Issues, specs, and task tracking for this repository live in **ClickUp**, not in

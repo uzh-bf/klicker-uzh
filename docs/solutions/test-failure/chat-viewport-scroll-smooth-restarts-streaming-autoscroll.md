@@ -10,7 +10,7 @@ symptoms:
   - 'The bottom-gap assertion in the streamed-answer citation test receives a large value instead of <= 1.'
   - 'The retained scroll diagnostics show scrollTop frozen while scrollHeight keeps growing.'
   - 'The bottom gap grows over the run instead of shrinking, and never reaches the tolerance.'
-root_cause: The viewport carried CSS scroll-smooth while @assistant-ui re-issued scrollTo({behavior: "auto"}) on every content growth; CSS scroll-behavior resolves that "auto" to an animated scroll, and each streamed chunk restarted the animation from the current position.
+root_cause: 'The viewport carried CSS scroll-smooth while @assistant-ui re-issued scrollTo({behavior: "auto"}) on every content growth; CSS scroll-behavior resolves that "auto" to an animated scroll, and each streamed chunk restarted the animation from the current position.'
 tags: [playwright, chat, scroll, streaming, flaky-tests, assistant-ui]
 ---
 

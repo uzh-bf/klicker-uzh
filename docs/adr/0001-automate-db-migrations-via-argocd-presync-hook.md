@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Automate database migrations via an ArgoCD PreSync hook'
+---
+
 # 1. Automate database migrations via an ArgoCD PreSync hook
 
 - **Status:** Accepted — 2026-07-18

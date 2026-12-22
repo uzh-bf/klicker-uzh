@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'A failed identity query must not recover from unrelated cached data'
+description: Use a purpose-scoped no-cache query when identity gates a feature, because other Apollo queries can replace a failed result.
 module: frontend-manage
 date: 2026-09-06
 problem_type: integration

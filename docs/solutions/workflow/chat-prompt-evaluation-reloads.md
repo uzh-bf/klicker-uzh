@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Verify loaded templates when evaluating Chat prompt changes'
+description: Restart Chat after a template edit and compare the logged prompt hash before you evaluate the change.
 module: chat
 date: 2026-09-09
 problem_type: workflow

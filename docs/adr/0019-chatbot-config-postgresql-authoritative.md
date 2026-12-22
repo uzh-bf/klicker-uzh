@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Chatbot configuration is PostgreSQL-authoritative; runtimes compile it per request'
+---
+
 # 19. Chatbot configuration is PostgreSQL-authoritative; runtimes compile it per request
 
 ## Status

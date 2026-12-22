@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Version chatbot disclaimers by replacement'
+---
+
 # 42. Version chatbot disclaimers by replacement
 
 ## Status

@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Message feedback is a nullable field on `ChatMessage`'
+---
+
 # 2. Message feedback is a nullable field on `ChatMessage`
 
 Thumbs up/down on an assistant answer is stored as a single nullable `rating` column on `ChatMessage` (`ChatMessageRating`), not as a separate feedback table. PostgreSQL is the only authoritative store; Langfuse mirroring is deferred until its OpenTelemetry integration is operational.

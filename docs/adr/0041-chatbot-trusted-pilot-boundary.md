@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Staged chatbot usage enforcement and trusted-pilot boundary'
+---
+
 # 41. Staged chatbot usage enforcement and trusted-pilot boundary
 
 ## Status

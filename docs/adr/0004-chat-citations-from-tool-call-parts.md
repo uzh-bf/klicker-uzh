@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Chat citations are derived from tool-call parts'
+---
+
 # 4. Chat citations are derived from tool-call parts
 
 Source cards and inline `[n]` citation chips in `apps/chat` are computed from the assistant

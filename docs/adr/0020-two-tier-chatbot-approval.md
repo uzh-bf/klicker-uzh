@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Two-tier approval: account AI capability plus per-chatbot publication'
+---
+
 # 20. Two-tier approval: account AI capability plus per-chatbot publication
 
 ## Status

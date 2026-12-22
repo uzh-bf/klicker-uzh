@@ -47,7 +47,7 @@ Keep the emitting base config unchanged. In the check-only config, set all three
 }
 ```
 
-The live examples are `packages/graphql/tsconfig.check.json:3` and `packages/prisma/tsconfig.check.json:3`. [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167) contains the TypeScript 6 compiler audit and verification evidence.
+The live examples are `packages/graphql/tsconfig.check.json` and `packages/prisma/tsconfig.check.json`. [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167) contains the TypeScript 6 compiler audit and verification evidence.
 
 ## Why This Works
 

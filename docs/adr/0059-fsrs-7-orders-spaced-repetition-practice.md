@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'FSRS-7 orders spaced-repetition practice instead of SM-2'
+---
+
 # FSRS-7 orders spaced-repetition practice instead of SM-2
 
 Spaced-repetition practice quizzes and the course practice pool ordered stacks

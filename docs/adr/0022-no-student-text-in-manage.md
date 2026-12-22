@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'The manage surface shows no student-authored text'
+---
+
 # 22. The manage surface shows no student-authored text
 
 ## Status

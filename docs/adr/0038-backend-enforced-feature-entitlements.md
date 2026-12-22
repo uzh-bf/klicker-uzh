@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Permit backend-enforced GrowthBook feature entitlements'
+---
+
 # 38. Permit backend-enforced GrowthBook feature entitlements
 
 - **Status:** Accepted — 2026-08-25. The Manage assistant no longer requires

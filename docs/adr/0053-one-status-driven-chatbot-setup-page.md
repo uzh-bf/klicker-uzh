@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'One status-driven setup page replaces the tabbed chatbot workspace'
+---
+
 # 53. One status-driven setup page replaces the tabbed chatbot workspace
 
 ## Status

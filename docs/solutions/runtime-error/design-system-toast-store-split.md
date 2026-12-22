@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Toasts from a workspace package vanish in a production build'
+description: Two installed copies of the design system hold separate toast stores in production builds only.
 module: frontend
 concept: shared toast store
 created: 2026-09-22

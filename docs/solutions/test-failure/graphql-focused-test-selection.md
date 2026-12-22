@@ -16,8 +16,7 @@ tags: [vitest, pnpm, test-isolation]
 
 ## Problem
 
-The GraphQL package's `test` script runs `vitest run`. With the repository's
-pnpm 11 toolchain, adding `--` before the filenames passed that separator to
+The GraphQL package's `test` script runs `vitest run`. With pnpm 11, adding `--` before the filenames passed that separator to
 Vitest and selected unrelated suites. Several existing suites use unfiltered
 database cleanup, so an accidentally broad run is also a data-safety risk.
 
@@ -30,10 +29,8 @@ pnpm --filter @klicker-uzh/graphql exec vitest list --filesOnly test/elementGene
 pnpm --filter @klicker-uzh/graphql test test/elementGenerationLease.test.ts
 ```
 
-Run these commands through the exact worktree's managed container. Before a
-database suite, prove that its configured database belongs to this task and
-contains only disposable synthetic fixtures. An explicit URL alone does not
-prove ownership. Do not substitute `test:local`: that script manages its own
+Run these commands in the devcontainer. Database suites need a
+[disposable database](../../testing.md#disposable-database-boundary). Do not substitute `test:local`: that script manages its own
 Compose lifecycle and is unsuitable for parallel managed-workspace testing.
 
 ## Evidence and prevention

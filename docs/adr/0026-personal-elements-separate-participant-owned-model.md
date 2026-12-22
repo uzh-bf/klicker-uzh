@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Personal elements are a separate participant-owned model'
+---
+
 # 26. Personal elements are a separate participant-owned model
 
 ## Status

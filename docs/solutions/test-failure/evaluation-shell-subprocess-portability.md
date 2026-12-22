@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: 'Shell subprocesses can invalidate a portability test'
+description: A test run with Bash 3.2 can still start its subprocesses with another Bash from PATH.
 module: evaluation
 date: 2026-09-08
 problem_type: test_failure

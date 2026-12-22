@@ -1,3 +1,8 @@
+---
+type: Decision Record
+title: 'Student card generation is plan-first and retrieval-backed per card'
+---
+
 # 27. Student card generation is plan-first and retrieval-backed per card
 
 ## Status

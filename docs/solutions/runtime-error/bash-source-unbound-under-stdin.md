@@ -1,4 +1,7 @@
 ---
+type: Solution
+title: '${BASH_SOURCE[0]} Is Unset Under `set -u` When a Script Is Streamed via stdin'
+description: Default BASH_SOURCE in entrypoint guards so that scripts also run through bash -s with set -u.
 module: ci
 date: 2026-08-29
 problem_type: runtime_error
@@ -43,7 +46,7 @@ remote state changed because the crash occurred at parse/entrypoint time.
 
 Default the array element in the entrypoint guard:
 `[[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]`
-([util/reconcile-hetzner-arm64-runner-host.sh:427](../../../util/reconcile-hetzner-arm64-runner-host.sh)).
+([util/reconcile-hetzner-arm64-runner-host.sh](../../../util/reconcile-hetzner-arm64-runner-host.sh)).
 Fixed in PR
 [#5655](https://github.com/uzh-bf/klicker-uzh/pull/5655), commit `dd5c766c5`.
 

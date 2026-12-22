@@ -32,10 +32,10 @@ before test execution because `apps/backend-docker/dist/index.js` imported
 that package.
 
 The public workflow deliberately calls both composite actions from `v3`, not
-from candidate code (`.github/workflows/public-pr-playwright-shards.yml:197`
-and `.github/workflows/public-pr-playwright-shards.yml:313`). Its trusted build
+from candidate code (`.github/workflows/public-pr-playwright-shards.yml`
+and `.github/workflows/public-pr-playwright-shards.yml`). Its trusted build
 action transfers an explicit allowlist of service and package outputs
-(`.github/actions/playwright-build/action.yml:167-188`).
+(`.github/actions/playwright-build/action.yml`).
 
 ## Symptoms
 
@@ -68,7 +68,7 @@ Keep the backend service artifact self-contained for this dependency. The
 Rollup externalization predicate now bundles the feature-flag Node adapter and
 its GrowthBook runtime while preserving external imports for the other
 workspace and third-party dependencies
-(`apps/backend-docker/rollup.config.js:5-20`). The already-transferred
+(`apps/backend-docker/rollup.config.js`). The already-transferred
 `apps/backend-docker/dist` tree therefore carries the new runtime code without
 changing the trusted artifact allowlist.
 
@@ -80,7 +80,7 @@ imports for `@klicker-uzh/feature-flags`, `@growthbook/growthbook`, or
 ## Why This Works
 
 The trusted action already transfers `apps/backend-docker/dist`
-(`.github/actions/playwright-build/action.yml:173`). Bundling the new runtime
+(`.github/actions/playwright-build/action.yml`). Bundling the new runtime
 code into that existing boundary makes the candidate compatible with the
 current trusted action. It also keeps the production container's backend entry
 self-contained for the same feature-flag dependency.
