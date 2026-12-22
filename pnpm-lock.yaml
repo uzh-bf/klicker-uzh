@@ -431,6 +431,9 @@ importers:
       '@hatchet-dev/typescript-sdk':
         specifier: 1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)(zod@4.6.6)
+      '@klicker-uzh/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@klicker-uzh/feature-flags':
         specifier: workspace:*
         version: link:../../packages/feature-flags
@@ -473,6 +476,9 @@ importers:
       '@sentry/tracing':
         specifier: 7.114.0
         version: 7.114.0
+      '@trpc/server':
+        specifier: 11.36.7
+        version: 11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)
       cookie-parser:
         specifier: 1.4.7
         version: 1.4.7
@@ -507,6 +513,9 @@ importers:
       '@rollup/plugin-typescript':
         specifier: ~12.1.4
         version: 12.1.4(rollup@4.34.9)(tslib@2.8.1)(typescript@6.0.3)
+      '@trpc/client':
+        specifier: ~11.36.7
+        version: 11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3)
       '@types/cookie-parser':
         specifier: ^1.4.10
         version: 1.4.10(@types/express@4.17.23)
@@ -555,6 +564,9 @@ importers:
       source-map-support:
         specifier: ~0.5.21
         version: 0.5.21
+      superjson:
+        specifier: ~2.2.7
+        version: 2.2.7
       tsx:
         specifier: ~4.19.4
         version: 4.19.4
@@ -1118,6 +1130,9 @@ importers:
       '@fullcalendar/timegrid':
         specifier: 6.1.20
         version: 6.1.20(@fullcalendar/core@6.1.20)
+      '@klicker-uzh/api':
+        specifier: workspace:*
+        version: link:../../packages/api
       '@klicker-uzh/feature-flags':
         specifier: workspace:*
         version: link:../../packages/feature-flags
@@ -1151,9 +1166,21 @@ importers:
       '@socialgouv/matomo-next':
         specifier: 1.9.1
         version: 1.9.1(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))
+      '@tanstack/react-query':
+        specifier: 5.108.6
+        version: 5.108.6(@types/react@19.2.18)(react@19.2.8)
       '@tanstack/react-table':
         specifier: 8.20.5
         version: 8.20.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@trpc/client':
+        specifier: 11.36.7
+        version: 11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3)
+      '@trpc/server':
+        specifier: 11.36.7
+        version: 11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)
+      '@trpc/tanstack-react-query':
+        specifier: 11.36.7
+        version: 11.36.7(@tanstack/react-query@5.108.6(@types/react@19.2.18)(react@19.2.8))(@trpc/client@11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3))(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(react@19.2.8)(typescript@6.0.3)
       '@uidotdev/usehooks':
         specifier: 2.4.1
         version: 2.4.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -1262,6 +1289,9 @@ importers:
       slate-react:
         specifier: 0.110.2
         version: 0.110.2(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(slate@0.110.2)
+      superjson:
+        specifier: 2.2.7
+        version: 2.2.7
       tailwind-merge:
         specifier: 3.3.1
         version: 3.3.1
@@ -1934,6 +1964,34 @@ importers:
       tsx:
         specifier: ~4.19.4
         version: 4.19.4
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+
+  packages/api:
+    dependencies:
+      '@klicker-uzh/graphql':
+        specifier: workspace:*
+        version: link:../graphql
+      '@klicker-uzh/prisma':
+        specifier: workspace:*
+        version: link:../prisma
+      '@trpc/server':
+        specifier: 11.36.7
+        version: 11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)
+      graphql:
+        specifier: 16.11.0
+        version: 16.11.0
+      superjson:
+        specifier: 2.2.7
+        version: 2.2.7
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.1
+        version: 24.13.3
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -10133,6 +10191,18 @@ packages:
     peerDependencies:
       tailwindcss: '>=3.0.0 || insiders || >=4.0.0-alpha.20 || >=4.0.0-beta.1'
 
+  '@tanstack/query-core@5.108.6':
+    resolution: {integrity: sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw==}
+
+  '@tanstack/react-query@5.108.6':
+    resolution: {integrity: sha512-kPEd8Vx2KoF80G7PhIdTJ3FHGGLtg9lUgIH4E92HlxCCIit8sa3GuKejEo4V2jezU7ebv3rmRuKMinAYXz+jPA==}
+    peerDependencies:
+      '@types/react': ^18 || ^19
+      react: ^18 || ^19
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+
   '@tanstack/react-table@8.20.5':
     resolution: {integrity: sha512-WEHopKw3znbUZ61s9i0+i9g8drmDo6asTWbrQh8Us63DAk/M0FkmIqERew6P71HI75ksZ2Pxyuf4vvKh9rAkiA==}
     engines: {node: '>=12'}
@@ -10156,6 +10226,42 @@ packages:
 
   '@tokenizer/token@0.3.0':
     resolution: {integrity: sha512-OvjF+z51L3ov0OyAU0duzsYuvO01PH7x4t6DJx+guahgTnBHkhJdG7soQeTSFLWN3efnHyibZ4Z8l2EuWwJN3A==}
+
+  '@trpc/client@11.36.7':
+    resolution: {integrity: sha512-G/IJfUthFbbVvWd3oCBnP1iIi52eMDn6HIJqg2kT29YjsNRZnDMbaZtAXG4Ox5ZT5No7PNPgLmgTsZWyBXN3+g==}
+    peerDependencies:
+      '@trpc/server': 11.36.7
+      typescript: '>=5.7.2'
+
+  '@trpc/server@11.36.7':
+    resolution: {integrity: sha512-9DTctn7OzuW7JG42JSLs/9GJmUZsKcDLS6UIlY9wu8086KzlWo+qfWw4MmauNPFn+uIFnTa9Y6V8+T/VXARJvg==}
+    peerDependencies:
+      '@types/aws-lambda': '*'
+      '@types/express': '*'
+      '@types/ws': '*'
+      fastify: '*'
+      next: '*'
+      typescript: '>=5.7.2'
+    peerDependenciesMeta:
+      '@types/aws-lambda':
+        optional: true
+      '@types/express':
+        optional: true
+      '@types/ws':
+        optional: true
+      fastify:
+        optional: true
+      next:
+        optional: true
+
+  '@trpc/tanstack-react-query@11.36.7':
+    resolution: {integrity: sha512-Bb+kySNMpBHpSOlar2Lo2JaxPkSBIUomC6JX5kJiAqaXwTGjbOZCSCS3Qvp0+lm5RJKpgrMLfbU5muaB3dVNkA==}
+    peerDependencies:
+      '@tanstack/react-query': ^5.106.0
+      '@trpc/client': 11.36.7
+      '@trpc/server': 11.36.7
+      react: '>=18.2.0'
+      typescript: '>=5.7.2'
 
   '@tsconfig/node10@1.0.11':
     resolution: {integrity: sha512-DcRjDCujK/kCk/cUe8Xz8ZSpm8mS3mNNpta+jGCA6USEDfktlNvm1+IuZ9eTcDbNk41BHwpHHeW+N1lKCz4zOw==}
@@ -12202,6 +12308,10 @@ packages:
   cookies@0.9.1:
     resolution: {integrity: sha512-TG2hpqe4ELx54QER/S3HQ9SRVnQnGBtKUz5bLQWtYAQ+o6GpgMs6sYUvaiJjVxb+UXwhRhAEP3m7LbsIZ77Hmw==}
     engines: {node: '>= 0.8'}
+
+  copy-anything@4.1.5:
+    resolution: {integrity: sha512-vePst2VLTSqPglW7Q98VwFpGiGpOHTyXIo81MO5VyLecA5zMbZw/P/V1vmwD1jksa2iJpn/YkDrJ3XhTfzUyhQ==}
+    engines: {node: '>=18'}
 
   copy-text-to-clipboard@3.2.0:
     resolution: {integrity: sha512-RnJFp1XR/LOBDckxTib5Qjr/PMfkatD0MUCQgdpqS8MdKiNUzBjAQBEN6oUy+jW7LI93BBG3DtMB2KOOKpGs2Q==}
@@ -19362,6 +19472,10 @@ packages:
   superagent@10.2.3:
     resolution: {integrity: sha512-y/hkYGeXAj7wUMjxRbB21g/l6aAEituGXM9Rwl4o20+SX3e8YOSV6BxFXl+dL3Uk0mjSL3kCbNkwURm8/gEDig==}
     engines: {node: '>=14.18.0'}
+
+  superjson@2.2.7:
+    resolution: {integrity: sha512-QK/H+tosbovdRvIuGqcWn8g3IxPZY7B8ZPowCAmWsV8bPvCk+bGMlZt90C4AxZjnzMO2WBRDacr1+0i1AOy/5g==}
+    engines: {node: '>=16'}
 
   supertest@7.1.4:
     resolution: {integrity: sha512-tjLPs7dVyqgItVFirHYqe2T+MfWc2VOBQ8QFKKbWTA3PU7liZR8zoSpAi/C1k1ilm9RsXIKYf197oap9wXGVYg==}
@@ -29305,6 +29419,15 @@ snapshots:
       postcss-selector-parser: 6.0.10
       tailwindcss: 4.3.3
 
+  '@tanstack/query-core@5.108.6': {}
+
+  '@tanstack/react-query@5.108.6(@types/react@19.2.18)(react@19.2.8)':
+    dependencies:
+      '@tanstack/query-core': 5.108.6
+      react: 19.2.8
+    optionalDependencies:
+      '@types/react': 19.2.18
+
   '@tanstack/react-table@8.20.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
       '@tanstack/table-core': 8.20.5
@@ -29331,6 +29454,35 @@ snapshots:
       - supports-color
 
   '@tokenizer/token@0.3.0': {}
+
+  '@trpc/client@11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3)':
+    dependencies:
+      '@trpc/server': 11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)
+      typescript: 6.0.3
+
+  '@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)':
+    dependencies:
+      typescript: 6.0.3
+    optionalDependencies:
+      '@types/express': 4.17.23
+      '@types/ws': 8.18.1
+      next: 16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+
+  '@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)':
+    dependencies:
+      typescript: 6.0.3
+    optionalDependencies:
+      '@types/express': 4.17.23
+      '@types/ws': 8.18.1
+      next: 16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+
+  '@trpc/tanstack-react-query@11.36.7(@tanstack/react-query@5.108.6(@types/react@19.2.18)(react@19.2.8))(@trpc/client@11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3))(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(react@19.2.8)(typescript@6.0.3)':
+    dependencies:
+      '@tanstack/react-query': 5.108.6(@types/react@19.2.18)(react@19.2.8)
+      '@trpc/client': 11.36.7(@trpc/server@11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3))(typescript@6.0.3)
+      '@trpc/server': 11.36.7(@types/express@4.17.23)(@types/ws@8.18.1)(next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.12.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(typescript@6.0.3)
+      react: 19.2.8
+      typescript: 6.0.3
 
   '@tsconfig/node10@1.0.11': {}
 
@@ -31753,6 +31905,8 @@ snapshots:
     dependencies:
       depd: 2.0.0
       keygrip: 1.1.0
+
+  copy-anything@4.1.5: {}
 
   copy-text-to-clipboard@3.2.0: {}
 
@@ -36966,6 +37120,34 @@ snapshots:
       - '@types/node'
       - babel-plugin-macros
 
+  next@16.4.3(@babel/core@7.28.6(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.58.2)(@types/node@24.13.3)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
+    dependencies:
+      '@next/env': 16.4.3
+      '@swc/helpers': 0.5.23
+      baseline-browser-mapping: 2.11.20
+      caniuse-lite: 1.0.30001810
+      postcss: 8.5.26
+      react: 19.2.8
+      react-dom: 19.2.8(react@19.2.8)
+      styled-jsx: 5.1.6(@babel/core@7.28.6(supports-color@8.1.1))(babel-plugin-macros@3.1.0)(react@19.2.8)
+    optionalDependencies:
+      '@next/swc-darwin-arm64': 16.4.3
+      '@next/swc-darwin-x64': 16.4.3
+      '@next/swc-linux-arm64-gnu': 16.4.3
+      '@next/swc-linux-arm64-musl': 16.4.3
+      '@next/swc-linux-x64-gnu': 16.4.3
+      '@next/swc-linux-x64-musl': 16.4.3
+      '@next/swc-win32-arm64-msvc': 16.4.3
+      '@next/swc-win32-x64-msvc': 16.4.3
+      '@opentelemetry/api': 1.9.1
+      '@playwright/test': 1.58.2
+      sharp: 0.35.5(@types/node@24.13.3)
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@types/node'
+      - babel-plugin-macros
+    optional: true
+
   nice-grpc-common@2.0.2:
     dependencies:
       ts-error: 1.0.6
@@ -40108,6 +40290,40 @@ snapshots:
       '@img/sharp-win32-x64': 0.35.5
       '@types/node': 24.12.4
 
+  sharp@0.35.5(@types/node@24.13.3):
+    dependencies:
+      '@img/colour': 1.1.0
+      detect-libc: 2.1.2
+      semver: 7.8.5
+    optionalDependencies:
+      '@img/sharp-darwin-arm64': 0.35.5
+      '@img/sharp-darwin-x64': 0.35.5
+      '@img/sharp-freebsd-wasm32': 0.35.5
+      '@img/sharp-libvips-darwin-arm64': 1.3.4
+      '@img/sharp-libvips-darwin-x64': 1.3.4
+      '@img/sharp-libvips-linux-arm': 1.3.4
+      '@img/sharp-libvips-linux-arm64': 1.3.4
+      '@img/sharp-libvips-linux-ppc64': 1.3.4
+      '@img/sharp-libvips-linux-riscv64': 1.3.4
+      '@img/sharp-libvips-linux-s390x': 1.3.4
+      '@img/sharp-libvips-linux-x64': 1.3.4
+      '@img/sharp-libvips-linuxmusl-arm64': 1.3.4
+      '@img/sharp-libvips-linuxmusl-x64': 1.3.4
+      '@img/sharp-linux-arm': 0.35.5
+      '@img/sharp-linux-arm64': 0.35.5
+      '@img/sharp-linux-ppc64': 0.35.5
+      '@img/sharp-linux-riscv64': 0.35.5
+      '@img/sharp-linux-s390x': 0.35.5
+      '@img/sharp-linux-x64': 0.35.5
+      '@img/sharp-linuxmusl-arm64': 0.35.5
+      '@img/sharp-linuxmusl-x64': 0.35.5
+      '@img/sharp-webcontainers-wasm32': 0.35.5
+      '@img/sharp-win32-arm64': 0.35.5
+      '@img/sharp-win32-ia32': 0.35.5
+      '@img/sharp-win32-x64': 0.35.5
+      '@types/node': 24.13.3
+    optional: true
+
   shebang-command@1.2.0:
     dependencies:
       shebang-regex: 1.0.0
@@ -40757,6 +40973,10 @@ snapshots:
       qs: 6.15.2
     transitivePeerDependencies:
       - supports-color
+
+  superjson@2.2.7:
+    dependencies:
+      copy-anything: 4.1.5
 
   supertest@7.1.4(supports-color@8.1.1):
     dependencies:

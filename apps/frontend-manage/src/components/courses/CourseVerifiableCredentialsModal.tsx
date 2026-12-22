@@ -1,12 +1,7 @@
-import { useMutation, useQuery } from '@apollo/client'
 import { faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
-import {
-  AssessmentReportCredentialStatus,
-  MRevokeCredentialDocument,
-  QGetCourseVerificationRecordsDocument,
-} from '@klicker-uzh/graphql/dist/ops'
 import { routing } from '@klicker-uzh/i18n'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Modal,
   Select,
@@ -19,11 +14,12 @@ import { useDeferredValue, useEffect, useState } from 'react'
 import Pagination, {
   type PaginationPageSize,
 } from '@components/common/Pagination'
+import { useTRPC } from '~/lib/trpc'
 import CourseVerifiableCredentialsList, {
   type AssessmentReportRecord,
 } from './CourseVerifiableCredentialsList'
 
-type StatusFilter = 'ALL' | AssessmentReportCredentialStatus
+type StatusFilter = 'ALL' | AssessmentReportRecord['status']
 
 export default function CourseVerifiableCredentialsModal({
   courseId,
@@ -33,6 +29,8 @@ export default function CourseVerifiableCredentialsModal({
   onClose: () => void
 }) {
   const t = useTranslations()
+  const trpc = useTRPC()
+  const queryClient = useQueryClient()
   const locale = useLocale()
   const [searchString, setSearchString] = useState('')
   const deferredSearchString = useDeferredValue(searchString)
@@ -44,24 +42,27 @@ export default function CourseVerifiableCredentialsModal({
     useState<AssessmentReportRecord | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
 
-  const queryVariables = {
-    courseId,
-    statusFilter: statusFilter === 'ALL' ? undefined : [statusFilter],
-    searchString: deferredSearchString.trim() || undefined,
-    numEntries: pageSize,
-    offset: (currentPage - 1) * pageSize,
-  }
-
-  const { data, loading, error, refetch } = useQuery(
-    QGetCourseVerificationRecordsDocument,
+  const recordsQuery = trpc.assessmentReport.list.queryOptions(
     {
-      variables: queryVariables,
-      fetchPolicy: 'network-only',
-    }
+      courseId,
+      statusFilter: statusFilter === 'ALL' ? undefined : [statusFilter],
+      searchString: deferredSearchString.trim() || undefined,
+      numEntries: pageSize,
+      offset: (currentPage - 1) * pageSize,
+    },
+    // Students can issue reports at any time: never show a cached page.
+    { gcTime: 0 }
   )
-  const [revokeAssessmentReport] = useMutation(MRevokeCredentialDocument)
+  const {
+    data: page,
+    isPending: loading,
+    error,
+    refetch,
+  } = useQuery(recordsQuery)
+  const { mutateAsync: revokeAssessmentReport } = useMutation(
+    trpc.assessmentReport.revoke.mutationOptions()
+  )
 
-  const page = data?.courseAssessmentReportRecords
   const records = page?.records ?? []
   const totalCount = page?.totalCount ?? 0
   const totalPages = Math.max(Math.ceil(totalCount / pageSize), 1)
@@ -105,29 +106,31 @@ export default function CourseVerifiableCredentialsModal({
     setRevokingId(record.id)
 
     try {
-      const response = await revokeAssessmentReport({
-        variables: { id: record.id },
-      })
-      const updatedRecord = response.data?.revokeAssessmentReport
-      if (
-        !updatedRecord ||
-        updatedRecord.status === AssessmentReportCredentialStatus.Active
-      ) {
+      const updatedRecord = await revokeAssessmentReport({ id: record.id })
+      if (updatedRecord.status === 'ACTIVE') {
         throw new Error('ASSESSMENT_REPORT_REVOCATION_FAILED')
       }
+      // Show the new status even if the refresh below fails.
+      queryClient.setQueryData(
+        recordsQuery.queryKey,
+        (current) =>
+          current && {
+            ...current,
+            records: current.records.map((entry) =>
+              entry.id === updatedRecord.id ? updatedRecord : entry
+            ),
+          }
+      )
       setPendingRevocation(null)
       toast({
-        type:
-          updatedRecord.status === AssessmentReportCredentialStatus.Revoked
-            ? 'success'
-            : 'warning',
+        type: updatedRecord.status === 'REVOKED' ? 'success' : 'warning',
         message:
-          updatedRecord.status === AssessmentReportCredentialStatus.Revoked
+          updatedRecord.status === 'REVOKED'
             ? t('manage.assessment.reportRevocationSuccess')
             : t('manage.assessment.reportAlreadyInactive'),
       })
       try {
-        await refetch()
+        await refetch({ throwOnError: true })
       } catch {
         toast({
           type: 'warning',
@@ -192,15 +195,15 @@ export default function CourseVerifiableCredentialsModal({
                   label: t('manage.assessment.reportStatusAll'),
                 },
                 {
-                  value: AssessmentReportCredentialStatus.Active,
+                  value: 'ACTIVE',
                   label: t('manage.assessment.reportStatusActive'),
                 },
                 {
-                  value: AssessmentReportCredentialStatus.Revoked,
+                  value: 'REVOKED',
                   label: t('manage.assessment.reportStatusRevoked'),
                 },
                 {
-                  value: AssessmentReportCredentialStatus.Superseded,
+                  value: 'SUPERSEDED',
                   label: t('manage.assessment.reportStatusSuperseded'),
                 },
               ]}
@@ -223,7 +226,7 @@ export default function CourseVerifiableCredentialsModal({
           <div className="flex h-32 items-center justify-center" role="status">
             <Loader />
           </div>
-        ) : error && !data ? null : records.length === 0 ? (
+        ) : error && !page ? null : records.length === 0 ? (
           <div className="py-8 text-center text-sm text-slate-600">
             {t('manage.assessment.reportRecordsEmpty')}
           </div>

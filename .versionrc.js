@@ -16,6 +16,7 @@ module.exports = {
     'apps/office-addin/',
     'apps/hatchet-worker-general/',
     'apps/hatchet-worker-response-processor/',
+    'packages/api/',
     'packages/grading/',
     'packages/doc-query-client/',
     'packages/graphql/',

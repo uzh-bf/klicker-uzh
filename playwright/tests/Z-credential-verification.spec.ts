@@ -439,14 +439,23 @@ test.describe('Assessment report credential lifecycle', () => {
       if (
         failRecordsRefresh &&
         request.method() === 'POST' &&
-        request.postData()?.includes('QGetCourseVerificationRecords')
+        request.url().includes('/api/trpc/assessmentReport.list')
       ) {
+        // Answers the batched call with a 4xx, which the client does not retry.
         await route.fulfill({
-          status: 200,
+          status: 400,
           contentType: 'application/json',
-          body: JSON.stringify({
-            errors: [{ message: 'ASSESSMENT_REPORT_TEST_REFRESH_FAILED' }],
-          }),
+          body: JSON.stringify([
+            {
+              error: {
+                json: {
+                  message: 'ASSESSMENT_REPORT_TEST_REFRESH_FAILED',
+                  code: -32600,
+                  data: { code: 'BAD_REQUEST', httpStatus: 400 },
+                },
+              },
+            },
+          ]),
         })
         return
       }

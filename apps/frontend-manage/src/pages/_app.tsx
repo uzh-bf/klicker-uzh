@@ -24,6 +24,7 @@ import 'katex/dist/katex.min.css'
 import '../globals.css'
 import { useApollo } from '../lib/apollo'
 import { isPublicLiveQuizEvaluationRoute } from '../lib/isPublicLiveQuizEvaluationRoute'
+import { ManageTRPCProvider } from '../lib/trpc'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -59,7 +60,7 @@ function App({ Component, pageProps }: AppProps) {
     : routing.defaultLocale
 
   const appContent = (
-    <>
+    <ManageTRPCProvider>
       <Toaster closeButton position="top-right" />
       <div id={MANAGE_ASSISTANT_APP_CONTENT_ID} className="contents">
         {pathname.startsWith('/analytics') ? (
@@ -75,7 +76,7 @@ function App({ Component, pageProps }: AppProps) {
         and reload its iframe mid-conversation. Public HMAC
         evaluations must not issue the assistant's identity query. */}
       {isPublicEvaluation ? null : <ManageAssistantWidget />}
-    </>
+    </ManageTRPCProvider>
   )
 
   return (

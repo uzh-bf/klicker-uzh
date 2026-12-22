@@ -17,6 +17,7 @@ import express from 'express'
 import { createYoga } from 'graphql-yoga'
 import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
+import { registerTRPCRoutes } from './trpcRoutes.js'
 
 const require = createRequire(import.meta.url)
 const persistedOperations = require('@klicker-uzh/graphql/dist/server.json')
@@ -145,6 +146,18 @@ function prepareApp({
   app.use(cookieParser())
   app.use(jwtMiddleware)
 
+  const createRequestContext = enhanceContext({
+    prisma,
+    redisExec,
+    redisAssessmentExec,
+    pubSub,
+    emitter,
+    hatchet,
+    elementGenerationRuntime,
+    tasks,
+    featureFlags,
+  })
+
   const yogaApp = createYoga({
     schema,
     plugins: [
@@ -196,17 +209,7 @@ function prepareApp({
       // useGraphQlJit(),
       ...enhancements.plugins,
     ].filter(Boolean) as Plugin[],
-    context: enhanceContext({
-      prisma,
-      redisExec,
-      redisAssessmentExec,
-      pubSub,
-      emitter,
-      hatchet,
-      elementGenerationRuntime,
-      tasks,
-      featureFlags,
-    }),
+    context: createRequestContext,
     logging: true,
     cors: false,
     maskedErrors: !process.env.DEBUG,
@@ -218,6 +221,7 @@ function prepareApp({
   })
 
   app.use('/api/graphql', yogaApp as any)
+  registerTRPCRoutes(app, createRequestContext)
 
   return { app, yogaApp }
 }

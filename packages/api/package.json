@@ -1,0 +1,39 @@
+{
+  "name": "@klicker-uzh/api",
+  "version": "3.4.0-alpha.104",
+  "license": "AGPL-3.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@klicker-uzh/graphql": "workspace:*",
+    "@klicker-uzh/prisma": "workspace:*",
+    "@trpc/server": "11.36.7",
+    "graphql": "16.11.0",
+    "superjson": "2.2.7",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:test": "pnpm run build",
+    "check": "tsc --noEmit --tsBuildInfoFile dist/tsconfig.check.tsbuildinfo -p tsconfig.json",
+    "dev": "tsc -w -p tsconfig.json",
+    "dev:assessment": "pnpm run dev",
+    "dev:lti": "pnpm run dev",
+    "dev:offline": "pnpm run dev",
+    "dev:test": "pnpm run dev"
+  },
+  "engines": {
+    "node": "=24"
+  },
+  "volta": {
+    "extends": "../../package.json"
+  },
+  "type": "module"
+}

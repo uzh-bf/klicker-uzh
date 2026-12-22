@@ -130,6 +130,7 @@ apps/
 packages/
   prisma/                  # Prisma schema + migrations
   prisma-data/             # Seed data
+  api/                     # tRPC router over the GraphQL services
   graphql/                 # GraphQL schema (Pothos), resolvers, codegen, ops
   grading/                 # Scoring + XP logic
   types/                   # Shared TS types

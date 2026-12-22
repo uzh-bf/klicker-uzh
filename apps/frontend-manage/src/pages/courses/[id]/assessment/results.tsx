@@ -1,16 +1,15 @@
 import { useQuery } from '@apollo/client'
 import { faPenToSquare } from '@fortawesome/free-regular-svg-icons'
 import { faAward, faListCheck } from '@fortawesome/free-solid-svg-icons'
-import {
-  GetAssessmentResultsCourseDocument,
-  QGetCourseVerificationRecordCountDocument,
-} from '@klicker-uzh/graphql/dist/ops'
+import { GetAssessmentResultsCourseDocument } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { skipToken, useQuery as useTanStackQuery } from '@tanstack/react-query'
 import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
 import { Suspense, useState } from 'react'
+import { useTRPC } from '~/lib/trpc'
 import Layout from '../../../../components/Layout'
 import CourseVerifiableCredentialsModal from '../../../../components/courses/CourseVerifiableCredentialsModal'
 import PointCorrectionsModal from '../../../../components/courses/PointCorrectionsModal'
@@ -23,6 +22,7 @@ import CourseSingleStudentResults from '../../../../components/liveQuiz/results/
 function CourseAssessmentResults() {
   const t = useTranslations()
   const router = useRouter()
+  const trpc = useTRPC()
 
   const [correctionsModal, setCorrectionsModal] = useState(false)
   const [pageSizeOption, setPageSizeOption] = useState<PageSizeOption>('15')
@@ -42,13 +42,10 @@ function CourseAssessmentResults() {
       fetchPolicy: 'network-only',
     }
   )
-  const { data: reportCountData } = useQuery(
-    QGetCourseVerificationRecordCountDocument,
-    {
-      variables: { courseId: router.query.id as string },
-      skip: !router.query.id,
-      fetchPolicy: 'network-only',
-    }
+  const { data: reportCount } = useTanStackQuery(
+    trpc.assessmentReport.count.queryOptions(
+      router.query.id ? { courseId: router.query.id as string } : skipToken
+    )
   )
 
   if (loading) {
@@ -89,7 +86,7 @@ function CourseAssessmentResults() {
             <Button.Icon icon={faAward} />
             <Button.Label>
               {t('manage.assessment.reportRecordsButton', {
-                count: reportCountData?.courseAssessmentReportRecordCount ?? 0,
+                count: reportCount ?? 0,
               })}
             </Button.Label>
           </Button>

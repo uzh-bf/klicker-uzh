@@ -10,7 +10,7 @@ tags:
 
 # GraphQL API Layer
 
-> **Migration in flight (2026-07):** a dual GraphQL→tRPC migration is open as PR #5132 (not yet merged) — a tRPC API in `packages/api` mounted at `/api/trpc` beside `/api/graphql`, with frontends moving to React Query app by app. This page describes current reality and stays authoritative until that PR merges; before extending the API surface, check the PR's status and which surface your target app uses. Staged doc/skill changes: `project/plans_future/2026-07-07-wiki-skills-migration-roadmap.md`.
+> **tRPC beside GraphQL:** GraphQL is the main API. `packages/api` serves a small tRPC surface at `/api/trpc` from the same backend process, and screens move to it one at a time. See [tRPC surface](#trpc-surface) before adding a procedure. The older all-at-once migration in PR #5132 is a reference only: it copies service code that has changed since.
 
 **The pattern to copy exactly: resolvers are one-liners; authorization is three explicit, named layers.** Protected single-object fields in `packages/graphql/src/schema/` compose the same three pieces — declare the role with `t.withAuth(...)`, check object-level permission with `withPermission(...)`, and let the service do the work. Multi-object batch fields are the explicit exception described below. Deviating from these shapes (inline logic in resolvers, unbounded service checks) is the number-one review flag.
 Owner-only aggregates such as `KB` enforce their persisted owner relation at the service boundary because they have no sharing primitive. Resolvers still delegate immediately rather than implementing authorization or business logic inline.
@@ -190,3 +190,14 @@ Field filters over the shared pubSub: `schema/subscription.ts:feedbackCreated` p
 ## Worked feature traces
 
 Read-only feature end-to-end: commit `ff61d9bc7` (#4951) — new object type, two query fields, service function, ops + codegen, manage page, i18n. Schema-change + mutation + heavy vitest variant: `38c92d035` (#4958). Step-by-step walkthrough: [Developing a Feature](./developing-a-feature.md).
+
+## tRPC surface
+
+`apps/backend-docker/src/trpcRoutes.ts` mounts the `packages/api` router with the same request context as GraphQL. These rules keep both APIs equivalent:
+
+- **Services stay in `packages/graphql/src/services/`.** A procedure validates input, calls the service and projects the result. Export the service through `packages/graphql/src/services.ts`; never copy it, because access checks added later would only reach one API.
+- **Object permissions must throw.** `withPermission` wraps GraphQL resolvers and returns `null`, so it does not protect a procedure. Migrate a service only when it checks the permission itself, or move the check into the service first.
+- **Pick an audience procedure.** `packages/api/src/trpc.ts` exports no public procedure. A participant procedure must also run `requireParticipantAccountCompletion` after the role check.
+- **Requests carry `x-klicker-csrf` and use POST**, queries included, so that inputs such as e-mail searches stay out of access logs.
+- **Contracts only grow while clients are open.** Deploy the backend before the frontend, and keep the GraphQL operation until no open or installed client uses it.
+- **React Query has no normalized cache.** After a mutation, patch or invalidate the affected queries explicitly.
