@@ -7,10 +7,10 @@
 // records every request so a test can assert what reached the model.
 //
 // A directive in the latest user message selects the behaviour:
-//   [[mock:stall]]            stream a partial answer, then hang until the
-//                             caller disconnects (a dropped connection)
-//   [[mock:first-token:<ms>]] stay silent for <ms> before the first token
-//                             (a slow reasoning model)
+//   [[mock:stall]] stream a partial answer, then hang until the caller
+//                  disconnects (a dropped connection)
+//   [[mock:slow]]  stay silent for longer than the chat's 15 s keepalive
+//                  interval before the first token (a slow reasoning model)
 import {
   createServer,
   type IncomingMessage,
@@ -34,10 +34,10 @@ export const MOCK_PARTIAL_ANSWER =
   'fixed headcount costs, variable regional costs and the shared services ' +
   'allocation that the board reviews every quarter.'
 
-function directive(text: string, name: string) {
-  const match = text.match(new RegExp(`\\[\\[mock:${name}(?::(\\d+))?\\]\\]`))
-  if (!match) return undefined
-  return match[1] === undefined ? true : Number(match[1])
+const SLOW_FIRST_TOKEN_MS = 17_000
+
+function hasDirective(text: string, name: 'slow' | 'stall') {
+  return text.includes(`[[mock:${name}]]`)
 }
 
 function contentText(content: unknown): string {
@@ -88,8 +88,7 @@ async function streamResponses(
   requestId: string
 ) {
   const text = latestUserText(body)
-  const stall = directive(text, 'stall') === true
-  const firstTokenDelay = directive(text, 'first-token')
+  const stall = hasDirective(text, 'stall')
   const answer = stall ? MOCK_PARTIAL_ANSWER : answerFor(text)
   const model = String(body.model ?? 'mock-model')
   const created = Math.floor(Date.now() / 1000)
@@ -119,7 +118,7 @@ async function streamResponses(
   const meta = { id: responseId, created_at: created, model }
   send({ type: 'response.created', response: meta })
   send({ type: 'response.in_progress', response: meta })
-  if (typeof firstTokenDelay === 'number') await sleep(firstTokenDelay)
+  if (hasDirective(text, 'slow')) await sleep(SLOW_FIRST_TOKEN_MS)
   send({
     type: 'response.output_item.added',
     output_index: 0,
@@ -275,8 +274,9 @@ export function startMockOpenAIServer({ port = 0 } = {}) {
         error: { message: `mock has no route ${url.pathname}` },
       })
     } catch (error) {
+      console.error('Mock model request failed:', error)
       if (!response.headersSent) {
-        sendJson(response, 500, { error: { message: String(error) } })
+        sendJson(response, 500, { error: { message: 'mock model failed' } })
       } else {
         response.destroy()
       }

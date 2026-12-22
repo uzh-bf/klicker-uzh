@@ -337,7 +337,7 @@ test.describe('Exam conversation', () => {
         candidate.url().endsWith(`/api/chatbots/${EXAM_CHATBOT_ID}/chat`) &&
         candidate.request().method() === 'POST'
     )
-    await send(page, 'A hard question [[mock:first-token:17000]]')
+    await send(page, 'A hard question [[mock:slow]]')
     const body = await (await response).text()
     expect(body).toContain(': keepalive')
     expect(body).toContain('"type":"text-delta"')
