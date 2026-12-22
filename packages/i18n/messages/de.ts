@@ -4028,6 +4028,12 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       GRIDDisplay: 'Anzeige als Raster',
       feedbackPlaceholder: 'Feedback eingeben…',
       addAnswer: 'Neue Antwort hinzufügen',
+      pasteAnswerList: 'Liste mit Antworten einfügen',
+      pasteAnswerListHelp:
+        'Geben Sie eine Antwort pro Zeile ein. Nummerierungen und Aufzählungszeichen werden entfernt. Leere Antwortfelder werden zuerst gefüllt.',
+      pasteAnswerListConfirm:
+        '{count, plural, =0 {Antworten hinzufügen} =1 {1 Antwort hinzufügen} other {# Antworten hinzufügen}}',
+      pasteAnswerListKprimLimit: 'KPRIM-Fragen haben genau vier Antworten.',
       restrictions: 'Einschränkungen',
       solutionRanges: 'Lösungsbereiche',
       solutionRangesTooltip:

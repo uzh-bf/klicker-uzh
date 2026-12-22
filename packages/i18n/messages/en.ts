@@ -3951,6 +3951,12 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       GRIDDisplay: 'Display as grid',
       feedbackPlaceholder: 'Enter feedback…',
       addAnswer: 'Add new answer',
+      pasteAnswerList: 'Paste list of answers',
+      pasteAnswerListHelp:
+        'Enter one answer per line. Numbering and bullet points are removed. Empty answer fields are filled first.',
+      pasteAnswerListConfirm:
+        '{count, plural, =0 {Add answers} =1 {Add 1 answer} other {Add # answers}}',
+      pasteAnswerListKprimLimit: 'KPRIM questions have exactly four answers.',
       restrictions: 'Restrictions',
       solutionRanges: 'Solution ranges',
       solutionRangesTooltip:
