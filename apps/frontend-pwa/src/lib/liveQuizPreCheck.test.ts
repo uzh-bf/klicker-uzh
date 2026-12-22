@@ -18,15 +18,20 @@ describe('live quiz participant-list pre-check', () => {
     )
   })
 
-  it('loads the quiz for a participant added to the list while it runs', () => {
-    assert.equal(
-      shouldLoadRunningQuiz({
-        status: 'ELIGIBLE',
-        quizStatus: 'RUNNING',
-        errorMessages: ['MISSING_ASSESSMENT_COURSE_PARTICIPATION'],
-      }),
-      true
-    )
+  it('loads the quiz for a participant added to the list or group while it runs', () => {
+    for (const message of [
+      'MISSING_ASSESSMENT_COURSE_PARTICIPATION',
+      'NOT_IN_VOTER_GROUP',
+    ]) {
+      assert.equal(
+        shouldLoadRunningQuiz({
+          status: 'ELIGIBLE',
+          quizStatus: 'RUNNING',
+          errorMessages: [message],
+        }),
+        true
+      )
+    }
   })
 
   it('stays on the card before the start, when not on the list, or on other errors', () => {

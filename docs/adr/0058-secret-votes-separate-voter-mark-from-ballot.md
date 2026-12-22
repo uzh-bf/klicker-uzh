@@ -94,8 +94,8 @@ signed-in participant carries. Labels narrow only the roster that is frozen
 into Redis; voter mark, ballot and counting are unchanged, and a relabelled
 entry affects rounds opened afterwards. A re-upload replaces the labels of an
 existing entry, also of an accepted one. Course participants outside the label
-can still open the quiz and read the question; the response API rejects their
-ballot.
+get the pre-check answer instead of the questions, also while the quiz runs, and
+the response API rejects their ballot.
 
 **Pre-check.** Because the roster is frozen when a round opens, voters check
 their eligibility beforehand: the session link of an assessment live quiz

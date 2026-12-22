@@ -2,7 +2,7 @@ import * as DB from '@klicker-uzh/prisma/client'
 import { GraphQLError } from 'graphql'
 import type { Context } from '../lib/context.js'
 import { liveQuizCourseVisibilityFilter } from './activities.js'
-import { secretVoteElectorateFilter } from './secretVotes.js'
+import { isInVoterGroup } from './secretVotes.js'
 
 export type LiveQuizEligibilityStatus =
   | 'ELIGIBLE'
@@ -86,18 +86,7 @@ export async function getLiveQuizEligibility(
     }
   }
 
-  const inGroup =
-    !quiz.isSecretVote ||
-    !quiz.secretVoteLabel ||
-    (await ctx.prisma.participation.count({
-      where: {
-        participantId,
-        ...secretVoteElectorateFilter({
-          courseId: quiz.courseId,
-          secretVoteLabel: quiz.secretVoteLabel,
-        }),
-      },
-    })) > 0
+  const inGroup = await isInVoterGroup({ quiz, participantId }, ctx.prisma)
 
   return {
     status: inGroup ? 'ELIGIBLE' : 'NOT_IN_GROUP',

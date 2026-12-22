@@ -48,6 +48,33 @@ export function secretVoteElectorateFilter({
   }
 }
 
+// Whether a course participant belongs to the voter group of the quiz. Always
+// true for a quiz that is not restricted to a label.
+export async function isInVoterGroup(
+  {
+    quiz,
+    participantId,
+  }: {
+    quiz: Pick<DB.LiveQuiz, 'courseId' | 'isSecretVote' | 'secretVoteLabel'>
+    participantId: string
+  },
+  prisma: DB.PrismaClient
+): Promise<boolean> {
+  if (!quiz.isSecretVote || !quiz.secretVoteLabel) return true
+  if (!quiz.courseId) return false
+  const member = await prisma.participation.findFirst({
+    where: {
+      participantId,
+      ...secretVoteElectorateFilter({
+        courseId: quiz.courseId,
+        secretVoteLabel: quiz.secretVoteLabel,
+      }),
+    },
+    select: { id: true },
+  })
+  return member !== null
+}
+
 // Validates that a block can run as a secret-vote round and freezes the
 // electorate and the choice counts in the assessment Redis. Runs before the
 // block is activated, so no participant can receive the block (and its

@@ -77,6 +77,7 @@ import {
   deleteSecretVoteData,
   filterFinalisedSecretVoteBlocks,
   getSecretVoteRoundCounts,
+  isInVoterGroup,
   markSecretVoteBlockClosed,
   prepareSecretVoteBlock,
 } from './secretVotes.js'
@@ -4290,6 +4291,18 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
 
     if (!participation) {
       throw new GraphQLError('MISSING_ASSESSMENT_COURSE_PARTICIPATION', {
+        extensions: { code: 'FORBIDDEN' },
+      })
+    }
+
+    // the questions of a restricted secret vote are for its voter group only
+    if (
+      !(await isInVoterGroup(
+        { quiz: quizInfo, participantId: ctx.user.sub },
+        ctx.prisma
+      ))
+    ) {
+      throw new GraphQLError('NOT_IN_VOTER_GROUP', {
         extensions: { code: 'FORBIDDEN' },
       })
     }
