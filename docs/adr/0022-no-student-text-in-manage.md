@@ -1,9 +1,17 @@
 ---
 type: Decision Record
 title: 'The manage surface shows no student-authored text'
+description: Lecturers see only numbers about chatbot use, never text that students wrote.
 ---
 
 # 22. The manage surface shows no student-authored text
+
+## Key points
+
+- Manage shows only numbers: conversations, messages, ratings, credits and knowledge-source status.
+- It never shows student text, neither quoted nor paraphrased, and no topics derived from it.
+- Lecturers find content gaps with their own test conversations.
+- Any exception is a governance decision for learning analytics, not a feature request for Manage.
 
 ## Status
 

@@ -17,6 +17,14 @@ tags:
 
 For figures and recording stills, see [Course images and video frames](./course-image-retrieval.md).
 
+## Key points
+
+- The knowledge base comes from the chatbot's stored binding and travels in a signed five-minute token. Clients never choose it.
+- A required document search that is unavailable fails the turn with `503`. An optional one is skipped.
+- Citation numbers restart with every message and stay stable across repeated searches within it.
+- Graph-assisted search can only add passages. It never replaces the ordinary result, and graph text is never a citation.
+- Show "No results" only when the search explicitly returned nothing.
+
 ## Knowledge-base scope
 
 Retrieval is configured per mode ([ADR 0050](./adr/0050-per-mode-retrieval-scope-and-kb-attachment.md)). The chat route takes the knowledge-base ID from the chatbot's stored binding, never from the client. The binding is a row for the MCP server named exactly `KB`, with these parameters:

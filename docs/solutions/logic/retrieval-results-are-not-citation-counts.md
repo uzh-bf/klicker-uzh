@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: 'Retrieved material can exist without a citation card'
+title: 'Found material can exist without a citation card'
 description: Read the retrieval status from the tool result, never from the filtered and capped citation cards.
 module: chat
 date: 2026-09-07
@@ -12,54 +12,29 @@ root_cause: Retrieval status was inferred from filtered citation cards.
 tags: [rag, citations, retrieval]
 ---
 
-# Retrieved material can exist without a citation card
+# Found material can exist without a citation card
+
+## Key points
+
+- **Symptom:** the badge says "no results" next to an answer that used retrieved material.
+- **Cause:** the status was derived from the citation cards, which are filtered, deduplicated and capped.
+- **Fix:** read the status from the tool result itself. Only an explicitly empty source list means "no results".
+- Never add or remove sources in the citation sequence to correct a count. That shifts the numbers in stored messages.
+- Neither a found passage nor a citation number proves that the passage supports the claim.
 
 ## Problem
 
-Citation normalization intentionally filters sources without usable identifying
-metadata, deduplicates them, and caps the message-wide list. Its output therefore
-cannot establish whether retrieval returned material or how many chunks exist.
-
-## What did not work
-
-Counting normalized sources classified unnamed retrieved passages as an empty
-search. Admitting those sources into the citation sequence would fix the count
-but could shift historical numbered references when persisted messages reload.
+Citations drop sources without usable metadata, merge duplicates and limit the list for the whole message. An unnamed passage therefore looked like an empty search.
 
 ## Solution
 
-Interpret retrieval independently in
-[docQueryResult.ts](../../../apps/chat/src/lib/sources/docQueryResult.ts).
-Only an explicitly empty source collection means no results. Render returned
-groups and chunks independently of the citation cap, associating eligible
-groups with existing message-wide citation identities.
+- [docQueryResult.ts](../../../apps/chat/src/lib/sources/docQueryResult.ts) interprets the result on its own and shows all returned groups. Groups that qualify are linked to their existing citation.
+- **Links are separate from identity.** A public address can improve a link without changing the deduplication or the numbers. If it is missing, the link stays unavailable. Text from a passage is never used as a URL.
+- **The preview is separate from the limit.** Both used to stop at 12, so a broad first search used up all citations, and a better second search got none. Now up to 99 sources get a number, and the preview still shows 12. Clicking a citation opens the hidden part first.
+- **Evaluation uses the same code** for sources and numbering as the app. Comparing only by title loses pages and video positions. Such a reconstruction shows which citations existed, not what the model received.
 
-Navigation metadata is also separate from identity. A supplied public origin
-can improve a link without changing deduplication or citation numbering.
-Missing origins remain unavailable; chunk text is not trusted URL metadata.
-
-Evaluation receipts must use the same source normalizer and citation-index
-projection as the application. Deduplicating by title/reference alone loses
-page and video-position identity; truncating each tool call separately diverges
-from the message-wide sequence. The trajectory evaluator records original
-per-call source positions, nullable indices and hashed normalized identities.
-This reconstructs citation membership from persisted tools, rather than proving
-what evidence the historical model actually received.
-
-The visible card preview must also remain separate from citation admission.
-Sharing a 12-item limit let the first broad search consume every citation slot,
-so even a useful first result from a later refined search received a null index.
-The full text still reached the model: this was unavailable citation capacity,
-not missing retrieval content. The registry now admits up to 99 stable identities,
-within the existing two-digit parser, while the initial cited-card preview stays
-at 12. Citation navigation opens the disclosure before focusing a hidden card.
-See [the citation contract](../../chat-retrieval-and-sources.md#sources-and-citations).
+The current rules are in [Sources and citations](../../chat-retrieval-and-sources.md#sources-and-citations).
 
 ## Prevention
 
-Keep synthetic tests for unnamed chunks, multiple tool calls, capped citation
-lists, and persisted reload. These tests establish consumer reconstruction and
-display behavior, not upstream retrieval quality or deployed corpus provenance.
-Include a useful source after the preview limit, a refined second search, the
-highest admitted index, and the first overflow entry. Neither retrieved presence
-nor an assigned citation number establishes that the passage supports a claim.
+Keep synthetic tests for unnamed passages, several tool calls, capped lists and reloads. Include a useful source beyond the preview, a refined second search, the last allowed number and the first one above it. These tests do not measure retrieval quality.

@@ -50,6 +50,8 @@ New durable, non-obvious patterns discovered during a task go to the matching pa
 - Mark commands **verified** (you ran them) or **config-derived** (read from config). Never quote seeded credential values — reference the AGENTS.md test-credentials section.
 - Links: relative (`./page.md`, `../apps/...`) so GitHub renders them. Link new pages directly from the closest relevant guide, skill, or `AGENTS.md`; do not create a central inventory. One concept per file, descriptive kebab-case names, no numeric prefixes outside ADRs.
 - Each page leads with its single most non-obvious point.
+- Every page has a `## Key points` section with 3 to 6 short bullets that stand on their own. In guides it follows the lead. In ADRs and solutions it follows the title and status. Update it whenever the page changes. For a solution, cover symptom, cause, fix and rule.
+- Write plain English: short sentences, one idea each, active voice, and the same term for the same thing.
 - **Replace, do not append.** State the current behavior once, on the page that owns it, and link from elsewhere. Leave out incident history, counts, version changelogs and anything a reader can see in the code. Split a guide by subject when it passes about 4,000 words.
 - Plans, specs and screenshots go to `project/`, never to `docs/`.
 

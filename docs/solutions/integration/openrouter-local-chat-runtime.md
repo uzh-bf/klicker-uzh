@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Start and verify OpenRouter-backed local Chat safely
+title: 'Start and verify OpenRouter-backed local Chat safely'
 description: Inject the upstream key when the workspace starts, prove the complete synthetic Chat path, and tell authentication failures from application failures.
 module: chat-devrouter
 date: 2026-08-24
@@ -16,6 +16,15 @@ tags:
 ---
 
 # Start and verify OpenRouter-backed local Chat safely
+
+## Key points
+
+- The key must be injected when the workspace starts. A second `ensure` does not change a running container.
+- Use the profile `chat,ai,mcp`, and only synthetic content.
+- The path works when the answer contains `KLICKER_LOCAL_MCP_OK` and its source card survives a reload.
+- For evaluation without cost, use `chat,mcp` with a local fake upstream.
+
+## Details
 
 LiteLLM reads its upstream URL and key from the container environment. **A repeated `devrouter ensure` does not change the environment of a running container**, so the key must be present when the workspace starts. OpenRouter is an external service: use only seeded or synthetic content.
 

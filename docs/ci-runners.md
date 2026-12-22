@@ -14,6 +14,13 @@ tags:
 
 A forced fallback exists: `PUBLIC_PR_ARM64_PLAYWRIGHT_FORCE_HOSTED_CANARY_PR` moves one exact PR to hosted execution. Forks, bots, pushes and malformed routing data always use hosted runners.
 
+## Key points
+
+- The runners are for the Playwright jobs of this public repository only. Replace a host that ever held a secret or private data.
+- Drain running jobs before you change runner roles or services, and trust only a receipt that ends with `complete`.
+- The `ci:priority` label and WarpBuild runs cost money. Neither has a built-in spending limit unless the admission coordinator is used.
+- A rerun does not buy another paid attempt. A new head commit does.
+
 ## Provisioning and trust
 
 - `util/provision-public-pr-arm64-pool.sh` provisions both hosts from an administrator machine; `util/provision-hetzner-arm64-runner.sh` provisions a single VM into the public or the trusted pool. Create the runner groups first.

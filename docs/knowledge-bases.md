@@ -28,6 +28,15 @@ Klicker owns product state, authorization, quota and the user interface. Catalys
 
 `KBChatbot` links a knowledge base to a chatbot, with at most one enabled link per chatbot. The chatbot's `KB` MCP rows are derived from it; see [Chat retrieval](./chat-retrieval-and-sources.md#knowledge-base-scope).
 
+## Key points
+
+- Document search and the knowledge graph are built from the same resources but succeed, fail and update independently.
+- Klicker owns state, permissions and quota. External services do the processing.
+- Graph builds and question generation reserve their cost first and settle it afterwards. An uncertain result keeps the reservation and is never sent again.
+- When sources change, lecturers still see the old graph with a warning. Students' concept maps and graph-assisted search stop using it.
+- Deleted and pending resources count toward the storage limit until cleanup is confirmed.
+- A graph cannot be restored from its archive yet. Losing FalkorDB means rebuilding.
+
 ## Ingestion
 
 Status moves `ADDED → QUEUED → PROCESSING → READY | FAILED`.
@@ -61,8 +70,8 @@ A graph needs the owner's `ai-beta` access and an opt-in per knowledge base. `ac
 
 - Each build pins a digest over the resources being served and writes to its own graph name. The published pointer moves only after a verified result, so readers never see a partial graph.
 - **A provider status of `COMPLETED` is not a result.** Only the versioned terminal result publishes, after matching the build, owner, digest, artifact and metering.
-- A published graph stays available when sources change. Only lecturers see that it is out of date.
-- A late result for an outdated build settles its cost but is not published.
+- When sources change, the published graph becomes stale. Lecturers can still open it and see a warning. The student concept map rejects it, and chat falls back to ordinary search.
+- If the sources change **during** a build, the result is charged but not published (`SUPERSEDED`). A failed build costs the lecturer nothing.
 - GraphML exports are kept while the knowledge base exists and for 30 days after deletion ([ADR 0015](./adr/0015-graphml-follows-kb-lifecycle.md)).
 - **Restoring a graph from its export is not implemented.** Losing FalkorDB means rebuilding every graph at the lecturer's cost, despite [ADR 0010](./adr/0010-graphml-archive-recovers-falkordb.md).
 - With `KB.graphIncludesImportedContent`, a build requested by a lecturer also pins recordings and documents imported outside the resource list.
@@ -100,6 +109,8 @@ Generation reads a published graph and is keyed to that build ([ADR 0017](./adr/
 - The output language comes from the build's `domainPolicyLanguage`. An unknown language makes the build ineligible; only a legacy null means German.
 - Graph artifacts always name sources `${resourceId}.md`. Evidence preparation must use that name instead of the original file name or URL.
 - Completion inserts all drafts in one transaction, or none.
+- A start names the knowledge base, the build and a fingerprint of what the lecturer saw. If that basis changed, the server rejects it with `KB_GRAPH_BASIS_CHANGED` instead of using a newer graph.
+- **Asking for a new version of one question** runs a build with a single slot from data in PostgreSQL ([ADR 0057](./adr/0057-regeneration-inputs-live-in-the-database.md)). It works only with `ELEMENT_REVISION_WORKER_ENABLED=true` and a worker that supports it. Flashcards are not supported.
 
 Explicit subject selection requires `KB_GRAPH_DOMAIN_CATALOG_REVISION` to match the deployed catalog. Without it, only the provider's default policy is available.
 
@@ -118,6 +129,7 @@ The general worker has two additional deployment switches:
 | Backend        | `KB_SOURCE_GATEWAY_KEY`, `KB_WEBHOOK_SECRET`, `KB_WEBHOOK_PREVIOUS_SECRET` (during rotation) | `KB_GRAPH_COST_*` and the same graph settings                                       |
 
 - A partial configuration fails the worker's startup. Put `KB_GRAPH_HATCHET_CLIENT_TOKEN` into the secret **before** you set `hatchet.kbGraph.workflowName`, or the worker stops for all jobs.
+- Backend, chat and worker read published graphs through `KB_FALKORDB_HOST`, `KB_FALKORDB_PORT` and `KB_FALKORDB_TLS`.
 - API keys, tokens, graph input URLs and SAS values never belong in ConfigMaps or logs.
 
 ## Lecturer UI

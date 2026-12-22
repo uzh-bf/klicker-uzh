@@ -14,6 +14,15 @@ tags:
 
 Related pages: [Public ARM64 CI runners](ci-runners.md) for the self-hosted pool, priority lane and WarpBuild overflow, and [Shared OCR runtime](ocr-runtime.md) for the AI review engine.
 
+## Key points
+
+- Changes flow from `v3` to `v3-ai`, and from there to `v3-audit` and `v3-adaptive-learning`. Bots open the sync PRs. Merge those with a **merge commit**, never with squash.
+- Features target `v3-ai`. Many workflows and shared actions still run from `v3`, so a change to them takes effect only once it is there.
+- A `deploy/` change must reach both `v3` and `v3-ai`, or images and manifests do not match.
+- Every push to an integration branch runs the full validation. A PR runs what its changed paths need.
+- Staging moves only when all evidence exists for the exact commit. Production moves when the image tags in `deploy/env-uzh-prd/values.yaml` change on `v3`.
+- Database migrations run before each rollout. A failed migration stops the deployment.
+
 ## Draft sync PR maintenance
 
 `maintain-draft-sync-prs.yml` maintains the forward pairs `v3` -> `v3-ai`, `v3-ai` -> `v3-audit`, and `v3-ai` -> `v3-adaptive-learning`. Each sync PR's head is a bot-owned branch `sync/<source>-into-<target>-<sha10>`, never the source branch itself: GitHub's "Update branch" button and web conflict edits write to a PR's head, and with a source-branch head one click once merged `v3-audit` back into the production branch.
@@ -106,7 +115,7 @@ Not required, and not to be described as enforced: Biome lint, Knip, AI reviews,
 - **No PR workflow subscribes to `edited`.** Every title or description edit used to restart validation and cancel the run in progress. After a base retarget, push or close and reopen the PR to revalidate. `ci-event-gates.test.cjs` enforces this, and also rejects an undocumented `ready_for_review` trigger or a required suite gated on draft state.
 - **Do not add a shallow graft on a full clone.** `.github/actions/changed-paths` fetches the base ref shallowly only when the clone is already shallow; otherwise it truncates a stacked PR's history and breaks merge-base commands.
 - **SonarCloud suppressions live in `sonar-project.properties`.** Biome moves a trailing `NOSONAR` comment onto its own line, where it silently stops working. Use a scoped `sonar.issue.ignore.multicriteria` entry.
-- **Keep `packages/i18n/messages/**`in`sonar.cpd.exclusions`.\*\* Locale catalogs are parallel by construction and would fail the duplication gate on any string-heavy PR.
+- **Keep the i18n message files in `sonar.cpd.exclusions`.** The German and English catalogs have the same structure and would fail the duplication gate.
 - **Fork and Dependabot PRs cannot receive `SONAR_TOKEN`**, so their analysis fails with a named unavailable result ([ADR 0043](adr/0043-sonar-analysis-credential-and-coverage-input-boundary.md)). At most one analysis is published per PR, head and base; re-run the workflow explicitly to analyze again.
 - **Gitleaks is blocking.** A branch-creation push scans from the merge base with the default branch. Branches outside `v3*` are covered once a PR exists.
 - **CI caches have one writer.** Codebase-check pushes write the hosted pnpm cache and the `v3` cache-seed matrix writes the Playwright caches. PR jobs only restore, so a dependency-changing PR may download packages on every run.
@@ -120,7 +129,7 @@ Not required, and not to be described as enforced: Biome lint, Knip, AI reviews,
 
 ### Playwright timings
 
-`update-playwright-timings.yml` opens a human-reviewed PR that updates `playwright/timings.json` after a successful `v3` run. The table is tagged with its architecture, and a run from the other architecture leaves it untouched. Replacing the calibration is a deliberate human edit. See [Testing](testing.md#ci-matrix) for sharding and profiles.
+`update-playwright-timings.yml` opens a human-reviewed PR that updates `playwright/timings.json` after a successful `v3` run. It needs `PLAYWRIGHT_TIMINGS_BOT_TOKEN`, because PRs opened with `GITHUB_TOKEN` start no checks. The table is tagged with its architecture, and a run from the other architecture leaves it untouched. Replacing the calibration is a deliberate human edit. See [Testing](testing.md#ci-matrix) for sharding and profiles.
 
 ### Cancelling obsolete runs
 
@@ -168,7 +177,7 @@ Engine behavior, disposition markers, budgets, pausing and diagnostics are docum
 
 - **SHA tags are published once.** Every push tags images with the full commit SHA. `stg-image-publish-guard.sh` skips the build when that tag exists, so a rerun can neither overwrite a promoted image nor move the branch tag backward.
 - **PRs build without pushing.** Same-repository PRs share a BuildKit registry cache; push builds stay uncached.
-- **Build context is the repo root** with `file: apps/<app>/Dockerfile`.
+- **Build context is the repo root** with `file: apps/<app>/Dockerfile`. Images install from `turbo prune --docker` output, so only the app and its workspace dependencies are present.
 - **Vulnerability scans report, they do not gate.** Trivy covers the backend and migrator images and lists fixable HIGH/CRITICAL findings as warnings, but promotion requires a scan receipt that matches the promoted digest.
 
 The five Next images (auth, chat, control, manage, PWA) ship `.next/standalone`. Auth and chat build with Turbopack; control, manage and PWA build with Webpack because `@ducanh2912/next-pwa` generates their service workers. Smoke-test the standalone server before publishing a framework upgrade.

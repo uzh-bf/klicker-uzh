@@ -13,6 +13,14 @@ tags:
 
 Scope: `frontend-manage`, `frontend-pwa`, `frontend-control` and `auth`, all Next.js **pages router**. `apps/chat` uses the app router and has its own rules: [Chat Platform](./chat-platform.md).
 
+## Key points
+
+- Use the design system first, Tailwind v4 utilities second, and no new UI library.
+- Load data only through generated GraphQL documents, and keep the old list visible while it refetches.
+- Forms use Formik and Yup. Await the mutation in the submit handler.
+- Icon buttons need an `aria-label`. Disabled final actions say why they are disabled.
+- Embedding rules (`frame-ancestors`) belong at the ingress, never in Next.js middleware.
+
 ## Next.js tooling
 
 - All apps use Turbopack for development and `build:test`. Control, Manage and PWA keep Webpack for production, because `@ducanh2912/next-pwa` generates their service workers. Never combine `--webpack` with `--turbopack`.

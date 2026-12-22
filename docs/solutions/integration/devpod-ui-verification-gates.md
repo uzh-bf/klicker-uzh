@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Keep UI verification gates independent
+title: 'Keep UI verification gates independent'
 description: Separate route readiness, package builds and browser prerequisites when a local UI verification fails.
 module: devrouter-playwright
 date: 2026-08-10
@@ -19,6 +19,13 @@ tags:
 ---
 
 # Keep UI verification gates independent
+
+## Key points
+
+- When the whole check fails, find out which layer failed first: runtime, changed package, browser tests or manual check.
+- Test the changed package alone before you trust an error from `check:all` or the root build.
+- Run package commands in the container and Playwright on the host.
+- Unrelated failures belong in their own change.
 
 ## Problem
 

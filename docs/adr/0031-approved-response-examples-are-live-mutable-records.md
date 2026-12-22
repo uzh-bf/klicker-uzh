@@ -1,9 +1,16 @@
 ---
 type: Decision Record
 title: 'Approved response examples are live mutable records'
+description: An approved response example is one record that the owner can change directly.
 ---
 
 # 31. Approved response examples are live mutable records
+
+## Key points
+
+- Approval makes an example active, and later edits by the owner apply at once.
+- There is no history and no rollback. Adding one needs a migration.
+- Generation never overwrites an approved example. An evaluation stores its own copy with a digest.
 
 ## Status
 

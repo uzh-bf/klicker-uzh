@@ -22,6 +22,15 @@ Read next, depending on the task:
 
 A Mastra-based `apps/chat-api` split is being explored in the draft PRs #5126 and #5129. Until it lands, the AI SDK route handlers are the production path ([ADR 0003](./adr/0003-chat-framework-upgrade.md)).
 
+## Key points
+
+- New participant routes use `withChatbotAuth`. It requires a session, a published chatbot and a `Participation`, and it ignores `isActive`.
+- The system prompt is compiled on every request. Platform rules always win over lecturer text, retrieved text and student preferences.
+- Edits to a published chatbot go live only after an administrator approves that exact version. Knowledge-base changes are the exception and apply at once.
+- The exam chat runs the same image with `CHAT_ASSESSMENT_MODE=true`. Decide for each new route or tool how it behaves there.
+- Cancelled answers are saved in `onAbort`. Provider errors never reach students or storage.
+- Do not run the chat `check` script while the dev stack is running. It breaks every chat route until a restart.
+
 ## Structure
 
 - `src/app/api/chatbots/[chatbotId]/…`: participant route handlers (chat stream, threads, attachments, feedback).
@@ -171,7 +180,7 @@ The conversation shares its row with one panel that shows either the knowledge g
 
 Only one live copy of an explanation frame may run, so its inline card collapses while the panel shows it. Interactive explanations come from the Catalyst explainer service (`EXPLAINER_SERVICE_URL`, `EXPLAINER_SERVICE_TOKEN`) behind the `interactive-explanations` flag and a per-chatbot setting. Without the service, the tool is not offered.
 
-Student graph reads are bounded per process (`src/services/knowledgeGraphAdmission.ts`), and limits multiply across replicas. Truncated results do not promise a stable or complete ranking, and a changed publication rejects the read instead of showing another concept under the same ID.
+Student graph reads are bounded per process (`src/services/knowledgeGraphAdmission.ts`), and limits multiply across replicas. The student view rejects a stale graph, and content already shown in a browser cannot be recalled. Truncated results do not promise a stable or complete ranking, and a changed publication rejects the read instead of showing another concept under the same ID.
 
 ## Document attachments
 

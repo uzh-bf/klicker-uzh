@@ -14,6 +14,15 @@ tags:
 
 **Klicker knows only one `auto` model. Which model answers is decided by LiteLLM, outside this repository.** The registry controls what students can select and what a turn costs. The router's tiers live in the external AI deployment, and the comment above `modelRegistry` in `deploy/env-uzh-*/values.yaml` is the only record here. Confirm against the deployment before you make a routing claim.
 
+## Key points
+
+- The model registry decides what students can select and what a turn costs. LiteLLM decides which model answers an `auto` request.
+- GPT-6 Luna must stay in the registry as a `BASE` model, because it is the fallback for students without credits.
+- Two limits are independent: participant credits lead to the fallback model, and an exhausted account budget rejects the turn.
+- `finalizeChatTurn` is the only place that charges, once per completed turn.
+- Turning on account usage enforcement needs a budget backfill first. A missing budget row loses a paid answer.
+- Evaluate prompts and models with frozen inputs, a spend limit, and results kept outside Git.
+
 ## Model registry
 
 `CHAT_MODEL_REGISTRY_JSON` comes from `chat.modelRegistry` and reaches both the chat and the backend pods. Each app also has a built-in default (`apps/chat/src/lib/server/chatModelRegistry.ts`, `packages/graphql/src/services/chatbots.ts`), and `apps/chat/test/modelRegistryParity.test.ts` checks the defaults and both deployed registries against each other.
@@ -67,8 +76,8 @@ Conventions that are easy to break:
 
 Two switches default to off, and each is a separate cutover per environment:
 
-- `chat.lifecycleWritersEnabled` adds an attempt ID to turn claims, so a failed attempt can be reclaimed.
-- `chat.accountUsageEnforcementEnabled` rejects a turn before the provider call when the class has no remaining budget (`CHAT_MODEL_UNAVAILABLE_BASE` or `_ADVANCED`).
+- `chat.lifecycleWritersEnabled` (`CHAT_TURN_LIFECYCLE_WRITES_ENABLED`) adds an attempt ID to turn claims, so a failed attempt can be reclaimed.
+- `chat.accountUsageEnforcementEnabled` (`CHAT_ACCOUNT_USAGE_ENFORCEMENT_ENABLED`) rejects a turn before the provider call when the class has no remaining budget (`CHAT_MODEL_UNAVAILABLE_BASE` or `_ADVANCED`).
 
 With both off, usage of accounts with a configured budget is still recorded.
 

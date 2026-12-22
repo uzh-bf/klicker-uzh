@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Test the exact OpenCodeReview tool call before a review
+title: 'Test the exact OpenCodeReview tool call before a review'
 description: Require a real tool call through the same model, configuration and transport as the review, and never read zero activity as a clean result.
 module: ci-final-review
 date: 2026-08-29
@@ -19,6 +19,13 @@ tags:
 ---
 
 # Test the exact OpenCodeReview tool call before a review
+
+## Key points
+
+- A review with zero tokens, tool calls and findings has failed. It is never a clean result.
+- `ocr llm test` proves little, because it sends plain text and reads another configuration file than the review.
+- The preflight must make a real tool call with the same model, configuration and transport.
+- Check out the trusted code with its full history and without sparse checkout.
 
 ## Problem
 

@@ -12,6 +12,15 @@ tags:
 
 **There is no React component-test layer.** Vitest covers logic and server integrations, Playwright covers user flows in the browser. A Vitest test that renders HTML on the server proves neither hydration nor interaction. For everything visible, verify in a real browser.
 
+## Key points
+
+- Pure logic tests need no services. GraphQL tests need a disposable database, Redis and Hatchet.
+- Destructive tests run only against the marked `klicker_test` database. Never mark an existing database to get past the guard.
+- Run Playwright through `node util/run-playwright-host.mjs` on the host. Every run resets the database.
+- Publishing and live-answer tests need the workers.
+- List each new spec in `playwright/profiles.json`, or CI fails.
+- State what a test does not prove, such as real model behavior or a real provider.
+
 ## Which level for which change
 
 | Change                                          | Test                                                 | Command                                                       |

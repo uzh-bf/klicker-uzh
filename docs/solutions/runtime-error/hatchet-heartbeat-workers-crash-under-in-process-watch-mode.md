@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Hatchet heartbeat workers crash under in-process watch mode
+title: 'Hatchet workers crash when the watcher runs in the same process'
 description: Keep watch protocols outside Hatchet worker threads by compiling with Rollup and supervising plain Node with nodemon.
 module: hatchet-workers
 date: 2026-07-19
@@ -19,28 +19,26 @@ tags:
   - devcontainer
 ---
 
-# Hatchet heartbeat workers crash under in-process watch mode
+# Hatchet workers crash when the watcher runs in the same process
+
+## Key points
+
+- **Symptom:** a worker connects to Hatchet and then crashes with `this.logger[message.type] is not a function`.
+- **Cause:** `tsx --watch` and `node --watch` send their own messages into the thread that Hatchet uses for its heartbeat.
+- **Fix:** Rollup compiles the worker, and nodemon restarts a plain `node` process.
+- Do not add loaders or built-in watchers to the worker scripts.
+- A successful connection is no proof. The worker must survive longer than the four-second heartbeat.
 
 ## Problem
 
-Both local Hatchet workers appeared to start and connect, then crashed before they could process LiveQuiz responses or scheduled work. This made the routed stack look healthy while its asynchronous behavior was unavailable.
+Both local workers logged `Connection established using LISTEN_STRATEGY_V2` and crashed directly afterwards. The stack looked healthy, but no quiz responses or scheduled jobs were processed.
 
-## Symptoms
-
-The workers logged `Connection established using LISTEN_STRATEGY_V2`, followed by `TypeError: this.logger[message.type] is not a function` in the SDK heartbeat controller and `Failed running 'src/index.ts'. Waiting for file changes before restarting...`.
-
-## What Didn't Work
-
-Clearing `process.execArgv` inside the application did not help because the watch runner overrides worker-thread startup and still injects its protocol. Replacing `tsx --watch` with Node's built-in `--watch` also failed because Node watch messages reached the same heartbeat listener.
+Clearing `process.execArgv` in the app does not help, because the watcher changes how threads are started.
 
 ## Solution
 
-Compile each worker before startup, keep Rollup watching the TypeScript sources, and let nodemon supervise a plain `node` process for the emitted JavaScript. The general-worker scripts implement this split at `apps/hatchet-worker-general/package.json`; the response processor mirrors it at `apps/hatchet-worker-response-processor/package.json`.
-
-## Why This Works
-
-Hatchet may create its heartbeat thread inside an ordinary Node process, so that thread receives only the SDK's own `debug`, `warn`, and `error` messages. Rollup and nodemon watch from separate processes and never inject their watch protocol into Hatchet's worker-thread channel.
+Compiling, watching and running are separate processes. The heartbeat thread then receives only Hatchet's own messages. The scripts are in `apps/hatchet-worker-general/package.json` and `apps/hatchet-worker-response-processor/package.json`.
 
 ## Prevention
 
-Keep the worker scripts free of loaders and in-process watchers. Runtime verification must observe both worker PIDs beyond the SDK's four-second heartbeat interval; a successful initial connection is not proof that the worker remains usable.
+After a change to these scripts, check that both worker processes are still alive after several heartbeats.

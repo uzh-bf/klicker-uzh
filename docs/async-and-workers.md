@@ -12,6 +12,14 @@ tags:
 
 **Without workers, publication, scheduling and live responses break silently.** Publishing enqueues Hatchet work. If the engine or the general worker is down, mutations fail with `workflow not found`, or scheduled activities never go live. Live-quiz answers are accepted by the UI but never reach the cockpit without the response processor. When a feature "does nothing" locally, check the workers first.
 
+## Key points
+
+- Two worker types do the work: the response processor handles answers, and the general worker handles everything scheduled or long-running.
+- `HATCHET_CLIENT_HOST_PORT` and `HATCHET_API_URL` must point to the same Hatchet installation. Healthy workers prove only the first.
+- Tasks can run more than once, so every handler must be safe to retry.
+- PostgreSQL decides whether a course duplication succeeded. Redis only shows progress.
+- Never run a worker under `tsx --watch` or `node --watch`.
+
 ## Topology
 
 ```
@@ -36,7 +44,7 @@ Tasks are defined in `packages/hatchet/src/index.ts:prepareHatchetTasks`. Their 
 | Regular response | `hatchet-worker-response-processor`            |        8002 | Authenticated and anonymous responses                            |
 | Assessment       | `hatchet-worker-response-processor-assessment` |        8003 | Assessment responses and aggregation                             |
 
-- Slots are **per pod**: 100 for ordinary and 1000 for durable tasks (`HATCHET_WORKER_SLOTS`, `HATCHET_WORKER_DURABLE_SLOTS`). Measure queue depth and task duration before changing them.
+- Slots are **per pod**: 100 for ordinary and 1000 for durable tasks (`HATCHET_WORKER_SLOTS`, `HATCHET_WORKER_DURABLE_SLOTS`). `HATCHET_WORKER_HEALTH_PORT` and `HATCHET_WORKER_STARTUP_TIMEOUT_MS` override the other defaults. Measure queue depth and task duration before changing them.
 - `ASSESSMENT_MODE` selects the processor mode. Never give both processor deployments the same `HATCHET_WORKER_NAME`.
 - `/healthz` stays 200 while a worker drains. `/readyz` is 200 only when it is ready. Readiness is a rollout signal; intake stops when the SDK unregisters its listener.
 - A worker gets 90 seconds to finish after `SIGTERM`. Tasks can run again after that, so handlers must be safe to retry.

@@ -1,9 +1,17 @@
 ---
 type: Decision Record
 title: 'Student card generation is plan-first and retrieval-backed per card'
+description: Chat first proposes a card plan, and then creates each approved card from its own document search.
 ---
 
 # 27. Student card generation is plan-first and retrieval-backed per card
+
+## Key points
+
+- `propose_card_plan` returns a plan. Cards are created only after the student approves it.
+- `generate_cards` runs one document search per card, and the output must cite passages from that search. The code enforces this, not the prompt.
+- The input and output of the tools are the public contract. A Catalyst engine may replace the implementation.
+- Without a retrieval tool or remaining credits, the feature is not offered.
 
 ## Status
 

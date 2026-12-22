@@ -1,9 +1,16 @@
 ---
 type: Decision Record
 title: 'Klicker retains response-example lineage, not source copies'
+description: Klicker stores references to the sources of an example and never copies of the source text.
 ---
 
 # 35. Klicker retains response-example lineage, not source copies
+
+## Key points
+
+- Klicker stores source and passage IDs, hashes and citation positions, but no source text.
+- Reviews load the current passages with the current permissions.
+- After a source has changed, the old evidence cannot be reconstructed. The example goes back to review.
 
 ## Status
 

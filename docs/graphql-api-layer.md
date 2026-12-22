@@ -10,15 +10,29 @@ tags:
 
 # GraphQL API Layer
 
-> A move from GraphQL to tRPC is proposed in PR #5132, which has been open without changes since July 2026. GraphQL is the only API surface.
+**Resolvers are one line, and authorization has three named layers.** A protected field for a single object declares the role with `t.withAuth(...)`, checks the object with `withPermission(...)`, and delegates to a service. The exceptions are [batch mutations](#batch-mutations) and [objects without sharing](#objects-without-sharing). Logic in a resolver, or a permission check hidden in a service, is the most common review finding.
 
-**The pattern to copy exactly: resolvers are one-liners; authorization is three explicit, named layers.** Protected single-object fields in `packages/graphql/src/schema/` compose the same three pieces — declare the role with `t.withAuth(...)`, check object-level permission with `withPermission(...)`, and let the service do the work. The exceptions are [batch mutations](#batch-mutations) and [objects without sharing](#objects-without-sharing). Deviating from these shapes (inline logic in resolvers, unbounded service checks) is the number-one review flag.
+GraphQL is the only API. A move to tRPC is proposed in PR #5132, which has been open without changes since July 2026.
+
+## Key points
+
+- Never add logic to a resolver. Put it in a service.
+- A denied object permission returns `null`. A denied role throws `Unauthorized`.
+- Run `pnpm --filter @klicker-uzh/graphql generate` after every change to an operation or the schema.
+- Do not change an operation that a deployed frontend uses. Add a new one, because open browsers still send the old hash.
+- Knowledge bases and chatbots have no sharing. Their services check the owner directly.
+- Batch mutations check each object in the service and report one outcome per object.
 
 ## Three-layer authorization
 
-1. **Role/scope gate — `t.withAuth(scopeObject)`.** Scope objects are defined once near the top of `packages/graphql/src/schema/mutation.ts` (and mirrored in `query.ts`): `asUser`, `asUserFullAccess`, `asUserSessionExec`, `asUserOwner`, `asParticipant`, `asTemporaryParticipant`, `asAdmin`. Their semantics come from `packages/graphql/src/builder.ts` auth scopes: `authenticated` (logged in, not OTP), `role` (USER also passes for ADMIN; PARTICIPANT is exact), `scope` (a ladder — `ACCOUNT_OWNER > FULL_ACCESS > SESSION_EXEC > READ_ONLY`, a login with a higher scope passes lower requirements), `catalyst`. `defaultStrategy: 'all'`; failure throws `GraphQLError('Unauthorized')`. Use the `catalyst` scope only for features that need the paid tier.
-2. **Object-level permission — `withPermission(argsToCheck, PermissionLevel, resolver)`** (`packages/graphql/src/services/sharing.ts:withPermission`). Maps resolver args to a `PermissionCheck` (one of `courseId | liveQuizId | practiceQuizId | microLearningId | groupActivityId | elementId | answerCollectionId | catalogCollectionId`) and a required `PermissionLevel`. **On failure it returns `null` instead of throwing** — clients see a null field, not an error.
-3. **Derived-permission lookup — `checkAccess`** (same file): resolves ownership and sharing grants (`DerivedPermission`) for the target object.
+1. **Role and scope: `t.withAuth(scopeObject)`.** The scope objects are defined at the top of `packages/graphql/src/schema/mutation.ts` and repeated in `query.ts`: `asUser`, `asUserFullAccess`, `asUserSessionExec`, `asUserOwner`, `asParticipant`, `asTemporaryParticipant` and `asAdmin`. Failure throws `GraphQLError('Unauthorized')`. Their meaning is set in `packages/graphql/src/builder.ts`, and all conditions must hold:
+   - `authenticated`: signed in, and not with a one-time password session.
+   - `role`: `USER` also admits `ADMIN`. `PARTICIPANT` is exact.
+   - `scope`: the ladder `ACCOUNT_OWNER > FULL_ACCESS > SESSION_EXEC > READ_ONLY`. A higher login scope passes a lower requirement.
+   - `catalyst`: only for features of the paid tier.
+   - `aiBeta`: the live `ai-beta` rollout ([Feature flags](./feature-flags.md)). `asChatbotAuthor` in `schema/authScopes.ts` uses it.
+2. **Object permission: `withPermission(argsToCheck, PermissionLevel, resolver)`** (`packages/graphql/src/services/sharing.ts`). It maps the arguments to exactly one of `courseId`, `liveQuizId`, `practiceQuizId`, `microLearningId`, `groupActivityId`, `elementId`, `answerCollectionId` or `catalogCollectionId`. **On failure it returns `null` and throws nothing**, so the client sees an empty field.
+3. **Ownership and sharing: `checkAccess`** (same file) looks up the owner and the sharing grants (`DerivedPermission`).
 
 ### Objects without sharing
 
@@ -32,20 +46,20 @@ Examples: `controlCourse` and `getLiveQuizSummary` in `query.ts`, `requestCourse
 
 ## Layering contract
 
-- `schema/*.ts` — Pothos object types + root `query.ts`/`mutation.ts`/`subscription.ts`. Resolvers delegate immediately: `resolve: (_, args, ctx) => CourseService.duplicateCourse(args, ctx)`.
-- `services/*.ts` — all business logic, Prisma access, Redis, pubSub publishes. Import style: `import * as XService from '../services/x.js'`.
-- Context (`packages/graphql/src/lib/context.ts`): `Context` has optional `user`; `t.withAuth` narrows to `ContextWithUser` (`user.sub`, `role`, `scope`, catalyst flags) — services take `ctx` and rely on that narrowing.
+- `schema/*.ts` holds the Pothos types and root fields. Resolvers delegate at once: `resolve: (_, args, ctx) => CourseService.duplicateCourse(args, ctx)`.
+- `services/*.ts` holds all business logic, database and Redis access, and publishing of events. Import it as `import * as XService from '../services/x.js'`.
+- `Context` (`packages/graphql/src/lib/context.ts`) has an optional `user`. `t.withAuth` narrows it to `ContextWithUser`, and services rely on that type.
 
 ## Validation and errors
 
-- Arg validation via the Pothos **Zod plugin** — pass `validate:` on args (email/regex/length examples in `mutation.ts`); issues are joined into a `GraphQLError` by the shaper in `builder.ts`.
-- Service-level errors: prefer `GraphQLError` with `extensions.code` (e.g. `LIVE_QUIZ_PIN_INVALID`, `FORBIDDEN` in `services/liveQuizzes.ts`). Plain `throw new Error` exists in older code — don't add more.
+- Validate arguments with `validate:` (Pothos Zod plugin). `builder.ts` joins the issues into one `GraphQLError`.
+- In services, throw a `GraphQLError` with `extensions.code`, such as `LIVE_QUIZ_PIN_INVALID`. Older code still throws a plain `Error`; do not add more.
 
 ## Client operations and codegen
 
-Hand-written ops live in `packages/graphql/src/graphql/ops/*.graphql`, one per file, prefix = kind: `Q` query, `M` mutation, `S` subscription, `F` fragment (e.g. `QGetRunningLiveQuiz`, `MUpvoteFeedback`, `SFeedbackCreated`, `FActivityInfoData`).
+Write operations by hand in `packages/graphql/src/graphql/ops/*.graphql`, one per file. The first letter names the kind: `QGetRunningLiveQuiz` (query), `MUpvoteFeedback` (mutation), `SFeedbackCreated` (subscription), `FActivityInfoData` (fragment).
 
-The ritual after ANY change to ops or schema:
+After every change to an operation or the schema, run:
 
 ```bash
 pnpm --filter @klicker-uzh/graphql generate
@@ -71,8 +85,8 @@ Only the chatbot's owner can read or review examples; anyone else gets `null`. A
 
 ## Subscriptions
 
-Field filters over the shared pubSub: `schema/subscription.ts:feedbackCreated` pipes `ctx.pubSub.subscribe('feedbackCreated')` through a `liveQuizId` filter; the publishing side is a service (`services/feedbacks.ts`). Frontends consume via `subscribeToMore` with the generated `S*Document`.
+A service publishes an event, and the subscription field filters it. In the example `feedbackCreated`, `services/feedbacks.ts` publishes and `schema/subscription.ts` filters by `liveQuizId`. Frontends use `subscribeToMore` with the generated `S*Document`.
 
-## Worked feature traces
+## Examples to follow
 
-Read-only feature end-to-end: commit `ff61d9bc7` (#4951) — new object type, two query fields, service function, ops + codegen, manage page, i18n. Schema-change + mutation + heavy vitest variant: `38c92d035` (#4958). Step-by-step walkthrough: [Developing a Feature](./developing-a-feature.md).
+Commit `ff61d9bc7` (#4951) adds a read-only feature: type, two query fields, service, operations, Manage page and texts. Commit `38c92d035` (#4958) adds a schema change, mutations and service tests. The steps are described in [Developing a feature](./developing-a-feature.md).

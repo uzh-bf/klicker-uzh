@@ -12,6 +12,12 @@ tags:
 
 Status: Accepted (2026-09-18)
 
+## Key points
+
+- The content that Klicker fetched and hashed defines the identity of a URL resource.
+- **Dynamic pages do not work yet.** The worker fetches the page again and fails with `digest_mismatch` when the bytes differ.
+- The target is a stored snapshot that the ingestion service reads. That needs a change in the ingestion platform.
+
 ## Context
 
 For a URL source, Klicker fetches the page, hashes the bytes, and stores the

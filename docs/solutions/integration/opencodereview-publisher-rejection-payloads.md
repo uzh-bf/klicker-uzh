@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Preserve rejected OpenCodeReview results
+title: 'Preserve rejected OpenCodeReview results'
 description: Keep only the exact public JSON that the trusted publisher rejected, so that the parser failure can be diagnosed offline.
 module: ci-final-review
 date: 2026-08-30
@@ -18,6 +18,13 @@ tags:
 ---
 
 # Preserve rejected OpenCodeReview results
+
+## Key points
+
+- When the publisher rejects a review result, CI keeps the exact JSON for one day, and the check stays red.
+- These files are public. Never add logs, credentials or configuration to them.
+- Read the rejected text before you change the parser. A repeated paid review only repeats the error.
+- A review that crashes earlier has no result file. Check version drift and the timeouts.
 
 ## Problem
 

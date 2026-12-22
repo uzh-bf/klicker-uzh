@@ -12,6 +12,15 @@ tags:
 
 Status: Accepted (2026-08-18)
 
+## Key points
+
+- Each `KBGraphBuild` row is one attempt and, if it succeeds, the version record of that graph. There is no separate version table.
+- `activeGraphBuildId` and `publishedGraphBuildId` on the knowledge base are the only answer to "which graph is live".
+- Generated questions and flashcards refer to the build ID and inherit its sources.
+- A build is never rewritten. A newer one only marks it as superseded.
+
+## Context and decision
+
 Every `KBGraphBuild` row is one build attempt and, when it succeeds, the
 immutable version record of the graph it produced. The Klicker-minted build id
 is the external idempotency and correlation key toward the graph runtime, and

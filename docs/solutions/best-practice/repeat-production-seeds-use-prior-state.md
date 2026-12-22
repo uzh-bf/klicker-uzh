@@ -1,6 +1,6 @@
 ---
-type: Best Practice
-title: Repeat production seeds must validate prior state
+type: Solution
+title: 'Repeat production seeds must validate prior state'
 description: Check the exact record that a follow-up production seed extends, and bind the dry run to the payload.
 module: prisma-data
 date: 2026-07-16
@@ -15,6 +15,12 @@ tags:
 ---
 
 # Repeat production seeds must validate prior state
+
+## Key points
+
+- A follow-up seed must check the exact record that it extends, and stop if that record is missing.
+- An active participation is no proof that earlier points exist.
+- The write refuses to start if the payload or the database changed after the dry run.
 
 ## Context
 

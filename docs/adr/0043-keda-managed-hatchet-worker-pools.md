@@ -1,10 +1,20 @@
 ---
 type: Decision Record
 title: 'Use KEDA-managed regular and spot pools for Hatchet workers'
+description: Proposal to scale Hatchet workers with KEDA in a regular and a spot pool.
 status: proposed
 ---
 
 # Use KEDA-managed regular and spot pools for Hatchet workers
+
+## Key points
+
+- **Status: proposed.** Do not describe this as current behavior.
+- KEDA would own the replicas of each worker type and scale by queued plus running Hatchet tasks.
+- A fixed base runs on regular nodes. Only work that can be retried runs on spot nodes, in a separate Deployment.
+- Assessment and control work would stay on regular nodes.
+
+## Context and decision
 
 KlickerUZH will make KEDA the horizontal replica owner for each explicit
 Hatchet worker profile. A critical or latency-protecting floor runs in a regular

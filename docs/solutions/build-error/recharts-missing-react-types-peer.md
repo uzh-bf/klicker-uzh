@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Add the Missing React Types Edge to Recharts 2
+title: 'Recharts 2 does not declare its React types'
 description: Repair the isolated pnpm type graph instead of weakening compiler checks or application code.
 module: dependency-management
 date: 2026-07-19
@@ -18,27 +18,22 @@ tags:
   - lockfile
 ---
 
-# Add the Missing React Types Edge to Recharts 2
+# Recharts 2 does not declare its React types
+
+## Key points
+
+- **Symptom:** React packages fail with `TS2607` and `TS2786` inside the Recharts declarations after the lockfile was regenerated.
+- **Cause:** `recharts@2.15.3` imports React types but does not declare `@types/react`, so pnpm does not link them.
+- **Fix:** a `packageExtensions` entry in `pnpm-workspace.yaml` adds the missing peer.
+- Do not weaken compiler checks or change application code for a missing dependency link.
 
 ## Problem
 
-After rebasing the TypeScript 6 upgrade onto the merged Next.js 16 and React 19 base, checks in React-facing packages failed with `TS2607` and `TS2786` inside Recharts declarations. The failure appeared only after a clean lockfile regeneration because the old graph had made React types accidentally visible to Recharts.
+`@uzh-bf/design-system@4.1.6` uses `recharts@2.15.3`. Before the React 19 update, hoisting made the React types visible to Recharts by accident. The new dependency graph removed that accident.
 
-## Root Cause
-
-`@uzh-bf/design-system@4.1.6` uses `recharts@2.15.3`. That Recharts release imports React types but does not declare `@types/react`, so pnpm has no reason to link the type package into the isolated Recharts virtual package. The merged graph removed the incidental hoisting that had hidden the missing edge.
-
-Running the same check with TypeScript 5.6 reproduced the failure. This ruled out a TypeScript 6 language or declaration-compatibility regression.
-
-## What Did Not Work
-
-- Reinstalling without changing the dependency graph reproduced the same diagnostics.
-- Downgrading only the compiler to TypeScript 5.6 reproduced the same diagnostics.
-- Changing application source or weakening compiler checks would have treated the symptom outside the package that owns the missing dependency edge.
+TypeScript 5.6 showed the same errors, so the TypeScript 6 upgrade was not the cause. Reinstalling the same graph did not help either.
 
 ## Solution
-
-Add a pnpm `packageExtensions` entry scoped to `recharts@2.15.3` and declare `@types/react` as a peer. Regenerate the lockfile so each React-specific Recharts snapshot records and receives the matching type dependency.
 
 ```yaml
 packageExtensions:
@@ -47,14 +42,8 @@ packageExtensions:
       '@types/react': '*'
 ```
 
-Verify from a clean install rather than relying on an existing `node_modules` tree. Confirm the Recharts virtual package links `@types/react`, then run the full typecheck and production build graphs.
+Regenerate the lockfile and verify with a clean installation. Check that `@types/react` is linked in the virtual package of Recharts, then run the full typecheck and the production builds. The change came with [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167).
 
 ## Prevention
 
-After rebasing one dependency-upgrade PR onto another, always regenerate from a clean dependency tree and rerun the entire consumer graph. If a declaration package becomes invisible, compare the package's declared peers with the old and new virtual-store edges before changing application code or compiler settings.
-
-## Reference
-
-- `pnpm-workspace.yaml` contains the package-scoped extension.
-- `pnpm-lock.yaml` records the extension checksum and the explicit Recharts-to-React-types edges.
-- [PR #5167](https://github.com/uzh-bf/klicker-uzh/pull/5167) contains the TypeScript 6 rebase and verification evidence.
+After you rebase one dependency upgrade onto another, regenerate from a clean tree and check all consumers. When types disappear, compare the package's declared peers with its links in the old and new installation first.

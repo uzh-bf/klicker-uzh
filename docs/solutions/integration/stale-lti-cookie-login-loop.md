@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: 'Stale LTI cookies can cause a participant login loop'
+title: 'An old LTI cookie can cause a login loop'
 description: An LTI cookie that outlives its token takes precedence over the participant session and sends the participant back to login.
 module: participant-authentication
 date: 2026-09-07
@@ -12,43 +12,27 @@ root_cause: The LTI cookie outlived its JWT and took precedence over the partici
 tags: [authentication, lti, cookies, pwa]
 ---
 
-# Stale LTI cookies can cause a participant login loop
+# An old LTI cookie can cause a login loop
+
+## Key points
+
+- **Symptom:** a participant can open a course, but opening its chatbot leads back to the login. Opening the chatbot directly works.
+- **Cause:** the LTI cookie lived longer than the token inside it, and it has priority over the normal session.
+- **Fix:** a successful login deletes the cookie, and new cookies expire after five minutes like their token.
+- An invalid LTI state must never silently continue as another signed-in participant.
+- The loop says nothing about missing course access.
 
 ## Problem
 
-A participant can open a course yet return to login when opening its chatbot.
-Direct chatbot access can still work. This combination does not by itself
-indicate missing course access.
+[getParticipantToken](../../../apps/frontend-pwa/src/lib/getParticipantToken.ts) checks the LTI state before the existing session. The token expired after five minutes, but the cookie lasted for the whole browser session. After a normal login, the old cookie still led to the failing LTI path.
 
-## Cause and solution
+## Solution
 
-The PWA checks pending LTI state before accepting an existing participant session
-in [getParticipantToken](../../../apps/frontend-pwa/src/lib/getParticipantToken.ts).
-The LTI JWT expires after five minutes, but its cookie previously lasted for the
-browser session. An expired cookie therefore continued selecting a failed LTI
-authentication path after normal login.
+- The shared login helper in [accounts.ts](../../../packages/graphql/src/services/accounts.ts) deletes the cookie after a **successful** login. A failed login leaves it alone.
+- The [LTI service](../../../apps/lti/src/index.ts) sets a five-minute lifetime and an explicit root path.
+- The [login form](../../../apps/frontend-pwa/src/pages/login.tsx) waits for the navigation and leaves its loading state even if the navigation fails.
 
-Successful authentication now consumes the cookie in the shared participant
-login helper in [accounts.ts](../../../packages/graphql/src/services/accounts.ts).
-Failed authentication leaves it unchanged. The
-[LTI service](../../../apps/lti/src/index.ts) also gives newly issued cookies a
-five-minute lifetime and an explicit root path. The
-[password form](../../../apps/frontend-pwa/src/pages/login.tsx) awaits navigation
-and settles its submitting state even when navigation fails or is cancelled.
+## Prevention
 
-Keep identity selection fail-closed: a valid pending LTI identity takes
-precedence, and invalid LTI state must not silently select another signed-in
-participant. Cookie cleanup belongs after successful authentication.
-
-## Verification lessons
-
-Model the old cookie as a shared-domain session cookie containing an expired
-JWT. A host-only fixture does not reach the PWA host and cannot reproduce the
-failure. Normal login alone is insufficient evidence: check that failed login
-preserves the cookie, successful login deletes the same domain/path scope, and
-the course bridge reaches the chatbot origin afterward.
-
-Focused authentication tests cover cookie effects for successful and rejected
-login paths. Local browser checks covered stale-cookie recovery, same-page
-return, and cancelled or rejected navigation. These checks do not establish
-production deployment or verify a chatbot answer.
+- To reproduce it, use a session cookie on the **shared domain** with an expired token. A cookie for a single host never reaches the PWA.
+- Check three things: a failed login keeps the cookie, a successful one deletes it with the same domain and path, and the way from the course to the chatbot works afterwards.

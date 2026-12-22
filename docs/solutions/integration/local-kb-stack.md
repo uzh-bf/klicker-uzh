@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Local knowledge-base stack
+title: 'Local knowledge-base stack'
 description: Commands, safety rules and limits of the isolated local ingestion and retrieval stack, and what each check proves.
 module: local-kb
 date: 2026-09-08
@@ -13,6 +13,16 @@ tags:
 ---
 
 # Local knowledge-base stack
+
+## Key points
+
+- The normal local stack does not ingest documents. `util/local-kb-stack.mjs` starts the external services in isolation.
+- By default it makes no real model calls. With OpenRouter, use only public or synthetic content.
+- `setup` runs once in a fresh checkout. `stop` keeps the data, and `resume` continues.
+- Only an upload that becomes `READY` and is cited in Chat proves that the whole path works.
+- A resource that stays `QUEUED` without an operation ID usually means that the general worker is not running.
+
+## Details
 
 **A healthy ingestion API does not mean that knowledge bases work locally.** The devrouter `full` profile starts Klicker, not the external services for scraping, ingestion, document processing and retrieval. `util/local-kb-stack.mjs` runs those services through their own launchers. It worked end to end once, and it is not yet a qualified one-command setup.
 

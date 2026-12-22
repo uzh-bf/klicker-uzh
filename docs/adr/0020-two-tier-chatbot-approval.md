@@ -1,157 +1,61 @@
 ---
 type: Decision Record
 title: 'Two-tier approval: account AI capability plus per-chatbot publication'
+description: Chatbots need an approved account and an approved publication, and usage is counted as base or advanced.
 ---
 
 # 20. Two-tier approval: account AI capability plus per-chatbot publication
 
 ## Status
 
-Accepted. The budget-control and pilot-cutover portions are superseded by
-[ADR 0041](./0041-chatbot-trusted-pilot-boundary.md); account authorization,
-publication approval, and usage-class semantics remain in force.
+Accepted. Later records replace parts of it, and the text below already describes the result:
 
-Preapproval chatbot creation is superseded by
-[ADR 0056](./0056-lecturer-ai-access-by-feature.md): creating a chatbot now
-requires `aiFeaturesEnabled`.
+- [ADR 0041](./0041-chatbot-trusted-pilot-boundary.md): administrators set the budgets, not lecturers.
+- [ADR 0043](./0043-review-chatbot-revisions-before-activation.md): edits to a published chatbot need approval.
+- [ADR 0056](./0056-lecturer-ai-access-by-feature.md): creating a chatbot already needs the account approval, and UZH accounts get it automatically.
 
-Lecturer setup editing after publication is superseded by
-[ADR 0043](./0043-review-chatbot-revisions-before-activation.md). Its saved
-revision and approval contract leaves unrelated runtime dependencies unchanged.
+## Key points
+
+- Two approvals are needed: the account (`User.aiFeaturesEnabled`) and the publication of each chatbot. Neither replaces the other.
+- The account approval covers all models. The beta preference and the `ai-beta` rollout never grant it.
+- Usage is counted in two classes. `BASE` models are open to approved accounts. `ADVANCED` models also need the advanced subscription tier **and** a cost center.
+- GPT-6 Luna is the required `BASE` model and the only fallback for students without credits. `Auto` is `BASE` too.
+- An exhausted account budget blocks its own class and never switches to the other.
+- Current behavior is described in [Chat models and credits](../chat-models-and-credits.md).
 
 ## Context
 
-The tutoring chatbot is billable, so uncontrolled go-live is not acceptable; at
-the same time, a per-change approval queue would make the operating team the
-bottleneck for every configuration tweak and kill the beta feedback loop.
+The chatbot costs money, so nobody should publish one without control. At the same time, an approval for every small change would make the operating team a bottleneck and slow down feedback in the beta.
 
 ## Decision
 
-Approval is two-tier and both tiers are account- or artifact-level, never
-per-edit:
+**1. Account approval.** `User.aiFeaturesEnabled` is the only account-level approval for chatbots and model usage. It is `false` by default and applies even when budget enforcement is off. Authoring additionally needs Catalyst, `ai-beta`, a sufficient login scope and ownership.
 
-1. **Account AI approval**: `User.aiFeaturesEnabled`, default `false`, is the
-   sole account-level approval gate for chatbot publication and model usage.
-   Operations enables it after approving the account and cost center. The gate
-   covers both base and advanced model usage; it is not split by model or model
-   class, and it remains authoritative when account-budget enforcement is
-   disabled. Beta preference and the `ai-beta` rollout never grant this
-   approval. Chatbot authoring remains separately restricted by the
-   server-evaluated `ai-beta` rollout, Catalyst, existing login-scope and
-   ownership checks, as recorded in
-   [ADR 0008 — shared feature flags](./0008-use-growthbook-for-feature-flags.md).
-   An eligible lecturer may create and configure chatbots when authoring is
-   allowed, but publication and model usage still require
-   `aiFeaturesEnabled`.
-2. **Per-chatbot publication**: each chatbot is created and configured
-   self-service in a non-published state. In Phase 0, the owning lecturer can
-   manage and configure it, but no use or preview path exists. A later
-   owner-authenticated test chat may exercise an unpublished bot without making
-   it participant-reachable. Going live requires an in-app publication request
-   on the bot
-   (use case, expected student count, proposed participant usage-credit
-   configuration) that the team approves or rejects with a comment. This
-   legacy per-chatbot allowance is separate from, and does not approve, the
-   account-wide base and advanced usage budgets.
+**2. Publication approval.** The owner prepares a chatbot in a non-published state. Going live needs a request with the use case, the expected number of students and the proposed participant credits. The team approves it or rejects it with a comment. This approval grants no usage budget and does not approve individual models.
 
-In the original design, configuration edits were free within the account
-authorization and lecturer-defined budgets, and applied immediately. The
-trusted-pilot boundary in [ADR 0041](./0041-chatbot-trusted-pilot-boundary.md)
-supersedes that budget write ownership: operations manages the configured
-limits through an `ADMIN`-only mutation with an explicit owner, while account
-owners retain read-only visibility. Model selection does not require a new
-approval while the account authorization is valid. Publication approval
-remains a separate lifecycle decision; it does not serve as a usage funding or
-per-model approval.
+**Usage classes.** Every registry entry is `BASE` or `ADVANCED`.
 
-Usage is tracked in two explicit model classes. Registry entries are classified
-as `BASE` or `ADVANCED`. GPT-6 Luna (`gpt-6-luna`, which replaced
-`gpt-5.6-luna` on 2026-09-29) is the required `BASE` model and the
-participant-credit fallback. `Auto` is also `BASE` since the 2026-09-28
-amendment below; every other current registry entry is `ADVANCED`. Exhausting participant credits intentionally replaces
-the selected entry with Luna and therefore meters that effective turn as
-`BASE`, independently of the chatbot allow-list. Account-budget exhaustion
-remains class-specific and never switches classes. Provider-level LiteLLM
-fallbacks remain separate: they do not change the selected registry entry or
-its usage class.
+- A student without credits gets GPT-6 Luna, and the turn counts as `BASE`, whatever the chatbot allows.
+- LiteLLM's own provider fallbacks do not change the selected entry or its class.
+- Setting a cost center grants the advanced tier, and clearing it removes the tier, unless the administrator names a tier in the same call.
+- A chatbot cannot newly add an advanced model without tier and cost center. Models it already allows stay saveable, so the owner can remove them.
+- `Auto` stays `BASE` on purpose. It is the accepted way for base accounts to reach some advanced models through routing. It is charged at one blended rate.
 
-Registry costs use Azure Global Standard short-context USD prices per one
-million input and output tokens, verified on 2026-08-24. The registry cannot
-represent cached-input, cache-write, or long-context rates. `Auto` therefore
-uses the accepted rounded accounting rate of 1 input / 5 output, based on the
-observed 90% Luna and 10% Sol generation mix whose exact weighted rate is 0.68
-input / 4.08 output. Classifier and embedding overhead are not represented.
+**Budgets.** Administrators set a monthly limit per class. It stays until they change it, and only the used credits reset at the month boundary (Europe/Zurich). Lecturers see both classes with budget, usage, remaining credits and reset date, read-only. The teaching center contributes a limited internal amount to base usage. The UI never shows it.
 
-Amendment, 2026-09-28: Luna and Sol became cheap enough that `Auto` is
-reclassified as `BASE`, and GPT-6 Luna joins GPT-5.6 Luna as a `BASE` model and
-becomes the deployed automatic primary. GPT-5.6 Luna stays the only
-participant-credit fallback. Directly selected Sol models (GPT-6 Sol and
-GPT-5.6 Sol) remain `ADVANCED`. GPT-4.1, GPT-5.1, GPT-5.4 and GPT-5.5 are
-retired from the deployed registries. `Auto` keeps its 1 input / 5 output
-accounting rate, although its tiers now route to GPT-6 Luna and GPT-6 Sol.
-
-Amendment, 2026-10-03: migration `20260929120000_chat_gpt6_base_model` moves
-the participant-credit fallback from GPT-5.6 Luna to GPT-6 Luna and retires
-GPT-5.6 Luna from the deployed registries. GPT-6 Luna is therefore both the
-automatic primary and the only fallback. GPT-6.1 Sol joins as an `ADVANCED`
-model, and staging `Auto` routes through `auto-router-v2`.
-
-Amendment, 2026-10-13: the `ADVANCED` class needs the account's advanced
-subscription tier (`User.aiSubscriptionTier`) in addition to AI approval and a
-non-blank cost center. The tier is the grant; the cost center stays required
-because advanced usage is billed to it. Setting a cost center through the
-`ADMIN`-only mutation grants the advanced tier and clearing it returns the
-account to base, unless the same call names a tier. Migration
-`20261013120000_ai_tier_from_cost_center` grants the tier to every account that
-already had a cost center. `Auto` deliberately stays `BASE`: it is the
-sanctioned way for base-tier accounts to reach some Sol through routing, while
-directly selected Sol models need the advanced tier. Saving a chatbot revision
-rejects a newly added advanced model unless the owner has the advanced tier and
-a cost center, and Manage disables such models in the model picker. Models a
-chatbot already allows stay saveable so an owner can remove them. AI access is
-checked at publication, so drafts can still be prepared without it.
-
-The original design assigned one account-wide monthly budget per class to the
-lecturer. ADR 0041 supersedes that write ownership for the trusted pilot:
-operations manages each configured limit, which persists until an authorized
-`ADMIN` changes it; only the used-credit counter resets at the Europe/Zurich
-month boundary. The lecturer-facing UI shows exactly two read-only lanes —
-**base model usage** and **advanced model usage** — with the configured budget,
-used credits, remaining credits, and reset date. The teaching center
-contributes a limited, internal amount toward base usage, but the contribution
-and its settlement are never shown. Advanced usage receives no teaching-center
-contribution. Base usage above the hidden contribution remains base usage and
-may consume the authorized paid budget.
-
-The MVP performs an availability pre-check and charges reliable provider usage
-after generation with atomic counters. Bounded final-turn and concurrent
-overruns are accepted; strict reservations, an immutable ledger, automated
-refunds, and invoice generation are deferred. Missing reliable provider usage
-is not charged, and manual corrections remain available. Existing participant
-usage credits remain a separate legacy allowance and cannot cause cross-class
-fallbacks. At migration cutover, new account counters start at zero; historical
-messages and participant credits remain legacy analytics.
-
-Token provisioning and validation are outside this approval contract and belong
-to the v3-ai workflow.
+**Accounting.** Klicker checks the balance before a turn and charges the reported usage afterwards. A last or parallel turn may exceed the limit slightly. Turns without reliable usage data are not charged. Reservations, refunds and invoices are not part of this decision.
 
 ## Consequences
 
-- The team reviews each publication request before the bot meets students, at
-  the moment its real configuration and stated use case are visible together.
-  A rejected resubmission receives a new review.
-- Post-publication edits to non-gated knobs (knowledge, standard-mode fields,
-  and model choices within the account authorization) take effect
-  without another approval; this bounded risk is accepted.
-- Both registry consumers reject configurations that do not make GPT-6 Luna
-  a `BASE` model and the participant-credit fallback. CI pins registry
-  class, fallback, and accounting-rate parity across built-in, staging, and
-  production declarations.
-- Base and advanced budgets are visible as separate usage lanes, while the
-  teaching center's base contribution and internal settlement remain hidden.
-- Class-specific account-budget exhaustion does not disable the other class or
-  trigger a cross-class switch. Zero participant credits are the deliberate
-  exception: the effective turn uses and is metered as base Luna. Participant
-  clients never receive cost-center or funding details.
-- Draft-config machinery for live bots is deliberately deferred until editing
-  live bots proves painful.
+- The team sees the real configuration and the use case together before students do.
+- Both programs that read the registry reject one without GPT-6 Luna as `BASE` fallback. CI compares the built-in, staging and production registries.
+- Students never see cost centers or funding.
+
+## History of the model classes
+
+| Date       | Change                                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-08-24 | GPT-5.6 Luna is the only `BASE` model. `Auto` and all others are `ADVANCED`                                                                          |
+| 2026-09-28 | `Auto` and GPT-6 Luna become `BASE`. Directly selected Sol models stay `ADVANCED`. GPT-4.1, 5.1, 5.4 and 5.5 are retired                             |
+| 2026-10-03 | GPT-6 Luna becomes the only fallback, and GPT-5.6 Luna is retired (migration `20260929120000_chat_gpt6_base_model`). GPT-6.1 Sol joins as `ADVANCED` |
+| 2026-10-13 | `ADVANCED` needs the subscription tier in addition to the cost center (migration `20261013120000_ai_tier_from_cost_center`)                          |

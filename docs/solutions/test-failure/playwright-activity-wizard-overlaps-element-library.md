@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: 'Activity wizard overlaps the element library'
+title: 'The activity wizard overlapped the element library'
 description: Pointer interception in the activity wizard is a flex layout defect, so fix the layout instead of adding waits.
 module: frontend-manage
 date: 2026-08-13
@@ -15,55 +15,26 @@ root_cause: >-
 tags: [playwright, frontend-manage, flex-layout, activity-wizard, ci]
 ---
 
-# Activity wizard overlaps the element library
+# The activity wizard overlapped the element library
+
+## Key points
+
+- **Symptom:** Playwright cannot click **Next** or **Back** in the activity wizard, because another element receives the click.
+- **Cause:** a layout error. The element library below the wizard claimed the full height and covered it.
+- **Fix:** the wizard has its natural height and does not shrink. The library takes the remaining space with `min-h-0 flex-1`.
+- An intercepted click is a layout error until proven otherwise. Do not add waits.
 
 ## Problem
 
-The activity-creation wizard and the element library share the Manage
-question-pool page. In [PR #5381](https://github.com/uzh-bf/klicker-uzh/pull/5381),
-the Playwright suite exposed a layout collision across several shards: wizard
-navigation controls were visually present but the element-library toolbar was
-on top of their hit area.
+Wizard and library share the question pool page. `Layout` stacks them in a flex column with a fixed height. The library used `h-full` and asked for the whole height, although the wizard already used part of it. Its toolbar (`create-question`) lay over `next-or-submit` and `back-activity-creation`. Later errors about missing activities were only consequences. This was found in [PR #5381](https://github.com/uzh-bf/klicker-uzh/pull/5381).
 
-## Symptoms
-
-The failing traces reported pointer-event interception by
-`button[data-cy="create-question"]` or the element-library panel when tests
-clicked `next-or-submit` or `back-activity-creation`. Downstream failures were
-consequences of the wizard remaining on the wrong step.
-
-## What Didn't Work
-
-Increasing click timeouts, adding waits, or weakening the Playwright locators
-would only hide the collision. The existing tests already provide coverage for
-the affected journeys, so no duplicate regression test was added.
+Longer timeouts or weaker selectors would have hidden a problem that users have as well.
 
 ## Solution
 
-The shared wizard wrapper in
-`apps/frontend-manage/src/components/activities/ActivityCreation.tsx` is
-content-sized at desktop (`md:h-auto`), keeps its intentional minimum height,
-and is `shrink-0` so its navigation cannot be compressed by the parent flex
-column.
-
-The question-pool content region in `apps/frontend-manage/src/pages/index.tsx`
-and its inner list region at `apps/frontend-manage/src/pages/index.tsx` use
-`min-h-0 flex-1`. This lets the list consume only the space remaining below the
-wizard and scroll within that region instead of occupying the wizard's space.
-
-## Why This Works
-
-`Layout` places the page children in a flex column with a definite desktop
-height. A child with `h-full` requests that whole height even when the wizard
-has already consumed space above it. `min-h-0 flex-1` makes the library a
-shrinkable remainder, while the content-sized, non-shrinking wizard preserves
-the actual height of each activity type, including settings steps that are
-taller than the old fixed wrapper.
+- `apps/frontend-manage/src/components/activities/ActivityCreation.tsx`: `md:h-auto` and `shrink-0`, with the existing minimum height.
+- `apps/frontend-manage/src/pages/index.tsx`: `min-h-0 flex-1` for the content and the list, which scrolls inside its own area.
 
 ## Prevention
 
-- Treat pointer-event interception in a wizard as a layout defect before adding
-  waits or locator workarounds.
-- When a page stacks a variable-height header or wizard above a scrollable
-  region, use a non-shrinking content-sized header and `min-h-0 flex-1` for the
-  remainder.
+Use the same pattern whenever a part with variable height stands above a scrollable area.

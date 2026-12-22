@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: 'LTI crashed on a Node flag removed in Node 24'
+title: 'LTI crashed on a flag that Node 24 removed'
 description: A removed Node flag stayed hidden until pods restarted, because a floating image tag had not been rolled out.
 module: lti
 date: 2026-08-05
@@ -20,50 +20,30 @@ tags:
   - deployment
 ---
 
-# LTI crashed on a Node flag removed in Node 24
+# LTI crashed on a flag that Node 24 removed
+
+## Key points
+
+- **Symptom:** every LTI pod exits with `bad option: --experimental-default-type=module`, and the ingress answers with 503.
+- **Cause:** the Dockerfile still passed a flag that no longer exists in Node 24.
+- **Fix:** start with plain `node`. The `package.json` already says `"type": "module"`.
+- The error stayed hidden for weeks, because a floating image tag did not restart the pods.
+- After a rollout that follows a long pause, check that **every** Deployment is ready.
 
 ## Problem
 
-Every `lti` pod on staging exited at startup with
+The base image had moved to Node 24, but the staging pods kept running the old image until the next real restart. The image build could not catch the error, because nothing runs the start command until a container starts.
 
-```
-node: bad option: --experimental-default-type=module
-```
+In ArgoCD, the application was `Synced` but stayed `Progressing`. One crashing service does not stop the others from rolling out.
 
-and the ingress answered `lti.klicker.stg.df-app.ch` with a 503, because no
-backend pod ever became ready.
-
-## Why it stayed hidden
-
-The flag became invalid when the base image moved to Node 24, but staging runs
-the floating `:v3` tag and had not been rolled since **2026-06-15**. The break
-only surfaced on 2026-08-04, when the first `rollout.klicker.uzh.ch/release`
-promotion in seven weeks finally restarted the pods — see
-[CI & Deployment → Staging promotion](../../ci-and-deployment.md#staging-promotion).
-
-A build-time check could not have caught it: the image builds fine, and nothing
-executes the CMD until a container starts.
-
-## Fix
-
-Drop the flag:
+## Solution
 
 ```dockerfile
 CMD ["node", "apps/lti/dist/index.js"]
 ```
 
-This is safe because Node resolves module type from the nearest `package.json`
-to the entrypoint. The runner image's `COPY --from=deps /app/out/json/ .` places
-`turbo prune --docker`'s pruned manifests into the image, so
-`/app/apps/lti/package.json` exists and declares `"type": "module"`. Every
-sibling service (`backend-docker`, `olat-api`, `response-api`,
-`hatchet-worker-general`) already uses a bare `CMD node <path>` with the same
-Dockerfile shape.
+Node takes the module type from the nearest `package.json`. `turbo prune --docker` copies `apps/lti/package.json` into the image, so the flag was not needed. The other services start in the same way.
 
-## Lesson
+## Prevention
 
-A floating image tag hides startup-time regressions for as long as the pods
-happen to keep running. When a rollout follows a long gap, check that **every**
-Deployment reached Ready afterwards — an app-level `Progressing` health is the
-signal, and a single crash-looping service does not stop the other twelve from
-rolling successfully.
+Staging now deploys exact commits, so an image no longer waits unnoticed ([Staging promotion](../../ci-and-deployment.md#staging-promotion)). For a change of the Node version, start the image once and do not stop at the build.

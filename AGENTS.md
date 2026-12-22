@@ -3,7 +3,8 @@
 ## Quick Reference
 
 - **Monorepo**: pnpm 12.x + Turborepo, Node.js 24 (Volta-pinned; see `volta` in root `package.json` for exact versions)
-- **Main branch**: `v3` (active development)
+- **Main branch**: `v3-ai`. Production images are built from it, and features target it.
+- **`v3`**: holds the deployed manifests and the trusted CI definitions, and flows into `v3-ai` through sync PRs.
 - **Legacy branches**: `dev` and `master` belong to the older Klicker variant and are not actively developed.
 - **Package names**: `@klicker-uzh/<name>` (e.g., `@klicker-uzh/graphql`)
 
@@ -15,7 +16,7 @@
 - **Sync routing**: automation creates drafts for those three pairs only, headed by bot-owned `sync/<source>-into-<target>-<sha10>` branches that follow the source. Never open a PR whose head is `v3`, `v3-ai`, `v3-audit`, or `v3-adaptive-learning`: "Update branch" on it merges the target back into the source. Maintainers control readiness, conflict resolution (on the sync branch), and merging. The `sync-ancestry` check fails every change to `v3-ai` while its head contains `v3-audit` or `v3-adaptive-learning` history; `v3-ai` history in `v3` is not checked. The staging promoter independently re-validates the exact head of the selected staging source before moving `stg-release`. See [Draft sync PR maintenance](docs/ci-and-deployment.md#draft-sync-pr-maintenance) for triggers and CI behavior.
 - **Sync descriptions**: the controller owns the complete changelog body of maintained `sync/` PRs. Agents leave it to the controller and report verification or discussion in chat, existing checks, or separately authorized comments. Change the generator to change the format.
 - GitHub stacked PRs are enabled for this repository. Always use `$stacked-change` and `$gh-stack` for larger features: substantial cross-layer or multi-concern work, changes with distinct reviewer audiences or runtime models, and existing large branches that need decomposition. Keep an ordinary single PR for small, cohesive changes only.
-- `v3-ai` is a long-lived consolidation branch that combines AI feature work for deployment to environments such as staging. Treat PRs targeting `v3-ai` as ordinary PRs into that branch. Never stack them with the separate eventual promotion PR from `v3-ai` into `v3`; that promotion can remain open or draft for an extended period.
+- `v3-ai` is the long-lived main branch, and production runs images built from it. Staging follows `STG_SOURCE_BRANCH`. Treat PRs targeting `v3-ai` as ordinary PRs into that branch. Never stack them with the separate eventual promotion PR from `v3-ai` into `v3`; that promotion can remain open or draft for an extended period.
 - This is a KlickerUZH repository capability, not a GitHub-wide assumption. Verify native stack support before using the workflow in another repository.
 - Use CommandCode on demand for a coherent draft (`/review-draft`) or the combined range of a verified native stack (`/review-stack` on its top PR). The existing aliases are `/final-review` and `/final-review-stack`. These commands are authorized for public Klicker PR diffs. Request Greptile on a stable PR after focused checks. Reserve hosted Claude Code Review for a consequential merge candidate once CI passes and earlier findings are settled. Batch corrections and identify the material change before requesting another review. See [AI review routing](docs/ci-and-deployment.md#ai-review-routing) for tiers, compatibility contexts and steward handoff.
 

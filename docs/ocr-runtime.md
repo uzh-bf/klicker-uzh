@@ -14,6 +14,14 @@ tags:
 
 The runtime wraps a pinned OpenCodeReview (OCR) binary with KlickerUZH's own controller, provider adapter, advisor tools and publisher. When to request a review is covered in [AI review routing](ci-and-deployment.md#ai-review-routing). [ADR 0055](adr/0055-pinned-ocr-source-runtime.md) explains the distribution model.
 
+## Key points
+
+- Changes to review rules take effect only after they are merged to the default branch.
+- `/review-draft` and `/review-stack` publish complete results or nothing. Zero model activity is a failure, never a clean review.
+- Findings are advisory. A collaborator records what happened to each one.
+- Set `OCR_PROVIDER_PAUSED=true` to stop all model calls.
+- A runtime change needs two commits: the runtime with its manifest, and then the new pin.
+
 ## Two execution paths
 
 |             | Shared draft action                                                                           | Manual reviews                                                                  |

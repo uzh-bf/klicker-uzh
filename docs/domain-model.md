@@ -10,22 +10,37 @@ tags:
 
 # Domain Model
 
-**The fact most likely to be guessed wrong: gamification runs on two separate tracks.** Points require an _active_ `Participation` in the course and land in `LeaderboardEntry.score`; XP accrues **unconditionally** and lands on `Participant.xp`. Both are computed in `packages/graphql/src/services/stacks.ts:computeAwardedPointsAndXP` — points throttled per instance via `options.resetTimeDays`, XP throttled by the `XP_AWARD_TIMEFRAME_DAYS` constant. A participant who left the leaderboard still earns XP.
+**Points and XP follow different rules.** Points need an _active_ `Participation` in the course and go to `LeaderboardEntry.score`. XP is always awarded and goes to `Participant.xp`, also for students who left the leaderboard. Both are computed in `packages/graphql/src/services/stacks.ts:computeAwardedPointsAndXP`. Repeated answers earn points only after the instance's `options.resetTimeDays`, and XP only after `XP_AWARD_TIMEFRAME_DAYS`.
 
-Schema sources live in [packages/prisma/src/prisma/schema/](../packages/prisma/src/prisma/schema/) (split by area — see [Data & Migrations](./data-and-migrations.md)).
+The schema is in [packages/prisma/src/prisma/schema/](../packages/prisma/src/prisma/schema/), split by area.
 
-## Two user populations
+## Key points
 
-|           | `User` (`user.prisma`)    | `Participant` (`participant.prisma`)               |
-| --------- | ------------------------- | -------------------------------------------------- |
-| Who       | Lecturers/admins          | Students                                           |
-| App       | frontend-manage / control | frontend-pwa / chat                                |
-| Login     | Edu-ID OIDC, delegated    | username/password, SSO, magic link, LTI, temporary |
-| Role enum | `USER` / `ADMIN`          | `PARTICIPANT` / `TEMPORARY_PARTICIPANT`            |
+- `User` is a lecturer and `Participant` is a student. A student joins a course through `Participation`.
+- `Participation.isActive` controls the leaderboard only. Never use it for access.
+- A placed question (`ElementInstance`) is a snapshot. Later edits to the `Element` do not reach it.
+- Deleting a course keeps its live quizzes. Duplicating a course shares its Elements and copies no student data.
+- Practice order comes from FSRS-7. The SM-2 fields are no longer computed.
 
-They are unrelated models — never conflate them. A `Participant` joins a `Course` through **`Participation`** (`@@unique([courseId, participantId])`, carries `isActive`) — the domain word is _Participation_, not "Enrollment". Course names like "Testkurs" are seed data only (`packages/prisma-data/src/data/seedTEST.ts`).
+## Lecturers and participants
 
-`Participation.isActive` is the **course-leaderboard opt-in**, not an enrollment flag. It defaults to `false`; joining the course leaderboard flips it to `true`, and leaving the leaderboard sets it back to `false` while keeping the row and collected points. The existence of the `Participation` row is the course-membership check used by participant chatbot discovery, participant chatbot access regardless of `isActive` (`apps/chat/src/lib/server/apiGuards.ts:requireParticipation`), and student MCP practice access. Assessment course access and assessment report issuance are backed by the **accepted course invitation** plus an active participant account — never by `Participation.isActive` — so leaderboard-inactive students keep their assessment and practice access.
+`User` and `Participant` are unrelated models. Never mix them.
+
+|           | `User` (`user.prisma`) | `Participant` (`participant.prisma`)      |
+| --------- | ---------------------- | ----------------------------------------- |
+| Who       | Lecturers and admins   | Students                                  |
+| App       | Manage, Control        | PWA, Chat                                 |
+| Login     | Edu-ID, delegated      | Password, SSO, magic link, LTI, temporary |
+| Role enum | `USER`, `ADMIN`        | `PARTICIPANT`, `TEMPORARY_PARTICIPANT`    |
+
+A participant joins a course through **`Participation`**, unique per course and participant. The domain word is _participation_, not "enrollment".
+
+**`Participation.isActive` is the choice to appear on the course leaderboard, and nothing else.** It defaults to `false`. Leaving the leaderboard sets it back to `false` and keeps the row and the points. Access is decided differently:
+
+| Access to                                  | Decided by                                                      |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| Course chatbots and student practice tools | The `Participation` row exists, whatever `isActive` says        |
+| Assessment courses and their reports       | An accepted course invitation and an active participant account |
 
 ### Participant data-use choices
 
@@ -47,22 +62,17 @@ An invitation is accepted immediately only when exactly one active participant m
 
 ## Content hierarchy
 
-- **`Element`** (`element.prisma`) — a question-bank item owned by a `User`; versioned via `version`/`originalId`; `type: ElementType`; options live in a typed `Json` field.
-- **`ElementInstance`** — a _placement_ of an Element inside an activity. `type: ElementInstanceType` = `LIVE_QUIZ | PRACTICE_QUIZ | MICROLEARNING | GROUP_ACTIVITY`. It **snapshots** `elementData`/`options` at publication time and accumulates `results` — editing the source Element does not change published instances.
-- Grouping differs by activity: **`ElementStack`** (ordered instance group) for PracticeQuiz/MicroLearning/GroupActivity; **`ElementBlock`** (with scheduling status) for LiveQuiz only.
+- **`Element`** is an item in a lecturer's question bank. It has a type, a version, and typed JSON options.
+- **`ElementInstance`** is an Element placed in an activity. **It is a snapshot**: `elementData` and `options` are copied, and editing the Element later does not change published instances. `results` accumulate on the instance.
+- **`ElementStack`** groups instances in practice quizzes, microlearnings and group activities. **`ElementBlock`** groups them in live quizzes and has its own schedule status.
 
-`ElementType`: `SC, MC, KPRIM, FREE_TEXT, NUMERICAL, CONTENT, FLASHCARD, SELECTION, CASE_STUDY`. Type-specific behavior is dispatched in `packages/graphql/src/services/stacks.ts` (correctness: `evaluateChoicesAnswerCorrectness`; per-type grading and response-format branches). Pure scoring math is in `packages/grading/src/index.ts`: `gradeQuestionSC`, `gradeQuestionMC` (hamming-distance partial credit), `gradeQuestionKPRIM` (0 wrong → full, 1 wrong → half, else 0), `gradeQuestionNumerical`.
+`ElementType` is one of `SC`, `MC`, `KPRIM`, `FREE_TEXT`, `NUMERICAL`, `CONTENT`, `FLASHCARD`, `SELECTION` or `CASE_STUDY`. `packages/graphql/src/services/stacks.ts` handles the differences between types. The scoring math is in `packages/grading/src/index.ts`: MC gives partial credit by the number of wrong choices, and KPRIM gives half the points for one wrong choice and none for more.
 
 ## Chatbot response examples
 
-`Chatbot` has at most one `ResponseExampleSet`. Each set owns current,
-mutable `ResponseExample` rows scoped by exact `chatMode`, plus
-`ResponseExampleEvidenceReference` rows that retain source, chunk, content-hash,
-and citation-anchor lineage without storing source bodies. A response example
-has one of the statuses `CANDIDATE`, `APPROVED`, `NEEDS_REVIEW`, or `REJECTED`.
+A chatbot has at most one `ResponseExampleSet`. Its `ResponseExample` rows belong to one exact `chatMode` and have the status `CANDIDATE`, `APPROVED`, `NEEDS_REVIEW` or `REJECTED`. `ResponseExampleEvidenceReference` stores source, chunk, content hash and citation anchor, but never the source text.
 
-Review edits update the current row; there is no revision history. How chat uses
-them is described in [Chat platform](./chat-platform.md#owner-governed-response-examples).
+Reviews change the current row; there is no revision history. [Chat platform](./chat-platform.md#owner-governed-response-examples) describes how chat uses the examples.
 
 ## Course chatbots
 
@@ -72,9 +82,9 @@ Edits to a published chatbot collect in `draftConfig` and go live when an admini
 
 ## Activities
 
-Four activity models in `quiz.prisma`: `LiveQuiz` (formerly "session" — `originalId` and old code names survive), `PracticeQuiz`, `MicroLearning`, `GroupActivity` (plus `GroupActivityInstance`, parameters/clues). The Prisma **view** `UserActivities` unifies all four for listing.
+`quiz.prisma` defines four activities: `LiveQuiz` (called "session" in older code), `PracticeQuiz`, `MicroLearning` and `GroupActivity`. The database view `UserActivities` lists all four together.
 
-Lifecycle enums:
+Status enums:
 
 | Enum                 | Values                                               | Applies to           |
 | -------------------- | ---------------------------------------------------- | -------------------- |
@@ -84,15 +94,9 @@ Lifecycle enums:
 | `ElementBlockStatus` | SCHEDULED, ACTIVE, EXECUTED                          | LiveQuiz blocks      |
 | `AccessMode`         | PUBLIC, RESTRICTED                                   | LiveQuiz             |
 
-`ElementStatus` is manually controlled advisory metadata on an Element. `DRAFT`
-means unfinished, `REVIEW` means review requested, and `READY` means considered
-reusable. New Elements default to `READY`. The value does not gate activity use,
-auto-transition, reset after an edit, or imply reviewer assignment or approval;
-users with at least read access retain the deliberate permission to change it.
-This is separate from activity `PublicationStatus` and the activity
-`ReviewStatus` flow.
+**`ElementStatus` is only a note for people.** Lecturers set it by hand, new Elements start as `READY`, and it never changes on its own. It does not block use in an activity and does not mean that somebody approved the Element. Anyone with read access may change it, on purpose.
 
-Scheduled publication/ending is executed by the Hatchet general worker — without it, SCHEDULED activities never go live (see [Async & Workers](./async-and-workers.md)).
+The general worker publishes and ends scheduled activities. Without it, a `SCHEDULED` activity never goes live ([Async and workers](./async-and-workers.md)).
 
 ## Knowledge bases
 

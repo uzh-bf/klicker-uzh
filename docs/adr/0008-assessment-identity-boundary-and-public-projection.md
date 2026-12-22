@@ -1,11 +1,19 @@
 ---
 type: Decision Record
 title: 'Keep assessment identity course-scoped and minimize public credential identity'
+description: Assessment identity belongs to one course participation, and public verification shows only the name.
 ---
 
 # 8. Keep assessment identity course-scoped and minimize public credential identity
 
 - **Status:** Accepted — 2026-08-20
+
+## Key points
+
+- Name and matriculation number are stored on the assessment participation, never on the global account.
+- Edu-ID values and values from the invitation list stay separate. Exports show missing or conflicting values.
+- Public verification of a credential shows only the student's full name, never the email or matriculation number.
+- Issued credentials never change. New identity fields need a new credential version.
 
 ## Context
 

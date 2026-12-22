@@ -14,6 +14,14 @@ tags:
 
 **Chat shows only images that the current turn's document search returned, and it checks access again on every image request.** The model picks an image with `show_course_image` or `show_video_frame`. The selection is saved in the assistant message, and only saved selections are served.
 
+## Key points
+
+- Only images saved with an assistant message are served, and access is checked again on each request.
+- Updating or withdrawing a resource hides its images in old answers too.
+- Without storage configuration, the image tools do not appear at all.
+- By default the model never sees the images. It selects by caption and description.
+- Klicker stores frames of recordings and never the recording itself.
+
 ## Access rules
 
 The image route requires the participant's own stored message, the chatbot's current knowledge-base scope, and a `READY`, non-deleted resource whose active version equals the selected one. Updating or withdrawing a resource therefore hides its images in old answers. Chat validates the manifest and the hash of the bytes before serving.

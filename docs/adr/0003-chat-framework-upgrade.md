@@ -1,9 +1,18 @@
 ---
 type: Decision Record
 title: 'Fold the chat framework upgrade into the v3 student-chat branch'
+description: The assistant-ui and AI SDK upgrade was part of the student-chat branch, and the custom stream transport stayed.
 ---
 
 # 3. Fold the chat framework upgrade into the v3 student-chat branch
+
+## Key points
+
+- The assistant-ui and AI SDK upgrade was done together with the student-chat rewrite, because both change the same code.
+- The custom transport in `apps/chat/src/hooks/useChatResponse.ts` stays on purpose. `useAISDKRuntime` was not adopted.
+- Before replacing the transport, test credits, reasoning, tools, errors, telemetry and thread storage against a live model.
+
+## Context and decision
 
 The student-chat v3 branch already changes the assistant-ui composition, message parts, feedback
 controls, and AI SDK route. Leaving the framework upgrade for a follow-up would require another

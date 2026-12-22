@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: A synced staging application can still run the wrong images
+title: 'A synced staging application can still run the wrong images'
 description: Render the branch that Argo CD tracks, and verify sync, health, images and resources separately.
 module: deployment
 date: 2026-08-26
@@ -20,6 +20,13 @@ tags:
 ---
 
 # A synced staging application can still run the wrong images
+
+## Key points
+
+- `Synced` in Argo CD means that manifests were applied. It does not mean that the pods run.
+- Before you change the source branch, render the chart for it and check every image tag.
+- After the sync, check revision, health, readiness and the running image digests separately.
+- Today `global.imageTag` sets one proven commit for all first-party images.
 
 ## Problem
 

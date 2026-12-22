@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: '${BASH_SOURCE[0]} Is Unset Under `set -u` When a Script Is Streamed via stdin'
+title: '${BASH_SOURCE[0]} is unset when a script comes from stdin'
 description: Default BASH_SOURCE in entrypoint guards so that scripts also run through bash -s with set -u.
 module: ci
 date: 2026-08-29
@@ -17,49 +17,23 @@ tags:
   - github-actions-runners
 ---
 
-# ${BASH_SOURCE[0]} Is Unset Under `set -u` When a Script Is Streamed via stdin
+# `${BASH_SOURCE[0]}` is unset when a script comes from stdin
+
+## Key points
+
+- **Symptom:** `BASH_SOURCE[0]: unbound variable`, but only when the script is streamed with `bash -s`.
+- **Cause:** a script read from stdin has no source file, and `set -u` makes the missing value an error.
+- **Fix:** write the entrypoint guard as `[[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]`.
+- Running `bash script.sh` never shows the problem. Test the way the script is really started.
 
 ## Problem
 
-The two-host runner controller streams `reconcile-hetzner-arm64-runner-host.sh`
-to VMs with `ssh ... 'bash -s -- --check' < payload`. The same script that ran
-correctly as a file aborted on every host before reaching validation. Blast
-radius: all checksum-pinned streamed administration commands were blocked; no
-remote state changed because the crash occurred at parse/entrypoint time.
-
-## Symptoms
-
-- `bash: line 427: BASH_SOURCE[0]: unbound variable` immediately after the
-  controller printed `Checking <host>`.
-- Direct file execution (`bash script.sh --help`) printed usage normally.
-
-## What Didn't Work
-
-- Suspecting the VMs: both hosts were innocent; the payload had already passed
-  its pinned SHA-256 check before streaming.
-- Suspecting damaged transfer: the controller verifies the checksum twice
-  (download and after upload), so corruption was already excluded.
-- Testing only via `bash script.sh`: the direct-invocation path always sets
-  `BASH_SOURCE[0]`, so the bug cannot reproduce there.
+The runner controller sends `reconcile-hetzner-arm64-runner-host.sh` to the hosts with `ssh ... 'bash -s -- --check'`. It stopped on every host before the validation, so all remote administration commands were blocked. Nothing was changed on the hosts. The hosts and the transfer were fine, since the checksum had been verified twice.
 
 ## Solution
 
-Default the array element in the entrypoint guard:
-`[[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]`
-([util/reconcile-hetzner-arm64-runner-host.sh](../../../util/reconcile-hetzner-arm64-runner-host.sh)).
-Fixed in PR
-[#5655](https://github.com/uzh-bf/klicker-uzh/pull/5655), commit `dd5c766c5`.
-
-## Why This Works
-
-When Bash reads a program from stdin, no source file exists, so
-`BASH_SOURCE[0]` is unset; under `set -u`, referencing it is a fatal error.
-Substituting `$0` (here, `bash`'s stdin placeholder) keeps the guard
-meaningful and lets the entrypoint comparison evaluate safely.
+The guard uses `$0` as the default value ([script](../../../util/reconcile-hetzner-arm64-runner-host.sh), [PR #5655](https://github.com/uzh-bf/klicker-uzh/pull/5655)).
 
 ## Prevention
 
-`util/reconcile-hetzner-arm64-runner-host.test.sh` now executes the script via
-the exact streamed path, `bash -s -- --help < script`, and asserts the usage
-text, so any future `set -u` incompatibility with stdin execution fails in
-seconds locally before reaching a host.
+`util/reconcile-hetzner-arm64-runner-host.test.sh` now runs `bash -s -- --help < script` and checks the usage text. Do the same for every script that is streamed.

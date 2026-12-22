@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Guard OpenAI-Compatible Streams Against Sparse Tool-Call Indices
+title: 'Streamed tool calls crashed when the provider started at index 1'
 description: Keep the public AI SDK stream conversion path healthy when an upstream tool-call index starts at one.
 module: chat
 date: 2026-08-09
@@ -20,53 +20,27 @@ tags:
   - sparse-index
 ---
 
-# AI SDK streamed tool calls crashed on a sparse provider index
+# Streamed tool calls crashed when the provider started at index 1
+
+## Key points
+
+- **Symptom:** the first streamed answer fails with `Cannot read properties of undefined (reading 'hasFinished')`.
+- **Cause:** older `@ai-sdk/provider-utils` versions stored tool calls by index and stumbled over the empty place at index 0.
+- **Fix:** the AI SDK packages are upgraded together (`ai`, `@ai-sdk/openai`, `@ai-sdk/mcp`).
+- `apps/chat/test/openai-chat-streaming.test.ts` protects this path. Run it first when you change streaming.
+- The test does not replace a real first turn on staging.
 
 ## Problem
 
-The chat app's OpenAI-compatible stream could fail on the first Vorkurs request
-after MCP tool discovery. The chat route already used the required
-`consumeSseStream: consumeStream` transport option, so the failure was in the
-provider conversion path rather than in the route's abort handling
-([Chat platform](../../chat-platform.md)).
-
-## Symptoms
-
-The old provider-utils tracker stored streamed tool calls in an index-addressed
-array. When the provider's first tool-call delta used index `1`, the array had a
-hole at index `0`; stream flush then read `hasFinished` from `undefined`
-(`project/2026-08-09-vorkurs-chatbot-sdk-fix-plan.md`).
-
-## What Didn't Work
-
-The initial dependency set reproduced the failure through the public
-`createOpenAI` and `streamText` APIs, so an internal tracker assertion or a
-route-specific workaround would have tested the wrong boundary. The fixture was
-red on provider-utils `5.0.12` before the patch train was installed
-(`project/2026-08-09-vorkurs-chatbot-sdk-fix-plan.md`).
+A chatbot with MCP tools failed on its first answer. The provider had sent its first tool call with index `1`. When the stream ended, the SDK read `hasFinished` from the missing entry `0`. The route's own stream handling was correct ([Chat platform](../../chat-platform.md)).
 
 ## Solution
 
-Move the chat app to the coordinated patch train: `ai@7.0.52`,
-`@ai-sdk/openai@4.0.30`, and `@ai-sdk/mcp@2.0.25` are pinned directly in
-`apps/chat/package.json` and `apps/chat/package.json`; the lockfile resolves
-their shared provider-utils package to `5.0.21`.
+The packages in `apps/chat/package.json` were moved to matching versions, whose shared `provider-utils` (5.0.21) contains the fix. Version 5.0.12 still failed.
 
-The regression fixture uses the public provider and stream APIs with injected
-OpenAI-compatible SSE. It sends the first tool-call delta at index `1`, splits
-the JSON arguments across deltas, and asserts the public parsed `tool-call` and
-terminal `finish` parts (`apps/chat/test/openai-chat-streaming.test.ts`).
-
-## Why This Works
-
-The patch train contains the provider-utils fix while keeping the dependency
-relationship transitive and aligned. The fixture exercises the same public
-conversion boundary that failed, without a database, MCP server, or model key
-([Testing](../../testing.md#which-level-for-which-change)).
+The test uses the public functions `createOpenAI` and `streamText` with a prepared stream. The first tool call has index `1`, and its arguments are split over several chunks. The test expects a complete `tool-call` and a `finish` event. It needs no database, MCP server or key.
 
 ## Prevention
 
-Run `apps/chat/test/openai-chat-streaming.test.ts` before the full chat suite
-for OpenAI-compatible stream changes. Treat a green local fixture as evidence
-for the provider conversion path only; a real-upstream first-turn staging smoke
-test remains a separate release gate.
+- Upgrade the AI SDK packages together, never one alone.
+- Test through the public functions. A test of the internal tracker or a workaround in the route would miss the place that failed.

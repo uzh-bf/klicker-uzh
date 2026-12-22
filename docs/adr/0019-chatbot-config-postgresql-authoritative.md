@@ -1,9 +1,16 @@
 ---
 type: Decision Record
 title: 'Chatbot configuration is PostgreSQL-authoritative; runtimes compile it per request'
+description: PostgreSQL is the only store for chatbot configuration, and every runtime compiles it per request.
 ---
 
 # 19. Chatbot configuration is PostgreSQL-authoritative; runtimes compile it per request
+
+## Key points
+
+- All chatbot configuration lives in PostgreSQL. No runtime keeps its own copy.
+- Each request compiles the configuration into a prompt and policies. A new runtime replaces only that step.
+- Two compilers that behave differently are the main risk of a runtime change. Test for that.
 
 ## Status
 

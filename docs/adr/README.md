@@ -1,21 +1,26 @@
 ---
 type: Reference
 title: 'Architecture Decision Records'
+description: When to write a decision record, how to number it, and how to find one.
 ---
 
 # Architecture Decision Records
 
-The durable record of **why** — the significant, hard-to-reverse choices behind this codebase. The [engineering wiki](../) explains _what_ and _how_ (non-obvious concepts) and links here for the _why_; the wiki is not itself the decision record.
+**These records say why the code is as it is.** The [guides](../) say what exists and how it works, and they link here for the reasons.
 
-## Convention
+## Key points
 
-- One decision per file, `NNNN-kebab-slug.md`, numbered sequentially from `0001`.
-- Minimal by default: **Status + Context + Decision**, plus **Considered options** / **Consequences** only when they earn their place.
-- Supersede, don't rewrite: mark an outdated ADR `Superseded by ADR-NNNN` and add a new one instead of editing the decision away.
-- Gate — record an ADR only when the decision is **hard to reverse**, **surprising without context**, and the result of a **real trade-off**. All three must hold.
+- Write a record only when a decision is hard to reverse, surprising without context, **and** the result of a real trade-off. All three must hold.
+- Every record starts with its key points: the decision, the main reason, and what follows from it today.
+- Never turn an old decision into a new one. Write a new record and mark the old one as superseded.
+- Find a record by listing this directory. There is no index.
 
-## Finding and numbering records
+## Format
 
-List this directory to find a record. There is no index, because a second list goes out of date.
+- One decision per file, named `NNNN-kebab-slug.md`.
+- Title, status, `## Key points` (three to five bullets), then context and decision. Add considered options and consequences only when they help a later reader.
+- Correcting the wording or adding a note about the current state is fine. Changing what was decided is not.
 
-Take the next free number after checking this directory **and** `docs/adr/` in open pull requests, not by counting files. Numbers are never reassigned, because other records cite them. Some numbers are therefore used twice, and some are missing. Cite a record by its filename where the number is ambiguous.
+## Numbering
+
+Take the next free number after checking this directory **and** `docs/adr/` in open pull requests. Numbers are never reassigned, because other records cite them. Some numbers are therefore used twice, and some are missing. Where a number is ambiguous, cite the filename.

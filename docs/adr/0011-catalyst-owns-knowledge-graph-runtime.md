@@ -12,6 +12,14 @@ tags:
 
 Status: Accepted (2026-08-10)
 
+## Key points
+
+- Klicker owns the product: state, permissions, quota and user interface.
+- Catalyst owns graph generation, FalkorDB, the GraphML archive, and the cross-system tests.
+- AI infrastructure owns ingestion, document processing and the vector store. Others use them only through contracts.
+
+## Context and decision
+
 Klicker owns KB product state, authorization, graph lifecycle, quota
 enforcement, and the lecturer/student experience. Catalyst owns graph
 generation, FalkorDB operation, the GraphML archive, graph-quality evaluation,

@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Content video embeds collapse without the native aspect-ratio utility
+title: 'Embedded videos collapse with the old aspect-ratio plugin'
 description: Explains why the legacy Tailwind aspect-ratio plugin removed the native video utility and how the responsive embed contract is protected.
 timestamp: '2026-08-29'
 module: markdown
@@ -17,55 +17,24 @@ tags:
   - responsive-layout
 ---
 
-# Content video embeds collapse without the native aspect-ratio utility
+# Embedded videos collapse with the old aspect-ratio plugin
+
+## Key points
+
+- **Symptom:** embedded videos are very wide and only a few lines high.
+- **Cause:** the old `@tailwindcss/aspect-ratio` plugin removes Tailwind v4's own `aspect-video` class.
+- **Fix:** PWA, Manage and Control import Tailwind directly, without this plugin.
+- Tests of the markup cannot see it. Measure the frame in a browser.
 
 ## Problem
 
-Markdown video embeds rely on the wrapper's `aspect-video` class to establish
-their height before the iframe fills that box
-(`packages/markdown/src/VideoEmbed.tsx`). The PWA, Manage, and Control builds
-loaded the legacy `@tailwindcss/aspect-ratio` plugin alongside Tailwind v4, so
-their generated CSS omitted the native utility. The iframe kept its full width
-but fell back to a shallow browser-default height on participant devices.
-
-## Symptoms
-
-- Embedded YouTube and Kaltura players appeared much wider than 16:9.
-- The wrapper still contained `aspect-video`, but the deployed CSS contained no
-  matching rule.
-- Markdown rendering tests passed because they checked markup rather than the
-  browser's computed layout.
-
-## What Didn't Work
-
-The iframe's `h-full w-full` classes could not recover the intended dimensions.
-Without an explicit height on the wrapper, percentage height had no 16:9 box to
-fill. Keeping the legacy plugin while relying on Tailwind's native class also
-left the generated CSS unchanged.
+The wrapper in `packages/markdown/src/VideoEmbed.tsx` gets its height from `aspect-video`, and the player fills the wrapper. With the plugin loaded, the generated CSS had no rule for that class. The wrapper had no height, so `h-full` had nothing to fill, and the browser used its small default height. YouTube and Kaltura videos were both affected.
 
 ## Solution
 
-Use Tailwind v4's native utilities in the three applications that consume the
-shared Markdown renderer. Their stylesheets now import Tailwind directly and do
-not load the legacy aspect-ratio plugin
-(`apps/frontend-pwa/src/globals.css`,
-`apps/frontend-manage/src/globals.css`, and
-`apps/frontend-control/src/globals.css`). Remove the corresponding unused
-package dependencies while retaining Auth's separate plugin usage.
-
-Protect the browser contract in
-`playwright/tests/0-video-embed.spec.ts`: the Manage element editor and the
-mobile PWA live-quiz flow measure the rendered iframe boxes and require a 16:9
-ratio within rounding tolerance.
-
-## Why This Works
-
-Tailwind v4 emits the native `aspect-video` rule for the shared wrapper. That
-rule gives the wrapper a stable 16:9 height at every responsive width, and the
-iframe's existing full-size classes fill the resulting box.
+`globals.css` in `apps/frontend-pwa`, `apps/frontend-manage` and `apps/frontend-control` uses Tailwind's native classes. The unused dependency was removed from these apps. Auth still uses the plugin for itself.
 
 ## Prevention
 
-Keep legacy aspect-ratio plugins out of applications that rely on Tailwind v4
-native aspect utilities. Preserve the rendered bounding-box assertion when
-changing Markdown embeds, Tailwind plugins, or application CSS entry points.
+- Do not load the old plugin in an app that uses Tailwind v4's aspect classes.
+- Keep `playwright/tests/0-video-embed.spec.ts`. It measures the player in the Manage editor and in a mobile live quiz and expects 16:9.

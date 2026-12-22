@@ -1,9 +1,16 @@
 ---
 type: Decision Record
 title: 'The graph selects coverage; chunks support factual claims'
+description: The graph chooses which topics examples cover, and only document passages prove facts.
 ---
 
 # 32. The graph selects coverage; chunks support factual claims
+
+## Key points
+
+- The knowledge graph selects concepts and coverage for generated examples.
+- Every fact in an example must refer to an exact passage of the ingested documents. A graph node or edge alone makes the example invalid.
+- The link from graph to passage must therefore be kept.
 
 ## Status
 

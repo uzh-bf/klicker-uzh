@@ -1,9 +1,18 @@
 ---
 type: Decision Record
 title: 'AI releases are tagged on `v3-ai` and rendered from `v3` under deploy parity'
+description: Releases are tagged on v3-ai, while production reads its deployment files from v3.
 ---
 
 # 51. AI releases are tagged on `v3-ai` and rendered from `v3` under deploy parity
+
+## Key points
+
+- Releases are cut and tagged on `v3-ai`. Production reads `deploy/` from `v3`.
+- An automatic check keeps `deploy/` equal on both branches, except for image tags.
+- New images and the values they need go to `v3` in **one** pull request.
+- Every schema in a tag must be ready for production. A faulty migration is repaired by a new one, never rolled back.
+- This ends when `v3-ai` is merged back into `v3` ([ADR 0007](./0007-reintegrate-v3-ai-behind-feature-flags.md)).
 
 ## Status
 

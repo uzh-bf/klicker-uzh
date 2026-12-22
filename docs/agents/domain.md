@@ -1,48 +1,37 @@
 ---
 type: Reference
 title: 'Domain Docs'
+description: Which domain documents an agent reads before working in the code, and how to use them.
 ---
 
 # Domain Docs
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
+**Use the words of `CONTEXT.md` and respect the decisions in `docs/adr/`.** This page tells engineering skills where the domain knowledge of this repository is.
 
-## Before exploring, read these
+## Key points
 
-- **`CONTEXT.md`** at the repo root — the shared glossary for the whole repository.
-- **`docs/adr/`** — read the ADRs that touch the area you're about to work in.
-- The relevant area guide under **`docs/`**, when one covers the area.
+- `CONTEXT.md` at the root is the only glossary. There is no `CONTEXT-MAP.md`.
+- Read the decision records and the area guide for the part you are about to change.
+- Name a conflict with a decision record openly. Never override it silently.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
+## What to read first
 
-## File structure
+| Source                      | Contains                             |
+| --------------------------- | ------------------------------------ |
+| `CONTEXT.md`                | The words: one shared glossary       |
+| `docs/adr/`                 | The why: decisions and their reasons |
+| Top-level guides in `docs/` | The what and how for one area        |
 
-This repository is **single-context**: one shared `CONTEXT.md` at the root and
-one `docs/adr/` directory, despite the pnpm workspace layout. The packages under
-`packages/` and the apps under `apps/` share one domain vocabulary rather than
-owning separate ones, so there is deliberately no `CONTEXT-MAP.md`.
+All apps and packages share one domain vocabulary, although the repository is a pnpm workspace.
 
-```
-/
-├── CONTEXT.md            ← the shared glossary
-├── docs/
-│   ├── adr/              ← decisions and their reasoning
-│   └── agents/           ← this directory
-├── apps/
-└── packages/
-```
+If a file is missing, continue without comment. The `/domain-modeling` skill creates such files when a term or decision is settled.
 
-Area-specific depth lives in the top-level guides under `docs/`, which explain
-what and how; `CONTEXT.md` fixes the words and `docs/adr/` records the why.
+## Use the glossary
 
-## Use the glossary's vocabulary
+Use the defined term whenever you name a domain concept, for example in a title, a hypothesis or a test name. Avoid the synonyms that the glossary rejects. If a concept is missing, check first whether the project uses another word for it. If it is a real gap, note it for `/domain-modeling`.
 
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
+## Conflicts with a decision record
 
-If the concept you need isn't in the glossary yet, that's a signal — either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
+Say so directly and give the reason to reopen the decision:
 
-## Flag ADR conflicts
-
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
-
-> _Contradicts ADR-0007 (event-sourced orders) — but worth reopening because…_
+> _Contradicts ADR 0022 (no student text in Manage), but worth reopening because…_

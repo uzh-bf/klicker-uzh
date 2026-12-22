@@ -1,9 +1,18 @@
 ---
 type: Decision Record
 title: 'Chat citations are derived from tool-call parts'
+description: Source cards and citation chips are computed from the stored tool results of a message, without a sources column.
 ---
 
 # 4. Chat citations are derived from tool-call parts
+
+## Key points
+
+- Sources and citation numbers are derived from the message's own stored tool results. There is no `sources` column or API field.
+- The retrieval response format is external and still changes. Correcting one normalizer is cheaper than migrating stored rows.
+- Sources cannot be queried in the database, and the normalizer must tolerate incomplete data.
+
+## Context and decision
 
 Source cards and inline `[n]` citation chips in `apps/chat` are computed from the assistant
 message's own persisted tool-call parts, by a normalizer over the doc_query result payload. There

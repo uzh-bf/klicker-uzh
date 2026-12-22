@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: 'Shared translations lose the app provider during production rendering'
+title: 'Shared translations lose their provider in production'
 description: Different pnpm peer instances of next-intl give the app and shared components separate React contexts.
 module: frontend
 concept: shared translation context
@@ -16,72 +16,36 @@ root_cause: Different pnpm peer instances cause Webpack to bundle shared transla
 tags: [nextjs, next-intl, pnpm, webpack, ssr]
 ---
 
-# Shared translations lose the app provider during production rendering
+# Shared translations lose their provider in production
+
+## Key points
+
+- **Symptom:** a page with a shared component returns 500 and reports a missing `NextIntlClientProvider`, although `_app` provides it.
+- **Cause:** pnpm installed `next-intl` twice with different peers, so the app and the shared package have separate React contexts.
+- **Fix:** the root and [i18n](../../../packages/i18n/package.json) manifests declare the same Babel, Next.js and React versions.
+- Equal version numbers are not enough. Both must resolve to the same **file**.
+- Test builds with Turbopack do not show this. Use the Webpack production build.
 
 ## Problem
 
-A shared component can throw a missing `NextIntlClientProvider` error even when
-`_app` wraps the page correctly. This occurred on the participant account page.
-The same dependency boundary also exists in Manage and the Assessment PWA.
-A successful Next data request does not prove that full-document rendering works.
+Creating a participant account failed during server rendering. Manage and the Assessment PWA had the same weakness. A Next.js data request still succeeded, so it does not prove that the full page renders.
 
 ## Cause
 
-Next.js checks whether a dependency resolves to the same physical file from the
-importing package and from the app root before externalizing it. pnpm can install
-the same `next-intl` version under distinct peer contexts. If these paths differ,
-Webpack can bundle the shared hook while leaving the app provider external.
-The two copies then create separate React contexts.
+Webpack leaves a dependency outside the bundle only if the package and the app resolve it to the same file. With two installed copies, it bundled the shared hook and left the app's provider outside. The copies differed because some packages had an optional Babel peer and others did not, and i18n used an older Next.js.
 
-The Next peer context included an optional Babel dependency in some importers
-but not others. The i18n workspace also selected an older Next peer version.
-Deduplicating version strings alone therefore did not establish context identity.
+## Solution
 
-## Correction
+The [root manifest](../../../package.json) declares Babel, and i18n declares the matching Next.js and React development versions. An unused translation hook in `DebouncedUsernameField` was also removed. Removing only that hook would have hidden the problem on one page.
 
-The root [package manifest](../../../package.json) declares the existing Babel
-version so workspace peer resolution sees it consistently.
-The [i18n manifest](../../../packages/i18n/package.json) declares matching Next,
-React and React DOM development versions instead of leaving those peers to
-independent automatic selection. The lockfile records those aligned importers.
-Unrelated dependency snapshot updates are outside this correction.
+Adding Babel only to the shared packages worked in a pruned installation and failed in the full workspace. Bundler aliases were not needed.
 
-The unused translation hook in `DebouncedUsernameField` is removed as well.
-Removing that hook alone would hide one failing page while leaving other shared
-translation consumers exposed.
+## Prevention
 
-## Verification
-
-Run [the resolution guard](../../../util/test-intl-resolution.mjs) from an
-installed workspace, passing a consuming app directory name, for example:
+Run the check in the workspace **and** after the pruned Docker installation:
 
 ```sh
 node util/test-intl-resolution.mjs frontend-pwa
 ```
 
-It compares app and shared importer paths for `next-intl`, its `use-intl`
-dependency, and React. Run it after Docker pruning and installation as well:
-a full-workspace result does not prove the release installation topology.
-
-Also build and render a real shared translation consumer through the app
-provider using the production bundler. Keep a used translation hook in that
-probe so username-hook removal cannot mask a regression. The ordinary PWA,
-Manage and Control test builds use Turbopack while their production builds use
-Webpack. A passing test build is not evidence for this Webpack boundary.
-
-The isolated production PWA reproduction returned account-page 500 before peer
-alignment and 200 afterward, with the original username hook still present in
-both builds. The minimized lockfile also passed a frozen pruned install and a
-production runner render. These are local regression results, not deployment
-or complete authenticated cross-app acceptance.
-
-## Failed approaches and limits
-
-Adding Babel only to the shared packages aligned a pruned experiment but failed
-when the full workspace graph was regenerated: the app resolved the other peer
-instance. Alignment must be checked across both installation contexts.
-
-No installer lockfile drift occurred in the production-pruned baseline or the
-minimized correction. Changing Docker installation policy is not justified by
-this incident evidence alone. Bundler aliases, conditional-export changes and
-switching production bundlers were unnecessary for the proven correction.
+It compares the paths of `next-intl`, `use-intl` and React ([script](../../../util/test-intl-resolution.mjs)). Also render a page that really uses a shared translation with the production bundler.

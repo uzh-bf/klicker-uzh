@@ -1,11 +1,18 @@
 ---
 type: Decision Record
 title: 'Standard activity formats'
+description: Practice quizzes, microlearnings and group activities are free for all lecturers.
 ---
 
 # 37. Standard activity formats
 
 - **Status:** Accepted — 2026-08-23
+
+## Key points
+
+- Practice quizzes, microlearnings and group activities need full account access but no Catalyst tier.
+- The `catalyst` scope remains for paid features such as the course chatbot.
+- Lecturers request Catalyst through a form in Manage that sends one email. Klicker stores no request state.
 
 ## Context
 

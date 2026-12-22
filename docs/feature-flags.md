@@ -15,6 +15,14 @@ tags:
 
 `@klicker-uzh/feature-flags` wraps GrowthBook. All keys are in `packages/feature-flags/src/contracts.ts:FEATURE_FLAG_DEFAULTS`. Targeting rules live in GrowthBook, not in this repository.
 
+## Key points
+
+- Lecturer AI features combine four conditions: Catalyst, the lecturer's beta preference with `ai-beta`, the account approval, and for question generation its own flag.
+- When GrowthBook has no answer, the flag is `false`. The UI shows AI features as temporarily unavailable.
+- Switching off a flag takes up to two minutes. The database settings work at once.
+- Create a new flag in GrowthBook before you deploy the code that reads it.
+- Show or hide features by flag alone, never in combination with a count.
+
 ## Who can use lecturer AI features
 
 | Feature                           | Catalyst | Beta preference + `ai-beta` | Account approval `aiFeaturesEnabled` | `question-generation` |
@@ -69,7 +77,7 @@ The deployment switches of the general worker work independently of any flag; se
 ## Failure behavior
 
 - Missing or invalid configuration makes no request and evaluates every flag as `false`. This includes an unknown environment name.
-- The backend refreshes every 30 seconds and stops trusting a payload after 120 seconds. **A flag is therefore not an instant kill switch.**
+- The backend refreshes every 30 seconds (`GROWTHBOOK_REFRESH_INTERVAL_MS`) and stops trusting a payload after 120 seconds. **A flag is therefore not an instant kill switch.**
 - `ai-beta` has a longer grace period of 15 minutes, only for an actor whom the same process already allowed with the current payload. Do not extend it to other flags.
 - Only the exact boolean `true` counts.
 - When browser and backend disagree, a backend `false` always wins.

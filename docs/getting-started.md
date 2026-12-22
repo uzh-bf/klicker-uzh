@@ -12,6 +12,14 @@ tags:
 
 **Get pnpm 12 right first.** An older pnpm (for example through a Volta shim without `VOLTA_FEATURE_PNPM`) can rewrite `pnpm-lock.yaml`. Check that `pnpm --version` prints `12.x` before you install. If the lockfile changed, run `git checkout pnpm-lock.yaml` and install again with pnpm 12.
 
+## Key points
+
+- Use the devcontainer: `devrouter setup --yes` once, then `devrouter ensure .`. It needs no secrets.
+- Start the smallest profile that covers your work, for example `--profile manage`.
+- Run commands and unit tests inside the container, but Playwright on the host.
+- Commit and push hooks need the running container. They never start it.
+- When something breaks, look up the message under [Failure signatures](#failure-signatures) first.
+
 ## Setup A: devcontainer (recommended)
 
 It needs no secrets, no Edu-ID and no `/etc/hosts` entries. Install the devrouter version required by [`.devrouter.yml`](../.devrouter.yml), then:

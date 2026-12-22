@@ -10,21 +10,28 @@ tags:
 
 # Data & Migrations
 
-**The ritual: every schema edit is four steps, not one.**
+**Every schema change has four steps.** Run them inside the devcontainer:
 
 ```bash
-# Inside the provisioned self-contained container (config-derived):
 # 1. edit packages/prisma/src/prisma/schema/<area>.prisma
-pnpm --filter @klicker-uzh/prisma run prisma:migrate:raw   # 2. create/apply + generate
-pnpm run prisma:sync      # 3. mirror model files into apps/analytics
-pnpm run build            # 4. rebuild the generated client and dependents
+pnpm --filter @klicker-uzh/prisma run prisma:migrate:raw   # 2. create and apply the migration, generate the client
+pnpm run prisma:sync                                       # 3. copy the model files to apps/analytics
+pnpm run build                                             # 4. rebuild the client and everything that uses it
 ```
 
-Skipping step 3 silently desynchronizes Analytics. `util/sync-schema.sh` copies the model files but leaves two Analytics-owned files alone: `py.prisma` (generator) and `datasource.prisma`. If the API changes, also update the GraphQL types ([API layer](./graphql-api-layer.md)).
+Without step 3, Analytics silently works with an old schema. `util/sync-schema.sh` does not touch the two files that belong to Analytics, `py.prisma` and `datasource.prisma`. If the API changes, also update the GraphQL types ([API layer](./graphql-api-layer.md)).
 
 Development migrations work only with the restricted `klicker_test` login and marked databases, which the devcontainer provisions. From the host, prefix commands with `devrouter exec . --`. Never use the Infisical wrappers to reset, push, migrate or seed staging, production or a database you want to keep. See [the test database boundary](./testing.md#disposable-database-boundary).
 
 **Checking drift:** `prisma:diff:raw` only reads `DATABASE_URL`, but replays all migrations into `SHADOW_DATABASE_URL`. The shadow must be a disposable, marked `klicker_test_shadow`. Never point it at real data. A diff against a local database says nothing about production.
+
+## Key points
+
+- Write migrations that the previous app version can live with, because it keeps running while the migration is applied.
+- Only databases marked as disposable may be reset, pushed or seeded. Never bypass that guard.
+- There are three independent seeds: development, Playwright and the demo for new lecturers.
+- A production seed starts as a dry run. A late addition is a new round, never a rerun.
+- After a failed migration, read the logs first. `migrate resolve` changes only the bookkeeping.
 
 ## Client and schema layout
 
@@ -124,8 +131,8 @@ A `/// [TypeName]` comment on a `Json` field maps to a declaration in the `Prism
 
 ## Schema-level gotchas
 
-- **Prisma `Decimal` is an object, never truthy-check it** — `Decimal(0)` is truthy. Convert with a `toNumber()` helper and compare with `!= null` (pattern in `packages/graphql/src/services/chatbots.ts`).
-- **`Participant` email is unique per auth mode**: `@@unique([email, isSSOAccount])` means the same normalized email can exist once as manual and once as SSO. Queries by email alone can return the wrong account; blocking new cross-mode duplicates must happen in service logic (`packages/graphql/src/services/accounts.ts`).
+- **Never check a Prisma `Decimal` for truthiness.** It is an object, so `Decimal(0)` is truthy. Convert it with a `toNumber()` helper and compare with `!= null` (see `packages/graphql/src/services/chatbots.ts`).
+- **A participant email is unique only per login type** (`@@unique([email, isSSOAccount])`). The same address can exist once as a manual and once as an SSO account, so a query by email alone can return the wrong one. Service logic must prevent new duplicates (`packages/graphql/src/services/accounts.ts`).
 - **One enabled knowledge base per chatbot is a SQL invariant.** Prisma cannot express the partial index `KBChatbot_one_enabled_per_chatbot_key`, so keep it in every migration that touches the table.
 - **Unmeasured resources reserve the maximum.** A new URL counts as 25 MiB until the worker measures it. Upload tickets reserve their declared size. Never create either with zero bytes.
 - **Lock the knowledge base before its resources**, and lock resources in sorted order. Pagination relies on `createdAt` never changing.
@@ -135,6 +142,6 @@ A `/// [TypeName]` comment on a `Json` field maps to a declaration in the `Prism
 
 ## Export package (`packages/export`)
 
-- Prisma relation inference can collapse nested `ElementInstance`/`ElementBlock` selects to `never` — keep explicit row DTOs at the query boundary and cast once there.
-- ExcelJS sheet names collide **case-insensitively** and cap at 31 chars — dedupe on a lowercase key (`exportCourse.ts`).
-- ExcelJS `autoFilter` must span data rows: a header-only range (or autoFilter on an empty sheet) makes Excel flag the workbook as corrupt on open — set `to.row` to the last data row and skip autoFilter on header-only sheets (`exportCourse.ts:addSheet`).
+- Prisma can infer nested `ElementInstance` and `ElementBlock` selects as `never`. Define explicit row types where the query runs and cast once there.
+- Sheet names are limited to 31 characters and must differ in more than upper and lower case. Remove duplicates by the lowercase name (`exportCourse.ts`).
+- An `autoFilter` over only a header row makes Excel report a corrupt file. End the range at the last data row, and skip the filter on empty sheets (`exportCourse.ts:addSheet`).

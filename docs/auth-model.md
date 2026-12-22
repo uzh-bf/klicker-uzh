@@ -11,40 +11,62 @@ tags:
 
 # Auth Model
 
-**The non-obvious core: the backend chooses which auth cookie to read based on the request's `Origin` header.** `jwtMiddleware` (`apps/backend-docker/src/app.ts`) inspects `req.headers.origin` against the `APP_MANAGE_SUBDOMAIN`/`APP_CONTROL_SUBDOMAIN`/`APP_STUDENT_SUBDOMAIN` env vars (defaults `manage`/`control`/`pwa`):
+**The backend decides by the request's `Origin` header which login cookie it reads.** `jwtMiddleware` (`apps/backend-docker/src/app.ts`) compares the origin with `APP_MANAGE_SUBDOMAIN`, `APP_CONTROL_SUBDOMAIN` and `APP_STUDENT_SUBDOMAIN` (defaults `manage`, `control`, `pwa`):
 
-| Request origin                      | Cookie(s) tried, in order                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------- |
-| manage / control                    | `next-auth.session-token`                                                       |
-| pwa                                 | `participant_token` → `temporary_participant_token` → `next-auth.session-token` |
-| assessment (`ASSESSMENT_MODE=true`) | `next-auth.participant-session-token`                                           |
+| Request origin                      | Cookies tried, in this order                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------- |
+| manage, control                     | `next-auth.session-token`                                                     |
+| pwa                                 | `participant_token`, `temporary_participant_token`, `next-auth.session-token` |
+| assessment (`ASSESSMENT_MODE=true`) | `next-auth.participant-session-token`                                         |
 
-A `Bearer` authorization header is always the final fallback (assessment live-quiz mode depends on it — marked `DO NOT TOUCH` in the source). Whatever token is found is verified with `verifyJWT(token, APP_SECRET)`; failure just yields an unauthenticated context, not an error. Consequence for local setups: apps and backend must share `APP_SECRET`, and cookie domains must match the origin the backend expects — this is why the Traefik `*.klicker.com` path mirrors production more faithfully than raw localhost.
+A `Bearer` header is always the last fallback. Live quizzes in assessment mode depend on it. The token is verified with `verifyJWT(token, APP_SECRET)`. **An invalid token gives an anonymous context instead of an error.**
+
+For local setups this means that all apps and the backend need the same `APP_SECRET`, and that the cookie domain must match the origin.
+
+## Key points
+
+- Lecturers (`User`) sign in with Edu-ID or a delegated login. Students (`Participant`) use a password, magic link, Edu-ID, LTI 1.3 or a temporary account.
+- All apps and the backend must share `APP_SECRET`, and cookie domains must match the origin. A mismatch looks like "not signed in" and logs no error.
+- LTI 1.1 is retired. Verify every LTI launch before it reaches account resolution.
+- A signed-in participant may still be blocked until the data-use questions are answered.
+- Return targets, LTI targets and MCP tool results are untrusted input. Each layer validates them itself.
+- Authentication ends at the GraphQL context. Permissions are checked in the [API layer](./graphql-api-layer.md).
 
 ## Lecturer login (`apps/auth`)
 
-NextAuth (Auth.js) with `@auth/prisma-adapter`, JWT session strategy with a custom `encode` (so the backend can verify the same token), configured in `apps/auth/src/pages/api/auth/[...nextauth].ts`. Two provider groups:
+Auth.js (NextAuth) runs with JWT sessions and a custom `encode`, so that the backend can verify the same token. The configuration is in `apps/auth/src/pages/api/auth/[...nextauth].ts`.
 
-- **Edu-ID OIDC** (`EduIDLecturerProvider`) — only registered when `EDUID_CLIENT_SECRET` is set; scope is `openid email profile https://login.eduid.ch/authz/User.Read`, following the SWITCH integration guide (`profile` is what releases `given_name`/`family_name`, `User.Read` the `swissEduPerson*` and affiliation claims). The devcontainer registers it against a local OIDC mock when the profile includes `eduid`. Without credentials, use delegated login.
-- **Delegated login** (`CredentialsProvider`) — authenticates against `User.shortname` + a `UserLogin` record. Each `UserLogin` carries a `UserLoginScope` that ends up as `token.scope` in the JWT callback: the ladder `ACCOUNT_OWNER > FULL_ACCESS > SESSION_EXEC > READ_ONLY` is enforced field-by-field in the API layer ([three-layer auth](./graphql-api-layer.md)). Edu-ID lecturer sessions get `ACCOUNT_OWNER`; the scope `EDUID` appears only in participant sessions.
+- **Edu-ID OIDC** (`EduIDLecturerProvider`) is available only when `EDUID_CLIENT_SECRET` is set. The session gets the scope `ACCOUNT_OWNER`. The devcontainer uses a local OIDC mock when the profile includes `eduid`.
+- **Delegated login** (`CredentialsProvider`) checks `User.shortname` and a `UserLogin` record. The login's `UserLoginScope` becomes `token.scope`, on the ladder `ACCOUNT_OWNER > FULL_ACCESS > SESSION_EXEC > READ_ONLY`. The [API layer](./graphql-api-layer.md#three-layer-authorization) enforces it per field.
 
-Both edu-ID providers set `idToken: true`, which makes NextAuth build the profile from the ID token alone and never call the UserInfo endpoint. Whether a given attribute reaches the ID token is a per-claim setting in the AAI Resource Registry, not something this repository controls, and edu-ID does not advertise `claims_parameter_supported`, so the `claims` request parameter in the provider config is not honoured — the requested scopes plus the Resource Registry settings decide everything. `EDUID_FETCH_USERINFO=true` also calls UserInfo and merges its claims over the ID token (off by default).
+The scope `EDUID` appears only in participant sessions.
 
-The NextAuth cookie domain is derived by stripping the first subdomain label from the auth URL, so the session cookie is shared across `*.klicker.com`-style app domains. The **Catalyst** flag is computed from Edu-ID affiliations (`packages/util/src/auth.ts:reduceCatalyst` — any `uzh.ch`/`usz.ch` affiliation).
+**Missing Edu-ID attributes are usually not a code problem.** The provider requests `openid email profile https://login.eduid.ch/authz/User.Read`. `profile` releases the names, `User.Read` the `swissEduPerson*` and affiliation claims. With `idToken: true`, NextAuth reads only the ID token. Which attributes it contains is configured per claim in the AAI Resource Registry, outside this repository. Edu-ID ignores the `claims` request parameter. `EDUID_FETCH_USERINFO=true` also calls the UserInfo endpoint and merges its claims; it is off by default.
+
+The cookie domain is the auth URL without its first subdomain label, so all apps under that domain share the session. The **Catalyst** flag comes from the Edu-ID affiliations: any `uzh.ch` or `usz.ch` affiliation counts (`packages/util/src/auth.ts:reduceCatalyst`).
 
 ## Participant login (`apps/frontend-pwa`)
 
-- **Username/password** — PWA `LoginForm` → login mutation → `participant_token` cookie; the PWA Apollo client additionally sends the token as `Bearer` from sessionStorage.
-- **Magic link** — `services/accounts.ts:sendMagicLink` signs a 15-minute JWT and emails `${APP_ORIGIN_PWA}/magicLogin?token=…`; the `magicLogin` page exchanges it via `LoginParticipantMagicLinkDocument` (`loginParticipantMagicLink`).
-- **Edu-ID for participants** — separate NextAuth config in the same auth app (`EduIDParticipantProvider`), same `EDUID_CLIENT_SECRET` gating.
-- **Temporary (anonymous)** — `temporary_participant_token` cookie, role `TEMPORARY_PARTICIPANT`.
-- **LTI 1.3 only** — `apps/lti` (ltijs 7). ltijs keeps the OIDC launch state in the browser's `localStorage` instead of cookies, so a launch inside an LMS iframe works when the browser blocks third-party cookies, and a launch posted from another browser fails state validation. There is no dev mode that skips this check. The launch then continues on the same-origin `/handoff` route, which issues the 5-minute KlickerUZH LTI token as `?jwt=` and the `lti-token` cookie; each launch can use it once, within 5 minutes. Other services, such as e-learning, also sign users in through this output, so its shape is a contract. Launch targets resolve in strict precedence `custom claim (klicker_redirect_to)` → `query redirectTo`, with **no env fallback**; validation fails closed on the first present-but-invalid source and checks URL hostnames exact/subdomain against `COOKIE_DOMAIN` and `DF_DOMAIN` — never substring matching (`apps/lti/src/launchTarget.ts`).
+| Method                | How it works                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Username and password | The login mutation sets `participant_token`. The PWA also sends the token as Bearer from `sessionStorage`                     |
+| Magic link            | `sendMagicLink` signs a 15-minute JWT and emails `${APP_ORIGIN_PWA}/magicLogin?token=…`; that page exchanges it for a session |
+| Edu-ID                | A separate NextAuth configuration in the same auth app (`EduIDParticipantProvider`), also behind `EDUID_CLIENT_SECRET`        |
+| Temporary (anonymous) | The cookie `temporary_participant_token` with the role `TEMPORARY_PARTICIPANT`                                                |
+| LTI 1.3               | `apps/lti`, described below                                                                                                   |
 
-**LTI 1.1 is retired and must not be reintroduced without signature verification.** The removed path derived a login identity from an unauthenticated form POST; no OAuth 1.0a signature was ever checked. `resolveOrCreateParticipantForLti` (`packages/graphql/src/services/accounts.ts`) now rejects any launch whose `scope` is not `LTI1.3`, so the trust boundary is enforced server-side rather than by the absence of a caller.
+**The same email address can belong to two participant accounts**, one manual and one SSO, because it is unique only per login type (`@@unique([email, isSSOAccount])`, see [Data and migrations](./data-and-migrations.md#schema-level-gotchas)).
 
-Two related properties of that resolver are worth knowing before changing it: it resolves by `ssoId` and then falls back to matching `Participant.email`, and both happen **before** the `allowCreate` gate — so `allowCreate: false` constrains account creation only, never account resolution. Any new launch path must therefore be verified before it reaches this function, not inside it.
+### LTI launch
 
-Note the account-duplication trap: participant emails are only unique per auth mode (`@@unique([email, isSSOAccount])` — details in [Data & Migrations](./data-and-migrations.md)).
+- ltijs keeps the launch state in the browser's `localStorage`. A launch inside an LMS frame therefore works when third-party cookies are blocked. A launch that was started in another browser fails, and there is no development mode that skips this check.
+- The launch continues on `/handoff`, which issues a five-minute KlickerUZH token as `?jwt=` and as the `lti-token` cookie. Each launch can use it once. Other services, such as e-learning, also sign users in through this output, so **its shape is a contract**.
+- The target comes from the custom claim `klicker_redirect_to`, or else from the query `redirectTo`. There is no fallback from the environment. The first source that is present decides, and an invalid value ends the launch.
+- Target hosts must equal, or be a subdomain of, `COOKIE_DOMAIN` or `DF_DOMAIN` (`apps/lti/src/launchTarget.ts`). Never match by substring.
+
+**LTI 1.1 is retired. Do not bring it back without signature verification.** The old path took a login identity from an unauthenticated form. `resolveOrCreateParticipantForLti` (`packages/graphql/src/services/accounts.ts`) now rejects every launch whose `scope` is not `LTI1.3`.
+
+That function first matches `ssoId` and then `Participant.email`, and does both **before** it looks at `allowCreate`. `allowCreate: false` therefore prevents new accounts but not a login to an existing one. Verify a launch before you call the function.
 
 ### LTI failure diagnostics
 
@@ -66,25 +88,17 @@ Some browsers send `Sec-Fetch-Site: none` on the recovery form. The service trea
 
 ### LTI chatbot entry
 
-Both direct Chat launch targets and existing PWA `/course/:courseId/chatbot/:chatbotId`
-targets enter Chat's `/auth/lti` route. The LTI service signs the resolved course
-and chatbot IDs into the five-minute handoff. Chat and the backend login operation
-verify that binding, the LTI issuer, expiry and scope before changing account or
-participation state. Assessment courses and unpublished or mismatched chatbots
-are rejected.
+Direct Chat targets and PWA targets of the form `/course/:courseId/chatbot/:chatbotId` both enter Chat's `/auth/lti` route. The LTI service signs the course and chatbot IDs into the five-minute token. Chat and the backend check that binding, the issuer, the expiry and the scope before they change an account or participation. Assessment courses and unpublished or mismatched chatbots are rejected.
 
-Identity precedence is a valid existing participant session, then the existing
-LTI account resolver with account creation disabled, then a course-scoped guest
-when there is no matching account. A current session never relinks the LMS identity
-as a side effect. Ambiguous matches and infrastructure errors deny the launch.
-Missing participation is created with `isActive=false`; existing leaderboard
-preferences remain unchanged. Guest history is not transferred to an account.
+The participant is resolved in this order:
 
-The account decision uses the persisted `LoginParticipantForLtiChatbot` operation.
-Deploy the backend operation before Chat starts using it, and deploy the LTI
-service's signed binding with the Chat consumer. Old unbound handoffs are rejected;
-existing OLAT link shapes remain supported. Validate the complete coordinated
-release rather than treating route presence as proof of working authentication.
+1. an existing valid participant session;
+2. an existing account that matches the LTI identity, without creating one;
+3. a guest who is limited to the course, when no account matches.
+
+An ambiguous match or an infrastructure error denies the launch. A current session never links the LMS identity to the account. A missing participation is created with `isActive=false`, and existing leaderboard choices stay as they are. Guest history does not move to an account.
+
+The decision uses the persisted operation `LoginParticipantForLtiChatbot`, so deploy the backend before Chat, and deploy the LTI service together with Chat. Tokens without the binding are rejected. Existing OLAT links keep working. An existing route does not prove a working login; test the complete launch after a release.
 
 ## Lecturer MCP and Manage assistant
 
@@ -159,4 +173,4 @@ Auth telemetry logs one JSON line per event with action, audience and outcome, a
 
 ## Where authorization happens
 
-Authentication (this page) only puts a verified `user` on the GraphQL context. All authorization — role gates, scope ladder, object-level permissions, sharing grants — is enforced per-field in the API layer; see [GraphQL API Layer](./graphql-api-layer.md).
+Authentication only puts a verified `user` on the GraphQL context. Roles, login scopes, object permissions and sharing are checked per field in the [GraphQL API layer](./graphql-api-layer.md).

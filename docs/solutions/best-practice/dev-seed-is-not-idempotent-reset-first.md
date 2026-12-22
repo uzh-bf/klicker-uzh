@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: The development seed is not idempotent
+title: 'The development seed is not idempotent'
 description: Reset the disposable database before seeding again; a second run deletes rows and then fails halfway.
 module: prisma-data
 date: 2026-07-27
@@ -14,6 +14,13 @@ tags:
 ---
 
 # The development seed is not idempotent
+
+## Key points
+
+- Reset the database before you seed it again. A second seed deletes data and then fails halfway.
+- The error is `P2002` on `Account`. Afterwards there are elements but no courses, and retries do not help.
+- Seed your own fixtures after the base seed, because it deletes all elements.
+- A suite that needs fixtures must check that they exist before it runs.
 
 ## Problem
 

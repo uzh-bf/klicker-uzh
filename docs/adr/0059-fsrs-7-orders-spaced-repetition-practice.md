@@ -1,9 +1,19 @@
 ---
 type: Decision Record
 title: 'FSRS-7 orders spaced-repetition practice instead of SM-2'
+description: Practice is ordered by the recall that FSRS-7 predicts, and SM-2 is no longer computed.
 ---
 
 # FSRS-7 orders spaced-repetition practice instead of SM-2
+
+## Key points
+
+- Practice shows unanswered stacks first, then the ones the student will most likely have forgotten.
+- FSRS-7 with the published default weights replaces SM-2. The SM-2 fields stay in the schema but are not updated.
+- Below half correct counts as "Again", partly correct as "Hard", fully correct as "Good". "Easy" is never used.
+- **No answers may be accepted during the release until the one-time backfill has run**, because there is no fallback for older answers.
+
+## Context and decision
 
 Spaced-repetition practice quizzes and the course practice pool ordered stacks
 by an SM-2 due date. SM-2 ignores how much time passed since the last answer,

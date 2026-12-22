@@ -1,9 +1,16 @@
 ---
 type: Decision Record
 title: 'Response-example skills use hybrid delivery'
+description: The prompt holds a short summary of the examples, and the model loads full examples on demand.
 ---
 
 # 30. Response-example skills use hybrid delivery
+
+## Key points
+
+- The prompt contains a summary of at most 1,500 characters: how many examples apply and how to use them.
+- The model loads full examples through a server tool when it needs them ([ADR 0033](./0033-approved-examples-use-model-invoked-search.md)).
+- Students and stored messages see only that the tool ran, never the example text.
 
 ## Status
 

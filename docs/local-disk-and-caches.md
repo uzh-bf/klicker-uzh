@@ -2,7 +2,7 @@
 type: Guide
 title: Local Disk and Caches
 description: How Turbo and pnpm caches are laid out across worktrees, why they can grow, and the commands that reclaim space safely.
-timestamp: '2026-09-03'
+timestamp: '2026-12-22'
 tags:
   - environment
   - caching
@@ -11,67 +11,47 @@ tags:
 
 # Local Disk and Caches
 
-This repository is worked on through many parallel Git worktrees (`trees/*`,
-`.claude/worktrees/*`), often by coding agents. Generated data must therefore
-stay bounded per worktree and shared where the tooling supports it.
+**Never set a custom Turbo cache directory.** Linked worktrees share the cache of the main checkout automatically. A `cacheDir` override or a `--cache-dir` flag would give every worktree its own copy again.
 
-## Turbo local cache (Turbo >= 2.10)
+## Key points
 
-- The local cache lives at `.turbo/cache` of the **main checkout**. Linked
-  worktrees share it automatically (Turbo detects Git worktrees since 2.8);
-  there is deliberately **no `cacheDir` override and no `--cache-dir` flag** in
-  package scripts, because a relative custom dir would give every worktree its
-  own unbounded cache again.
-- The cache is bounded in `turbo.json`: `cacheMaxSize: 10GB`,
-  `cacheMaxAge: 14d`. Eviction runs in a background thread whenever
-  `turbo run` starts; oldest entries go first. Old agent worktree history
-  ages out on its own.
-- Build task outputs exclude Turbo-irrelevant Next.js internals:
-  `.next/**` minus `!.next/cache/**` and `!.next/dev/**`. Without the
-  exclusions, webpack/dev caches inflate every cache artifact by ~100 MB.
-- CI: `check.yml` uses remote-only caching (`TURBO_REMOTE_ONLY`); the Playwright
-  CI caches the local `.turbo` path, which stays valid because the default
-  cache dir is `.turbo/cache`.
+- One Turbo cache serves all worktrees. It is limited to 10 GB and 14 days.
+- pnpm uses its default store for the whole machine. A `.pnpm-store` folder in a worktree is a leftover that can be deleted.
+- `pnpm disk:usage` reports, and the `clean:*` commands delete. All of them support `--dry-run`.
+- Stop the dev stack before you clean generated files.
+- When a worktree is finished, stop it, clean it, and remove it, in that order.
+
+## Turbo cache
+
+The cache lives in `.turbo/cache` of the **main checkout**. `turbo.json` sets the limits (`cacheMaxSize`, `cacheMaxAge`). Turbo removes the oldest entries in the background whenever `turbo run` starts, so old worktrees age out without help.
+
+Build outputs exclude `.next/cache` and `.next/dev`. Including them would add about 100 MB to every cached build.
+
+In CI, `check.yml` uses only the remote cache. The Playwright workflow caches the local `.turbo` folder.
 
 ## pnpm store
 
-- The one true content store is pnpm's default machine store
-  (`~/Library/pnpm/store/v11` on macOS for pnpm 12.11.2; the store schema
-  remains v11). Use `pnpm store path --silent` for the effective path on your
-  platform. Repository `.npmrc` sets no
-  `store-dir`.
-- In the devcontainer, the store volume `klicker-uzh-pnpm-store-v1` is mounted
-  both at `/pnpm/.pnpm-store` (the configured store) and at
-  `<workspace>/.pnpm-store` (the legacy fallback location). The explicit store
-  configuration and existing mounts stay stable across the upgrade. See
-  [.devcontainer/README.md](../.devcontainer/README.md).
-- With no explicit store directory, pnpm 12 uses
-  `<project>/node_modules/.pnpm-store` when no writable parent directory can
-  share hardlinks, such as a sandbox or isolated volume. Older installs may
-  leave a worktree-root `.pnpm-store/`. These content stores are regenerable;
-  the worktree cleanup already covers both via `node_modules` and
-  `.pnpm-store`. See the [pnpm 12 release notes](https://github.com/pnpm/pnpm/releases/tag/v12.0.0).
+- `pnpm store path --silent` prints the active store. On macOS this is `~/Library/pnpm/store/v11`; pnpm 12 still uses the v11 format. The repository's `.npmrc` sets no `store-dir`.
+- The devcontainer mounts the volume `klicker-uzh-pnpm-store-v1` at `/pnpm/.pnpm-store` and at `<workspace>/.pnpm-store`, the old fallback location. See the [devcontainer README](../.devcontainer/README.md).
+- When pnpm 12 finds no writable parent folder that supports hard links, for example in a sandbox, it uses `<project>/node_modules/.pnpm-store`. Both this folder and an older `.pnpm-store/` in the worktree can be rebuilt, and `clean:worktree` removes them.
 
 ## Cleanup commands
 
-| Command                         | Removes                                                                                                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm disk:usage`               | Report only: primary consumers, pnpm stores, per-worktree generated data, stale-worktree candidates                                                                                  |
-| `pnpm clean:cache`              | This worktree's `.turbo`, `node_modules/.cache`, `.next/cache`                                                                                                                       |
-| `pnpm clean:generated`          | This worktree's build/test output (`.next`, `dist`, `out`, `coverage`, Playwright reports). Stop the dev stack first (it refuses while dev server ports answer; `--force` overrides) |
-| `pnpm clean:worktree -- <path>` | Full reset of a finished worktree: everything above plus `node_modules` and `.pnpm-store`. Refuses the main checkout                                                                 |
+| Command                         | Effect                                                                                                                                                   |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm disk:usage`               | Reports the largest consumers, pnpm stores, generated data per worktree, and worktrees that look finished. Deletes nothing                               |
+| `pnpm clean:cache`              | Deletes this worktree's `.turbo`, `node_modules/.cache` and `.next/cache`                                                                                |
+| `pnpm clean:generated`          | Deletes build and test output (`.next`, `dist`, `out`, `coverage`, Playwright reports). Refuses while dev server ports answer, unless you pass `--force` |
+| `pnpm clean:worktree -- <path>` | Deletes all of the above plus `node_modules` and `.pnpm-store` of a finished worktree. Refuses the main checkout                                         |
 
-All modes support `--dry-run` to preview sizes. They never touch tracked
-source, committed data, or the GraphQL generated client documents that dev
-servers need until the next codegen run.
+The clean commands never touch tracked files or the generated GraphQL client documents that running dev servers need.
 
-## Finished-worktree flow
+## Removing a finished worktree
 
 ```bash
-devrouter stop <path-to-worktree>   # stop its container/routes
-pnpm clean:worktree -- <path>       # reclaim generated data
-git worktree remove <path>          # remove the worktree (keeps the branch)
+devrouter stop <path-to-worktree>   # stop its container and routes
+pnpm clean:worktree -- <path>       # delete generated data
+git worktree remove <path>          # remove the worktree, keep the branch
 ```
 
-`pnpm disk:usage` lists worktrees that are fully merged into `v3`, clean, and
-inactive for over 30 days as removal candidates — it never deletes them.
+`pnpm disk:usage` suggests worktrees that are clean, fully merged into `v3`, and inactive for more than 30 days. A branch that was merged only into `v3-ai` does not appear until `v3` contains it.

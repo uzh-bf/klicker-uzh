@@ -1,6 +1,6 @@
 ---
 type: Solution
-title: Emitting Build Loses @types/node While the Package Check Stays Green
+title: 'The emitting build loses @types/node while the check stays green'
 description: A mid-merge install-state inconsistency broke Node ambient types in the emitting build only; explicit types plus a forced install fixed it, and baseUrl was not the cause.
 module: typescript
 date: 2026-08-03
@@ -18,70 +18,35 @@ tags:
   - mcp
 ---
 
-# Emitting Build Loses `@types/node` While the Package Check Stays Green
+# The emitting build loses `@types/node` while the check stays green
+
+## Key points
+
+- **Symptom:** `build` fails with TS2591 or TS2503 on Node globals, but `check` passes for the same package.
+- **Cause:** an inconsistent pnpm installation after several `pnpm add` runs during a merge.
+- **Fix:** `pnpm install --force`. The packages also declare `types: ["node"]` now.
+- Restoring `baseUrl` is never the fix. It was blamed first and proven innocent.
+- After a change to TypeScript resolution or dependencies, run the build and not only the check.
 
 ## Problem
 
-Merging the TypeScript 6 base into PR #5109 removed the deprecated
-package-level `baseUrl` from `apps/mcp-lecturer` and `apps/mcp-student`. Right
-afterwards both packages failed their emitting build (`tsconfig.build.json` →
-`tsc -p`) with TS2591/TS2503 on Node globals, even though `@types/node` was a
-declared devDependency — while the package `check` script kept passing.
+The TypeScript 6 merge in PR #5109 removed the deprecated `baseUrl` from `apps/mcp-lecturer` and `apps/mcp-student`. Directly afterwards, their emitting builds no longer found `process`, `NodeJS` or `node:*` modules, although `@types/node` was declared.
 
-## Symptoms
+The check passed because its configuration includes `vitest.config.ts`, and Vitest's types bring in the Node types. When a check is green and the build is red, compare the `include` lists of both configurations first.
 
-The break is asymmetric between the two compiler invocations of the same package:
+## Cause
 
-- `pnpm --filter @klicker-uzh/mcp-student build` no longer resolves Node
-  globals or `node:*` module imports.
-- `pnpm --filter @klicker-uzh/mcp-student check` passes, because the check
-  config's `include` covers `./vitest.config.ts` and the Vitest type graph
-  drags the Node types back in.
-
-A package whose check is green and whose build is red is the signature:
-compare the two configs' `include` sets before suspecting the source.
-
-## What the Root Cause Was NOT
-
-The first diagnosis blamed the `baseUrl` removal ("dropping `baseUrl` drops
-the implicit `@types/node` pickup"). A post-merge reproduction disproved it:
-with a healthy install, removing `types: ["node"]` again (still no `baseUrl`)
-builds green — `@types/node` is auto-loaded from the package's own
-`node_modules/@types` by default type-root discovery, exactly as in the other
-emitting Node packages (`packages/hatchet`, `apps/response-api`, …), none of
-which declare `types` or `baseUrl`.
-
-The real trigger was the workspace install state at that point in the merge:
-incremental `pnpm add` operations had left the store inconsistent — the same
-state that made `assistant-stream` (an undeclared transitive dependency of the
-pinned `@assistant-ui/react-ai-sdk@1.3.7`) unresolvable to Turbopack until a
-`pnpm install --force` rebuilt the hoisted links. In that window, type-root
-discovery for the MCP apps found nothing.
+With a healthy installation, the build passes without `types` and without `baseUrl`, as in the other Node packages. TypeScript finds `@types/node` in the package's own `node_modules`. The merge had left the pnpm links inconsistent, so nothing was found there. The same state made `assistant-stream` unresolvable for Turbopack.
 
 ## Solution
 
-Two independent fixes, both applied:
+1. `pnpm install --force` rebuilds the links. This fixes the cause.
+2. `types: ["node"]` in the `tsconfig.json` of both apps makes the dependency explicit. A broken installation now fails with a clear error.
 
-1. `pnpm install --force` — repairs the inconsistent store/link state after
-   incremental adds. This is the fix for the actual root cause.
-2. `types: ["node"]` in the emitting config (see
-   `apps/mcp-lecturer/tsconfig.json`, `apps/mcp-student/tsconfig.json`,
-   inherited by their `tsconfig.build.json`) — kept deliberately: it makes the
-   Node-types dependency explicit instead of relying on automatic type-root
-   discovery, and it turns a broken install into a hard, well-located error.
-
-The same merge also needed
-`import hashes from '@klicker-uzh/graphql/dist/client.json' with { type: 'json' }`
-in `apps/mcp-student/src/graphqlClient.ts`, because `module: NodeNext`
-requires the import attribute for JSON.
+The same merge needed `with { type: 'json' }` for the JSON import in `apps/mcp-student/src/graphqlClient.ts`, because `module: NodeNext` requires it.
 
 ## Prevention
 
-- When changing a package's resolution settings or dependencies, run the
-  **emitting** command, not only `check`: `pnpm --filter <pkg> build`. Treat a
-  green check on a package with a separate build config as inconclusive.
-- After a run of incremental `pnpm add`/`remove` operations inside a large
-  merge, finish with one `pnpm install --force` before trusting build results.
-- Restoring `baseUrl` is never the fix — it is deprecated in TypeScript 6 and
-  the rest of the workspace has dropped it (see the path-mapping rule in
-  [Frontend Conventions](../../frontend-conventions.md#nextjs-tooling)).
+- Run `pnpm --filter <pkg> build` after changing resolution settings. A green check proves nothing for a package with its own build configuration.
+- After a series of `pnpm add` or `remove` during a merge, run `pnpm install --force` once before you trust a build.
+- For path mappings without `baseUrl`, see [Frontend conventions](../../frontend-conventions.md#nextjs-tooling).
