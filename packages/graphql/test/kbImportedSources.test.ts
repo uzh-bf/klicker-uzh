@@ -828,7 +828,7 @@ describe('exportKBGraphImportedSources', () => {
           next_cursor: 'cursor-2',
           chunks: [
             {
-              text: 'Transcript context: repeated\nTranscript excerpt: first',
+              text: 'Transcript context:\nrepeated\n\nTranscript excerpt:\nfirst',
               start_sec: 0,
               end_sec: 61,
             },
@@ -836,7 +836,13 @@ describe('exportKBGraphImportedSources', () => {
         }),
         textPage({
           total_chunks: 2,
-          chunks: [{ text: 'second', start_sec: 61, end_sec: 3661 }],
+          chunks: [
+            {
+              text: 'Transcript context: repeated\nTranscript excerpt: second',
+              start_sec: 61,
+              end_sec: 3661,
+            },
+          ],
         }),
       ],
       [MANAGED_RESOURCE_ID],
@@ -899,5 +905,16 @@ describe('exportKBGraphImportedSources', () => {
     ])
 
     await expect(result).rejects.toThrow()
+  })
+
+  it('refuses imported content without a stored source identity', async () => {
+    const { result } = exportSources([
+      envelope({ sources: [videoSource()], unidentified_chunks: 1 }),
+      textPage({}),
+    ])
+
+    await expect(result).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE' },
+    })
   })
 })

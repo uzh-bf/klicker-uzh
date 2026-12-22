@@ -22,7 +22,9 @@ function mockPrisma(
     prisma: {
       kBResource: { findMany },
       kBGraphBuildSource: {
-        findMany: vi.fn().mockResolvedValue(importedSources),
+        findMany: vi.fn(async ({ where }) =>
+          where.buildId === 'build-id' ? importedSources : []
+        ),
       },
     } as unknown as PrismaClient,
     findMany,

@@ -12,7 +12,7 @@ Done when a staging knowledge base that holds only imported recordings gets a pu
 
 | Topic | Decision | Reason |
 | --- | --- | --- |
-| Web pages | Left out. Only sources stored as video, document, PDF or slides are read. | Several knowledge bases share one large web corpus. It is not specific to a course and would dominate the graph. |
+| Web pages | Left out. Only sources stored as video, document, Word file, PDF or slides are read. | Several knowledge bases share one large web corpus. It is not specific to a course and would dominate the graph. |
 | Where the filter runs | In the retrieval service, before its scan limit. Klicker checks the answer and refuses other types. | With the web corpus included, the list exceeds the limit and is cut off. |
 | Who triggers an export | Only a build a lecturer requests, with the setting switched on. | An import must not spend quota without a request. |
 | Where imported sources are kept | With the build, marked as imported. The content digest reads them from the build it is compared with. | A requested rebuild does not make the published graph stale. Students keep the concept map while the new build runs or if it fails. |
@@ -47,6 +47,7 @@ The retrieval service deploys first. Until then a build with the setting on is r
 
 - Imported sources have no material category. An imported syllabus stored as a document enters the graph.
 - Sources identified only by a file name or web address cannot be exported.
+- If the backend stops while it stores the text files, the build is sent anyway and fails in the graph worker. The quota is released then.
 - Replaced text files stay in storage until the knowledge base is deleted.
 - The retrieval service lists at most 5,000 stored chunks per request. A knowledge base with more recording and document chunks than that is refused.
 

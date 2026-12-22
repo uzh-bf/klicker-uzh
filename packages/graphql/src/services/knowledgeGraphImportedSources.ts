@@ -18,6 +18,7 @@ import {
 export const KB_GRAPH_IMPORTED_SOURCE_TYPES = [
   'video',
   'document',
+  'docx',
   'pdf',
   'slides',
 ]
@@ -86,7 +87,7 @@ function chunkHeading(chunk: KbSourceTextChunk): string | null {
  */
 function withoutRepeatedTranscript(text: string): string {
   return text.replace(
-    /^Transcript context: [\s\S]*?^(Transcript excerpt: (?=\S))/m,
+    /^Transcript context:\s[\s\S]*?^(Transcript excerpt:\s+(?=\S))/m,
     '$1'
   )
 }
@@ -129,6 +130,12 @@ async function listImportedSources(
       throw importedContentError(
         'The imported content is too large for a knowledge graph.',
         'KB_GRAPH_IMPORTED_CONTENT_TOO_LARGE'
+      )
+    }
+    if (page.unidentifiedChunks > 0) {
+      throw importedContentError(
+        'Some imported content has no stored source identity and cannot be read.',
+        'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE'
       )
     }
     // The type filter is applied by the service. One that does not know it yet

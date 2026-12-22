@@ -800,7 +800,7 @@ describe('KB graph build admission', () => {
       } as unknown as ContextWithUser
       const startAsLecturer = () =>
         startKbKnowledgeGraphBuild({ kbId }, { kind: 'user', ctx }, deps)
-      return { deps, create, startAsLecturer }
+      return { deps, create, transaction, startAsLecturer }
     }
 
     beforeEach(() => {
@@ -837,6 +837,46 @@ describe('KB graph build admission', () => {
         snapshot.markdown
       )
       expect(deps.tasks.buildKBGraph.runNoWait).toHaveBeenCalledTimes(1)
+    })
+
+    it('refuses a build when the setting was off while content was read', async () => {
+      const { deps, create, startAsLecturer } = createLecturerDeps()
+      vi.mocked(deps.prisma.kB.findFirst).mockResolvedValue({
+        knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
+        activeGraphBuildId: null,
+      } as never)
+
+      await expect(startAsLecturer()).rejects.toMatchObject({
+        extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+      })
+      expect(create).not.toHaveBeenCalled()
+    })
+
+    it('fails the build and releases its quota when a file cannot be stored', async () => {
+      const { deps, transaction, startAsLecturer } = createLecturerDeps()
+      mocks.exportSources.mockResolvedValue([snapshot])
+      mocks.uploadData.mockRejectedValue(new Error('storage unavailable'))
+      const quotaUpdateMany = vi.fn().mockResolvedValue({ count: 1 })
+      Object.assign(transaction.kBGraphQuota, { updateMany: quotaUpdateMany })
+      const updateMany = vi.fn().mockResolvedValue({ count: 1 })
+      Object.assign(transaction.kBGraphBuild, {
+        updateMany,
+        findUnique: vi.fn().mockResolvedValue({
+          quotaId: 'quota',
+          estimatedCostMinorUnits: 100,
+          costStatus: 'RESERVED',
+        }),
+      })
+
+      await expect(startAsLecturer()).rejects.toThrow()
+      expect(updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: KBGraphBuildStatus.FAILED }),
+        })
+      )
+      expect(quotaUpdateMany).toHaveBeenCalledTimes(1)
+      expect(deps.tasks.buildKBGraph.runNoWait).not.toHaveBeenCalled()
     })
 
     it('starts nothing when the imported content cannot be read', async () => {

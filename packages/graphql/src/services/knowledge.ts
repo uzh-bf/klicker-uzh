@@ -3968,8 +3968,8 @@ export type KBGraphBuildStart = {
 
 /**
  * Reads the imported content a lecturer asked this KB's graph to include. It
- * runs before the build transaction because it calls the retrieval service. Null means the KB does not
- * include imported content, or the build will be refused or joined anyway.
+ * runs before the build transaction because it calls the retrieval service. Null
+ * means the KB does not include imported content, or a build is already active.
  */
 async function prepareKBGraphImportedSnapshots(
   prisma: KBGraphBuildServiceContext['prisma'],
@@ -4116,12 +4116,25 @@ export async function startKbKnowledgeGraphBuild(
       })
     }
 
+    // The setting or the active build can change between the export and the
+    // lock. Building without the requested content would go unnoticed.
+    if (
+      trigger.kind === 'user' &&
+      kb.graphIncludesImportedContent &&
+      importedSnapshots === null
+    ) {
+      throw new GraphQLError('Imported content was not read for this build', {
+        extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
+      })
+    }
+
     // A lecturer's build takes the sources it just exported, or none when the
     // setting is off. Any other build keeps those of the published graph.
     const importedSources =
-      importedSnapshots ??
-      (trigger.kind === 'user' && !kb.graphIncludesImportedContent
-        ? []
+      trigger.kind === 'user'
+        ? kb.graphIncludesImportedContent
+          ? (importedSnapshots ?? [])
+          : []
         : kb.publishedGraphBuildId
           ? await prisma.kBGraphBuildSource.findMany({
               where: {
@@ -4136,7 +4149,7 @@ export async function startKbKnowledgeGraphBuild(
                 contentSha256: true,
               },
             })
-          : [])
+          : []
 
     const resources = await prisma.kBResource.findMany({
       where: {
@@ -4299,7 +4312,10 @@ export async function startKbKnowledgeGraphBuild(
 
   if (result.queueBuildId) {
     try {
-      await uploadKBGraphImportedSnapshots(ownerId, importedSnapshots ?? [])
+      await uploadKBGraphImportedSnapshots(
+        ownerId,
+        result.kb.graphIncludesImportedContent ? (importedSnapshots ?? []) : []
+      )
       const input = { buildId: result.queueBuildId }
       // Scheduled preparation yields worker slots to lecturer requests and
       // ingestion work queued at the default priority.

@@ -674,7 +674,8 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                     isActive ||
                     !config.isEnabled ||
                     !config.costConfigurationReady ||
-                    insufficientQuota
+                    insufficientQuota ||
+                    isTogglingImportedContent
                   }
                   onClick={() => void handleRebuild()}
                   data={{ cy: 'kb-knowledge-graph-rebuild' }}

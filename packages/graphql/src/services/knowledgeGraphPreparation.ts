@@ -226,6 +226,8 @@ export interface KBGraphPreparationCandidate {
      * resource's `updatedAt`, later ingestion writes never move it.
      */
     servingVersionRequestedAt: Date | null
+    /** Kept from the published build; alone it admits no scheduled build. */
+    isImported?: boolean
   }>
   /** Latest update of any resource of the KB, deleted or administrative ones included. */
   lastResourceChangeAt: Date | null
@@ -915,6 +917,7 @@ async function loadCandidatePage(
                       activeContentSha256: source.contentSha256,
                       createdAt: published.createdAt,
                       servingVersionRequestedAt: published.createdAt,
+                      isImported: true,
                     },
                   ]
                 : []
