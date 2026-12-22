@@ -10,6 +10,7 @@ import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
+import * as CourseProfileService from '../services/courseProfiles.js'
 import * as CourseService from '../services/courses.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
 import * as ElementService from '../services/elements.js'
@@ -63,6 +64,7 @@ import {
   LiveQuizSelectionItem,
   StudentCourse,
 } from './course.js'
+import { CourseProfile } from './courseProfile.js'
 import {
   Element,
   ElementInstance,
@@ -288,6 +290,17 @@ export const Query = builder.queryType({
         resolve: async (_, __, ctx) => {
           return await AiFeatureGateService.getManageAiCapability(ctx)
         },
+      }),
+      courseProfile: t.withAuth(asUser).field({
+        nullable: true,
+        type: CourseProfile,
+        args: { courseId: t.arg.string({ required: true }) },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) =>
+            CourseProfileService.getCourseProfile(args, ctx)
+        ),
       }),
       userProfile: t.withAuth(asUser).field({
         nullable: true,

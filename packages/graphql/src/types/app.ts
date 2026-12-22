@@ -5,6 +5,7 @@ import type {
   AvatarSettings,
   ChatbotAuthoringRevision,
   ChatbotCustomModeConfig,
+  CourseProfileContent,
   ElementData,
   ElementInstanceOptions,
   ElementInstanceResults,
@@ -92,6 +93,7 @@ declare global {
       QuestionGenerationQuestionProvenance
     type PrismaChatbotCustomModeConfig = ChatbotCustomModeConfig
     type PrismaChatbotAuthoringRevision = ChatbotAuthoringRevision
+    type PrismaCourseProfileContent = CourseProfileContent
   }
 }
 // #endregion

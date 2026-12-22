@@ -1348,6 +1348,76 @@ type CoursePerformanceAnalytics {
   totalParticipants: Int!
 }
 
+type CourseProfile {
+  draft: CourseProfileContent
+  id: ID!
+  published: CourseProfileContent
+  publishedAt: Date
+  version: Int!
+}
+
+type CourseProfileContent {
+  audience: CourseProfileNote
+  examFormat: CourseProfileNote
+  goals: [CourseProfileGoal!]!
+  gradedWorkRule: CourseProfileGradedWorkRule!
+  sourceFileName: String
+  topics: [CourseProfileTopic!]!
+}
+
+input CourseProfileContentInput {
+  audience: CourseProfileNoteInput
+  examFormat: CourseProfileNoteInput
+  goals: [CourseProfileGoalInput!]!
+  gradedWorkRule: CourseProfileGradedWorkRule!
+  sourceFileName: String
+  topics: [CourseProfileTopicInput!]!
+}
+
+type CourseProfileGoal {
+  bloomLevel: ElementGenerationBloomLevel
+  id: ID!
+  sourcePage: Int
+  text: String!
+}
+
+input CourseProfileGoalInput {
+  bloomLevel: ElementGenerationBloomLevel
+  id: String!
+  sourcePage: Int
+  text: String!
+}
+
+enum CourseProfileGradedWorkRule {
+  HINTS_ONLY
+  NO_HELP
+  STANDARD
+}
+
+type CourseProfileNote {
+  sourcePage: Int
+  text: String!
+}
+
+input CourseProfileNoteInput {
+  sourcePage: Int
+  text: String!
+}
+
+type CourseProfileTopic {
+  id: ID!
+  period: String
+  sourcePage: Int
+  title: String!
+}
+
+input CourseProfileTopicInput {
+  id: String!
+  period: String
+  sourcePage: Int
+  title: String!
+}
+
 type CourseStudentTimeline {
   courseEnd: Date!
   courseGamified: Boolean!
@@ -3058,6 +3128,7 @@ type Mutation {
   revokeAssessmentReport(id: String!): CourseAssessmentReportRecord!
   revokeObjectAccess(objectId: String!, objectType: ObjectType!, permissionId: Int!): Int
   saveChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!, input: ChatbotRevisionSaveInput!): Chatbot
+  saveCourseProfile(content: CourseProfileContentInput!, courseId: String!, expectedVersion: Int!, publish: Boolean!): CourseProfile
   saveGeneratedElements(input: ElementGenerationBuildInput!): ElementGenerationSaveResult!
   scheduleLiveQuiz(availableFrom: Date, id: String!): LiveQuizMeta
   sendMagicLink(usernameOrEmail: String!): Boolean
@@ -3591,6 +3662,7 @@ type Query {
   courseChatbots(courseId: String!): [ChatbotPublic!]!
   courseDuplicationStatuses(ids: [String!]!): [CourseDuplicationStatus!]!
   coursePracticeQuiz(courseId: String!): PracticeQuiz
+  courseProfile(courseId: String!): CourseProfile
   element(id: Int!): Element
   elementGenerationBuild(id: ID!): ElementGenerationBuild!
   elementGenerationCapabilities: ElementGenerationCapabilities!

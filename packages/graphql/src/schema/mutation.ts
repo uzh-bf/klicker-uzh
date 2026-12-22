@@ -10,6 +10,7 @@ import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDeletionService from '../services/courseDeletion.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
+import * as CourseProfileService from '../services/courseProfiles.js'
 import * as CourseService from '../services/courses.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
 import * as ElementService from '../services/elements.js'
@@ -42,6 +43,7 @@ import {
   CourseDeletionRequestPayload,
   CourseDuplicationStatus,
 } from './course.js'
+import { CourseProfile, CourseProfileContentInput } from './courseProfile.js'
 import {
   Element,
   ElementInstance,
@@ -1605,6 +1607,23 @@ export const Mutation = builder.mutationType({
           async (_, args, ctx) => {
             return await CourseService.updateCourseSettings(args, ctx)
           }
+        ),
+      }),
+
+      saveCourseProfile: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseProfile,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          expectedVersion: t.arg.int({ required: true, validate: { min: 0 } }),
+          content: t.arg({ type: CourseProfileContentInput, required: true }),
+          publish: t.arg.boolean({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) =>
+            CourseProfileService.saveCourseProfile(args, ctx)
         ),
       }),
 

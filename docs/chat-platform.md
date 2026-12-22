@@ -289,6 +289,12 @@ key. The live evaluator measures these behaviors through E3 grounding and E4
 proposal-quality judge cases; the current DeepEval 4.1.5 / `gpt-5.6-luna`
 baseline is recorded in `apps/chat/evaluation/manage-assistant/README.md`.
 
+### Course profile extraction
+
+`POST /api/manage/course-profile/extract` turns an uploaded syllabus (PDF or plain text as the raw request body) into a proposal for the [course profile](./domain-model.md#course-profile). It is the one chat route that the Manage app calls cross-origin with the lecturer's cookie, so it answers CORS only for `APP_ORIGIN_MANAGE` and refuses every other `Origin`. It needs the assistant gate and the `aiFeaturesEnabled` approval, and it is stateless: neither document nor proposal is stored, traced or logged.
+
+The model must support every entry with a word-for-word quote. The server looks the quote up in the page text, takes the page number from there, and reports entries without a match as unsupported (`src/services/courseProfileExtraction.ts:buildCourseProfileExtraction`). Never show a page number that the model claims itself. Scanned PDFs without a text layer are rejected.
+
 ## Student practice MCP (`apps/mcp-student`)
 
 Participant practice questions reach the chat through a second FastMCP server, not through the chat's own Prisma access. `apps/mcp-student` (default port 7080, `/mcp`) authenticates a **participant** JWT minted by `mintParticipantMcpJwt` (`src/lib/server/mcpAuthMint.ts`) and reads element data through the persisted GraphQL client rather than Prisma (`apps/mcp-student/src/graphqlClient.ts`).

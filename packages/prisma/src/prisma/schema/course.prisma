@@ -69,8 +69,30 @@ model Course {
   competencyTree   CompetencyTree? @relation(fields: [competencyTreeId], references: [id], onDelete: SetNull, onUpdate: Cascade)
   competencyTreeId Int?
 
+  profile CourseProfile?
+
   owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   ownerId String @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Reviewed course facts from administrative materials such as the syllabus.
+/// Only the published content may steer AI features; the draft is lecturer work.
+model CourseProfile {
+  courseId String @id @db.Uuid
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// Unpublished changes; null when the published content is current.
+  /// [PrismaCourseProfileContent]
+  draft       Json?
+  /// [PrismaCourseProfileContent]
+  published   Json?
+  publishedAt DateTime?
+
+  /// Increases with every save, so that concurrent edits are detected.
+  version Int @default(1)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

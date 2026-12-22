@@ -8,6 +8,7 @@ type PromptContext = {
   'course-grounding': Record<string, never>
   'course-images': { courseImageTool: string; visualEvidence: string }
   'course-image-vision': Record<string, never>
+  'course-profile-extraction': { maxGoals: number; maxTopics: number }
   'course-policy': { customPersona: boolean }
   'input-context': Record<string, never>
   'language-style': { lockedLanguage: string | null }

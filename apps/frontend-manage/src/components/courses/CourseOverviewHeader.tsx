@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@apollo/client'
 import { faCopy, faPenToSquare } from '@fortawesome/free-regular-svg-icons'
 import {
+  faBookOpen,
   faChartPie,
   faEllipsis,
   faFilePen,
@@ -24,6 +25,7 @@ import dayjs from 'dayjs'
 import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
+import { useAiFeaturesEnabled } from '../../lib/hooks/useAiFeaturesEnabled'
 import ActivityLogDialog from '../sharing/ActivityLogDialog'
 import ObjectSharingModalWrapper from '../sharing/ObjectSharingModalWrapper'
 import { useCourseDuplicationStatus } from './CourseDuplicationStatusProvider'
@@ -71,6 +73,7 @@ function CourseOverviewHeader({
   const { isSourceCourseDuplicating, startCourseDuplication } =
     useCourseDuplicationStatus()
   const learningAnalyticsEnabled = useFeatureFlag('learning-analytics')
+  const aiFeaturesEnabled = useAiFeaturesEnabled()
 
   const [courseSettingsModal, setCourseSettingsModal] = useState(false)
   const [sharingModal, setSharingModal] = useState(false)
@@ -148,6 +151,21 @@ function CourseOverviewHeader({
             ),
             onClick: () => setDuplicationModal(true),
             data: { cy: 'course-duplicate-button' },
+          },
+        ]
+      : []),
+    ...(course.isEditor && aiFeaturesEnabled
+      ? [
+          {
+            id: 'course-profile',
+            label: courseActionMenuLabel(
+              <FontAwesomeIcon icon={faBookOpen} className="h-4 w-4" />,
+              t('manage.courseProfile.menuLabel')
+            ),
+            onClick: () => {
+              router.push(`/courses/${course.id}/profile`)
+            },
+            data: { cy: 'course-profile-link' },
           },
         ]
       : []),
