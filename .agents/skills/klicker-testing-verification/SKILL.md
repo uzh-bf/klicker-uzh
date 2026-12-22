@@ -240,8 +240,9 @@ tool-only turn must still expose valid completed sources after reload.
 Use direct `GPT-6 Luna` only to isolate the router from the model/tool path.
 
 For grounded personal-card generation, add `personal-card-generation` to
-`FEATURE_FLAGS_FORCED_ON`, request one comparison card on a fixture topic,
-accept the tool-rendered plan, and require the accepted plan to remain
+`FEATURE_FLAGS_FORCED_ON` and set `CHAT_TURN_LIFECYCLE_WRITES_ENABLED=true`,
+use a participant who confirmed the account data-use notice, request one
+comparison card on a fixture topic, accept the tool-rendered plan, and require the accepted plan to remain
 visible. The generated card must expose separate Save and Discard actions and
 its page references. Discard it, reload the thread, and require the Discarded
 state to persist. This is local wiring evidence only; it does not qualify

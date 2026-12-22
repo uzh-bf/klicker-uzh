@@ -248,7 +248,8 @@ export async function createCardGeneration({
         )
       }
     } catch {
-      personalElementContext = null
+      // The chat answer still works, so the turn continues without cards.
+      console.warn('[personal-cards] Generation context is unavailable')
     }
   }
   if (!personalElementContext || !docQueryToolName || !threadId) {

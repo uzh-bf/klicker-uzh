@@ -2230,8 +2230,10 @@ from the model/tool path. The fixture is synthetic wiring evidence only; it
 does not validate retrieval quality or a deployed MCP server.
 
 To try personal cards locally, add `personal-card-generation` to
-`FEATURE_FLAGS_FORCED_ON`, ask for one comparison card on a fixture topic and
-accept the plan. Require the plan to stay visible as accepted and the card to
+`FEATURE_FLAGS_FORCED_ON` and set `CHAT_TURN_LIFECYCLE_WRITES_ENABLED=true`:
+without a claimed attempt Chat offers no cards. The participant must also have
+confirmed the account data-use notice. Ask for one comparison card on a fixture
+topic and accept the plan. Require the plan to stay visible as accepted and the card to
 offer separate Save and Discard actions with its page references. Discard it,
 reload and require the discarded state to persist. This proves local wiring,
 not retrieval quality.

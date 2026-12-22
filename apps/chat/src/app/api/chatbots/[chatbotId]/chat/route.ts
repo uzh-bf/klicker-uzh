@@ -1951,8 +1951,12 @@ export async function POST(
       acceptedPlanReference: approvedPlan,
       baseTools: chatTools,
       // Cards need the standard modes' retrieve-first step, and a custom
-      // persona keeps its role.
-      offered: !assessment && Object.hasOwn(DEFAULT_PROMPT, selectedMode),
+      // persona keeps its role. The generation lease is tied to the attempt
+      // that this turn claimed, so without one a plan could not be accepted.
+      offered:
+        !assessment &&
+        Boolean(lifecycleAttemptId) &&
+        Object.hasOwn(DEFAULT_PROMPT, selectedMode),
       model,
       latestUserContent:
         lastMessage?.role === 'user' ? lastMessage.content : '',
