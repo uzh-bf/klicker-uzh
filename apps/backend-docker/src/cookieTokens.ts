@@ -51,3 +51,22 @@ export async function pickVerifiedToken(
   }
   return values[0]
 }
+
+// Purpose-bound tokens that the backend accepts as a caller identity. The
+// student MCP server forwards its own token to run practice operations.
+// Other purpose-bound tokens, such as the lecturer MCP token or a proposal
+// token, are meant for one service and must not open a backend session.
+const BACKEND_ACCEPTED_PURPOSES = new Set(['student-mcp'])
+
+/**
+ * Whether a verified token may act as the backend caller. Session tokens
+ * carry no `purpose` claim.
+ */
+export function isBackendCallerPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false
+  const purpose = (payload as { purpose?: unknown }).purpose
+  return (
+    typeof purpose === 'undefined' ||
+    (typeof purpose === 'string' && BACKEND_ACCEPTED_PURPOSES.has(purpose))
+  )
+}
