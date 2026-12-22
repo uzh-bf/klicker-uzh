@@ -217,6 +217,7 @@ jobs:
             .github/scripts/ocr-mistral-adapter.test.cjs \
             .github/scripts/ocr-draft-review.test.cjs \
             .github/scripts/ocr-controller.test.cjs \
+            util/compare-ocr-runs.test.mjs \
             .github/scripts/ocr-review-tools.test.cjs \
             .github/scripts/final-ai-review.test.js \
             .github/scripts/final-ai-stack-review.test.js \
