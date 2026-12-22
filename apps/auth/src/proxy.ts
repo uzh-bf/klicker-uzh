@@ -5,6 +5,7 @@ import {
   DEFAULT_PWA_HOSTS,
   DEFAULT_STUDENT_HOSTS,
 } from './lib/constants'
+import { isOAuthInteractionTarget } from './lib/oauth/interactionPath'
 import { hostFromUrl, validateRedirectTarget } from './lib/redirectTarget'
 
 function parseCsvHosts(value: string | undefined): string[] {
@@ -54,7 +55,9 @@ export async function proxy(request: NextRequest) {
   // in the audience-namespaced NextAuth callback-URL cookie.
   if (pathname === '/') {
     const redirectTo = request.nextUrl.searchParams.get('redirectTo')
-    if (redirectTo) {
+    // A lecturer signing in to approve an MCP client returns to the consent
+    // page on this app.
+    if (redirectTo && !isOAuthInteractionTarget(redirectTo)) {
       const validation = validateRedirectTarget(redirectTo, LECTURER_HOSTS, {
         secure,
       })

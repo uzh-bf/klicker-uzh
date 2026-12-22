@@ -167,6 +167,8 @@ model User {
 
   createdCorreations PointCorrection[]
 
+  oauthServerRecords OAuthServerRecord[]
+
   firstLogin Boolean @default(true)
 
   createdAt DateTime @default(now())

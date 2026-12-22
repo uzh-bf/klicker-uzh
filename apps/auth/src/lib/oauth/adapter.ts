@@ -1,0 +1,111 @@
+// Storage adapter of the authorization server: every record of the
+// oidc-provider library lives in one Postgres table, keyed by record kind
+// and id. Records expire through `expiresAt`; a read of an expired record
+// returns nothing, and expired rows are pruned on write.
+
+import type { Prisma, PrismaClient } from '@klicker-uzh/prisma/client'
+import type { Adapter, AdapterPayload } from 'oidc-provider'
+
+type RecordStore = Pick<PrismaClient, 'oAuthServerRecord'>
+
+// Kinds whose payload names the lecturer they belong to. The account id is
+// kept in its own column so deleting the account cascades to these rows.
+const ACCOUNT_MODELS = new Set(['Grant', 'Session', 'AuthorizationCode'])
+
+// Lowest interval between two pruning passes of one adapter instance.
+const PRUNE_INTERVAL_MS = 10 * 60 * 1000
+
+function isUuid(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value
+    )
+  )
+}
+
+export function createPrismaAdapterClass(store: RecordStore) {
+  let lastPrune = 0
+
+  async function pruneExpired(now: Date) {
+    if (now.getTime() - lastPrune < PRUNE_INTERVAL_MS) return
+    lastPrune = now.getTime()
+    await store.oAuthServerRecord.deleteMany({
+      where: { expiresAt: { lt: now } },
+    })
+  }
+
+  return class PrismaOAuthAdapter implements Adapter {
+    constructor(private readonly model: string) {}
+
+    async upsert(id: string, payload: AdapterPayload, expiresIn: number) {
+      const now = new Date()
+      const expiresAt =
+        expiresIn > 0 ? new Date(now.getTime() + expiresIn * 1000) : null
+      const userId =
+        ACCOUNT_MODELS.has(this.model) && isUuid(payload.accountId)
+          ? payload.accountId
+          : null
+      const data = {
+        payload: payload as Prisma.InputJsonValue,
+        grantId: payload.grantId ?? null,
+        uid: payload.uid ?? null,
+        userId,
+        expiresAt,
+      }
+      await store.oAuthServerRecord.upsert({
+        where: { model_id: { model: this.model, id } },
+        create: { model: this.model, id, ...data },
+        update: data,
+      })
+      await pruneExpired(now)
+    }
+
+    private async findWhere(where: Prisma.OAuthServerRecordWhereInput) {
+      const record = await store.oAuthServerRecord.findFirst({
+        where: { ...where, model: this.model },
+      })
+      if (!record) return undefined
+      if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
+        return undefined
+      }
+      const payload = record.payload as AdapterPayload
+      return record.consumedAt
+        ? {
+            ...payload,
+            consumed: Math.floor(record.consumedAt.getTime() / 1000),
+          }
+        : payload
+    }
+
+    find(id: string) {
+      return this.findWhere({ id })
+    }
+
+    findByUid(uid: string) {
+      return this.findWhere({ uid })
+    }
+
+    // Device flow is not enabled, so no record carries a user code.
+    async findByUserCode(_userCode: string) {
+      return undefined
+    }
+
+    async consume(id: string) {
+      await store.oAuthServerRecord.updateMany({
+        where: { model: this.model, id },
+        data: { consumedAt: new Date() },
+      })
+    }
+
+    async destroy(id: string) {
+      await store.oAuthServerRecord.deleteMany({
+        where: { model: this.model, id },
+      })
+    }
+
+    async revokeByGrantId(grantId: string) {
+      await store.oAuthServerRecord.deleteMany({ where: { grantId } })
+    }
+  }
+}

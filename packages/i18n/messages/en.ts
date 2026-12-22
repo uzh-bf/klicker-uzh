@@ -1369,6 +1369,22 @@ export default {
     sessionCheckFailed:
       'Your login could not be verified because the service is temporarily unavailable. Please try again in a moment.',
     sessionCheckRetry: 'Try again',
+    oauthConsent: {
+      title: 'Allow access to KlickerUZH',
+      intro:
+        'An application asks to work with your KlickerUZH account through the lecturer MCP server.',
+      client: 'Application',
+      clientWebsite: 'Website',
+      permissions: 'It will be allowed to',
+      scopeRead: 'read your courses and your question library',
+      scopeDraft:
+        'create questions and edit its own drafts (never publish, delete or share)',
+      notice: 'Only allow applications you trust.',
+      allow: 'Allow',
+      deny: 'Deny',
+      expired:
+        'This request has expired or was already answered. Please start again from the application.',
+    },
     restart: {
       title: 'Login',
       info: 'Your login attempt could not be continued. Please choose how you would like to log in again.',
