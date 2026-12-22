@@ -104,6 +104,19 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     }
 
     const apolloClient = initializeApollo()
+    // consume the LTI launch before any early return or redirect, so every
+    // launch is checked against the OLAT allowlist and recorded for approval
+    const { participantToken, cookiesAvailable, ltiContextRejected } =
+      await getParticipantToken({
+        apolloClient,
+        courseId: ctx.params.courseId,
+        ctx,
+      })
+
+    if (ltiContextRejected) {
+      return ltiContextRejectedRedirect(ctx, ltiContextRejected)
+    }
+
     const result = await apolloClient.query({
       query: GetCourseRunningLiveQuizzesDocument,
       variables: {
@@ -131,17 +144,6 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
           permanent: false,
         },
       }
-    }
-
-    const { participantToken, cookiesAvailable, ltiContextRejected } =
-      await getParticipantToken({
-        apolloClient,
-        courseId: ctx.params.courseId,
-        ctx,
-      })
-
-    if (ltiContextRejected) {
-      return ltiContextRejectedRedirect(ctx, ltiContextRejected)
     }
 
     if (participantToken) {

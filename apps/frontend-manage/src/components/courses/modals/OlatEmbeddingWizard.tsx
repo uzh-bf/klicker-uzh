@@ -92,6 +92,14 @@ function groupByTitle(contexts: CourseLtiContextDataFragment[]) {
   return [...groups.values()]
 }
 
+function shortContextId(contextId: string) {
+  return contextId.length > 12 ? `…${contextId.slice(-8)}` : contextId
+}
+
+function formatSeen(value: string | null | undefined) {
+  return value ? dayjs(value).format('DD.MM.YYYY HH:mm') : '–'
+}
+
 function OlatEmbeddingWizard({
   courseId,
   courseLanguage,
@@ -411,12 +419,6 @@ function OlatEmbeddingWizard({
               {[...pendingGroups, ...allowedGroups].map((group) => {
                 const allowed =
                   group.contexts[0]?.status === CourseLtiContextStatus.Allowed
-                const ids = group.contexts.map((c) => c.id)
-                const lastSeen = group.contexts
-                  .map((c) => c.lastSeenAt)
-                  .filter(Boolean)
-                  .sort()
-                  .at(-1)
                 return (
                   <div
                     key={`${allowed ? 'a' : 'p'}-${group.title ?? ''}`}
@@ -426,77 +428,99 @@ function OlatEmbeddingWizard({
                     )}
                     data-cy={`olat-context-group-${allowed ? 'allowed' : 'pending'}`}
                   >
-                    <div className="flex flex-row flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold">
-                          {group.title ?? t('manage.olatEmbed.untitled')}
-                        </div>
-                        <div className="text-xs text-gray-600">
-                          {t('manage.olatEmbed.groupMeta', {
-                            count: group.contexts.length,
-                            status: allowed
-                              ? t('manage.olatEmbed.statusAllowed')
-                              : t('manage.olatEmbed.statusPending'),
-                            lastSeen: lastSeen
-                              ? dayjs(lastSeen).format('DD.MM.YYYY HH:mm')
-                              : '–',
-                          })}
-                        </div>
-                      </div>
-                      {canEdit && (
-                        <div className="flex flex-row gap-2">
-                          {allowed ? (
-                            <Button
-                              basic
-                              disabled={busy}
-                              onClick={() =>
-                                changeStatus(
-                                  ids,
-                                  CourseLtiContextStatus.Pending
-                                )
-                              }
-                              className={{ root: 'h-8 text-sm' }}
-                              data={{ cy: 'olat-context-revoke' }}
-                            >
-                              <Button.Icon icon={faXmark} />
-                              <Button.Label>
-                                {t('manage.olatEmbed.revoke')}
-                              </Button.Label>
-                            </Button>
-                          ) : (
-                            <Button
-                              primary
-                              disabled={busy}
-                              onClick={() =>
-                                changeStatus(
-                                  ids,
-                                  CourseLtiContextStatus.Allowed
-                                )
-                              }
-                              className={{ root: 'h-8 text-sm' }}
-                              data={{ cy: 'olat-context-allow' }}
-                            >
-                              <Button.Icon icon={faCheck} />
-                              <Button.Label>
-                                {t('manage.olatEmbed.allow')}
-                              </Button.Label>
-                            </Button>
-                          )}
-                          <Button
-                            basic
-                            disabled={busy}
-                            onClick={() => remove(ids)}
-                            className={{ root: 'h-8 text-sm text-red-700' }}
-                            data={{ cy: 'olat-context-remove' }}
-                          >
-                            <Button.Icon icon={faTrashCan} />
-                            <Button.Label>
-                              {t('manage.olatEmbed.remove')}
-                            </Button.Label>
-                          </Button>
-                        </div>
-                      )}
+                    <div className="font-semibold">
+                      {group.title ?? t('manage.olatEmbed.untitled')}
                     </div>
+                    <div className="text-xs text-gray-600">
+                      {t('manage.olatEmbed.groupMeta', {
+                        count: group.contexts.length,
+                        status: allowed
+                          ? t('manage.olatEmbed.statusAllowed')
+                          : t('manage.olatEmbed.statusPending'),
+                      })}
+                    </div>
+                    {/* a title says nothing about who launched: another OLAT
+                        course can use the same one, so each element is
+                        approved on its own */}
+                    <ul className="mt-2 flex flex-col divide-y border-t">
+                      {group.contexts.map((context) => (
+                        <li
+                          key={context.id}
+                          className="flex flex-row flex-wrap items-center justify-between gap-2 py-2"
+                          data-cy="olat-context-element"
+                        >
+                          <div className="min-w-0 text-xs text-gray-700">
+                            <div>
+                              {t('manage.olatEmbed.elementLabel', {
+                                id: shortContextId(context.contextId),
+                              })}
+                              {context.autoApproved
+                                ? ` · ${t('manage.olatEmbed.autoApproved')}`
+                                : ''}
+                            </div>
+                            <div className="text-gray-500">
+                              {t('manage.olatEmbed.elementMeta', {
+                                firstSeen: formatSeen(context.firstSeenAt),
+                                lastSeen: formatSeen(context.lastSeenAt),
+                              })}
+                            </div>
+                          </div>
+                          {canEdit && (
+                            <div className="flex flex-row gap-2">
+                              {allowed ? (
+                                <Button
+                                  basic
+                                  disabled={busy}
+                                  onClick={() =>
+                                    changeStatus(
+                                      [context.id],
+                                      CourseLtiContextStatus.Pending
+                                    )
+                                  }
+                                  className={{ root: 'h-8 text-sm' }}
+                                  data={{ cy: 'olat-context-revoke' }}
+                                >
+                                  <Button.Icon icon={faXmark} />
+                                  <Button.Label>
+                                    {t('manage.olatEmbed.revoke')}
+                                  </Button.Label>
+                                </Button>
+                              ) : (
+                                <Button
+                                  primary
+                                  disabled={busy}
+                                  onClick={() =>
+                                    changeStatus(
+                                      [context.id],
+                                      CourseLtiContextStatus.Allowed
+                                    )
+                                  }
+                                  className={{ root: 'h-8 text-sm' }}
+                                  data={{ cy: 'olat-context-allow' }}
+                                >
+                                  <Button.Icon icon={faCheck} />
+                                  <Button.Label>
+                                    {t('manage.olatEmbed.allow')}
+                                  </Button.Label>
+                                </Button>
+                              )}
+                              <Button
+                                basic
+                                disabled={busy}
+                                onClick={() => remove([context.id])}
+                                className={{ root: 'h-8 text-sm text-red-700' }}
+                                data={{ cy: 'olat-context-remove' }}
+                              >
+                                <Button.Icon icon={faTrashCan} />
+                                <Button.Label>
+                                  {t('manage.olatEmbed.remove')}
+                                </Button.Label>
+                              </Button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )
               })}

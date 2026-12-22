@@ -311,6 +311,49 @@ describe('OLAT context allowlist for LTI launches', () => {
     expect(context).toMatchObject({ status: 'ALLOWED', autoApproved: true })
   })
 
+  it('keeps the lecturer auto-approval when a parallel student launch inserted the context first', async () => {
+    await allowContext('ctx-allowed')
+    // the student launch wins the insert race: the row exists as PENDING,
+    // but the lecturer launch read it as missing a moment earlier
+    await prisma.courseLtiContext.create({
+      data: { courseId, contextId: 'ctx-raced', status: 'PENDING' },
+    })
+    const ctx = createCtx()
+    const delegate = prisma.courseLtiContext
+    const findUnique = delegate.findUnique.bind(delegate)
+    ctx.prisma = new Proxy(prisma, {
+      get(target, prop, receiver) {
+        if (prop === 'courseLtiContext') {
+          return new Proxy(delegate, {
+            get(model, key, modelReceiver) {
+              if (key === 'findUnique') {
+                return async (args: any) =>
+                  args?.where?.courseId_contextId?.contextId === 'ctx-raced'
+                    ? null
+                    : findUnique(args)
+              }
+              return Reflect.get(model, key, modelReceiver)
+            },
+          })
+        }
+        return Reflect.get(target, prop, receiver)
+      },
+    }) as any
+
+    const signedLtiData = await launchToken({
+      label: 'lecturer-raced',
+      email: OWNER_EMAIL,
+      contextId: 'ctx-raced',
+      roles: [INSTRUCTOR],
+    })
+    await loginParticipantWithLti({ signedLtiData, courseId }, ctx)
+
+    const context = await prisma.courseLtiContext.findUnique({
+      where: { courseId_contextId: { courseId, contextId: 'ctx-raced' } },
+    })
+    expect(context).toMatchObject({ status: 'ALLOWED', autoApproved: true })
+  })
+
   it('does not auto-approve an instructor who is not a lecturer of the course', async () => {
     await allowContext('ctx-allowed')
     await createParticipant('other-instructor')

@@ -166,7 +166,14 @@ export async function checkLtiLaunchContext(
           firstSeenAt: now,
           lastSeenAt: now,
         },
-        update: { lastSeenAt: now },
+        // a parallel launch may have inserted the row first; keep the
+        // lecturer's automatic approval instead of losing it
+        update: {
+          lastSeenAt: now,
+          ...(autoApprove
+            ? { status: DB.CourseLtiContextStatus.ALLOWED, autoApproved: true }
+            : {}),
+        },
       })
       status = created.status
     }
