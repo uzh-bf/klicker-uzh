@@ -92,6 +92,15 @@ worker or a cloned database alone does not provide that isolation.
 Normal runs clean and seed the synthetic database. `--preserve-database` is only
 for debugging an existing baseline; it is not clean-run acceptance evidence.
 
+## Exam chat
+
+`Y-chat-assessment.spec.ts` covers the chat with `CHAT_ASSESSMENT_MODE=true`.
+It starts that server itself from the shard's production chat build, pointed at
+the deterministic model in `util/mockOpenAIServer.ts`, so the real chat route
+runs. The spec runs in CI only and is skipped by the host launcher. It mints the
+Edu-ID session cookie and does not cover the Edu-ID login itself or ingress
+timeouts.
+
 ## Useful commands
 
 ```bash
