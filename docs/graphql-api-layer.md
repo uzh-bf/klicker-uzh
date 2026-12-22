@@ -187,6 +187,8 @@ including exclusions for code, links, math, and HTML.
 
 Field filters over the shared pubSub: `schema/subscription.ts:feedbackCreated` pipes `ctx.pubSub.subscribe('feedbackCreated')` through a `liveQuizId` filter; the publishing side is a service (`services/feedbacks.ts`). Frontends consume via `subscribeToMore` with the generated `S*Document`.
 
+The socket has no `ctx.user`: the JWT middleware runs only for HTTP requests. Publish nothing on it that needs an access check. Opening or closing a block of an assessment live quiz is therefore only announced (`assessmentLiveQuizBlockChanged`), and the student page then loads the questions through `studentLiveQuiz`, which checks course participation and PIN.
+
 ## Worked feature traces
 
 Read-only feature end-to-end: commit `ff61d9bc7` (#4951) — new object type, two query fields, service function, ops + codegen, manage page, i18n. Schema-change + mutation + heavy vitest variant: `38c92d035` (#4958). Step-by-step walkthrough: [Developing a Feature](./developing-a-feature.md).

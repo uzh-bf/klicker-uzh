@@ -4176,6 +4176,7 @@ type StudentPointCorrection {
 }
 
 type Subscription {
+  assessmentLiveQuizBlockChanged(id: String!): String!
   feedbackAdded(quizId: String!): Feedback!
   feedbackCreated(quizId: String!): Feedback!
   feedbackPinned(quizId: String!): Feedback!
