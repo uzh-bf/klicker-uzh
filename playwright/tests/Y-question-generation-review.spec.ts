@@ -441,6 +441,19 @@ test.describe('Generated element review inbox', () => {
         reasons(fixture.attentionDraftIds.acceptedUnsaved)
       ).toHaveCount(1)
 
+      // The reasons stay visible while the lecturer edits the flagged draft.
+      await review
+        .getByTestId(
+          `element-generation-open-${fixture.attentionDraftIds.mixedFlags}`
+        )
+        .click()
+      const editorReasons = page.getByTestId(
+        'generated-element-quality-reasons'
+      )
+      await expect(editorReasons.getByRole('listitem')).toHaveCount(4)
+      await page.getByTestId('close-element-modal').click()
+      await expect(editorReasons).toHaveCount(0)
+
       // Attention filtering is unchanged: flagged drafts and the pending save
       // need attention, the unflagged draft stays in the open queue.
       await review.getByTestId('element-generation-filter-attention').click()
