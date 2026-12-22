@@ -1,11 +1,14 @@
-import { ViteMCP } from '@vitemcp/server'
 import { randomUUID } from 'node:crypto'
+import { ViteMCP } from '@vitemcp/server'
 import { z } from 'zod'
 import {
+  type AccessTokenKeys,
   bearerTokenFromHeaders,
+  createAccessTokenVerifier,
+  isAccessTokenFormat,
   LecturerMcpAuthError,
-  verifyLecturerSession,
   type LecturerMcpSession,
+  verifyLecturerSession,
 } from './auth.js'
 import {
   getLecturerCapabilities,
@@ -14,6 +17,10 @@ import {
 import type { RuntimeSettings } from './config.js'
 import { signLecturerJwt } from './jwt.js'
 import {
+  insufficientScopeResponse,
+  protectedResourceMetadata,
+} from './oauthResource.js'
+import {
   choicesDraftSchema,
   courseGetSchema,
   courseListSchema,
@@ -21,13 +28,13 @@ import {
   elementGetSchema,
   elementSearchSchema,
   feedbackDraftSchema,
-  questionDraftSchema,
   type LecturerReadService,
+  questionDraftSchema,
 } from './service.js'
 import {
   LECTURER_MCP_TOOL_NAMES,
-  toolDefinition,
   type LecturerMcpToolName,
+  toolDefinition,
 } from './toolPolicy.js'
 import { runLecturerTool } from './toolRunner.js'
 
@@ -66,17 +73,36 @@ async function signProposalToken(
 
 export function createLecturerMcpServer(
   settings: RuntimeSettings,
-  service: LecturerReadService
+  service: LecturerReadService,
+  options: { accessTokenKeys?: AccessTokenKeys } = {}
 ): ViteMCP<LecturerMcpSession> {
+  const { oauth } = settings
+  const verifyAccessToken = oauth
+    ? createAccessTokenVerifier(oauth, options.accessTokenKeys)
+    : null
+
   const server = new ViteMCP<LecturerMcpSession>({
     // A nullish result is how the server is told authentication failed; it
-    // then answers with 401 and a WWW-Authenticate header. Letting an error
-    // escape instead would be answered as a 500.
+    // then answers with 401 and a WWW-Authenticate header that points OAuth
+    // clients at the protected-resource metadata. A thrown Response is sent
+    // as it is. Letting any other error escape would be answered as a 500.
     authenticate: async (request: Request) => {
       const token = bearerTokenFromHeaders(request.headers)
       if (!token) return null
 
       try {
+        // ES256 tokens come from the Klicker authorization server; the
+        // Manage assistant still sends its own HS256 token.
+        if (verifyAccessToken && oauth && isAccessTokenFormat(token)) {
+          const session = await verifyAccessToken(token)
+          const stepUp = await insufficientScopeResponse(
+            request,
+            session,
+            oauth
+          )
+          if (stepUp) throw stepUp
+          return session
+        }
         return await verifyLecturerSession(token, settings)
       } catch (error) {
         if (error instanceof LecturerMcpAuthError) return null
@@ -90,6 +116,9 @@ export function createLecturerMcpServer(
       status: 200,
     },
     name: 'KlickerUZH Lecturer MCP',
+    ...(oauth
+      ? { oauth: { protectedResource: protectedResourceMetadata(oauth) } }
+      : {}),
     version: '0.1.0',
   })
 
