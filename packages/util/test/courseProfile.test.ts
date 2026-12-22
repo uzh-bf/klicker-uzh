@@ -1,9 +1,20 @@
-import type { CourseProfileContent } from '@klicker-uzh/types'
+import {
+  COURSE_PROFILE_MAX_GOALS,
+  type CourseProfileContent,
+} from '@klicker-uzh/types'
 import { describe, expect, it } from 'vitest'
 import { parseCourseProfileContent } from '../src/courseProfile.js'
 
 const content: CourseProfileContent = {
-  goals: [{ id: 'g1', text: 'Goal', bloomLevel: 'apply', sourcePage: 2 }],
+  goals: [
+    {
+      id: 'g1',
+      module: 'Module',
+      text: 'Goal',
+      bloomLevel: 'apply',
+      sourcePage: 2,
+    },
+  ],
   topics: [{ id: 't1', period: 'Week 1', title: 'Topic', sourcePage: null }],
   audience: { text: 'Audience', sourcePage: 1 },
   examFormat: null,
@@ -33,10 +44,13 @@ describe('parseCourseProfileContent', () => {
     [
       'too many goals',
       {
-        goals: Array.from({ length: 21 }, (_, ix) => ({
-          ...content.goals[0],
-          id: `g${ix}`,
-        })),
+        goals: Array.from(
+          { length: COURSE_PROFILE_MAX_GOALS + 1 },
+          (_, ix) => ({
+            ...content.goals[0],
+            id: `g${ix}`,
+          })
+        ),
       },
     ],
     [

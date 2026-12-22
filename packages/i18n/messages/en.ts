@@ -5054,7 +5054,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       pasteToggle: 'Paste text instead',
       pasteSubmit: 'Propose entries',
       proposalNotice:
-        'The fields below now show the proposal from your document. Nothing is saved yet. Please check every entry.',
+        'The fields below now show the proposal from your document. Fields it says nothing about are unchanged. Nothing is saved yet. Please check every entry.',
       errors: {
         NO_TEXT:
           'The document contains no readable text. Scanned PDFs are not supported. Paste the text instead.',
@@ -5073,6 +5073,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       goalsDescription:
         'What students can do after the course. Up to {max} goals, with a Bloom level if it is clear.',
       goalLabel: 'Learning goal {number}',
+      moduleLabel: 'Module of learning goal {number}',
+      modulePlaceholder: 'Module (optional)',
       addGoal: 'Add goal',
       removeGoal: 'Remove learning goal {number}',
       bloomLabel: 'Bloom level of learning goal {number}',

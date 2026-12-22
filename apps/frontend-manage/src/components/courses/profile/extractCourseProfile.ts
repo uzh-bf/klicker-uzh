@@ -59,3 +59,38 @@ export async function extractCourseProfile(
     return { ok: false, error: 'FAILED' }
   }
 }
+
+/**
+ * Goals, schedule and exam rules often sit in separate documents, so a document
+ * only replaces the fields it says something about.
+ */
+export function mergeExtraction(
+  current: CourseProfileContentInput,
+  { profile }: { profile: Omit<CourseProfileContentInput, 'sourceFileName'> },
+  fileName: string | null
+) {
+  const keptKeys = new Set<string>()
+  const content: CourseProfileContentInput = { ...current }
+
+  if (profile.goals.length > 0) content.goals = profile.goals
+  else current.goals.forEach(({ id }) => keptKeys.add(id))
+  if (profile.topics.length > 0) content.topics = profile.topics
+  else current.topics.forEach(({ id }) => keptKeys.add(id))
+  if (profile.audience) content.audience = profile.audience
+  else if (current.audience) keptKeys.add('audience')
+  if (profile.examFormat) content.examFormat = profile.examFormat
+  else if (current.examFormat) keptKeys.add('examFormat')
+  if (String(profile.gradedWorkRule) !== 'STANDARD') {
+    content.gradedWorkRule = profile.gradedWorkRule
+  } else if (String(current.gradedWorkRule) !== 'STANDARD') {
+    keptKeys.add('gradedWorkRule')
+  }
+  // Without anything kept, the new document is the only source.
+  content.sourceFileName =
+    keptKeys.size > 0 && current.sourceFileName && fileName
+      ? [...new Set([...current.sourceFileName.split(', '), fileName])]
+          .join(', ')
+          .slice(0, 255)
+      : fileName
+  return { content, keptKeys }
+}

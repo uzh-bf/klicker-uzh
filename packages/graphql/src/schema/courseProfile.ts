@@ -19,6 +19,7 @@ const CourseProfileGoal = builder
   .implement({
     fields: (t) => ({
       id: t.exposeID('id'),
+      module: t.exposeString('module', { nullable: true }),
       text: t.exposeString('text'),
       bloomLevel: t.expose('bloomLevel', {
         type: ElementGenerationBloomLevel,
@@ -87,6 +88,7 @@ export const CourseProfile = builder
 const CourseProfileGoalInput = builder.inputType('CourseProfileGoalInput', {
   fields: (t) => ({
     id: t.string({ required: true }),
+    module: t.string({ required: false }),
     text: t.string({ required: true }),
     bloomLevel: t.field({ type: ElementGenerationBloomLevel, required: false }),
     sourcePage: t.int({ required: false }),

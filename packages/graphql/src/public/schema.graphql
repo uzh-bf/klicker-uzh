@@ -1377,6 +1377,7 @@ input CourseProfileContentInput {
 type CourseProfileGoal {
   bloomLevel: ElementGenerationBloomLevel
   id: ID!
+  module: String
   sourcePage: Int
   text: String!
 }
@@ -1384,6 +1385,7 @@ type CourseProfileGoal {
 input CourseProfileGoalInput {
   bloomLevel: ElementGenerationBloomLevel
   id: String!
+  module: String
   sourcePage: Int
   text: String!
 }

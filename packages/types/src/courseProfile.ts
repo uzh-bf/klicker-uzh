@@ -1,7 +1,8 @@
 import type { ElementGenerationBloomLevel } from './elementGeneration.js'
 
-export const COURSE_PROFILE_MAX_GOALS = 20
+export const COURSE_PROFILE_MAX_GOALS = 60
 export const COURSE_PROFILE_GOAL_MAX_LENGTH = 500
+export const COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH = 120
 export const COURSE_PROFILE_MAX_TOPICS = 40
 export const COURSE_PROFILE_TOPIC_MAX_LENGTH = 200
 export const COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH = 40
@@ -30,6 +31,8 @@ export type CourseProfileGradedWorkRule =
 export type CourseProfileGoal = {
   /** Stable across edits, so that other features can refer to a goal. */
   id: string
+  /** Module, chapter or topic block that the document lists the goal under. */
+  module: string | null
   text: string
   bloomLevel: ElementGenerationBloomLevel | null
   /** Page of the uploaded document that states the goal. */

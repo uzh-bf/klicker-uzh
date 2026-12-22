@@ -3,6 +3,7 @@ import { createOpenAI } from '@ai-sdk/openai'
 import {
   COURSE_PROFILE_BLOOM_LEVELS,
   COURSE_PROFILE_GOAL_MAX_LENGTH,
+  COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH,
   COURSE_PROFILE_GRADED_WORK_RULES,
   COURSE_PROFILE_MAX_GOALS,
   COURSE_PROFILE_MAX_TOPICS,
@@ -25,7 +26,7 @@ export const COURSE_DOCUMENT_MAX_PAGES = 60
 export const COURSE_DOCUMENT_MAX_CHARACTERS = 150_000
 // Shorter matches occur by chance and would make a weak quote look supported.
 const MIN_QUOTE_CHARACTERS = 8
-const MAX_OUTPUT_TOKENS = 16_000
+const MAX_OUTPUT_TOKENS = 32_000
 
 export type CourseDocumentError = 'UNREADABLE' | 'NO_TEXT' | 'TOO_LONG'
 
@@ -83,6 +84,7 @@ const note = z.object({ text: z.string(), quote }).nullable()
 const proposalSchema = z.object({
   goals: z.array(
     z.object({
+      module: z.string().nullable(),
       text: z.string(),
       bloomLevel: z.enum(COURSE_PROFILE_BLOOM_LEVELS).nullable(),
       quote,
@@ -143,6 +145,9 @@ export function buildCourseProfileExtraction(
       const id = randomUUID()
       return {
         id,
+        module:
+          goal.module?.trim().slice(0, COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH) ||
+          null,
         text: goal.text.trim().slice(0, COURSE_PROFILE_GOAL_MAX_LENGTH),
         bloomLevel: goal.bloomLevel,
         sourcePage: locate(id, goal.quote),

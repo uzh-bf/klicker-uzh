@@ -1,6 +1,7 @@
 import {
   COURSE_PROFILE_BLOOM_LEVELS,
   COURSE_PROFILE_GOAL_MAX_LENGTH,
+  COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH,
   COURSE_PROFILE_GRADED_WORK_RULES,
   COURSE_PROFILE_MAX_GOALS,
   COURSE_PROFILE_MAX_TOPICS,
@@ -99,6 +100,11 @@ export function parseCourseProfileContent(
       'goals',
       COURSE_PROFILE_MAX_GOALS,
       (goal, field) => ({
+        module: parseText(
+          goal.module,
+          `${field}.module`,
+          COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH
+        ),
         text: parseRequiredText(
           goal.text,
           `${field}.text`,

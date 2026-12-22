@@ -5171,7 +5171,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       pasteToggle: 'Stattdessen Text einfügen',
       pasteSubmit: 'Einträge vorschlagen',
       proposalNotice:
-        'Die Felder unten zeigen jetzt den Vorschlag aus Ihrem Dokument. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
+        'Die Felder unten zeigen jetzt den Vorschlag aus Ihrem Dokument. Felder, zu denen es nichts sagt, bleiben unverändert. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
       errors: {
         NO_TEXT:
           'Das Dokument enthält keinen lesbaren Text. Gescannte PDFs werden nicht unterstützt. Fügen Sie stattdessen den Text ein.',
@@ -5192,6 +5192,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       goalsDescription:
         'Was Studierende nach dem Kurs können. Bis zu {max} Ziele, mit Bloom-Stufe, falls sie klar ist.',
       goalLabel: 'Lernziel {number}',
+      moduleLabel: 'Modul von Lernziel {number}',
+      modulePlaceholder: 'Modul (optional)',
       addGoal: 'Ziel hinzufügen',
       removeGoal: 'Lernziel {number} entfernen',
       bloomLabel: 'Bloom-Stufe von Lernziel {number}',

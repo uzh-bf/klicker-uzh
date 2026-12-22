@@ -1,3 +1,4 @@
+import { COURSE_PROFILE_MAX_GOALS } from '@klicker-uzh/types'
 import { MockLanguageModelV4 } from 'ai/test'
 import { describe, expect, test } from 'vitest'
 import {
@@ -10,11 +11,17 @@ import {
 const proposal: CourseProfileProposal = {
   goals: [
     {
+      module: ' Kapitalmarkt ',
       text: 'Bewerten von Anleihen',
       bloomLevel: 'evaluate',
       quote: 'Die Studierenden bewerten Kapitalmarktinstrumente',
     },
-    { text: 'Invented goal', bloomLevel: null, quote: 'This is not in there' },
+    {
+      module: null,
+      text: 'Invented goal',
+      bloomLevel: null,
+      quote: 'This is not in there',
+    },
   ],
   topics: [{ period: 'Woche 1', title: 'Einführung', quote: 'Woche 1' }],
   audience: { text: 'Bachelor', quote: 'Bachelorstudierende im 3. Semester' },
@@ -69,6 +76,10 @@ describe('course profile extraction', () => {
     )
 
     expect(profile.goals.map((goal) => goal.sourcePage)).toEqual([2, null])
+    expect(profile.goals.map((goal) => goal.module)).toEqual([
+      'Kapitalmarkt',
+      null,
+    ])
     expect(profile.audience?.sourcePage).toBe(1)
     // "Woche 1" is too short to prove anything.
     expect(profile.topics[0]?.sourcePage).toBeNull()
@@ -93,7 +104,8 @@ describe('course profile extraction', () => {
     const { profile } = buildCourseProfileExtraction(
       {
         ...proposal,
-        goals: Array.from({ length: 30 }, () => ({
+        goals: Array.from({ length: COURSE_PROFILE_MAX_GOALS + 1 }, () => ({
+          module: 'm'.repeat(200),
           text: 'a'.repeat(600),
           bloomLevel: null,
           quote: null,
@@ -102,7 +114,8 @@ describe('course profile extraction', () => {
       document
     )
 
-    expect(profile.goals).toHaveLength(20)
+    expect(profile.goals).toHaveLength(COURSE_PROFILE_MAX_GOALS)
+    expect(profile.goals[0]?.module).toHaveLength(120)
     expect(profile.goals[0]?.text).toHaveLength(500)
   })
 

@@ -225,11 +225,11 @@ Lecturer-facing metrics are derived from these rows rather than stored counters.
 
 ## Course profile
 
-`CourseProfile` (one per `Course`, `packages/prisma/src/prisma/schema/course.prisma`) holds reviewed course facts from administrative materials: learning goals with stable ids, topics, audience, exam format and the rule for help with graded work. The profile steers AI features and documents prove facts: dates, rooms and contacts stay out of it, because those answers must come from cited knowledge-base documents. Chatbots and generation do not read it yet; when they do, they may use only the `published` content, never the `draft`.
+`CourseProfile` (one per `Course`, `packages/prisma/src/prisma/schema/course.prisma`) holds reviewed course facts from administrative materials: learning goals with stable ids and an optional module, topics, audience, exam format and the rule for help with graded work. The profile steers AI features and documents prove facts: dates, rooms and contacts stay out of it, because those answers must come from cited knowledge-base documents. Chatbots and generation do not read it yet; when they do, they may use only the `published` content, never the `draft`.
 
 - **Draft and published:** `saveCourseProfile` replaces the whole content, either as `draft` or as `published`, and publishing clears the draft. Every save is fenced by `version`; an expected version of 0 means that no profile exists yet. Reading and saving need WRITE on the course, and saving also needs the Manage AI entitlement.
 - **Graded-work rule:** every value restricts the standard behavior and none loosens it, so a wrong extraction cannot make a chatbot more permissive. Keep that property when adding values.
-- **Extraction** runs in the chat app, the only app with model access, and stores nothing; see [Chat platform](./chat-platform.md#course-profile-extraction).
+- **Extraction** runs in the chat app, the only app with model access, and stores nothing. The editor merges a proposal field by field, so goals and exam rules can come from separate documents; see [Chat platform](./chat-platform.md#course-profile-extraction).
 
 ## Course deletion
 

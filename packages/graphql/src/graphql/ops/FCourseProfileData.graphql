@@ -1,6 +1,7 @@
 fragment CourseProfileContentData on CourseProfileContent {
   goals {
     id
+    module
     text
     bloomLevel
     sourcePage

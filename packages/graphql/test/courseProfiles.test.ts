@@ -19,7 +19,15 @@ import {
 
 function content(goal: string): CourseProfileContent {
   return {
-    goals: [{ id: 'g1', text: goal, bloomLevel: null, sourcePage: 1 }],
+    goals: [
+      {
+        id: 'g1',
+        module: 'Module',
+        text: goal,
+        bloomLevel: null,
+        sourcePage: 1,
+      },
+    ],
     topics: [{ id: 't1', period: 'Week 1', title: 'Topic', sourcePage: 2 }],
     audience: null,
     examFormat: null,

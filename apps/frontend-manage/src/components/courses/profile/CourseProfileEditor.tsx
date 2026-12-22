@@ -11,6 +11,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   COURSE_PROFILE_GOAL_MAX_LENGTH,
+  COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH,
   COURSE_PROFILE_MAX_GOALS,
   COURSE_PROFILE_MAX_TOPICS,
   COURSE_PROFILE_NOTE_MAX_LENGTH,
@@ -21,6 +22,7 @@ import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type ReactNode, useState } from 'react'
 import CourseProfileUpload from './CourseProfileUpload'
+import { mergeExtraction } from './extractCourseProfile'
 
 const EMPTY_CONTENT: CourseProfileContentInput = {
   goals: [],
@@ -40,12 +42,15 @@ function toInput(
 ): CourseProfileContentInput {
   if (!content) return EMPTY_CONTENT
   return {
-    goals: content.goals.map(({ id, text, bloomLevel, sourcePage }) => ({
-      id,
-      text,
-      bloomLevel,
-      sourcePage,
-    })),
+    goals: content.goals.map(
+      ({ id, module, text, bloomLevel, sourcePage }) => ({
+        id,
+        module,
+        text,
+        bloomLevel,
+        sourcePage,
+      })
+    ),
     topics: content.topics.map(({ id, period, title, sourcePage }) => ({
       id,
       period,
@@ -241,8 +246,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         extracting={extracting}
         setExtracting={setExtracting}
         onExtracted={(result, fileName) => {
-          change({ ...result.profile, sourceFileName: fileName })
-          setUnsupported(result.unsupported)
+          const merged = mergeExtraction(content, result, fileName)
+          change(merged.content)
+          setUnsupported((current) => [
+            ...current.filter((key) => merged.keptKeys.has(key)),
+            ...result.unsupported,
+          ])
           setExtracted(true)
         }}
       />
@@ -289,6 +298,17 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
             return (
               <li key={goal.id}>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                  <input
+                    type="text"
+                    value={goal.module ?? ''}
+                    onChange={(event) => update({ module: event.target.value })}
+                    maxLength={COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH}
+                    disabled={busy}
+                    placeholder={t('modulePlaceholder')}
+                    aria-label={t('moduleLabel', { number: ix + 1 })}
+                    className={`${INPUT_STYLE} sm:max-w-48`}
+                    data-cy={`course-profile-goal-module-${ix}`}
+                  />
                   <textarea
                     value={goal.text}
                     onChange={(event) => update({ text: event.target.value })}
