@@ -53,7 +53,7 @@ function VideoApproval() {
 
 function ApprovalDetails({
   token,
-  link,
+  link: loadedLink,
 }: {
   token: string
   link: VideoApprovalLinkDataFragment
@@ -62,12 +62,16 @@ function ApprovalDetails({
   const format = useFormatter()
   const [consented, setConsented] = useState(false)
 
-  const [approve, { loading: approving, error: approveError }] = useMutation(
-    ApproveVideoSourceByLinkDocument
-  )
-  const [revoke, { loading: revoking, error: revokeError }] = useMutation(
-    RevokeVideoSourceByLinkDocument
-  )
+  const [approve, { data: approved, loading: approving, error: approveError }] =
+    useMutation(ApproveVideoSourceByLinkDocument)
+  const [revoke, { data: revoked, loading: revoking, error: revokeError }] =
+    useMutation(RevokeVideoSourceByLinkDocument)
+  // The link has no id, so a decision does not update the cached query. Show
+  // the state the decision returned; a revocation is always the last one.
+  const link =
+    revoked?.revokeVideoSourceByLink ??
+    approved?.approveVideoSourceByLink ??
+    loadedLink
 
   const date = (value: string | Date | null | undefined) =>
     value

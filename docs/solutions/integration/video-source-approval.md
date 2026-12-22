@@ -138,10 +138,12 @@ audited by the gateway, not by Klicker.
 
 ## Operations
 
-- Email templates live in the `EmailTemplate` table. After deploying, run the
-  transactional `update-templates` script for the target environment, or the
-  request fails to send (the request row still exists and the result lists
-  the unsent recipients).
+- Email templates live in the `EmailTemplate` table. Before the first request
+  in an environment, its table needs the two templates from
+  `packages/transactional/out`, or the request fails to send (the request row
+  still exists and the result lists the unsent recipients). No script does
+  this for staging or production: `update-templates` points to a removed file,
+  and `seedEmailTemplates` only runs as part of the test seed.
 - The backend needs egress to the course-sources provider only
   (`COURSE_SOURCES_URL`, `COURSE_SOURCES_TOKEN`). Provider errors with HTTP
   422 are shown to the admin as written; other failures show a generic

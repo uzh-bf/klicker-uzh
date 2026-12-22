@@ -2767,7 +2767,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       videoSourceCourseShortName: 'Kurzname des Kurses (optional)',
       videoSourcePeriodEnd: 'Letzter Tag des Zeitraums',
       videoSourceRecipientLines:
-        'Empfänger:innen, eine pro Zeile: Name <E-Mail>',
+        "Empfänger:innen, eine pro Zeile: Name '<'E-Mail'>'",
       videoSourceCategories: 'Kaltura-Kategorie',
       videoSourceLinkKind:
         'Linktyp {kind}, Referenz {ref}. Prüfen, ob die vorgeschlagene Kategorie zu diesem Zeitraum gehört.',
@@ -2802,7 +2802,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Grund für die Ablehnung (sieht die Besitzerin oder der Besitzer der Wissensbasis)',
       videoSourceReject: 'Einreichung ablehnen',
       videoSourceSent:
-        'Quelle angelegt. Zustimmungs-E-Mails an {count} Empfänger:innen für {period} versandt.',
+        'Quelle geprüft. Zustimmungs-E-Mails an {count} von {total} Empfänger:innen für {period} versandt.',
       chatbotRejectionReason: 'Grund für die Ablehnung',
       chatbotRejectConsequence:
         'Der Besitzer sieht diesen Grund und kann den Chatbot überarbeiten und erneut zur Freigabe einreichen.',

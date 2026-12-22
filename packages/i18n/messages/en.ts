@@ -2714,7 +2714,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       videoSourceCourseTitle: 'Course title',
       videoSourceCourseShortName: 'Course short name (optional)',
       videoSourcePeriodEnd: 'Last day of the period',
-      videoSourceRecipientLines: 'Recipients, one per line: Name <email>',
+      videoSourceRecipientLines: "Recipients, one per line: Name '<'email'>'",
       videoSourceCategories: 'Kaltura category',
       videoSourceLinkKind:
         'Link type {kind}, reference {ref}. Check that the proposed category belongs to this period.',
@@ -2749,7 +2749,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Reason for rejecting (shown to the knowledge base owner)',
       videoSourceReject: 'Reject submission',
       videoSourceSent:
-        'Source created. Approval emails sent to {count} recipients for {period}.',
+        'Source verified. Approval emails sent to {count} of {total} recipients for {period}.',
       chatbotRejectionReason: 'Reason for rejection',
       chatbotRejectConsequence:
         'The owner will see this reason and can revise the chatbot before requesting approval again.',

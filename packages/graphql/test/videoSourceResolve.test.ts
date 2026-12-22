@@ -158,6 +158,8 @@ describe('createCourseSourcesClient', () => {
     ).rejects.toMatchObject({
       message: 'The course is not offered in HS26',
       code: 'NOT_OFFERED',
+      // The server only shows clients errors with this name.
+      name: 'GraphQLError',
       status: 422,
     })
     await expect(

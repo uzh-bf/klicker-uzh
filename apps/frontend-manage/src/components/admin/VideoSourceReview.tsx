@@ -15,6 +15,7 @@ import {
   Button,
   SelectField,
   TextField,
+  toast,
   UserNotification,
 } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
@@ -151,8 +152,9 @@ function VideoSourceReviewDetail({
 
   const [resolve, { data, loading: resolving, error: resolveError }] =
     useLazyQuery(ResolveVideoSourceDocument, { fetchPolicy: 'network-only' })
-  const [verify, { data: sent, loading: verifying, error: verifyError }] =
-    useMutation(VerifyVideoSourceDocument)
+  const [verify, { loading: verifying, error: verifyError }] = useMutation(
+    VerifyVideoSourceDocument
+  )
   const [reject, { loading: rejecting, error: rejectError }] = useMutation(
     RejectVideoSourceDocument
   )
@@ -211,7 +213,22 @@ function VideoSourceReviewDetail({
           : { period: resolution?.periodLabel ?? (period.trim() || null) }),
       },
     })
-      .then(() => onChanged())
+      .then(({ data: result }) => {
+        const request = result?.verifyVideoSource
+        if (request) {
+          const sent = request.recipients.filter((r) => r.sent).length
+          // A toast, because the verified source leaves the list of open ones.
+          toast({
+            type: sent === request.recipients.length ? 'success' : 'warning',
+            message: t('manage.admin.videoSourceSent', {
+              count: sent,
+              total: request.recipients.length,
+              period: request.periodLabel,
+            }),
+          })
+        }
+        return onChanged()
+      })
       .catch(() => undefined)
   }
 
@@ -514,27 +531,17 @@ function VideoSourceReviewDetail({
           <p className="text-xs text-gray-600">
             {t('manage.admin.videoSourceConfirmHint')}
           </p>
-          {sent?.verifyVideoSource ? (
-            <UserNotification type="success" data={{ cy: 'video-source-sent' }}>
-              {t('manage.admin.videoSourceSent', {
-                count: sent.verifyVideoSource.recipients.filter((r) => r.sent)
-                  .length,
-                period: sent.verifyVideoSource.periodLabel,
-              })}
-            </UserNotification>
-          ) : (
-            <div>
-              <Button
-                disabled={!canVerify || verifying}
-                loading={verifying}
-                onClick={verifyAndSend}
-                className={{ root: 'bg-primary-100 text-white' }}
-                data={{ cy: 'video-source-verify' }}
-              >
-                {t('manage.admin.videoSourceVerify')}
-              </Button>
-            </div>
-          )}
+          <div>
+            <Button
+              disabled={!canVerify || verifying}
+              loading={verifying}
+              onClick={verifyAndSend}
+              className={{ root: 'bg-primary-100 text-white' }}
+              data={{ cy: 'video-source-verify' }}
+            >
+              {t('manage.admin.videoSourceVerify')}
+            </Button>
+          </div>
 
           <div className="flex flex-col gap-2 border-t pt-3">
             <TextField

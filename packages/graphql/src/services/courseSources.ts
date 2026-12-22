@@ -85,8 +85,8 @@ export class CourseSourcesError extends GraphQLError {
     readonly code: string,
     readonly status: number | null
   ) {
+    // Keep the name GraphQLError: the server masks errors with another name.
     super(message, { extensions: { code: `COURSE_SOURCES_${code}` } })
-    this.name = 'CourseSourcesError'
   }
 }
 
