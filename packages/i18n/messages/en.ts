@@ -3476,6 +3476,20 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
           difficultyValidationFailed:
             'The difficulty check did not pass for this element.',
           manualReviewRequired: 'This element was flagged for manual review.',
+          answerKey:
+            'A check questions the answer key. Verify which answers are correct.',
+          courseSupport:
+            'The course material does not fully support this question.',
+          topicMismatch: 'The question may not fit the planned topic.',
+          answerCue: 'The wording may give away the correct answer.',
+          sourceConflict:
+            'The course material contradicts itself on this point.',
+          repeatedQuestion:
+            'The question is very similar to another one in this set.',
+          unclear: 'The question may be ambiguous or lack information.',
+          weakOptions: 'Some wrong answers may be too easy to rule out.',
+          wordingDifficulty:
+            'The difficulty comes from the wording rather than the content.',
           other: 'Additional quality checks flagged this element.',
           acceptedUnsaved: 'Accepted, but not yet saved to your library.',
         },
