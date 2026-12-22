@@ -14,6 +14,7 @@ import YAML from 'yaml'
 
 import {
   buildGrowthBookCommand,
+  buildMockModelCommand,
   buildBuildCommand,
   buildStartCommand,
   createTerminalAccounting,
@@ -273,6 +274,14 @@ test('the start command passes validated filters as distinct argv entries', () =
       '--filter=@klicker-uzh/frontend-pwa',
     ],
   })
+})
+
+test('the runtime keeps the mock model server running beside the apps', () => {
+  assert.deepEqual(buildMockModelCommand(), {
+    command: 'node',
+    args: ['./playwright/util/mockModel.ts'],
+  })
+  statSync(new URL('../playwright/util/mockModel.ts', import.meta.url))
 })
 
 test('the runtime keeps the mock GrowthBook server running beside the apps', () => {

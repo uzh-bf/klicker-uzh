@@ -11,10 +11,6 @@ import { fileURLToPath } from 'node:url'
 import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '../../packages/util/src/participantAccountDataUse.js'
 import { getPrisma } from '../global-setup.js'
 import { APP_SECRET, USER_ID_TEST } from './constants.js'
-import {
-  type RecordedModelRequest,
-  startMockOpenAIServer,
-} from './mockOpenAIServer.js'
 
 /**
  * Exam chat E2E runtime and fixtures.
@@ -22,9 +18,9 @@ import {
  * The exam chat is the regular chat build started with
  * `CHAT_ASSESSMENT_MODE=true`. No Playwright profile starts it, so the spec
  * starts it itself from the production build the shard already serves on
- * 3004, next to a deterministic OpenAI-compatible model. Unlike the regular
- * chat specs, the browser talks to the real chat route: persistence, the turn
- * claim, the stop marker and the SSE keepalive all run.
+ * 3004. The browser talks to the real chat route, which reaches the shared mock
+ * model (mockModel.ts): persistence, the turn claim, the stop marker and the
+ * SSE keepalive all run.
  */
 
 const REPOSITORY_ROOT = resolve(
@@ -235,6 +231,8 @@ export async function getExamMessages() {
           role: true,
           content: true,
           parentId: true,
+          modelId: true,
+          reasoningEffort: true,
           lifecycleStatus: true,
         },
       },
@@ -278,7 +276,6 @@ export async function examCookieHeader(participantId: string) {
 
 export interface ExamChatRuntime {
   url: string
-  modelUrl: string
   close: () => Promise<void>
 }
 
@@ -293,7 +290,10 @@ async function waitForHttp(
       throw new Error(`exam chat exited early with code ${child.exitCode}`)
     }
     try {
-      const response = await fetch(url, { redirect: 'manual' })
+      const response = await fetch(url, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      })
       if (response.status < 500) return
     } catch {
       // not listening yet
@@ -304,13 +304,11 @@ async function waitForHttp(
 }
 
 /**
- * Start the mock model and the exam-mode chat server. The server inherits
- * the shard's database, Redis and secret settings and the loopback origins of
- * the test runtime; only the exam switch and the model endpoint differ.
+ * Start the exam-mode chat server. It inherits the shard's database, Redis
+ * and secret settings and the loopback origins and mock model of the test
+ * runtime; only the exam switch differs.
  */
 export async function startExamChat(): Promise<ExamChatRuntime> {
-  const model = await startMockOpenAIServer()
-  const modelUrl = `http://127.0.0.1:${model.port}`
   const child = spawn(
     'bash',
     [
@@ -329,8 +327,6 @@ export async function startExamChat(): Promise<ExamChatRuntime> {
         CHAT_PUBLIC_URL: EXAM_CHAT_URL,
         CHAT_PUBLIC_PWA_URL:
           process.env.APP_ORIGIN_PWA ?? 'http://127.0.0.1:3001',
-        OPENAI_BASE_URL: `${modelUrl}/v1`,
-        OPENAI_API_KEY: 'playwright-mock-key',
         // Spans would go to a real Langfuse; the exam route does not need them.
         LANGFUSE_PUBLIC_KEY: '',
         LANGFUSE_SECRET_KEY: '',
@@ -369,7 +365,6 @@ export async function startExamChat(): Promise<ExamChatRuntime> {
         })
       })
     }
-    await model.close()
   }
 
   try {
@@ -381,15 +376,5 @@ export async function startExamChat(): Promise<ExamChatRuntime> {
     )
   }
 
-  return { url: EXAM_CHAT_URL, modelUrl, close: stop }
-}
-
-/** Requests the chat route sent to the mock model. */
-export async function getModelRequests(modelUrl: string) {
-  const response = await fetch(`${modelUrl}/__requests`)
-  return (await response.json()) as RecordedModelRequest[]
-}
-
-export async function clearModelRequests(modelUrl: string) {
-  await fetch(`${modelUrl}/__requests`, { method: 'DELETE' })
+  return { url: EXAM_CHAT_URL, close: stop }
 }

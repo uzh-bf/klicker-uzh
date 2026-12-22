@@ -92,12 +92,26 @@ worker or a cloned database alone does not provide that isolation.
 Normal runs clean and seed the synthetic database. `--preserve-database` is only
 for debugging an existing baseline; it is not clean-run acceptance evidence.
 
+## Mock model
+
+The test runtime starts `util/mockModel.ts` next to the apps and points
+`OPENAI_BASE_URL` at it, so a chat request that a spec does not replace in the
+browser runs the real server route without a provider. It is built on
+[aimock](https://github.com/CopilotKit/aimock), a test-only dependency. It
+releases often, so upgrade it on purpose and rerun the chat specs. The model repeats the question;
+directives such as `[[mock:drop]]` in the message select a failure or a tool
+call and are listed in that file. Add a directive there instead of a second
+mock server. aimock does not record the reasoning effort of a request, so assert
+the stored `reasoningEffort` instead.
+
+`Y-chat-model.spec.ts` covers the student chat, the owner preview and the Manage
+assistant this way. It runs in CI only and is skipped by the host launcher.
+
 ## Exam chat
 
 `Y-chat-assessment.spec.ts` covers the chat with `CHAT_ASSESSMENT_MODE=true`.
-It starts that server itself from the shard's production chat build, pointed at
-the deterministic model in `util/mockOpenAIServer.ts`, so the real chat route
-runs. The spec runs in CI only and is skipped by the host launcher. It mints the
+It starts that server itself from the shard's production chat build, with the
+same mock model, so the real chat route runs. The spec runs in CI only and is skipped by the host launcher. It mints the
 Edu-ID session cookie and does not cover the Edu-ID login itself or ingress
 timeouts.
 
