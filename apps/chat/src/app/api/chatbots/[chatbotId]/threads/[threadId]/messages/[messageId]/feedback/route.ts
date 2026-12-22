@@ -1,16 +1,18 @@
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
-import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { type AppLogger, toSafeError } from '@klicker-uzh/logging/node'
 import { prisma } from '@klicker-uzh/prisma'
 import { ChatMessageRating } from '@klicker-uzh/prisma/client'
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { withRouteLogging } from '@/src/lib/server/requestLogging'
 
 // null clears a previous vote, so a participant can take their rating back.
 const FeedbackSchema = z.object({
   rating: z.nativeEnum(ChatMessageRating).nullable(),
 })
 
-export async function POST(
+async function handlePOST(
   req: NextRequest,
   {
     params,
@@ -20,7 +22,8 @@ export async function POST(
       threadId: string
       messageId: string
     }>
-  }
+  },
+  log: AppLogger
 ) {
   // The exam chat offers no answer ratings; refuse them like a missing route.
   if (isAssessmentMode()) {
@@ -28,7 +31,7 @@ export async function POST(
   }
 
   const { chatbotId, threadId, messageId } = await params
-  const authResult = await withChatbotAuth(req, chatbotId)
+  const authResult = await withChatbotAuth(req, chatbotId, log)
   if ('response' in authResult) {
     return authResult.response
   }
@@ -69,11 +72,34 @@ export async function POST(
     })
 
     return NextResponse.json({ rating })
-  } catch (error) {
-    console.error('Failed to save message feedback:', error)
+  } catch {
+    log.error(
+      {
+        event: 'chat.feedback.persist_failed',
+        err: toSafeError('Failed to persist chat feedback'),
+      },
+      'Failed to persist chat feedback'
+    )
     return NextResponse.json(
       { error: 'Failed to save message feedback' },
       { status: 500 }
     )
   }
+}
+
+export function POST(
+  req: NextRequest,
+  context: {
+    params: Promise<{
+      chatbotId: string
+      threadId: string
+      messageId: string
+    }>
+  }
+) {
+  return withRouteLogging(
+    req,
+    '/api/chatbots/:chatbotId/threads/:threadId/messages/:messageId/feedback',
+    (log) => handlePOST(req, context, log)
+  )
 }

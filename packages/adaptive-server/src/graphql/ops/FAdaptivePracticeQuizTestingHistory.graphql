@@ -1,0 +1,33 @@
+fragment FAdaptivePracticeQuizTestingHistory on AdaptivePracticeQuizTestingHistory {
+  levelBands {
+    label
+    order
+    startPosition
+    endPosition
+    color
+    groupLabel
+    hasElements
+  }
+  entries {
+    order
+    elementTitle
+    competenceName
+    subcompetenceName
+    itemLevelLabel
+    itemLevelPosition
+    result
+    score
+    overallTheta
+    overallPosition
+  }
+  competenceEstimates {
+    name
+    responseCount
+    theta
+    levelLabel
+    levelIsTentative
+    position
+    lowerPosition
+    upperPosition
+  }
+}

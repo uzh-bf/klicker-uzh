@@ -24,6 +24,7 @@ import {
   resolveKBGraphDomainSelection,
   searchKnowledgeGraph,
 } from '@klicker-uzh/knowledge-graph'
+import { createLogger, toSafeError } from '@klicker-uzh/logging/node'
 import * as DB from '@klicker-uzh/prisma/client'
 import type {
   DeleteKBResourceInput,
@@ -76,6 +77,8 @@ import {
   exportKBGraphImportedSources,
   type KBGraphImportedSnapshot,
 } from './knowledgeGraphImportedSources.js'
+
+const logger = createLogger({ service: 'graphql' })
 
 const MAX_KB_FILE_SIZE_BYTES = MAX_KB_SOURCE_SIZE_BYTES
 const KB_DELETE_QUEUE_CONCURRENCY = 8
@@ -1207,11 +1210,11 @@ export async function getKbImportedSourcesConnection(
       incomplete: inventory.incomplete,
       unidentifiedChunks: inventory.unidentifiedChunks,
     }
-  } catch (error) {
-    console.error('Failed to load imported KB sources', {
-      kbId,
-      error,
-    })
+  } catch {
+    ctx.log.error(
+      { event: 'kb.imported_sources.load_failed', kbId },
+      'Failed to load imported KB sources'
+    )
     throw new GraphQLError('Imported sources could not be loaded')
   }
 }
@@ -4005,7 +4008,15 @@ async function prepareKBGraphImportedSnapshots(
     return await exportKBGraphImportedSources(prisma, { server, kbId })
   } catch (error) {
     if (error instanceof GraphQLError) throw error
-    console.error('Failed to export imported KB graph sources', { kbId, error })
+    logger.error(
+      {
+        event: 'kb.graph.imported_export_failed',
+        kbId,
+        err: toSafeError('Imported KB graph source export failed'),
+        errorType: error instanceof Error ? error.name : 'unknown',
+      },
+      'Failed to export imported KB graph sources'
+    )
     throw new GraphQLError('Imported content could not be read', {
       extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
     })
