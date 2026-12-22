@@ -48,11 +48,13 @@ test.describe('Secret vote', () => {
     await loginLecturer()
     await page.goto(`${manageUrl}/quizzes/${quizId}/cockpit`)
     await expect(page.getByTestId('cockpit-secret-vote')).toBeVisible()
+
+    // a page that is already open receives the question once the block opens
+    const first = await openVotingPage(browser, quizId, pinCode, voters[0]!)
+    await expect(first.page.getByTestId('live-quiz-secret-vote')).toBeVisible()
     await page.getByTestId('next-block-timeline').click()
     await expect(page.getByTestId('next-block-timeline')).toBeEnabled()
 
-    const first = await openVotingPage(browser, quizId, pinCode, voters[0]!)
-    await expect(first.page.getByTestId('live-quiz-secret-vote')).toBeVisible()
     expect(await vote(first.page, 1)).toBe(200)
 
     // the same person cannot vote again from a browser without local state
