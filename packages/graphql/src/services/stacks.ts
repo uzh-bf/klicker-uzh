@@ -61,6 +61,7 @@ import { max, mean, median, min, quantileSeq, round, std } from 'mathjs'
 import { createHash } from 'node:crypto'
 import { toLowerCase } from 'remeda'
 import type { Context } from '../lib/context.js'
+import { computeFsrsResult, type FsrsResult } from '../lib/spacedRepetition.js'
 import type {
   CaseStudyCaseResponse,
   CaseStudyElementOptions,
@@ -153,63 +154,6 @@ function combineCorrectnessParams({
       increment: incorrect ? 1 : 0,
     },
     lastWrongAt: incorrect ? new Date() : undefined,
-  }
-}
-
-type SpacedRepetitionResult = {
-  efactor: number
-  interval: number
-  nextDueAt: Date
-}
-
-export function updateSpacedRepetition({
-  eFactor,
-  interval,
-  streak,
-  grade,
-}: {
-  eFactor: number
-  interval: number
-  streak: number
-  grade: number
-}): SpacedRepetitionResult {
-  if (grade < 0 || grade > 1) {
-    throw new Error('Grade must be between 0 and 1.')
-  }
-
-  // scale grade to 0-5 range (definition of algorithm)
-  const scaledGrade = grade * 5
-
-  // update efactor and interval
-  let newEfactor = Math.max(
-    1.3,
-    eFactor + (0.1 - (5 - scaledGrade) * (0.08 + (5 - scaledGrade) * 0.02))
-  )
-  newEfactor = parseFloat(newEfactor.toFixed(2))
-
-  let newInterval: number
-  if (scaledGrade < 3) {
-    newInterval = 1
-  } else {
-    if (streak === 1) {
-      newInterval = 2
-    } else if (streak === 2) {
-      newInterval = 6
-    } else {
-      newInterval = Math.ceil(interval * newEfactor)
-    }
-  }
-
-  // ensure that maximum interval is bounded
-  newInterval = Math.min(newInterval, 36500)
-
-  // compute next due date to sort by (=> spaced repetition)
-  const nextDueAt = dayjs().add(newInterval, 'day').toDate()
-
-  return {
-    efactor: newEfactor,
-    interval: newInterval,
-    nextDueAt: nextDueAt,
   }
 }
 
@@ -433,13 +377,15 @@ function updateFlashcardResults({
 function computeFlashcardResponseContent({
   response,
   existingResponse,
+  elementData,
 }: {
   response: FlashcardCorrectness
   existingResponse: DB.QuestionResponse | null
+  elementData: ElementData
 }): {
   responseCorrectness: DB.ResponseCorrectness
   aggregatedResponses: ElementResultsFlashcard
-  resultSpacedRepetition: SpacedRepetitionResult
+  resultFsrs: FsrsResult | null
 } {
   const prevResponses = existingResponse?.aggregatedResponses
   const aggregatedResponses =
@@ -452,7 +398,6 @@ function computeFlashcardResponseContent({
           total: 0,
         }
 
-  const streakIncrement = response === FlashcardCorrectness.CORRECT ? 1 : 0
   const correctness =
     response === FlashcardCorrectness.CORRECT
       ? 1
@@ -466,17 +411,14 @@ function computeFlashcardResponseContent({
         ? DB.ResponseCorrectness.WRONG
         : DB.ResponseCorrectness.PARTIAL
 
-  const resultSpacedRepetition = updateSpacedRepetition({
-    eFactor: existingResponse?.eFactor ?? 2.5,
-    interval: existingResponse?.interval ?? 1,
-    streak: (existingResponse?.correctCountStreak ?? 0) + streakIncrement,
-    grade: correctness,
-  })
-
   return {
     responseCorrectness,
     aggregatedResponses,
-    resultSpacedRepetition,
+    resultFsrs: computeFsrsResult({
+      elementData,
+      existingResponse,
+      correctness,
+    }),
   }
 }
 
@@ -546,7 +488,7 @@ async function upsertFlashcardResponse({
   existingResponse,
   responseCorrectness,
   aggregatedResponses,
-  resultSpacedRepetition,
+  resultFsrs,
 }: {
   prisma: PrismaTransactionClient
   id: number
@@ -558,7 +500,7 @@ async function upsertFlashcardResponse({
   existingResponse: DB.QuestionResponse | null
   responseCorrectness: DB.ResponseCorrectness
   aggregatedResponses: ElementResultsFlashcard
-  resultSpacedRepetition: SpacedRepetitionResult
+  resultFsrs: FsrsResult | null
 }) {
   await prisma.questionResponse.upsert({
     where: {
@@ -624,9 +566,7 @@ async function upsertFlashcardResponse({
         incorrect: response === FlashcardCorrectness.INCORRECT,
       }),
 
-      eFactor: resultSpacedRepetition.efactor,
-      interval: resultSpacedRepetition.interval,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
+      ...resultFsrs,
     },
     update: {
       // RESPONSE
@@ -652,9 +592,7 @@ async function upsertFlashcardResponse({
         existingResponse,
       }),
 
-      eFactor: resultSpacedRepetition.efactor,
-      interval: resultSpacedRepetition.interval,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
+      ...resultFsrs,
     },
   })
 }
@@ -781,10 +719,11 @@ async function respondToFlashcard(
     })
 
     // compute metrics for the aggregated user-specific response entry
-    const { responseCorrectness, aggregatedResponses, resultSpacedRepetition } =
+    const { responseCorrectness, aggregatedResponses, resultFsrs } =
       computeFlashcardResponseContent({
         response,
         existingResponse,
+        elementData: existingInstance.elementData,
       })
 
     // upsert the user-specific response entry
@@ -799,7 +738,7 @@ async function respondToFlashcard(
       existingResponse,
       responseCorrectness,
       aggregatedResponses,
-      resultSpacedRepetition,
+      resultFsrs,
     })
 
     // return the results for evaluation illustration
@@ -903,7 +842,6 @@ async function upsertContentResponse({
   newAverageResponseTime,
   existingInstance,
   aggregatedResponses,
-  resultSpacedRepetition,
 }: {
   prisma: PrismaTransactionClient
   id: number
@@ -912,7 +850,6 @@ async function upsertContentResponse({
   newAverageResponseTime: number
   existingInstance: ExistingInstanceType
   aggregatedResponses: ElementResultsContent
-  resultSpacedRepetition: SpacedRepetitionResult
 }) {
   await prisma.questionResponse.upsert({
     where: {
@@ -977,11 +914,6 @@ async function upsertContentResponse({
       correctCountStreak: 1,
       lastAnsweredAt: new Date(),
       lastCorrectAt: new Date(),
-
-      // update spaced repetition parameters
-      eFactor: resultSpacedRepetition.efactor,
-      interval: resultSpacedRepetition.interval,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
     },
     update: {
       // RESPONSE
@@ -1008,11 +940,6 @@ async function upsertContentResponse({
       },
       lastAnsweredAt: new Date(),
       lastCorrectAt: new Date(),
-
-      // update spaced repetition parameters
-      eFactor: resultSpacedRepetition.efactor,
-      interval: resultSpacedRepetition.interval,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
     },
   })
 }
@@ -1126,13 +1053,6 @@ async function respondToContent(
       total: 0,
     }
 
-    const resultSpacedRepetition = updateSpacedRepetition({
-      eFactor: existingResponse?.eFactor ?? 2.5,
-      interval: existingResponse?.interval ?? 1,
-      streak: (existingResponse?.correctCountStreak ?? 0) + 1,
-      grade: 1,
-    })
-
     // create / update question response
     await upsertContentResponse({
       prisma,
@@ -1142,7 +1062,6 @@ async function respondToContent(
       newAverageResponseTime,
       existingInstance,
       aggregatedResponses,
-      resultSpacedRepetition,
     })
 
     return result
@@ -2357,7 +2276,7 @@ async function upsertQuestionResponse({
   newAggResponses,
   practiceQuizId,
   microLearningId,
-  resultSpacedRepetition,
+  resultFsrs,
 }: {
   prisma: PrismaTransactionClient
   id: number
@@ -2375,7 +2294,7 @@ async function upsertQuestionResponse({
   newAggResponses: ElementInstanceResults
   practiceQuizId?: string
   microLearningId?: string
-  resultSpacedRepetition: SpacedRepetitionResult
+  resultFsrs: FsrsResult | null
 }) {
   const responseCorrectness =
     correctness === 1
@@ -2437,9 +2356,7 @@ async function upsertQuestionResponse({
         incorrect: correctness === 0,
       }),
 
-      eFactor: resultSpacedRepetition.efactor,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
-      interval: resultSpacedRepetition.interval,
+      ...resultFsrs,
     },
     update: {
       lastResponse: response as SingleQuestionResponse,
@@ -2467,9 +2384,7 @@ async function upsertQuestionResponse({
         existingResponse,
       }),
 
-      eFactor: resultSpacedRepetition.efactor,
-      nextDueAt: resultSpacedRepetition.nextDueAt,
-      interval: resultSpacedRepetition.interval,
+      ...resultFsrs,
     },
   })
 }
@@ -2771,13 +2686,10 @@ export async function respondToQuestion(
         )
       }
 
-      // update aggregated results for choices and open questions
-      const streakIncrement = percentile === 1 ? 1 : 0
-      const resultSpacedRepetition = updateSpacedRepetition({
-        eFactor: existingResponse?.eFactor ?? 2.5,
-        interval: existingResponse?.interval ?? 1,
-        streak: (existingResponse?.correctCountStreak ?? 0) + streakIncrement,
-        grade: percentile,
+      const resultFsrs = computeFsrsResult({
+        elementData: existingInstance.elementData,
+        existingResponse,
+        correctness: percentile,
       })
 
       await createQuestionResponseDetail({
@@ -2816,7 +2728,7 @@ export async function respondToQuestion(
           updatedInstance.elementStack?.practiceQuizId ?? undefined,
         microLearningId:
           updatedInstance.elementStack?.microLearningId ?? undefined,
-        resultSpacedRepetition,
+        resultFsrs,
       })
 
       // increment participant xp
