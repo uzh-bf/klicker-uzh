@@ -1,0 +1,17 @@
+mutation HandInCourseArtifact($id: String!) {
+  handInCourseArtifact(id: $id) {
+    id
+    courseId
+    title
+    instructions
+    isHandInEnabled
+    isHandInOpen
+    handInDeadline
+    hasRemix
+    handedInAt
+    handedInVersion
+    points
+    feedback
+    reviewedAt
+  }
+}

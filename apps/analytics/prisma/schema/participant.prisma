@@ -108,6 +108,8 @@ model Participant {
   pointCorrections                PointCorrection[]
   individualPointCorrections      PointCorrection[]                @relation("PointCorrectionParticipants")
   verificationRecords             VerifiableCredential[]
+  courseArtifactWorks             CourseArtifactWork[]
+  courseArtifactReplies           CourseArtifactReply[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

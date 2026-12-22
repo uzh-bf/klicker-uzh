@@ -1,0 +1,12 @@
+mutation UpdateCourseArtifactVersion($courseId: String!, $id: String!) {
+  updateCourseArtifactVersion(courseId: $courseId, id: $id) {
+    id
+    artifactId
+    title
+    instructions
+    isHandInEnabled
+    handInDeadline
+    withdrawnAt
+    numOfHandIns
+  }
+}

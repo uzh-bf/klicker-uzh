@@ -162,6 +162,12 @@ import {
   resolveMcpScope,
   resolveMcpScopeSessionId,
 } from '@/src/services/mcpScope'
+import { calcCost } from '@/src/lib/server/modelCost'
+import {
+  createCourseArtifactTools,
+  findOpenCourseArtifact,
+  formatCourseArtifactForPrompt,
+} from '@/src/services/courseArtifactTools'
 import {
   formatPracticeCandidatesForPrompt,
   getPracticeStackForQuiz,
@@ -1741,6 +1747,26 @@ export async function POST(
     }
     const feedbackToolActive = SHOW_FEEDBACK_TOOL_NAME in feedbackTools
 
+    // Offered only while the student has an artifact of this course open. The
+    // tools are bound to it here, so the model cannot reach another one.
+    const openArtifact =
+      !assessment &&
+      authMode === 'account' &&
+      chatContext?.activity?.type === 'artifact'
+        ? await findOpenCourseArtifact({
+            courseArtifactId: chatContext.activity.id,
+            courseId: authChatbot.courseId,
+            participantId,
+          })
+        : null
+    const artifactTools: Record<string, any> = openArtifact
+      ? createCourseArtifactTools({
+          artifact: openArtifact,
+          courseId: authChatbot.courseId,
+          participantId,
+        })
+      : {}
+
     let chatTools: Record<string, any> = {
       ...(mcpTools || {}),
       ...responseExampleTools,
@@ -1775,6 +1801,7 @@ export async function POST(
       ...withCalculatorTool(selectedMode, chatTools),
       ...explanationTools,
       ...feedbackTools,
+      ...artifactTools,
     }
     const docQueryToolName = toolNames.find(isDocQueryToolName)
     const quizzerDocQueryToolName =
@@ -1838,6 +1865,7 @@ export async function POST(
     ]
     const turnContextSections = [
       chatContextPrompt,
+      openArtifact ? formatCourseArtifactForPrompt(openArtifact) : '',
       elearningContextPrompt,
       practiceCandidatePrompt,
     ]
@@ -2582,7 +2610,10 @@ export async function POST(
     // closing text need more than the usual five. An explanation call is one
     // step, because its writer repairs drafts inside the tool. One more step
     // is added for the text-only answer, so it never takes a tool call's slot.
-    const maxSteps = (explanationToolActive || feedbackToolActive ? 7 : 5) + 1
+    // Reading and changing an artifact, with room to repair a refused edit, needs
+    // the same.
+    const maxSteps =
+      (explanationToolActive || feedbackToolActive || openArtifact ? 7 : 5) + 1
 
     const startStream = () => {
       providerStreamStarted = true
@@ -3152,14 +3183,3 @@ export async function POST(
 }
 
 // Function to calculate cost based on token usage and model pricing
-function calcCost(
-  costBase: { input: number; output: number },
-  inputTokens: number,
-  outputTokens: number
-) {
-  return (
-    (costBase.input * (inputTokens || 0) +
-      costBase.output * (outputTokens || 0)) /
-    1000000
-  )
-}

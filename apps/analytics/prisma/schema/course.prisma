@@ -58,6 +58,7 @@ model Course {
   timelineEntries            TimelineEntry[]
   chatbots                   Chatbot[]
   participantInvitations     ParticipantInvitation[]
+  artifacts                  CourseArtifact[]
 
   directPermissions  Permission[]
   permissions        DerivedPermission[]
@@ -74,4 +75,92 @@ model Course {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// An artifact that lecturers show to the students of a course. The content
+// lives in the artifact service; Klicker keeps only the reference.
+model CourseArtifact {
+  id String @id @default(uuid()) @db.Uuid
+
+  title        String
+  instructions String?
+
+  artifactId   String @db.Uuid
+  revisionId   String @db.Uuid
+  deploymentId String @db.Uuid
+
+  isHandInEnabled Boolean   @default(false)
+  handInDeadline  DateTime?
+
+  // hidden from students from then on; existing hand-ins stay readable
+  withdrawnAt DateTime?
+
+  works   CourseArtifactWork[]
+  replies CourseArtifactReply[]
+
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseId String @db.Uuid
+
+  addedBy   User?   @relation(fields: [addedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  addedById String? @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([courseId])
+}
+
+// The version that one student makes of a course artifact, and what they handed
+// in. The hand-in is a frozen copy, so later edits or deletions of the
+// student's artifact never change what a lecturer grades.
+model CourseArtifactWork {
+  id String @id @default(uuid()) @db.Uuid
+
+  artifactId String @db.Uuid
+
+  handedInAt         DateTime?
+  handedInRevisionId String?   @db.Uuid
+  handedInVersion    Int?
+  handedInDigest     String?
+  handedInHtml       String?
+
+  points     Float?
+  feedback   String?
+  reviewedAt DateTime?
+
+  courseArtifact   CourseArtifact @relation(fields: [courseArtifactId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseArtifactId String         @db.Uuid
+
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  participantId String      @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([courseArtifactId, participantId])
+  @@index([participantId])
+}
+
+// The charge for one AI reply inside an artifact. The conversation itself is
+// never stored. The id comes from the page, so that a repeated request cannot
+// charge twice.
+model CourseArtifactReply {
+  id String @id @db.Uuid
+
+  creditsUsed Decimal? @db.Decimal(18, 6)
+  // empty while the model is working
+  finishedAt  DateTime?
+
+  courseArtifact   CourseArtifact @relation(fields: [courseArtifactId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  courseArtifactId String         @db.Uuid
+
+  chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  chatbotId String  @db.Uuid
+
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  participantId String      @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  @@index([participantId, createdAt])
 }

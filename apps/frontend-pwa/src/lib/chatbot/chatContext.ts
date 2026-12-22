@@ -43,6 +43,29 @@ export function buildCourseChatContext({
   }
 }
 
+export function buildArtifactChatContext({
+  courseId,
+  locale,
+  artifact,
+}: {
+  courseId: string
+  locale: string
+  artifact?: { id: string; title: string } | null
+}): KlickerChatContext {
+  return buildActivityChatContext({
+    courseId,
+    locale,
+    surface: 'artifact',
+    activity: artifact
+      ? {
+          type: 'artifact',
+          id: artifact.id,
+          displayName: artifact.title.slice(0, 160),
+        }
+      : undefined,
+  })
+}
+
 export function buildActivityChatContext({
   courseId,
   locale,

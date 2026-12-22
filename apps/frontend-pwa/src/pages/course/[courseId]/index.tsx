@@ -39,6 +39,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import Layout from '../../../components/Layout'
 import { CourseChatDrawer } from '../../../components/chatbot/CourseChatDrawer'
+import CourseArtifactLinks from '../../../components/course/CourseArtifactLinks'
 import SuspendedGroupView from '../../../components/course/SuspendedGroupView'
 import SuspendedAssessmentResults from '../../../components/insights/assessmentResults/SuspendedAssessmentResults'
 import LeaveLeaderboardModal from '../../../components/participant/LeaveLeaderboardModal'
@@ -217,6 +218,9 @@ function CourseOverview({
       displayName={t('shared.generic.leaderboard')}
       course={course ?? undefined}
     >
+      {participation && !course.isAssessmentEnabled && (
+        <CourseArtifactLinks courseId={courseId} />
+      )}
       {course.isGamificationEnabled ||
       course.isAssessmentEnabled ||
       course.description ? (

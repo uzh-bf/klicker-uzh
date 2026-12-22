@@ -1,0 +1,17 @@
+query GetParticipantCourseArtifacts($courseId: String!) {
+  participantCourseArtifacts(courseId: $courseId) {
+    id
+    courseId
+    title
+    instructions
+    isHandInEnabled
+    isHandInOpen
+    handInDeadline
+    hasRemix
+    handedInAt
+    handedInVersion
+    points
+    feedback
+    reviewedAt
+  }
+}

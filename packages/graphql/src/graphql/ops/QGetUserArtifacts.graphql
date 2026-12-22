@@ -1,0 +1,8 @@
+query GetUserArtifacts {
+  userArtifacts {
+    id
+    title
+    version
+    updatedAt
+  }
+}

@@ -1,5 +1,10 @@
 export default {
   chat: {
+    artifact: {
+      updating: 'Changing your version …',
+      updated: 'Your version is updated (version {version}).',
+      notUpdated: 'Your version was not changed.',
+    },
     courseImages: {
       pixelsProvided: 'Pixels provided to model',
       descriptionOnly: 'Description only',
@@ -835,6 +840,12 @@ export default {
     },
   },
   shared: {
+    artifacts: {
+      replyPreview: 'AI replies work for students.',
+      replyInvalid: 'This page asked for an AI reply in a wrong form.',
+      unavailable: 'This artifact cannot be shown at the moment.',
+      retry: 'Try again',
+    },
     table: {
       download: 'Download as CSV',
       noResults: 'No results.',
@@ -1379,6 +1390,45 @@ export default {
     },
   },
   pwa: {
+    artifacts: {
+      heading: 'Interactive artifacts',
+      back: 'Back to the course',
+      notFound: 'This artifact is not available.',
+      original: 'Original',
+      mine: 'My version',
+      createMine: 'Create my version',
+      createMineHint:
+        'Create your own version to change it with the course chatbot. The original stays as it is.',
+      editHint:
+        'Open the course chatbot and describe what you want to change. Your version is updated here.',
+      noChatbot:
+        'This course has no chatbot, so you cannot change your version yet.',
+      handIn: 'Hand in',
+      handInAgain: 'Hand in again',
+      handInHint:
+        'You hand in your version as it is now. Later changes do not affect it until you hand in again.',
+      handedIn: 'Handed in on {date} (version {version})',
+      deadline: 'Hand-in until {date}',
+      closed: 'Handing in is no longer possible.',
+      review: 'Feedback from your lecturer',
+      repliesUseCredits:
+        'AI replies in this artifact use your credits for the course chatbot. The conversation is not stored.',
+      replyErrors: {
+        busy: 'Please wait until the previous reply has arrived.',
+        limit: 'You have asked for many replies. Please wait a few minutes.',
+        noChatbot: 'AI replies need a course chatbot. This course has none.',
+        disclaimer:
+          'Please open the course chatbot once and accept its terms to get AI replies.',
+        invalidRequest: 'The conversation is too long or has a wrong form.',
+        unavailable: 'AI replies are not available at the moment.',
+      },
+      errors: {
+        unavailable: 'That did not work. Please try again later.',
+        unchanged:
+          'Your version is still the same as the original. Change it before you hand it in.',
+        closed: 'Handing in is no longer possible.',
+      },
+    },
     general: {
       magicLinkLogin: 'Login with E-Mail',
       passwordLogin: 'Login with Password',
@@ -2555,6 +2605,61 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       'Adding new content to knowledge bases is temporarily disabled.',
   },
   manage: {
+    artifacts: {
+      tab: 'Artifacts',
+      description:
+        'Interactive pages that students can open, change with the course chatbot and hand in.',
+      add: 'Add artifact',
+      empty: 'This course has no artifacts yet.',
+      withdrawn: 'Withdrawn. Students no longer see this artifact.',
+      noHandIn: 'Without hand-in',
+      handInUntil: 'Hand-in until {date}',
+      handInOpen: 'Hand-in without a deadline',
+      handIns:
+        '{count, plural, =0 {No hand-ins} =1 {1 hand-in} other {# hand-ins}}',
+      noHandIns: 'Nobody has handed in yet.',
+      open: 'Open',
+      useLatest: 'Use latest version',
+      updated: 'Students now see the latest version.',
+      withdraw: 'Withdraw',
+      withdrawHint:
+        'Students can no longer open this artifact or work on their version. Existing hand-ins stay available to you.',
+      source: 'Source',
+      sources: { existing: 'My artifacts', paste: 'Paste HTML' },
+      artifact: 'Artifact',
+      choose: 'Choose an artifact',
+      noneYet:
+        'You have no artifacts yet. Paste an HTML page instead, for example from an AI assistant.',
+      html: 'HTML page',
+      htmlHint:
+        'The page must contain its styles and scripts. It cannot load anything from the internet.',
+      title: 'Title',
+      titleRequired: 'Please enter a title.',
+      instructions: 'Task for students',
+      instructionsPlaceholder: 'What should students explore or change?',
+      allowHandIn: 'Students can hand in their own version',
+      deadline: 'Deadline',
+      noDeadline: 'No deadline',
+      submit: 'Show to students',
+      reviewed: 'reviewed',
+      feedback: 'Feedback',
+      saveReview: 'Save review',
+      reviewSaved: 'Review saved. The student can see it now.',
+      errors: {
+        unavailable:
+          'Artifacts are not available at the moment. Please try again later.',
+        alreadyAdded: 'This artifact is already part of the course.',
+        invalidContent:
+          'This page cannot be used. Styles and scripts must be part of the page, and nothing may be loaded from the internet.',
+        tooLarge: 'This page is too large.',
+        limitReached:
+          'You have reached the limit for artifacts. Please try again later.',
+        notFound:
+          'The artifact was not found. Only its author can change what is shown.',
+        handInChanged:
+          'The student has handed in another version. Please look at it before you save the review.',
+      },
+    },
     assistant: {
       open: 'Assistant',
       title: 'KlickerUZH Assistant',

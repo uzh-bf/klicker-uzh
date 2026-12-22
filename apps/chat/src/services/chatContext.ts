@@ -19,12 +19,13 @@ const chatContextSchema = z.object({
     'practice-quiz',
     'live-quiz',
     'microlearning',
+    'artifact',
   ]),
   locale: z.string().min(2).max(16),
   courseId: z.string().min(1).max(128),
   activity: z
     .object({
-      type: z.enum(['practiceQuiz', 'liveQuiz', 'microLearning']),
+      type: z.enum(['practiceQuiz', 'liveQuiz', 'microLearning', 'artifact']),
       id: z.string().min(1).max(128),
       displayName: z.string().min(1).max(160).optional(),
     })
@@ -132,7 +133,9 @@ export function getKlickerChatContextLabel(
         ? 'Course'
         : context.surface === 'live-quiz'
           ? 'Live quiz'
-          : 'Microlearning'
+          : context.surface === 'artifact'
+            ? (context.activity?.displayName ?? 'Artifact')
+            : 'Microlearning'
 
   const { currentStep, totalSteps } = context.question ?? {}
   if (currentStep != null && totalSteps != null && totalSteps > 0) {

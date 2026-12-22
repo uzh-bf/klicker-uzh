@@ -1,5 +1,6 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
+import { isArtifactServiceConfigured } from '@klicker-uzh/util/artifact-service'
 import type { PrismaTransactionContextWithUser } from '@/lib/context.js'
 import builder from '../builder.js'
 import * as AiFeatureGateService from '../lib/manageAiFeatureGate.js'
@@ -9,6 +10,7 @@ import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
+import * as CourseArtifactsService from '../services/courseArtifacts.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
@@ -63,6 +65,12 @@ import {
   LiveQuizSelectionItem,
   StudentCourse,
 } from './course.js'
+import {
+  CourseArtifact,
+  CourseArtifactHandIn,
+  ParticipantCourseArtifact,
+  UserArtifact,
+} from './courseArtifact.js'
 import {
   Element,
   ElementInstance,
@@ -1825,6 +1833,81 @@ export const Query = builder.queryType({
         },
         resolve: async (_, args, ctx) => {
           return await ChatbotsService.getParticipantCourseChatbots(args, ctx)
+        },
+      }),
+
+      // artifacts are offered only where an artifact service is configured
+      artifactsEnabled: t.withAuth(asUser).boolean({
+        resolve: () => isArtifactServiceConfigured(),
+      }),
+
+      userArtifacts: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: [UserArtifact],
+        resolve: async (_, __, ctx) => {
+          return await CourseArtifactsService.getUserArtifacts(ctx)
+        },
+      }),
+
+      courseArtifacts: t.withAuth(asUser).field({
+        nullable: true,
+        type: [CourseArtifact],
+        args: {
+          courseId: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.READ,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.getCourseArtifacts(args, ctx)
+          }
+        ),
+      }),
+
+      courseArtifactHandIns: t.withAuth(asUser).field({
+        nullable: true,
+        type: [CourseArtifactHandIn],
+        args: {
+          courseId: t.arg.string({ required: true }),
+          id: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.EXECUTE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.getCourseArtifactHandIns(
+              args,
+              ctx
+            )
+          }
+        ),
+      }),
+
+      participantCourseArtifacts: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: [ParticipantCourseArtifact],
+        args: {
+          courseId: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.getParticipantCourseArtifacts(
+            args,
+            ctx
+          )
+        },
+      }),
+
+      participantCourseArtifact: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantCourseArtifact,
+        args: {
+          id: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.getParticipantCourseArtifact(
+            args,
+            ctx
+          )
         },
       }),
 

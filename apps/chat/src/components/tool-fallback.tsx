@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl'
 import { type FC, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { CALCULATOR_TOOL_NAME } from '@/src/lib/calculator'
+import { CHANGE_ARTIFACT_TOOL_NAME } from '@/src/lib/courseArtifact'
 import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
 import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import {
@@ -24,6 +25,7 @@ import {
 import type { Translate } from '@/src/lib/sources/sourceDisplay'
 import { STUDENT_PRACTICE_QUIZ_TOOL_NAME } from '@/src/services/studentPracticeMcp'
 import { getManageProposalResult } from '../services/manageProposalResult'
+import { ArtifactUpdateCard } from './artifact-update-card'
 import { DocQueryResults } from './doc-query-results'
 import { ExplanationCard, isRejectedExplanation } from './explanation-card'
 import { FeedbackCard, isRejectedFeedback } from './feedback-card'
@@ -257,6 +259,9 @@ export const ToolFallback: FC<ToolFallbackProps> = ({
       />
     )
   }
+
+  if (toolName === CHANGE_ARTIFACT_TOOL_NAME)
+    return <ArtifactUpdateCard result={result} isRunning={isRunning} />
 
   const manageProposalResult = getManageProposalResult(result)
   if (manageProposalResult) {

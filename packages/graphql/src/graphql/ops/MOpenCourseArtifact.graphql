@@ -1,0 +1,5 @@
+mutation OpenCourseArtifact($courseId: String!, $id: String!) {
+  openCourseArtifact(courseId: $courseId, id: $id) {
+    url
+  }
+}

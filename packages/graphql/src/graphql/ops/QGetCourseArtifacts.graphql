@@ -1,0 +1,12 @@
+query GetCourseArtifacts($courseId: String!) {
+  courseArtifacts(courseId: $courseId) {
+    id
+    artifactId
+    title
+    instructions
+    isHandInEnabled
+    handInDeadline
+    withdrawnAt
+    numOfHandIns
+  }
+}

@@ -20,7 +20,12 @@ function getOpenAIModel(
     : provider.chat(modelConfig.deploymentId)
 }
 
-export function getChatModel(chatbot: Chatbot, modelConfig: ChatModelConfig) {
+export function getChatModel(
+  chatbot: Chatbot,
+  modelConfig: ChatModelConfig,
+  // Keeps the texts of a request out of the gateway's logs and traces.
+  { redactLogs = false }: { redactLogs?: boolean } = {}
+) {
   assertEvaluationRouting(chatbot)
   const hasCustomKey =
     typeof chatbot.openaiApiKey === 'string' && chatbot.openaiApiKey.length > 0
@@ -53,6 +58,9 @@ export function getChatModel(chatbot: Chatbot, modelConfig: ChatModelConfig) {
           : process.env.OPENAI_BASE_URL,
         apiKey: apiKey || 'no-key',
         fetch: createOpenAIFetch(source),
+        ...(redactLogs && source === 'default'
+          ? { headers: { 'x-litellm-enable-message-redaction': 'true' } }
+          : {}),
       }),
       modelConfig
     ),
