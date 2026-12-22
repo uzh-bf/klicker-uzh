@@ -3,11 +3,13 @@ import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import {
   encryptJoinPin,
+  getActivityTeamPlay,
   getEscapeRoomJoinInfo,
   MAX_ACTIVITY_TEAM_MEMBERS,
   MAX_JOIN_FAILURES_PER_ADDRESS,
 } from '../src/services/activityTeams.js'
 import { getEscapeRoomProjector } from '../src/services/escapeRooms.js'
+import { getGroupActivitySummary } from '../src/services/groups.js'
 import {
   type Context,
   courseId,
@@ -69,7 +71,10 @@ async function run(
 
 function visitor(claims?: Map<string, string>, user?: Context['user']) {
   const ctx = createCtx(user, claims)
-  ctx.req = { headers: { 'x-real-ip': '192.0.2.1' }, locals: {} } as any
+  ctx.req = {
+    headers: { 'x-forwarded-for': '192.0.2.1' },
+    locals: {},
+  } as any
   return ctx
 }
 
@@ -324,9 +329,17 @@ describe('joining activity teams', () => {
     )
     expect([...redis.keys()].join()).not.toContain('192.0.2.1')
 
+    // forged addresses do not get around the limit
+    const forged = visitor(redis)
+    forged.req.headers['x-real-ip'] = '192.0.2.3'
+    forged.req.headers['x-forwarded-for'] = '192.0.2.3, 192.0.2.1'
+    expect((await join(forged, activity.id, code, 'Room42')).code).toBe(
+      'ACTIVITY_TEAM_JOIN_RATE_LIMITED'
+    )
+
     // another address is still served
     const elsewhere = visitor(redis)
-    elsewhere.req.headers['x-real-ip'] = '192.0.2.2'
+    elsewhere.req.headers['x-forwarded-for'] = '192.0.2.2'
     expect(
       (await join(elsewhere, activity.id, code, 'Room42')).message
     ).toBeUndefined()
@@ -368,6 +381,40 @@ describe('joining activity teams', () => {
 })
 
 describe('activity team play', () => {
+  it('renews the seat of a team when the activity is extended', async () => {
+    const activity = await seedTeamActivity()
+    const { ctx } = await createTeam(activity.id, 'Extended')
+    vi.mocked(ctx.res.cookie).mockClear()
+    await getActivityTeamPlay({ groupActivityId: activity.id }, ctx)
+    expect(ctx.res.cookie).not.toHaveBeenCalled()
+
+    const scheduledEndAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+    await prisma.groupActivity.update({
+      where: { id: activity.id },
+      data: { scheduledEndAt },
+    })
+    await getActivityTeamPlay({ groupActivityId: activity.id }, ctx)
+    const seat = ctx.activityTeamMember!
+    await acceptCookie(ctx)
+    expect(ctx.activityTeamMember).toMatchObject({
+      memberId: seat.memberId,
+      teamId: seat.teamId,
+    })
+    expect(ctx.activityTeamMember!.expiresAt).toBeGreaterThan(
+      scheduledEndAt.getTime()
+    )
+  })
+
+  it('counts running teams before an activity is ended or deleted', async () => {
+    const activity = await seedTeamActivity()
+    const { ctx } = await createTeam(activity.id, 'Counted')
+    await createTeam(activity.id, 'Not started')
+    await run(ctx, PLAY_MUTATIONS.start, activity.id)
+    expect(
+      await getGroupActivitySummary({ id: activity.id }, lecturerCtx)
+    ).toEqual({ numOfStartedInstances: 1, numOfSubmissions: 0 })
+  })
+
   it('counts one answer when two members submit the same stage', async () => {
     const activity = await seedTeamActivity({ stages: 2 })
     const claims = new Map<string, string>()

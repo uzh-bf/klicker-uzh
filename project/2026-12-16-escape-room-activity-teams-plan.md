@@ -51,10 +51,10 @@ DB-backed GraphQL tests and Playwright run in CI. Browser evidence for the PR is
 ## Progress
 
 - 2026-12-16: plan written; data-protection decisions recorded above.
-- 2026-12-22: implemented; verification pending. Deviations from the plan:
+- 2026-12-22: implemented and reviewed; CI pending. The independent review led to a forge-proof client address for the join limit, team counts in the delete and end dialogs, seats that follow an extended end date, and the beta gate on catalog imports of QR scans. Deviations from the plan:
   - The member token is separate from the user token and is read next to it, so a logged-in student can join anonymously.
   - The PIN is encrypted rather than hashed, because the projector and the wizard show it again.
   - `EscapeRoomConfig.retainedStageCounts` keeps the per-stage counts when teams are deleted.
   - Team answers are not added to the shared instance results.
   - All team members see all clues.
-  - The join limit counts failed entries only, per hashed address and per activity.
+  - The join limit counts failed entries only, per hashed address and per activity. Creating a team without a PIN is bounded only by the cap of 200 teams.

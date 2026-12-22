@@ -81,6 +81,9 @@ interface EscapeRoomOverlayProps {
   // lecturer-authored story shown on the start screen instead of the
   // generic mode description (markdown supported)
   introText?: string | null
+  // shown in the start dialog, which covers the page: what players need before
+  // the start, such as the code of an anonymous team
+  startInfo?: ReactNode
   // where the student continues from the dialogs; omitted when there is
   // nowhere to go (e.g. an embedded Practice Quiz)
   exit?: { label: string; onClick: () => void }
@@ -354,6 +357,7 @@ export default function EscapeRoomOverlay({
   attempt,
   stages,
   introText,
+  startInfo,
   exit,
   flush = false,
   session,
@@ -535,6 +539,7 @@ export default function EscapeRoomOverlay({
               : t('pwa.practiceQuiz.escapeRoomStartDesc')}
           </p>
         )}
+        {startInfo}
         <RuleList
           rows={rows}
           label={t('pwa.practiceQuiz.escapeRoomRulesLabel')}

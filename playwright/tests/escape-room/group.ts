@@ -515,7 +515,11 @@ export function registerActivityTeamTests() {
         'Night Owls'
       )
       await expect(first.getByTestId('escape-room-start')).toBeDisabled()
-      const code = await first.getByTestId('activity-team-code').innerText()
+      // the start dialog covers the page, so it has to show the code itself
+      const startDialog = first.getByRole('dialog')
+      const code = await startDialog
+        .getByTestId('activity-team-code')
+        .innerText()
 
       await second.goto(joinUrl!)
       await setLocale(second, 'de')

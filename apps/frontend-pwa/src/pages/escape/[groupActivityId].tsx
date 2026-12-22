@@ -26,6 +26,7 @@ import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
+import { twMerge } from 'tailwind-merge'
 import GroupActivityStack, {
   getGroupEscapeRoomView,
 } from '../../components/groupActivity/GroupActivityStack'
@@ -239,10 +240,12 @@ function TeamHeader({
   activityId,
   team,
   onLeft,
+  className,
 }: {
   activityId: string
   team: TeamPlay['team']
   onLeft: () => Promise<unknown>
+  className?: string
 }) {
   const t = useTranslations()
   const [confirming, setConfirming] = useState(false)
@@ -250,7 +253,10 @@ function TeamHeader({
 
   return (
     <div
-      className="mb-4 flex flex-col gap-2 rounded border bg-slate-50 p-3"
+      className={twMerge(
+        'flex flex-col gap-2 rounded border bg-slate-50 p-3 text-slate-900',
+        className
+      )}
       data-cy="activity-team-header"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -354,14 +360,19 @@ function TeamPlayView({
   if (!config || !stack) return null
 
   const bonusOpen = bonusActive && bonusAvailable
+  const startDialogOpen = activity.isOpen && !isStarted
+  const teamHeader = (className?: string) => (
+    <TeamHeader
+      activityId={activity.id}
+      team={activity.team}
+      onLeft={refetch}
+      className={className}
+    />
+  )
 
   return (
     <>
-      <TeamHeader
-        activityId={activity.id}
-        team={activity.team}
-        onLeft={refetch}
-      />
+      {!startDialogOpen && teamHeader('mb-4')}
       {!activity.isOpen && !isStarted ? (
         <UserNotification
           type="info"
@@ -395,6 +406,7 @@ function TeamPlayView({
           attempt={attempt}
           stages={stages}
           introText={config.introText}
+          startInfo={startDialogOpen ? teamHeader() : undefined}
           bonus={
             bonusInstanceId !== undefined
               ? {

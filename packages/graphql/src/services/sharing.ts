@@ -13,6 +13,7 @@ import {
   updateAccessRequestInstances,
 } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
+import { requireBetaPreference } from '../lib/featureFlags.js'
 import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
@@ -5273,6 +5274,10 @@ export async function copyElementToAccount(
   const element = assignment.element
   if (!element || element.ownerId === ctx.user.sub) {
     return false
+  }
+
+  if (element.type === DB.ElementType.QR_SCAN) {
+    await requireBetaPreference(ctx)
   }
 
   // count number of times the element has been imported before
