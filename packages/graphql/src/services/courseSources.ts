@@ -34,7 +34,7 @@ export interface Directory {
   recipients: DirectoryRecipient[]
   withoutEmail: string[]
   warnings: string[]
-  /** Opaque provider snapshot with personal data: store and hash, never log. */
+  /** Opaque provider snapshot with personal data; never log it. */
   snapshot: Record<string, unknown>
 }
 
@@ -219,10 +219,8 @@ export function courseSourcesConfigured(): boolean {
 export function createCourseSourcesClient(
   options: CourseSourcesOptions = {}
 ): CourseSourcesProvider {
-  const url = (options.url ?? process.env.COURSE_SOURCES_URL ?? '').replace(
-    /\/+$/,
-    ''
-  )
+  let url = options.url ?? process.env.COURSE_SOURCES_URL ?? ''
+  while (url.endsWith('/')) url = url.slice(0, -1)
   const token = options.token ?? process.env.COURSE_SOURCES_TOKEN ?? ''
   const fetchImpl = options.fetch ?? (globalThis.fetch as unknown as FetchLike)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS

@@ -37,9 +37,10 @@ export function parseRecipientLines(
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const match = /^(.*?)\s*<([^>]+)>$/.exec(line)
-      const email = (match?.[2] ?? line).trim()
-      return { name: match?.[1]?.trim() || email, email }
+      const open = line.indexOf('<')
+      if (open === -1 || !line.endsWith('>')) return { name: line, email: line }
+      const email = line.slice(open + 1, -1).trim()
+      return { name: line.slice(0, open).trim() || email, email }
     })
 }
 
