@@ -1369,6 +1369,27 @@ export default {
     sessionCheckFailed:
       'Your login could not be verified because the service is temporarily unavailable. Please try again in a moment.',
     sessionCheckRetry: 'Try again',
+    oauth: {
+      title: '{client} wants to access KlickerUZH',
+      signInInfo:
+        'Sign in with your personal Edu-ID to continue. Delegated access cannot be used to connect applications.',
+      accessInfo: 'If you allow this, the application can:',
+      scopeManageRead:
+        'Read your courses and question elements, including solutions and content that others share with you. It cannot change anything.',
+      keepsAccess:
+        'The application keeps this access for up to 30 days without asking you again.',
+      account: 'Your account',
+      publisher: 'Application from',
+      redirect: 'Returns you to',
+      loopbackWarning:
+        'This application runs on your own computer, so KlickerUZH cannot verify its name. Only continue if you just started this connection yourself.',
+      approve: 'Allow access',
+      deny: 'Cancel',
+      switchAccount: 'Use another account',
+      expiredTitle: 'Request expired',
+      expiredInfo:
+        'This request is no longer valid. Please start the connection again in your application.',
+    },
     restart: {
       title: 'Login',
       info: 'Your login attempt could not be continued. Please choose how you would like to log in again.',

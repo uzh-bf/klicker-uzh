@@ -21,7 +21,11 @@ import {
   audienceCookieOptions,
   resolveSecureCookies,
 } from '@/lib/authCookies'
-import { MANAGER_COOKIE_NAME, PARTICIPANT_COOKIE_NAME } from '@/lib/constants'
+import {
+  EDUID_AUTH_METHOD,
+  MANAGER_COOKIE_NAME,
+  PARTICIPANT_COOKIE_NAME,
+} from '@/lib/constants'
 import {
   isProviderErrorCallback,
   parseAuthAction,
@@ -565,13 +569,17 @@ function getLecturerConfig({
         return true
       },
 
-      async jwt({ token, user, profile }) {
+      async jwt({ token, user, profile, account }) {
         // Lecturer JWT handling (existing logic)
         const profileData = profile as ExtendedProfile
         const userData = user as ExtendedUser
 
         if (typeof user !== 'undefined') {
           token.shortname = userData.shortname
+          token.authMethod =
+            account?.provider === eduIdProviderId()
+              ? EDUID_AUTH_METHOD
+              : undefined
 
           if (typeof profileData?.swissEduPersonUniqueID === 'string') {
             token.scope = UserLoginScope.ACCOUNT_OWNER

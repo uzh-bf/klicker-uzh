@@ -33,6 +33,7 @@ const settings = {
   jwtSecret: 'synthetic-test-secret',
   mcpEndpoint: '/mcp' as const,
   port: 0,
+  publicEndpoint: null,
 }
 
 async function freePort(): Promise<number> {

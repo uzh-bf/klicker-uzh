@@ -1,9 +1,13 @@
+import type { PublicEndpointSettings } from './oauth.js'
+
 export type RuntimeSettings = {
   host: string
   jwtIssuer: string
   jwtSecret: string
   mcpEndpoint: `/${string}`
   port: number
+  // Null keeps the server internal, reachable with chat-minted tokens only.
+  publicEndpoint: PublicEndpointSettings | null
 }
 
 function intFromEnv(
@@ -20,6 +24,30 @@ function intFromEnv(
 function endpointPath(value: string | undefined): `/${string}` {
   if (!value) return '/mcp'
   return value.startsWith('/') ? (value as `/${string}`) : `/${value}`
+}
+
+function publicEndpointSettings(
+  env: NodeJS.ProcessEnv,
+  authOrigin: string
+): PublicEndpointSettings | null {
+  const publicUrl = env.MCP_LECTURER_PUBLIC_URL
+  if (!publicUrl) return null
+
+  const { hash, pathname, search } = new URL(publicUrl)
+  if (hash || search || pathname === '/') {
+    throw new Error(
+      'MCP_LECTURER_PUBLIC_URL must have a path and no query or fragment'
+    )
+  }
+
+  const issuer = new URL(authOrigin).origin
+  return {
+    endpoint: pathname as `/${string}`,
+    issuer,
+    jwksUrl: env.MCP_LECTURER_OAUTH_JWKS_URL || `${issuer}/oauth/jwks`,
+    port: intFromEnv(env, 'MCP_LECTURER_PUBLIC_PORT', 7082),
+    resource: publicUrl,
+  }
 }
 
 export function getRuntimeSettings(
@@ -41,5 +69,6 @@ export function getRuntimeSettings(
     jwtSecret,
     mcpEndpoint: endpointPath(env.MCP_LECTURER_PATH),
     port: intFromEnv(env, 'MCP_LECTURER_PORT', 7081),
+    publicEndpoint: publicEndpointSettings(env, jwtIssuer),
   }
 }

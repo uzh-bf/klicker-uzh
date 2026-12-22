@@ -1,11 +1,11 @@
-import { ViteMCP } from '@vitemcp/server'
 import { randomUUID } from 'node:crypto'
+import { ViteMCP } from '@vitemcp/server'
 import { z } from 'zod'
 import {
   bearerTokenFromHeaders,
   LecturerMcpAuthError,
-  verifyLecturerSession,
   type LecturerMcpSession,
+  verifyLecturerSession,
 } from './auth.js'
 import {
   getLecturerCapabilities,
@@ -14,6 +14,12 @@ import {
 import type { RuntimeSettings } from './config.js'
 import { signLecturerJwt } from './jwt.js'
 import {
+  createOAuthSessionVerifier,
+  PUBLIC_SCOPES,
+  type PublicEndpointSettings,
+  unauthorizedResponse,
+} from './oauth.js'
+import {
   choicesDraftSchema,
   courseGetSchema,
   courseListSchema,
@@ -21,13 +27,13 @@ import {
   elementGetSchema,
   elementSearchSchema,
   feedbackDraftSchema,
-  questionDraftSchema,
   type LecturerReadService,
+  questionDraftSchema,
 } from './service.js'
 import {
   LECTURER_MCP_TOOL_NAMES,
-  toolDefinition,
   type LecturerMcpToolName,
+  toolDefinition,
 } from './toolPolicy.js'
 import { runLecturerTool } from './toolRunner.js'
 
@@ -66,20 +72,35 @@ async function signProposalToken(
 
 export function createLecturerMcpServer(
   settings: RuntimeSettings,
-  service: LecturerReadService
+  service: LecturerReadService,
+  // Given for the public endpoint, which accepts OAuth tokens only. The
+  // internal one accepts chat-minted tokens only, so neither kind of token
+  // works at the other's address.
+  publicEndpoint: PublicEndpointSettings | null = null
 ): ViteMCP<LecturerMcpSession> {
+  const verifySession = publicEndpoint
+    ? createOAuthSessionVerifier(publicEndpoint)
+    : (token: string) => verifyLecturerSession(token, settings)
+  // Returning null leaves the challenge to the framework.
+  const refuse = (tokenPresented: boolean) => {
+    if (publicEndpoint)
+      throw unauthorizedResponse(publicEndpoint, tokenPresented)
+    return null
+  }
+  const mcpEndpoint = publicEndpoint?.endpoint ?? settings.mcpEndpoint
+
   const server = new ViteMCP<LecturerMcpSession>({
     // A nullish result is how the server is told authentication failed; it
     // then answers with 401 and a WWW-Authenticate header. Letting an error
     // escape instead would be answered as a 500.
     authenticate: async (request: Request) => {
       const token = bearerTokenFromHeaders(request.headers)
-      if (!token) return null
+      if (!token) return refuse(false)
 
       try {
-        return await verifyLecturerSession(token, settings)
+        return await verifySession(token)
       } catch (error) {
-        if (error instanceof LecturerMcpAuthError) return null
+        if (error instanceof LecturerMcpAuthError) return refuse(true)
         throw error
       }
     },
@@ -90,6 +111,20 @@ export function createLecturerMcpServer(
       status: 200,
     },
     name: 'KlickerUZH Lecturer MCP',
+    ...(publicEndpoint
+      ? {
+          oauth: {
+            enabled: true,
+            protectedResource: {
+              authorizationServers: [publicEndpoint.issuer],
+              bearerMethodsSupported: ['header'],
+              resource: publicEndpoint.resource,
+              resourceName: 'KlickerUZH Lecturer MCP',
+              scopesSupported: [...PUBLIC_SCOPES],
+            },
+          },
+        }
+      : {}),
     version: '0.1.0',
   })
 
@@ -102,7 +137,8 @@ export function createLecturerMcpServer(
       'Return the current lecturer MCP service capabilities. This scaffold tool does not access Klicker data.',
     execute: (_args, context) =>
       runLecturerTool({
-        execute: () => getLecturerCapabilities(settings),
+        execute: (session) =>
+          getLecturerCapabilities({ mcpEndpoint }, session.scopes),
         session: context.auth,
         toolName: 'klicker_lecturer_capabilities',
       }),

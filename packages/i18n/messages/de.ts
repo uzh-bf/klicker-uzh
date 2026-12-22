@@ -1395,6 +1395,27 @@ export default {
     sessionCheckFailed:
       'Ihr Login konnte nicht überprüft werden, da der Dienst vorübergehend nicht verfügbar ist. Bitte versuchen Sie es in einem Moment erneut.',
     sessionCheckRetry: 'Erneut versuchen',
+    oauth: {
+      title: '{client} möchte auf KlickerUZH zugreifen',
+      signInInfo:
+        'Melden Sie sich mit Ihrer persönlichen Edu-ID an, um fortzufahren. Mit delegiertem Zugang können keine Anwendungen verbunden werden.',
+      accessInfo: 'Wenn Sie zustimmen, kann die Anwendung:',
+      scopeManageRead:
+        'Ihre Kurse und Frageelemente lesen, einschliesslich Lösungen und Inhalten, die andere mit Ihnen teilen. Sie kann nichts verändern.',
+      keepsAccess:
+        'Die Anwendung behält diesen Zugriff bis zu 30 Tage, ohne Sie erneut zu fragen.',
+      account: 'Ihr Konto',
+      publisher: 'Anwendung von',
+      redirect: 'Leitet Sie weiter zu',
+      loopbackWarning:
+        'Diese Anwendung läuft auf Ihrem eigenen Computer, daher kann KlickerUZH ihren Namen nicht überprüfen. Fahren Sie nur fort, wenn Sie diese Verbindung gerade selbst gestartet haben.',
+      approve: 'Zugriff erlauben',
+      deny: 'Abbrechen',
+      switchAccount: 'Anderes Konto verwenden',
+      expiredTitle: 'Anfrage abgelaufen',
+      expiredInfo:
+        'Diese Anfrage ist nicht mehr gültig. Bitte starten Sie die Verbindung in Ihrer Anwendung erneut.',
+    },
     restart: {
       title: 'Login',
       info: 'Der Login-Vorgang konnte nicht fortgesetzt werden. Bitte wählen Sie, wie Sie sich erneut anmelden möchten.',

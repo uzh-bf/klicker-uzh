@@ -57,6 +57,6 @@ ENV NODE_ENV=production \
     MCP_LECTURER_HOST=0.0.0.0 \
     MCP_LECTURER_PORT=7081
 
-EXPOSE 7081
+EXPOSE 7081 7082
 
 CMD ["node", "/app/apps/mcp-lecturer/dist/index.js"]

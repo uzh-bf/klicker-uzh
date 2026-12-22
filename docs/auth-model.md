@@ -2,7 +2,7 @@
 type: Auth Model
 title: Auth Model
 description: Login flows for lecturers and participants, origin-based cookie selection in the backend, JWT scopes, and LTI launch rules.
-timestamp: '2026-09-19'
+timestamp: '2026-12-21'
 tags:
   - backend
   - auth
@@ -94,7 +94,7 @@ release rather than treating route presence as proof of working authentication.
 
 ## Lecturer MCP and Manage assistant
 
-`apps/mcp-lecturer` is currently an internal backend service for the embedded Manage assistant, not an OAuth-exposed MCP server:
+`apps/mcp-lecturer` serves the embedded Manage assistant on an internal port. An optional second port serves external clients with OAuth; see [External MCP clients](#external-mcp-clients). The internal path works as follows:
 
 1. `getAuthenticatedManageUser` in `apps/chat/src/lib/server/manageAuth.ts` verifies the lecturer's `next-auth.session-token` with `APP_SECRET` and returns `{ sub, role, scope }`, rejecting (returning `null` for) any session whose role is not `USER` or `ADMIN` — mirroring the backend role lattice, where `ADMIN` satisfies every `USER` gate (`packages/graphql/src/builder.ts`). (`getAuthenticatedManageUserId` remains as a thin sub-only wrapper for the one caller — the Manage assistant page shell — that only needs the id.)
 2. `mintLecturerMcpJwt(userId, sessionScope)` in `apps/chat/src/lib/server/mcpAuthMint.ts` creates a five-minute HS256 bearer token with `purpose: lecturer-mcp`, mapping the session's `UserLoginScope` to the minted MCP scope via `resolveLecturerMcpScope`:
@@ -117,18 +117,38 @@ release rather than treating route presence as proof of working authentication.
 
 Fencing is applied to **every** MCP tool result, the proposal tool's included, and the fenced text is what reaches the **browser** as well as the model. Machine consumers of tool output must therefore unwrap the envelope before parsing: `getManageProposalResult` (`apps/chat/src/components/manage-proposal-card.tsx`) calls `unfenceToolResultText` from `apps/chat/src/services/toolFenceSyntax.ts` — the module that owns the marker shape for both the writer (server-side fencing) and the reader (client), so the two cannot drift. That module is deliberately import-free so the client bundle does not pull in `node:crypto` via `toolOutputFencing.ts`. This bit regressed once: fencing landed while the card parser still did a bare `JSON.parse`, which throws on the marker line and silently dropped the confirmation card (the existing Playwright helpers mock tool output **unfenced**, so the suite stayed green). `apps/chat/test/manage-proposal-card.test.ts` now asserts the fenced shape.
 
-There is no OAuth authorization-server configuration, protected-resource metadata, token endpoint, client registration, consent, PKCE, or external token acquisition flow. The service is deployed as Kubernetes `ClusterIP`; Helm points chat at its internal service name, and local development binds it to port 7081 without a devrouter route. Its `/mcp` endpoint still requires the custom bearer token, but network placement is not the authentication mechanism.
+The internal port knows no OAuth: it refuses OAuth access tokens and publishes no metadata. It is deployed as Kubernetes `ClusterIP`; Helm points chat at its internal service name, and local development binds it to port 7081 without a devrouter route. Its `/mcp` endpoint still requires the custom bearer token, but network placement is not the authentication mechanism.
 
-Current hardening boundaries:
+Current hardening boundaries of the internal path:
 
-- The MCP token has no `aud`/resource claim, so it is not resource-bound.
+- The chat-minted MCP token has no `aud`/resource claim, so it is not resource-bound.
 - Both MCP services accept a dedicated signing secret (`MCP_LECTURER_JWT_SECRET`, `MCP_STUDENT_JWT_SECRET`) and fall back to the shared chat `APP_SECRET` when it is unset. The chart can reference the dedicated key (`mcpLecturer.secret.jwtSecretKey`, `mcpStudent.secret.jwtSecretKey`), but leaves it empty by default: the chart creates no secrets, so referencing a key the cluster secret does not carry yet would keep the pod from starting. Until each environment's chat secret gains the key and the value is set, both services still run on `APP_SECRET`.
 - Populating either key also has an unenforced naming contract. The chat deployment imports its whole secret with `envFrom.secretRef`, so a cluster secret key literally named `MCP_LECTURER_JWT_SECRET` becomes that env var in the chat pod automatically. The MCP deployments instead reference one key explicitly, and both the secret object name and the key name are separately overridable in values. Point an MCP service at a key chat does not also receive — a different secret object, or a differently spelled key — and chat keeps signing with `APP_SECRET` while the service verifies against the new one, so every mint fails with a 401. The failure is fail-closed rather than a bypass, but it lands the moment someone first sets the value.
 - Only the lecturer secret can actually diverge from `APP_SECRET` today. The lecturer service reads the database directly and forwards no token onward. The student service does the opposite: every practice tool forwards the caller's own MCP token to the backend GraphQL API (`apps/mcp-student/src/graphqlClient.ts`), and the backend verifies incoming bearer tokens with `APP_SECRET` and nothing else — no issuer, no purpose (`apps/backend-docker/src/app.ts:jwtMiddleware`). Giving the student service a genuinely different signing secret therefore breaks practice lookup, retrieval, and submission. Separating that secret requires the student service to mint its own backend-facing token first.
 - The chart does not currently add a lecturer-MCP NetworkPolicy.
 - The MCP token always stamps `role: USER` even for `ADMIN`-role sessions — a deliberate downscope (the MCP layer treats every caller as a lecturer; ADMIN gains nothing extra there).
 
-An external MCP integration therefore needs a separately approved authentication design: OAuth discovery and protected-resource metadata, audience-bound access tokens, external client registration/consent, delegated scope mapping, dedicated signing keys, ingress and network policy, and audit/rate-limit decisions.
+## External MCP clients
+
+`apps/auth` is an OAuth 2.1 authorization server for external MCP clients, and `apps/mcp-lecturer` is a resource server that trusts it ([ADR 0060](./adr/0060-auth-app-as-oauth-server-for-external-mcp-clients.md)). Both stay off until configured.
+
+1. A client calls the public MCP URL without a token. The 401 answer names the protected resource metadata, which names `apps/auth`.
+2. The client sends the lecturer to `/oauth/authorize` with PKCE and the MCP URL as `resource`. A request without `resource` is refused.
+3. `/oauth/interaction/<uid>` asks for an Edu-ID login if needed, then for consent. Only a session whose `authMethod` claim is `eduid` counts; delegated logins and sessions from before the claim existed do not.
+4. The client redeems the code at `/oauth/token`. The access token is an ES256 `at+jwt` whose audience is the MCP URL.
+
+The Klicker login is the only session. The server drops its own session cookie at every new authorization, so signing out or switching accounts in Klicker cannot leave a stale account behind.
+
+| Setting                       | Service   | Meaning                                                                                                      |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------------------------ |
+| `MCP_LECTURER_PUBLIC_URL`     | auth, MCP | Exact public URL with a path. It is the token audience, so both services need the same value.                |
+| `OAUTH_SIGNING_JWKS`          | auth      | Private ES256 key set (JSON, secret). To rotate, put the new key first and keep the old one for 10 minutes.  |
+| `OAUTH_CLIENT_METADATA_HOSTS` | auth      | Hosts whose Client ID Metadata Documents are accepted, comma separated. Empty accepts none, `*` accepts any. |
+| `OAUTH_STATIC_CLIENTS`        | auth      | JSON array of pre-registered clients, for example a gateway. Secret if a client has a `client_secret`.       |
+| `MCP_LECTURER_PUBLIC_PORT`    | MCP       | Port of the public listener, 7082 by default.                                                                |
+| `MCP_LECTURER_OAUTH_JWKS_URL` | MCP       | Where to load the public keys from inside the cluster. Defaults to `/oauth/jwks` on `APP_ORIGIN_AUTH`.       |
+
+In the chart, `mcpLecturer.public.url` sets the URL for both services and adds the port and an ingress. The ingress routes only the MCP path and its metadata path.
 
 ## Participant account completion
 

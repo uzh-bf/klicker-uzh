@@ -14,6 +14,7 @@ describe('lecturer MCP runtime settings', () => {
       jwtSecret: 'app-secret',
       mcpEndpoint: '/mcp',
       port: 7081,
+      publicEndpoint: null,
     })
   })
 
@@ -33,7 +34,37 @@ describe('lecturer MCP runtime settings', () => {
       jwtSecret: 'lecturer-secret',
       mcpEndpoint: '/lecturer-mcp',
       port: 9081,
+      publicEndpoint: null,
     })
+  })
+
+  it('derives the public endpoint from its canonical URL', () => {
+    const env = {
+      APP_ORIGIN_AUTH: 'https://auth.klicker.test',
+      APP_SECRET: 'app-secret',
+    }
+
+    expect(
+      getRuntimeSettings({
+        ...env,
+        MCP_LECTURER_PUBLIC_URL: 'https://mcp.klicker.test/lecturer',
+      }).publicEndpoint
+    ).toEqual({
+      endpoint: '/lecturer',
+      issuer: 'https://auth.klicker.test',
+      jwksUrl: 'https://auth.klicker.test/oauth/jwks',
+      port: 7082,
+      resource: 'https://mcp.klicker.test/lecturer',
+    })
+
+    for (const url of [
+      'https://mcp.klicker.test',
+      'https://mcp.klicker.test/lecturer?a=1',
+    ]) {
+      expect(() =>
+        getRuntimeSettings({ ...env, MCP_LECTURER_PUBLIC_URL: url })
+      ).toThrow('MCP_LECTURER_PUBLIC_URL')
+    }
   })
 
   it('requires JWT signing configuration', () => {
