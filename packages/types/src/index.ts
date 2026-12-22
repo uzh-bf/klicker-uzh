@@ -230,6 +230,13 @@ export type ResponseInput = {
   viewed?: boolean | null // CONTENT
 }
 
+// Identity of the participant behind a live quiz response, taken from a token
+// that the response API has already verified.
+export type ResponseParticipant = {
+  sub: string
+  role: 'PARTICIPANT' | 'TEMPORARY_PARTICIPANT'
+}
+
 export type LiveQuizResponseInput = {
   choices?: ChoicesResponse[] | null // SC / MC / KPRIM
   value?: string | null // FREE_TEXT / NUMERICAL
