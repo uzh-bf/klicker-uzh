@@ -92,6 +92,9 @@ worker or a cloned database alone does not provide that isolation.
 Normal runs clean and seed the synthetic database. `--preserve-database` is only
 for debugging an existing baseline; it is not clean-run acceptance evidence.
 
+The [native response-example evaluation journey](native-evaluation/README.md)
+uses a separate disposable lab and deterministic model transports.
+
 ## Useful commands
 
 ```bash

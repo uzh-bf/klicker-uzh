@@ -12,8 +12,14 @@ const config = defineConfig([
             'instrumented/index.ts',
             'instrumented/ops.ts',
             'instrumented/participant-data-use.ts',
+            'instrumented/responseExampleBaselineAccounting.ts',
           ]
-        : ['src/index.ts', 'src/ops.ts', 'src/participant-data-use.ts'],
+        : [
+            'src/index.ts',
+            'src/ops.ts',
+            'src/participant-data-use.ts',
+            'src/responseExampleBaselineAccounting.ts',
+          ],
     output: {
       dir: 'dist',
       format: 'esm',

@@ -118,3 +118,40 @@ export const CaptureResponseExampleResult =
       created: t.exposeBoolean('created'),
     }),
   })
+
+export const ResponseExampleTestStatus = builder.enumType(
+  'ResponseExampleTestStatus',
+  { values: Object.values(DB.ResponseExampleTestStatus) }
+)
+export const ResponseExampleAssessmentStatus = builder.enumType(
+  'ResponseExampleAssessmentStatus',
+  { values: Object.values(DB.ResponseExampleAssessmentStatus) }
+)
+export const ResponseExampleBaseline = builder
+  .objectRef<DB.ResponseExampleTest & { stale: boolean }>(
+    'ResponseExampleBaseline'
+  )
+  .implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      exampleId: t.exposeID('exampleId'),
+      chatMode: t.exposeString('chatMode'),
+      question: t.exposeString('question'),
+      idealAnswer: t.exposeString('idealAnswer'),
+      expectedEvidence: t.expose('expectedEvidence', { type: 'Json' }),
+      status: t.expose('status', { type: ResponseExampleTestStatus }),
+      assessmentStatus: t.expose('assessmentStatus', {
+        type: ResponseExampleAssessmentStatus,
+      }),
+      actualAnswer: t.exposeString('actualAnswer', { nullable: true }),
+      actualEvidence: t.expose('actualEvidence', {
+        type: 'Json',
+        nullable: true,
+      }),
+      assessment: t.expose('assessment', { type: 'Json', nullable: true }),
+      errorCode: t.exposeString('errorCode', { nullable: true }),
+      stale: t.exposeBoolean('stale'),
+      createdAt: t.expose('createdAt', { type: 'Date' }),
+      updatedAt: t.expose('updatedAt', { type: 'Date' }),
+    }),
+  })

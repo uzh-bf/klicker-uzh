@@ -24,8 +24,13 @@ An approved response example can have two run-scoped roles:
 Evaluation reports must identify the examples-excluded configuration. Such a
 run evaluates the chatbot without response-example context; it does not prove
 the quality or generalization of the normal chatbot configuration that receives
-the examples. The model, mode, scaffolding, corpus, graph, retrieval settings,
+the examples. The mode, scaffolding, corpus, graph, retrieval settings,
 and registered tools stay unchanged between normal and examples-excluded runs.
+The single-example lecturer test uses the fixed platform BASE target, the saved
+chat mode and the chatbot's authorized retrieval scope. It records the actual
+Markdown answer locally, independent of the optional assessment. A native
+Langfuse judge compares this output against the pinned reference and supplies
+an advisory verdict. Interactive feedback cards are outside this Markdown test.
 The evaluation projection removes the summary and makes the unchanged example
 search tool return no example content. Each run captures the current
 example-set content and its digest as its immutable input artifact.

@@ -293,6 +293,7 @@ model ResponseExample {
   reviewedAt      DateTime?
 
   evidenceReferences ResponseExampleEvidenceReference[]
+  test               ResponseExampleTest?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -388,4 +389,75 @@ model ChatbotDisclaimer {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+enum ResponseExampleTestStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum ResponseExampleAssessmentStatus {
+  PENDING
+  SENDING
+  SUBMITTED
+  UNAVAILABLE
+  COMPLETE
+}
+
+enum BaselineOperationStatus {
+  CLAIMED
+  DISPATCHED
+  SETTLED
+  RELEASED
+  UNCERTAIN
+}
+
+model ResponseExampleTest {
+  id                       String                          @id @db.Uuid
+  exampleId                String                          @unique @db.Uuid
+  example                  ResponseExample                 @relation(fields: [exampleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  ownerId                  String                          @db.Uuid
+  owner                    User                            @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  question                 String                          @db.Text
+  chatMode                 String
+  idealAnswer              String                          @db.Text
+  expectedEvidence         Json
+  actualAnswer             String?                         @db.Text
+  actualEvidence           Json?
+  assessment               Json?
+  errorCode                String?
+  status                   ResponseExampleTestStatus       @default(QUEUED)
+  assessmentStatus         ResponseExampleAssessmentStatus @default(PENDING)
+  configurationDigest      String
+  exampleUpdatedAt         DateTime
+  modelId                  String
+  modelConfigurationDigest String
+  deadline                 DateTime
+  createdAt                DateTime                        @default(now())
+  updatedAt                DateTime                        @updatedAt
+}
+
+// Accounting survives test replacement and never grants participant access.
+model ResponseExampleBaselineOperation {
+  id           String                  @id @default(uuid()) @db.Uuid
+  ownerId      String                  @db.Uuid
+  owner        User                    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerSlotId  String?                 @unique @db.Uuid
+  chatbotId    String                  @db.Uuid
+  runId        String                  @db.Uuid
+  caseId       String                  @db.Uuid
+  status       BaselineOperationStatus @default(CLAIMED)
+  monthStart   DateTime                @db.Date
+  inputRate    Decimal                 @db.Decimal(18, 6)
+  outputRate   Decimal                 @db.Decimal(18, 6)
+  creditsUsed  Decimal?                @db.Decimal(18, 6)
+  dispatchedAt DateTime?
+  settledAt    DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  @@unique([runId, caseId], map: "BaselineOperation_run_case_key")
+  @@index([ownerId, status], map: "BaselineOperation_owner_status_idx")
 }

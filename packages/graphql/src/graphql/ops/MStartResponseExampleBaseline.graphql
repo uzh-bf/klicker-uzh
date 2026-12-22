@@ -1,0 +1,15 @@
+mutation StartResponseExampleBaseline(
+  $chatbotId: String!
+  $exampleId: String!
+  $requestId: String!
+  $previousTestId: String
+) {
+  startResponseExampleBaseline(
+    chatbotId: $chatbotId
+    exampleId: $exampleId
+    requestId: $requestId
+    previousTestId: $previousTestId
+  ) {
+    ...ResponseExampleBaselineData
+  }
+}

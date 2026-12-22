@@ -299,4 +299,317 @@ test.describe('Chatbot response-example review', () => {
     ).toHaveCount(0)
     await expect(candidate).not.toBeFocused()
   })
+
+  test('tests one example and preserves its answer across assessment failures', async ({
+    loginLecturer,
+    page,
+  }, testInfo) => {
+    const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
+    await ensureChatbotSeeded()
+    await seedResponseExamples(await getPrisma())
+    await mockGrowthBookFeatureFlags(page, {
+      aiBeta: true,
+      responseExamples: true,
+    })
+    await loginLecturer()
+
+    const now = new Date().toISOString()
+    const evidence = [
+      {
+        citationIndex: 1,
+        sourceId: '55555555-5555-4555-8555-555555555555',
+        chunkId: 'synthetic-chunk',
+        contentHash: 'a'.repeat(64),
+        citationAnchor: 'Synthetic section',
+      },
+    ]
+    type TestResult = {
+      __typename: 'ResponseExampleBaseline'
+      id: string
+      exampleId: string
+      chatMode: string
+      question: string
+      idealAnswer: string
+      expectedEvidence: typeof evidence
+      status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+      actualAnswer: string | null
+      actualEvidence: typeof evidence | null
+      assessmentStatus:
+        | 'PENDING'
+        | 'SENDING'
+        | 'SUBMITTED'
+        | 'UNAVAILABLE'
+        | 'COMPLETE'
+      assessment: {
+        status: 'PASS' | 'NEEDS_ATTENTION'
+        explanation: string
+      } | null
+      errorCode: string | null
+      stale: boolean
+      createdAt: string
+      updatedAt: string
+    }
+    type StartVariables = {
+      chatbotId: string
+      exampleId: string
+      requestId: string
+      previousTestId: string | null
+    }
+    const accepted = new Map<string, TestResult>()
+    const starts: StartVariables[] = []
+    let saved: TestResult | null = null
+    let reads = 0
+    let loseFirstResponse = true
+    let rejectNextStart = false
+    const langfuseRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().toLowerCase().includes('langfuse')) {
+        langfuseRequests.push(request.url())
+      }
+    })
+
+    await page.route('**/graphql*', async (route) => {
+      const request = route.request()
+      const body =
+        request.method() === 'POST'
+          ? (request.postDataJSON() as {
+              operationName?: string
+              variables?: StartVariables
+            })
+          : null
+      const operationName =
+        body?.operationName ??
+        new URL(request.url()).searchParams.get('operationName')
+
+      if (operationName === 'GetResponseExampleBaseline') {
+        reads += 1
+        await route.fulfill({
+          json: { data: { getResponseExampleBaseline: saved } },
+        })
+        return
+      }
+      if (operationName === 'StartResponseExampleBaseline') {
+        const variables = body?.variables
+        if (!variables) throw new Error('Expected start variables')
+        starts.push(variables)
+        if (rejectNextStart) {
+          rejectNextStart = false
+          await route.fulfill({
+            json: {
+              errors: [
+                {
+                  message: 'Synthetic eligibility rejection',
+                  extensions: { code: 'BASELINE_NO_ELIGIBLE_EXAMPLE' },
+                },
+              ],
+            },
+          })
+          return
+        }
+        let result = accepted.get(variables.requestId)
+        if (!result) {
+          result = {
+            __typename: 'ResponseExampleBaseline',
+            id: variables.requestId,
+            exampleId: APPROVED_ID,
+            chatMode: 'tutor',
+            question: 'Synthetic question?',
+            idealAnswer: '**Reference**\n\nSynthetic reference. [1]',
+            expectedEvidence: evidence,
+            status: 'QUEUED',
+            actualAnswer: null,
+            actualEvidence: null,
+            assessmentStatus: 'PENDING',
+            assessment: null,
+            errorCode: null,
+            stale: false,
+            createdAt: now,
+            updatedAt: now,
+          }
+          accepted.set(variables.requestId, result)
+        }
+        if (loseFirstResponse) {
+          loseFirstResponse = false
+          await route.abort('failed')
+          return
+        }
+        saved = result
+        await route.fulfill({
+          json: { data: { startResponseExampleBaseline: result } },
+        })
+        return
+      }
+      await route.continue()
+    })
+
+    await gotoCommit(
+      page,
+      `${manageUrl}/resources/chatbots?chatbotId=${CHATBOT_ID_TEST}&view=knowledge&responseExampleId=${APPROVED_ID}`
+    )
+    const approved = page.getByTestId(`response-example-${APPROVED_ID}`)
+    const candidate = page.getByTestId(`response-example-${CANDIDATE_ID}`)
+    await expect(
+      candidate.getByTestId('response-example-baseline-open')
+    ).toHaveCount(0)
+    await expect(
+      approved.getByTestId('response-example-baseline-open')
+    ).toBeVisible()
+    expect(reads).toBe(0)
+    await approved.getByTestId('response-example-baseline-open').click()
+    const panel = approved.getByTestId('response-example-baseline')
+    const start = panel.getByTestId('response-example-baseline-start')
+    const refresh = panel.getByTestId('response-example-baseline-refresh')
+    await expect(start).toBeEnabled()
+    await start.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-uncertain')
+    ).toBeVisible()
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toEqual({
+      chatbotId: CHATBOT_ID_TEST,
+      exampleId: APPROVED_ID,
+      requestId: expect.any(String),
+      previousTestId: null,
+    })
+    expect(starts[0].requestId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    )
+    const stored = await page.evaluate(
+      (key) => window.sessionStorage.getItem(key),
+      `response-example-test:${CHATBOT_ID_TEST}:${APPROVED_ID}`
+    )
+    expect(JSON.parse(stored ?? 'null')).toEqual({
+      requestId: starts[0].requestId,
+      previousTestId: null,
+    })
+    await refresh.click()
+    expect(starts).toHaveLength(1)
+    await start.click()
+    await expect(panel).toHaveAttribute('data-test-status', 'QUEUED')
+    expect(starts).toHaveLength(2)
+    expect(starts[1]).toEqual(starts[0])
+    expect(accepted.size).toBe(1)
+    await expect(start).toBeDisabled()
+
+    saved = {
+      ...accepted.get(starts[0].requestId)!,
+      status: 'COMPLETED',
+      actualAnswer: '**Chatbot**\n\nSynthetic answer. [1]',
+      actualEvidence: evidence,
+      assessmentStatus: 'UNAVAILABLE',
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'UNAVAILABLE')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    const actual = panel.getByTestId('response-example-baseline-answer-actual')
+    const ideal = panel.getByTestId('response-example-baseline-answer-ideal')
+    await expect(actual).toBeVisible()
+    await expect(ideal).toBeVisible()
+    await expect(actual.locator('strong')).toHaveCount(1)
+    await expect(ideal.locator('strong')).toHaveCount(1)
+    const actualTarget = actual
+      .locator('li[id^="response-example-citation-"]')
+      .first()
+    const idealTarget = ideal
+      .locator('li[id^="response-example-citation-"]')
+      .first()
+    const actualLink = actual.locator('a[href^="#response-example-citation-"]')
+    const idealLink = ideal.locator('a[href^="#response-example-citation-"]')
+    await expect(actualLink).toHaveAttribute(
+      'href',
+      `#${await actualTarget.getAttribute('id')}`
+    )
+    await expect(idealLink).toHaveAttribute(
+      'href',
+      `#${await idealTarget.getAttribute('id')}`
+    )
+    expect(await actualLink.getAttribute('href')).not.toBe(
+      await idealLink.getAttribute('href')
+    )
+    await panel.screenshot({
+      path: testInfo.outputPath('baseline-unavailable.png'),
+    })
+
+    await expect(
+      panel.getByTestId('response-example-baseline-missing-citations')
+    ).toHaveCount(0)
+    saved = { ...saved, errorCode: 'BASELINE_TARGET_UNASSESSED' }
+    await refresh.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-missing-citations')
+    ).toBeVisible()
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = { ...saved, assessmentStatus: 'PENDING', errorCode: null }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'PENDING')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = {
+      ...saved,
+      assessmentStatus: 'COMPLETE',
+      assessment: { status: 'PASS', explanation: '' },
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-assessment-status', 'COMPLETE')
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    await expect(actual).toBeVisible()
+
+    saved = {
+      ...saved,
+      assessment: {
+        status: 'NEEDS_ATTENTION',
+        explanation: 'Synthetic rationale',
+      },
+      stale: true,
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-verdict', 'NEEDS_ATTENTION')
+    await expect(panel).toHaveAttribute('data-test-stale', 'true')
+    await panel.screenshot({
+      path: testInfo.outputPath('baseline-complete-stale.png'),
+    })
+
+    saved = {
+      ...saved,
+      actualAnswer: '',
+      assessment: { status: 'PASS', explanation: 'Synthetic rationale' },
+    }
+    await refresh.click()
+    await expect(panel).toHaveAttribute('data-verdict', 'NONE')
+    saved = { ...saved, actualAnswer: '**Chatbot**\n\nSynthetic answer. [1]' }
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await approved.getByTestId('response-example-baseline-open').click()
+    await expect(panel).toHaveAttribute('data-test-stale', 'true')
+    await expect(panel).toHaveAttribute('data-verdict', 'PASS')
+    await expect(actual).toBeVisible()
+    expect(starts).toHaveLength(2)
+
+    rejectNextStart = true
+    await start.click()
+    await expect(
+      panel.getByTestId('response-example-baseline-action-error')
+    ).toBeVisible()
+    await expect(
+      panel.getByTestId('response-example-baseline-uncertain')
+    ).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        (key) => window.sessionStorage.getItem(key),
+        `response-example-test:${CHATBOT_ID_TEST}:${APPROVED_ID}`
+      )
+    ).toBeNull()
+    expect(starts).toHaveLength(3)
+    expect(accepted.size).toBe(1)
+
+    await start.click()
+    await expect(panel).toHaveAttribute('data-test-status', 'QUEUED')
+    expect(starts).toHaveLength(4)
+    expect(starts[3].previousTestId).toBe(starts[0].requestId)
+    expect(starts[3].requestId).not.toBe(starts[2].requestId)
+    expect(accepted.size).toBe(2)
+    expect(langfuseRequests).toEqual([])
+  })
 })

@@ -14,10 +14,6 @@ import {
 } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import {
-  DEFAULT_ANSWER_STYLE,
-  DEFAULT_ANSWER_TONE,
-} from '@/src/lib/config/answerStyles'
 import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import { resolveOwnerPreviewModel } from '@/src/lib/ownerPreviewPolicy'
 import {
@@ -31,25 +27,17 @@ import {
 } from '@/src/lib/server/chatModelRegistry'
 import { withModelCitationIndices } from '@/src/lib/server/citationInstructions'
 import {
-  getCustomModeTurnSettings,
   resolveEffectiveChatModeOptions,
   resolveEffectiveMCPConfigurations,
   resolveRequestedChatMode,
 } from '@/src/lib/server/effectiveChatModes'
-import {
-  formatMeetingClock,
-  replyLanguageReminder,
-} from '@/src/lib/server/languageInstructions'
 import {
   MANAGE_CHAT_BODY_TIMEOUT_MS,
   MANAGE_CHAT_TOTAL_TIMEOUT_MS,
   readBoundedJson,
   validateManageChatRequest,
 } from '@/src/lib/server/manageChatRequest'
-import {
-  isToolAllowed,
-  REQUIRED_MCP_UNAVAILABLE_CODE,
-} from '@/src/lib/server/mcpRuntimePolicy'
+import { REQUIRED_MCP_UNAVAILABLE_CODE } from '@/src/lib/server/mcpRuntimePolicy'
 import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
 import { withOwnerPreviewAuth } from '@/src/lib/server/ownerPreviewAuth'
 import { resolveOwnerPreviewModeConfigurations } from '@/src/lib/server/previewAuthoringConfig'
@@ -64,12 +52,9 @@ import {
   RESPONSE_EXAMPLE_RECEIPT_DATA_PART,
 } from '@/src/lib/server/responseExampleReceipt'
 import {
-  createResponseExampleSearchTool,
-  loadResponseExampleRuntimeSkill,
-  RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
-} from '@/src/lib/server/responseExampleRuntime'
-import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
-import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
+  prepareOwnerPreviewContext,
+  previewDocQueryAllowedTools,
+} from '@/src/lib/server/ownerPreviewExecution'
 import { chatModelUnavailableResponse } from '@/src/services/accountUsage'
 import {
   createShowFeedbackTool,
@@ -108,57 +93,6 @@ function isRequiredMcp(parameters: unknown): boolean {
       !Array.isArray(parameters) &&
       (parameters as Record<string, unknown>).required === true
   )
-}
-
-/**
- * Narrows one effective preview binding to document retrieval without
- * widening what its stored allow-list permits. A required alias keeps its
- * single raw tool name so the MCP client can expose it as `doc_query`.
- */
-function previewDocQueryAllowedTools(configuration: {
-  allowedTools?: unknown
-  parameters?: unknown
-}): string[] | null {
-  const parameters =
-    configuration.parameters &&
-    typeof configuration.parameters === 'object' &&
-    !Array.isArray(configuration.parameters)
-      ? (configuration.parameters as Record<string, unknown>)
-      : null
-  const allowedTools = configuration.allowedTools
-
-  if (parameters?.required === true) {
-    if (parameters.toolAlias !== 'doc_query') return []
-    if (
-      Array.isArray(allowedTools) &&
-      allowedTools.length === 1 &&
-      typeof allowedTools[0] === 'string' &&
-      allowedTools[0].length > 0 &&
-      !/[*?]/.test(allowedTools[0])
-    ) {
-      return [allowedTools[0]]
-    }
-    return Array.isArray(allowedTools) &&
-      allowedTools.every((name) => typeof name === 'string') &&
-      allowedTools.length > 0 &&
-      isToolAllowed('doc_query', allowedTools)
-      ? ['doc_query']
-      : []
-  }
-
-  if (allowedTools !== undefined && allowedTools !== null) {
-    if (
-      !Array.isArray(allowedTools) ||
-      allowedTools.some((tool) => typeof tool !== 'string')
-    ) {
-      return null
-    }
-    if (allowedTools.length > 0 && !isToolAllowed('doc_query', allowedTools)) {
-      return null
-    }
-  }
-
-  return ['doc_query']
 }
 
 export async function POST(
@@ -455,42 +389,23 @@ export async function POST(
   }
 
   try {
-    let responseExampleSummary = ''
-    try {
-      const responseExampleSkill = await loadResponseExampleRuntimeSkill({
-        prisma,
-        chatbotId,
-        chatMode: selectedMode,
-        role: 'included',
-      })
-      if (Object.hasOwn(tools, RESPONSE_EXAMPLE_SEARCH_TOOL_NAME)) {
-        console.warn(
-          'Response-example skill name conflicts with an existing tool; continuing without response examples',
-          { chatbotId }
-        )
-      } else {
-        tools = {
-          ...tools,
-          [RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]:
-            createResponseExampleSearchTool(responseExampleSkill),
-        }
-        responseExampleSummary = responseExampleSkill.summary
-      }
-    } catch (error) {
-      console.warn(
-        'Response-example skill loading failed; continuing without response examples',
-        {
-          chatbotId,
-          errorType: error instanceof Error ? error.name : typeof error,
-        }
-      )
-    }
-
-    const toolNames = Object.keys(tools)
-    const docQueryToolName = toolNames.find(isDocQueryToolName)
-    const quizzerDocQueryToolName =
-      selectedMode === 'quizzer' ? docQueryToolName : undefined
-
+    const context = await prepareOwnerPreviewContext({
+      prisma,
+      chatbot,
+      tools,
+      selectedMode,
+      answerStyle: options.data.answerStyle,
+      answerTone: options.data.answerTone,
+      responseExampleRole: 'included',
+    })
+    tools = context.tools
+    const {
+      effectiveSystemPrompt,
+      turnSettings,
+      languageReminder,
+      docQueryToolName,
+      quizzerDocQueryToolName,
+    } = context
     if (
       selectedMode === 'quizzer' &&
       configuredDocumentsBinding &&
@@ -505,49 +420,6 @@ export async function POST(
         { status: 503 }
       )
     }
-    const draftConfig = chatbot.draftConfig
-    const savedAnswerPreferencesEnabled =
-      draftConfig &&
-      typeof draftConfig === 'object' &&
-      !Array.isArray(draftConfig)
-        ? (draftConfig as Record<string, unknown>).answerPreferencesEnabled
-        : undefined
-    const answerPreferencesEnabled =
-      typeof savedAnswerPreferencesEnabled === 'boolean'
-        ? savedAnswerPreferencesEnabled
-        : chatbot.answerPreferencesEnabled
-    const systemPrompt = compileSystemPrompt(
-      chatbot.systemPrompts,
-      selectedMode,
-      {
-        courseDisplayName: chatbot.course.displayName,
-        toolNames,
-        answerStyle: answerPreferencesEnabled
-          ? options.data.answerStyle
-          : DEFAULT_ANSWER_STYLE,
-        answerTone: answerPreferencesEnabled
-          ? options.data.answerTone
-          : DEFAULT_ANSWER_TONE,
-        standardModeConfig: previewModeConfigurations.standardModeConfig,
-        // Owner preview is an authoring surface, so it compiles the saved
-        // revision's custom modes rather than the currently approved set.
-        customModeConfig: previewModeConfigurations.customModeConfig,
-      }
-    )
-    const effectiveSystemPrompt = responseExampleSummary
-      ? `${systemPrompt}\n\n${responseExampleSummary}`
-      : systemPrompt
-    // Preview persists no thread and its messages carry no timestamps, so a
-    // meeting clock reports zero elapsed minutes here.
-    const turnSettings = getCustomModeTurnSettings(
-      previewModeConfigurations.customModeConfig,
-      selectedMode
-    )
-    const languageReminder = replyLanguageReminder(
-      turnSettings.replyLanguage ?? null,
-      formatMeetingClock(turnSettings.meetingClock ?? null, null, new Date())
-    )
-
     // The same feedback card as the participant chat, so owners preview what
     // learners will see. Quotes are checked against the owner's own messages.
     // Added after the system prompt, like in the participant chat, so course

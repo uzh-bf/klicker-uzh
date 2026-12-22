@@ -1,0 +1,17 @@
+fragment ResponseExampleBaselineData on ResponseExampleBaseline {
+  id
+  exampleId
+  question
+  chatMode
+  idealAnswer
+  expectedEvidence
+  actualAnswer
+  actualEvidence
+  assessment
+  errorCode
+  status
+  assessmentStatus
+  stale
+  createdAt
+  updatedAt
+}

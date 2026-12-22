@@ -113,6 +113,40 @@ document-query binding. A disabled exact Quizzer binding blocks inheritance on t
 Existing examples remain visible for inspection and rejection when their mode
 becomes unavailable; availability does not erase the lecturer's review record.
 
+### Testing one response example
+
+An owner can test an approved, source-eligible example from its review screen.
+Klicker runs a fresh turn with the saved mode, authorized document retrieval and
+fixed platform BASE model. The target receives the question and an empty
+response-example skill. The answer, actual citations, pinned reference and
+test state are saved locally. When the answer lacks valid, current citations, the
+lecturer can still read it and see why it was left unassessed. Reopening the
+example reads that local result.
+Chat and the example editor remain available during an evaluation outage.
+
+The signed internal target uses `CHAT_BASELINE_INTERNAL_URL` and
+`RESPONSE_EXAMPLE_BASELINE_JOB_SECRET`. Only the target consumes the owner's
+BASE allowance. A dispatched target with uncertain usage holds the baseline slot;
+refreshing its result never replays the call. The Markdown comparison does not
+exercise preview's interactive feedback cards.
+
+The general worker optionally sends a dedicated root observation named
+`klicker.single-example` to a separate evaluation project. Set
+`RESPONSE_EXAMPLE_EVAL_BASE_URL`, `RESPONSE_EXAMPLE_EVAL_PUBLIC_KEY`,
+`RESPONSE_EXAMPLE_EVAL_SECRET_KEY`, `RESPONSE_EXAMPLE_EVAL_EVALUATOR_ID` and
+`RESPONSE_EXAMPLE_EVAL_RULE_ID` on the server. Configure one native base-model
+evaluator with full sampling for this observation name. Map the question from
+input, the actual answer from output and the reference from metadata
+(`$.reference`). Its categorical verdict is `PASS` or `NEEDS_ATTENTION`, with
+an explanation. Judging is a platform evaluation cost. The score reader verifies
+the observation, trace, evaluator and rule. It makes no claim about semantic
+source support without the passages. Participant trace export stays metadata-only.
+
+A failed preflight can be retried before submission. Once a submission may have
+reached Langfuse, reconciliation only reads scores. The same observation can
+trigger a second judge invocation if sent again. No lecturer needs Langfuse
+credentials or direct access.
+
 The chat route returns an AI SDK UI message stream and passes
 `consumeSseStream: consumeStream` to `toUIMessageStreamResponse`. Keep this
 explicit when changing the transport: it keeps the UI stream's abort lifecycle
