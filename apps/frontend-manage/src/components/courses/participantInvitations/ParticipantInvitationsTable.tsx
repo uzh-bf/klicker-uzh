@@ -227,7 +227,9 @@ function ParticipantInvitationsTable({
                     })}
                   </ShadcnTableCell>
                   <ShadcnTableCell>
+                    {/* remounts when an import changes the stored value */}
                     <ExtraTimeCell
+                      key={invitation.extraTimeMinutes ?? 'none'}
                       courseId={courseId}
                       invitation={invitation}
                     />

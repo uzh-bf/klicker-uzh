@@ -2920,7 +2920,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationDownloadTemplate: 'CSV-Vorlage herunterladen',
       invitationCsvPrompt: 'CSV-Datei mit Teilnehmenden auswählen',
       invitationCsvHeaders:
-        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen).',
+        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen). Optional: extraTimeMinutes für zusätzliche Prüfungszeit; eine leere Zelle behält den aktuellen Wert, 0 entfernt ihn.',
       invitationCsvReady:
         '{count, plural, one {# Zeile ist für den Import bereit} other {# Zeilen sind für den Import bereit}}',
       invitationSelectCsv: 'CSV-Datei auswählen',
@@ -2929,7 +2929,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationCsvMissingHeaders:
         'Die CSV-Datei muss die Spalten email und matriculationNumber enthalten.',
       invitationCsvInvalidHeaders:
-        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte enthalten.',
+        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte sowie höchstens eine extraTimeMinutes-Spalte enthalten.',
+      invitationCsvInvalidExtraTime:
+        'Die Zusatzzeit für {email} muss eine ganze Zahl von 0 bis {max} Minuten sein.',
       invitationCsvInvalidRows:
         'Jede CSV-Zeile muss gleich viele Spalten wie die Kopfzeile enthalten.',
       invitationCsvEmpty: 'Die CSV-Datei enthält keine Teilnehmendenzeilen.',
@@ -5594,6 +5596,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotExamCloseNow: 'Jetzt schliessen',
       chatbotExamExtendMinutes: 'Minuten',
       chatbotExamExtend: 'Für alle verlängern',
+      chatbotExamNoEndWarning:
+        'Ohne Schliesszeit oder Dauer endet die Prüfung nicht von selbst, und Zusatzzeit für einzelne Studierende wirkt erst, wenn Sie «Jetzt schliessen» wählen.',
       chatbotExamControlsHint:
         'Jetzt schliessen behält die Zusatzzeit jeder Person. Verlängern addiert die Minuten zur Schlusszeit und zur Dauer.',
       chatbotExamScheduleError:

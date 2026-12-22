@@ -2867,7 +2867,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationDownloadTemplate: 'Download CSV template',
       invitationCsvPrompt: 'Select a participant CSV file',
       invitationCsvHeaders:
-        'Required headers: email and matriculationNumber (comma or semicolon separated).',
+        'Required headers: email and matriculationNumber (comma or semicolon separated). Optional: extraTimeMinutes for extra exam time; an empty cell keeps the current value, 0 removes it.',
       invitationCsvReady:
         '{count, plural, one {# row ready to import} other {# rows ready to import}}',
       invitationSelectCsv: 'Select CSV file',
@@ -2876,7 +2876,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationCsvMissingHeaders:
         'The CSV must contain email and matriculationNumber columns.',
       invitationCsvInvalidHeaders:
-        'The CSV must contain exactly one email column and one matriculationNumber column.',
+        'The CSV must contain exactly one email column and one matriculationNumber column, and at most one extraTimeMinutes column.',
+      invitationCsvInvalidExtraTime:
+        'The extra time for {email} must be a whole number of minutes from 0 to {max}.',
       invitationCsvInvalidRows:
         'Every CSV row must contain the same number of columns as the header.',
       invitationCsvEmpty: 'The CSV does not contain any participant rows.',
@@ -5467,6 +5469,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotExamCloseNow: 'Close now',
       chatbotExamExtendMinutes: 'Minutes',
       chatbotExamExtend: 'Extend for everyone',
+      chatbotExamNoEndWarning:
+        'Without a closing time or duration, the exam does not end on its own, and extra time for individual students has no effect until you select "Close now".',
       chatbotExamControlsHint:
         "Close now keeps each student's extra time. Extend adds the minutes to the closing time and to the duration.",
       chatbotExamScheduleError: 'The exam window could not be changed.',

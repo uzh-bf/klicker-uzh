@@ -194,6 +194,14 @@ function ChatbotExamSchedule({
         )}
       </Formik>
 
+      {hasEnd ? null : (
+        <UserNotification
+          type="warning"
+          message={t('manage.resources.chatbotExamNoEndWarning')}
+          data={{ cy: 'chatbot-exam-no-end-warning' }}
+        />
+      )}
+
       <div className="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3">
         <Button
           onClick={() => void adjust(ChatbotExamScheduleAction.OpenNow)}

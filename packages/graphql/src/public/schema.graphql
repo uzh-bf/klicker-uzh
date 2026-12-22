@@ -322,6 +322,7 @@ enum AssessmentParticipantInvitationImportStatus {
 
 input AssessmentParticipantInvitationInput {
   email: String!
+  extraTimeMinutes: Int
   matriculationNumber: String
 }
 
