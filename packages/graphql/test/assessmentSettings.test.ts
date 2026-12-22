@@ -137,6 +137,7 @@ describe('Integration tests for assessment configuration functionalities', () =>
           displayName: uuid(),
           startDate: assessment.startDate,
           endDate: assessment.endDate,
+          language: assessment.language,
           isGamificationEnabled: false,
           sourceCourseId: assessment.id,
           duplicateLiveQuizzes: true,
