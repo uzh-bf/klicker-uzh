@@ -3051,7 +3051,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       betaFeaturesSignupClosed:
         'New beta enrollment is currently closed. You can still discover beta features here.',
       betaFeaturesEnrollmentRestricted:
-        'Enrollment cannot be changed with this account or login. New enrollment requires Catalyst and full account access.',
+        'Enrollment cannot be changed with this account or login. Changing it requires full account access.',
       betaFeaturesConvergedOff: 'Beta access is no longer active.',
       betaFeaturesConvergedOn: 'Beta access is now active.',
       betaFeaturesEnrollment: 'Beta enrollment',
