@@ -134,6 +134,7 @@ test.describe('Exam chat access', () => {
   }) => {
     await setExamSession(page, EXAM_OUTSIDER_ID)
     await openExam(page, examChat.url)
+    await expect(page.getByTestId('chat-access-denied')).toBeVisible()
     await expect(page.getByTestId('chat-composer')).toHaveCount(0)
     await expect(page.getByTestId('chat-disclaimer-content')).toHaveCount(0)
   })
@@ -186,6 +187,12 @@ test.describe('Exam conversation', () => {
       (call) => call.body.stream === true
     )
     expect(calls).toHaveLength(2)
+    for (const { body } of calls) {
+      expect(body).toMatchObject({
+        model: EXAM_MODEL_ID,
+        reasoning: { effort: 'medium' },
+      })
+    }
     expect(JSON.stringify(calls[1].body)).toContain(EXAM_SYSTEM_PROMPT)
     expect(JSON.stringify(calls[1].body)).toContain(
       'What is the regional headcount?'
