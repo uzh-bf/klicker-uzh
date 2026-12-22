@@ -107,8 +107,7 @@ function getClientAddress(req: Context['req']): string {
     return Array.isArray(value) ? value.at(-1) : value
   }
   return (
-    header('x-real-ip')?.trim() ||
-    // the last entry is the one the ingress added
+    // Only the last entry comes from the ingress; clients can forge the others.
     header('x-forwarded-for')?.split(',').at(-1)?.trim() ||
     req.socket?.remoteAddress ||
     'unknown'
@@ -276,14 +275,20 @@ function getTeamCookieOptions() {
   }
 }
 
-// Hands the seat to this browser and gives up its earlier seat in the same
-// activity, if it had one.
-async function takeSeat(
-  activity: JoinableActivity,
-  member: DB.ActivityTeamMember,
+function getSeatExpiry(activity: Pick<DB.GroupActivity, 'scheduledEndAt'>) {
+  // whole seconds, like the expiry in the token
+  const seconds = Math.floor(
+    (activity.scheduledEndAt.getTime() + DAY_MS) / 1000
+  )
+  return new Date(seconds * 1000)
+}
+
+async function setSeatCookie(
+  activity: Pick<DB.GroupActivity, 'id' | 'scheduledEndAt'>,
+  member: Pick<DB.ActivityTeamMember, 'id' | 'teamId'>,
   ctx: Context
 ) {
-  const expiresAt = new Date(activity.scheduledEndAt.getTime() + DAY_MS)
+  const expiresAt = getSeatExpiry(activity)
   const token = await signActivityTeamToken(
     {
       memberId: member.id,
@@ -293,12 +298,22 @@ async function takeSeat(
     expiresAt,
     requireAppSecret()
   )
-  const previous = await getActiveActivityTeamMember(ctx, activity.id)
-  if (previous) await removeSeat(previous, ctx)
   ctx.res.cookie(ACTIVITY_TEAM_TOKEN_COOKIE, token, {
     ...getTeamCookieOptions(),
     expires: expiresAt,
   })
+}
+
+// Hands the seat to this browser and gives up its earlier seat in the same
+// activity, if it had one.
+async function takeSeat(
+  activity: JoinableActivity,
+  member: DB.ActivityTeamMember,
+  ctx: Context
+) {
+  const previous = await getActiveActivityTeamMember(ctx, activity.id)
+  if (previous) await removeSeat(previous, ctx)
+  await setSeatCookie(activity, member, ctx)
   return true
 }
 
@@ -460,6 +475,12 @@ export async function getActivityTeamPlay(
     },
   })
   if (!activity?.escapeRoomConfig) return null
+
+  // The seat follows an activity that was extended after the player joined.
+  const seatExpiresAt = ctx.activityTeamMember?.expiresAt
+  if (seatExpiresAt && seatExpiresAt < getSeatExpiry(activity).getTime()) {
+    await setSeatCookie(activity, member, ctx)
+  }
 
   const where = { activityTeamId: member.teamId, groupActivityId }
   const sessionPhase = activity.escapeRoomConfig.sessionClock

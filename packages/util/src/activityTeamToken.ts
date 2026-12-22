@@ -9,6 +9,8 @@ export interface ActivityTeamMemberIdentity {
   memberId: string
   teamId: string
   groupActivityId: string
+  // set on a verified token, in milliseconds
+  expiresAt?: number
 }
 
 // Purpose-scoped key: a team token never verifies where a participant or
@@ -59,6 +61,7 @@ export async function verifyActivityTeamToken(
       memberId: payload.sub,
       teamId: payload.teamId,
       groupActivityId: payload.groupActivityId,
+      expiresAt: payload.exp ? payload.exp * 1000 : undefined,
     }
   } catch {
     return null

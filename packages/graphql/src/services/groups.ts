@@ -2624,6 +2624,21 @@ export async function getGroupActivitySummary(
     return null
   }
 
+  // Anonymous teams have attempts instead of activity instances.
+  if (groupActivity.escapeTeamSource === DB.EscapeTeamSource.ACTIVITY_TEAMS) {
+    const attempts = await ctx.prisma.escapeRoomAttempt.findMany({
+      where: { groupActivityId: id, activityTeamId: { not: null } },
+      select: { status: true },
+    })
+    const running = attempts.filter(
+      ({ status }) => status === DB.EscapeRoomStatus.IN_PROGRESS
+    ).length
+    return {
+      numOfStartedInstances: running,
+      numOfSubmissions: attempts.length - running,
+    }
+  }
+
   const numOfStartedInstances = groupActivity.activityInstances.filter(
     (instance) => instance.decisionsSubmittedAt === null
   ).length
