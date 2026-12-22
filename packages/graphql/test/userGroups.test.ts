@@ -6,11 +6,16 @@ import {
   PermissionLevel,
   PrismaClient,
 } from '@klicker-uzh/prisma/client'
-import { recomputeDerivedPermissions } from '@klicker-uzh/util'
+import {
+  lockPermissionChanges,
+  type PrismaTransactionClient,
+  recomputeDerivedPermissions,
+} from '@klicker-uzh/util'
 import { EventEmitter } from 'events'
 import type { ContextWithUser } from '../src/lib/context.js'
 import {
   addUserToUserGroup,
+  changeObjectPermissionLevel,
   changeUserGroupName,
   createUserGroup,
   deleteUserGroup,
@@ -18,6 +23,8 @@ import {
   leaveUserGroup,
   promoteGroupMemberToAdmin,
   removeUserFromGroup,
+  revokeObjectAccess,
+  shareObject,
   transferGroupOwnership,
 } from '../src/services/sharing.js'
 import {
@@ -2088,6 +2095,176 @@ describe('Integration tests for user group management', () => {
       expect(derivedPermission3).toBeTruthy()
       expect(derivedPermission3!.permissionLevel).toBe(PermissionLevel.READ)
       expect(derivedPermission3!.derived).toBe(true)
+    })
+  })
+
+  describe('Integration tests for concurrent permission changes', () => {
+    // runs the operation while another transaction holds the permission lock
+    async function runBehindPermissionChange<T>(
+      concurrentChange: (prisma: PrismaTransactionClient) => Promise<void>,
+      operation: () => Promise<T>
+    ) {
+      let pending: Promise<T> | undefined
+      await prisma.$transaction(
+        async (transaction) => {
+          await lockPermissionChanges(transaction)
+          await concurrentChange(transaction)
+          pending = operation()
+
+          await vi.waitFor(
+            async () => {
+              const waiting = await prisma.$queryRaw<{ pid: number }[]>`
+                SELECT pid FROM pg_locks
+                WHERE locktype = 'advisory' AND NOT granted
+                  AND database = (
+                    SELECT oid FROM pg_database WHERE datname = current_database()
+                  )
+              `
+              expect(waiting).toHaveLength(1)
+            },
+            { timeout: 10000, interval: 50 }
+          )
+        },
+        { timeout: 20000 }
+      )
+      return await pending!
+    }
+
+    async function shareAnswerCollectionWithGroup() {
+      const { AC1, AC2 } = await seedAnswerCollections(userOneCtx)
+      const group = await createUserGroup(
+        {
+          name: 'Concurrency Group',
+          members: [{ shortnameOrEmail: userTwo.shortname }],
+        },
+        userOneCtx
+      )
+      await shareObject(
+        {
+          answerCollectionId: AC1.id,
+          userGroupId: group!.id,
+          permissionLevel: PermissionLevel.READ,
+          propagation: false,
+        },
+        userOneCtx
+      )
+      const permission = await prisma.permission.findFirstOrThrow({
+        where: { answerCollectionId: AC1.id, userGroupId: group!.id },
+      })
+      return {
+        collectionId: AC1.id,
+        unsharedCollectionId: AC2.id,
+        groupId: group!.id,
+        permission,
+      }
+    }
+
+    async function addMember(
+      { groupId, collectionId }: { groupId: number; collectionId: number },
+      transaction: PrismaTransactionClient
+    ) {
+      await transaction.userGroup.update({
+        where: { id: groupId },
+        data: { members: { connect: { id: userThree.id } } },
+      })
+      await recomputeDerivedPermissions(
+        { answerCollectionId: collectionId, userId: userThree.id },
+        transaction
+      )
+    }
+
+    async function getAccess(collectionId: number, userId: string) {
+      const permission = await prisma.derivedPermission.findUnique({
+        where: {
+          answerCollectionId_userId: {
+            answerCollectionId: collectionId,
+            userId,
+          },
+        },
+      })
+      return permission?.permissionLevel ?? null
+    }
+
+    it('Revoking group access should also cover a member who is being added at the same time', async () => {
+      const { collectionId, groupId, permission } =
+        await shareAnswerCollectionWithGroup()
+
+      await runBehindPermissionChange(
+        (transaction) => addMember({ groupId, collectionId }, transaction),
+        () =>
+          revokeObjectAccess(
+            { permissionId: permission.id, answerCollectionId: collectionId },
+            userOneCtx
+          )
+      )
+
+      expect(await getAccess(collectionId, userTwo.id)).toBeNull()
+      expect(await getAccess(collectionId, userThree.id)).toBeNull()
+    })
+
+    it('Changing a group permission should also cover a member who is being added at the same time', async () => {
+      const { collectionId, groupId, permission } =
+        await shareAnswerCollectionWithGroup()
+
+      await runBehindPermissionChange(
+        (transaction) => addMember({ groupId, collectionId }, transaction),
+        () =>
+          changeObjectPermissionLevel(
+            {
+              permissionId: permission.id,
+              permissionLevel: PermissionLevel.WRITE,
+              propagation: false,
+              answerCollectionId: collectionId,
+            },
+            userOneCtx
+          )
+      )
+
+      expect(await getAccess(collectionId, userThree.id)).toBe(
+        PermissionLevel.WRITE
+      )
+    })
+
+    it('Deleting a group should also cover an object that is being shared with it at the same time', async () => {
+      const { groupId, unsharedCollectionId } =
+        await shareAnswerCollectionWithGroup()
+
+      await runBehindPermissionChange(
+        async (transaction) => {
+          await transaction.permission.create({
+            data: {
+              answerCollectionId: unsharedCollectionId,
+              userGroupId: groupId,
+              permissionLevel: PermissionLevel.READ,
+            },
+          })
+          await recomputeDerivedPermissions(
+            { answerCollectionId: unsharedCollectionId },
+            transaction
+          )
+        },
+        () => deleteUserGroup({ groupId }, userOneCtx)
+      )
+
+      expect(await getAccess(unsharedCollectionId, userTwo.id)).toBeNull()
+    })
+
+    it('A recomputation without a surrounding transaction should wait for concurrent permission changes', async () => {
+      const { collectionId, permission } =
+        await shareAnswerCollectionWithGroup()
+
+      await runBehindPermissionChange(
+        async (transaction) => {
+          await transaction.permission.delete({ where: { id: permission.id } })
+        },
+        () =>
+          recomputeDerivedPermissions(
+            { answerCollectionId: collectionId },
+            prisma
+          )
+      )
+
+      expect(await getAccess(collectionId, userTwo.id)).toBeNull()
     })
   })
 })

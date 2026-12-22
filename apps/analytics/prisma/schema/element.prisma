@@ -117,6 +117,9 @@ model ElementInstance {
 
   @@unique([type, elementStackId, order])
   @@unique([type, elementBlockId, order])
+  @@index([elementId])
+  @@index([elementStackId])
+  @@index([elementBlockId])
 }
 
 model InstanceStatistics {

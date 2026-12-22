@@ -16,6 +16,7 @@ import {
   type UserAccessMap,
 } from './constants.js'
 import { recomputeElementPermissionsBatch } from './element.js'
+import { withPermissionChangeLock } from './lock.js'
 
 /**
  * This function consumes all the direct permissions on an object that were granted
@@ -382,10 +383,16 @@ export async function propagateActivityToElementsUser(
     ),
   ]
 
-  await recomputeElementPermissionsBatch(
-    { ids: elementIds, userIds, updateAccessRequests },
-    prisma
-  )
+  if (elementIds.length === 0) {
+    return
+  }
+
+  await withPermissionChangeLock(prisma, async (prisma) => {
+    await recomputeElementPermissionsBatch(
+      { ids: elementIds, userIds, updateAccessRequests },
+      prisma
+    )
+  })
 }
 
 /**
@@ -495,8 +502,14 @@ export async function propagateActivityToElements(
     ),
   ]
 
-  await recomputeElementPermissionsBatch(
-    { ids: elementIds, updateAccessRequests },
-    prisma
-  )
+  if (elementIds.length === 0) {
+    return
+  }
+
+  await withPermissionChangeLock(prisma, async (prisma) => {
+    await recomputeElementPermissionsBatch(
+      { ids: elementIds, updateAccessRequests },
+      prisma
+    )
+  })
 }

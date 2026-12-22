@@ -10,6 +10,7 @@ import { recomputeCoursePermissions } from './permissions/course.js'
 import { recomputeElementPermissions } from './permissions/element.js'
 import { recomputeGroupActivityPermissions } from './permissions/groupActivity.js'
 import { recomputeLiveQuizPermissions } from './permissions/liveQuiz.js'
+import { withPermissionChangeLock } from './permissions/lock.js'
 import { recomputeMicroLearningPermissions } from './permissions/microlearning.js'
 import { recomputePracticeQuizPermissions } from './permissions/practiceQuiz.js'
 import type { PrismaTransactionClient } from './types.js'
@@ -21,6 +22,7 @@ export * from './permissions/course.js'
 export * from './permissions/element.js'
 export * from './permissions/groupActivity.js'
 export * from './permissions/liveQuiz.js'
+export * from './permissions/lock.js'
 export * from './permissions/microlearning.js'
 export * from './permissions/practiceQuiz.js'
 export * from './permissions/util.js'
@@ -102,71 +104,73 @@ export async function recomputeDerivedPermissions(
   let benchmarkObjectId: string | number | undefined
 
   try {
-    if (typeof catalogCollectionId !== 'undefined') {
-      benchmarkObjectType = 'catalogCollection'
-      benchmarkObjectId = catalogCollectionId
-      for (const scopedUserId of userIds ?? [undefined]) {
-        await recomputeCatalogCollectionPermissions(
-          {
-            id: catalogCollectionId,
-            userId: scopedUserId,
-            updateAccessRequests,
-          },
+    await withPermissionChangeLock(prisma, async (prisma) => {
+      if (typeof catalogCollectionId !== 'undefined') {
+        benchmarkObjectType = 'catalogCollection'
+        benchmarkObjectId = catalogCollectionId
+        for (const scopedUserId of userIds ?? [undefined]) {
+          await recomputeCatalogCollectionPermissions(
+            {
+              id: catalogCollectionId,
+              userId: scopedUserId,
+              updateAccessRequests,
+            },
+            prisma
+          )
+        }
+      } else if (typeof answerCollectionId !== 'undefined') {
+        benchmarkObjectType = 'answerCollection'
+        benchmarkObjectId = answerCollectionId
+        await recomputeAnswerCollectionPermissions(
+          { id: answerCollectionId, userIds, updateAccessRequests },
           prisma
         )
+      } else if (typeof elementId !== 'undefined') {
+        benchmarkObjectType = 'element'
+        benchmarkObjectId = elementId
+        await recomputeElementPermissions(
+          { id: elementId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof liveQuizId !== 'undefined') {
+        benchmarkObjectType = 'liveQuiz'
+        benchmarkObjectId = liveQuizId
+        await recomputeLiveQuizPermissions(
+          { id: liveQuizId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof practiceQuizId !== 'undefined') {
+        benchmarkObjectType = 'practiceQuiz'
+        benchmarkObjectId = practiceQuizId
+        await recomputePracticeQuizPermissions(
+          { id: practiceQuizId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof microLearningId !== 'undefined') {
+        benchmarkObjectType = 'microLearning'
+        benchmarkObjectId = microLearningId
+        await recomputeMicroLearningPermissions(
+          { id: microLearningId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof groupActivityId !== 'undefined') {
+        benchmarkObjectType = 'groupActivity'
+        benchmarkObjectId = groupActivityId
+        await recomputeGroupActivityPermissions(
+          { id: groupActivityId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof courseId !== 'undefined') {
+        benchmarkObjectType = 'course'
+        benchmarkObjectId = courseId
+        await recomputeCoursePermissions(
+          { id: courseId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else {
+        throw new Error('No object id defined')
       }
-    } else if (typeof answerCollectionId !== 'undefined') {
-      benchmarkObjectType = 'answerCollection'
-      benchmarkObjectId = answerCollectionId
-      await recomputeAnswerCollectionPermissions(
-        { id: answerCollectionId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof elementId !== 'undefined') {
-      benchmarkObjectType = 'element'
-      benchmarkObjectId = elementId
-      await recomputeElementPermissions(
-        { id: elementId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof liveQuizId !== 'undefined') {
-      benchmarkObjectType = 'liveQuiz'
-      benchmarkObjectId = liveQuizId
-      await recomputeLiveQuizPermissions(
-        { id: liveQuizId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof practiceQuizId !== 'undefined') {
-      benchmarkObjectType = 'practiceQuiz'
-      benchmarkObjectId = practiceQuizId
-      await recomputePracticeQuizPermissions(
-        { id: practiceQuizId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof microLearningId !== 'undefined') {
-      benchmarkObjectType = 'microLearning'
-      benchmarkObjectId = microLearningId
-      await recomputeMicroLearningPermissions(
-        { id: microLearningId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof groupActivityId !== 'undefined') {
-      benchmarkObjectType = 'groupActivity'
-      benchmarkObjectId = groupActivityId
-      await recomputeGroupActivityPermissions(
-        { id: groupActivityId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else if (typeof courseId !== 'undefined') {
-      benchmarkObjectType = 'course'
-      benchmarkObjectId = courseId
-      await recomputeCoursePermissions(
-        { id: courseId, userIds, updateAccessRequests },
-        prisma
-      )
-    } else {
-      throw new Error('No object id defined')
-    }
+    })
   } catch (error) {
     benchmarkOutcome = 'error'
     throw error

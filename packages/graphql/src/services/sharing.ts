@@ -6,6 +6,7 @@ import {
   ObjectSharingRequest,
 } from '@klicker-uzh/types'
 import {
+  lockPermissionChanges,
   MISSING_CATALOG_COLLECTION_ID,
   PrismaTransactionClient,
   recomputeDerivedPermissions,
@@ -1568,6 +1569,8 @@ export async function resolveObjectSharingRequest(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       if (approved) {
         // add a direct permission for the user with approved request
         await prisma.permission.upsert({
@@ -1940,18 +1943,20 @@ export async function changeObjectPermissionLevel(
     return false
   }
 
-  // fetch the user group of the updated permission
-  const userGroup =
-    previousPermission.userGroupId !== null
-      ? await ctx.prisma.userGroup.findUnique({
-          where: { id: previousPermission.userGroupId },
-          include: { members: true, admins: true },
-        })
-      : null
-
   // execute the update and recomputation in a single transaction
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
+      // read the group members under the lock to not miss concurrent additions
+      const userGroup =
+        previousPermission.userGroupId !== null
+          ? await prisma.userGroup.findUnique({
+              where: { id: previousPermission.userGroupId },
+              include: { members: true, admins: true },
+            })
+          : null
+
       // update the access level of the permission
       const updatedPermission = await prisma.permission.update({
         where: {
@@ -2162,15 +2167,6 @@ export async function revokeObjectAccess(
     },
   })
 
-  const userGroup =
-    typeof permission?.userGroupId !== 'undefined' &&
-    permission?.userGroupId !== null
-      ? await ctx.prisma.userGroup.findUnique({
-          where: { id: permission.userGroupId },
-          include: { members: true, admins: true },
-        })
-      : null
-
   if (!permission || permission.id !== permissionId) {
     return null
   }
@@ -2178,6 +2174,17 @@ export async function revokeObjectAccess(
   // delete the direct permission and recompute derived permissions
   const deletedPermission = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
+      // read the group members under the lock to not miss concurrent additions
+      const userGroup =
+        permission.userGroupId !== null
+          ? await prisma.userGroup.findUnique({
+              where: { id: permission.userGroupId },
+              include: { members: true, admins: true },
+            })
+          : null
+
       const deleted = await prisma.permission.delete({
         where: { id: permissionId },
       })
@@ -2375,82 +2382,87 @@ export async function transferCatalogCollectionOwnership(
     return null
   }
 
-  const updatedCollection = await ctx.prisma.$transaction(async (prisma) => {
-    // update the owner of the collection and grant admin permissions to the current user
-    const updated = await prisma.catalogCollection.update({
-      where: { id },
-      data: {
-        owner: { connect: { id: newOwner.id } },
-        directPermissions: {
-          upsert: {
-            where: {
-              catalogCollectionId_userId: {
-                catalogCollectionId: id,
-                userId: ctx.user.sub,
-              },
-            },
-            create: {
-              permissionLevel: DB.PermissionLevel.ADMIN,
-              user: { connect: { id: ctx.user.sub } },
-            },
-            update: { permissionLevel: DB.PermissionLevel.ADMIN },
-          },
-        },
-      },
-      include: {
-        directPermissions: {
-          where: { userId: ctx.user.sub },
-          include: {
-            user: { select: { id: true, shortname: true, email: true } },
-          },
-        },
-      },
-    })
+  const updatedCollection = await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // if the new owner previously had a direct permission on the collection, delete it
-    if (newOwner.sharedObjects.length > 0) {
-      await prisma.permission.delete({
-        where: {
-          catalogCollectionId_userId: {
-            catalogCollectionId: id,
-            userId: newOwner.id,
+      // update the owner of the collection and grant admin permissions to the current user
+      const updated = await prisma.catalogCollection.update({
+        where: { id },
+        data: {
+          owner: { connect: { id: newOwner.id } },
+          directPermissions: {
+            upsert: {
+              where: {
+                catalogCollectionId_userId: {
+                  catalogCollectionId: id,
+                  userId: ctx.user.sub,
+                },
+              },
+              create: {
+                permissionLevel: DB.PermissionLevel.ADMIN,
+                user: { connect: { id: ctx.user.sub } },
+              },
+              update: { permissionLevel: DB.PermissionLevel.ADMIN },
+            },
+          },
+        },
+        include: {
+          directPermissions: {
+            where: { userId: ctx.user.sub },
+            include: {
+              user: { select: { id: true, shortname: true, email: true } },
+            },
           },
         },
       })
-    }
 
-    // create an audit log entry for the ownership transfer
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.OWNER_TRANSFERRED,
-        objectType: DB.ObjectType.CATALOG_COLLECTION,
-        objectId: id,
-        sourceUserId: ctx.user.sub,
-        targetUserId: newOwner.id,
-        message: `Ownership of ${DB.ObjectType.CATALOG_COLLECTION} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
-      },
-    })
+      // if the new owner previously had a direct permission on the collection, delete it
+      if (newOwner.sharedObjects.length > 0) {
+        await prisma.permission.delete({
+          where: {
+            catalogCollectionId_userId: {
+              catalogCollectionId: id,
+              userId: newOwner.id,
+            },
+          },
+        })
+      }
 
-    // trigger recomputation of derived permissions for the catalog collection for both users
-    await recomputeDerivedPermissions(
-      {
-        catalogCollectionId: id,
-        userId: newOwner.id,
-        updateAccessRequests: true,
-      },
-      prisma
-    )
-    await recomputeDerivedPermissions(
-      {
-        catalogCollectionId: id,
-        userId: ctx.user.sub,
-        updateAccessRequests: false,
-      },
-      prisma
-    )
+      // create an audit log entry for the ownership transfer
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.OWNER_TRANSFERRED,
+          objectType: DB.ObjectType.CATALOG_COLLECTION,
+          objectId: id,
+          sourceUserId: ctx.user.sub,
+          targetUserId: newOwner.id,
+          message: `Ownership of ${DB.ObjectType.CATALOG_COLLECTION} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
+        },
+      })
 
-    return updated
-  })
+      // trigger recomputation of derived permissions for the catalog collection for both users
+      await recomputeDerivedPermissions(
+        {
+          catalogCollectionId: id,
+          userId: newOwner.id,
+          updateAccessRequests: true,
+        },
+        prisma
+      )
+      await recomputeDerivedPermissions(
+        {
+          catalogCollectionId: id,
+          userId: ctx.user.sub,
+          updateAccessRequests: false,
+        },
+        prisma
+      )
+
+      return updated
+    },
+    { timeout: 60000 }
+  )
 
   // return info for new admin permission and corresponding cache update
   const permission = updatedCollection.directPermissions[0]
@@ -3038,82 +3050,87 @@ export async function transferAnswerCollectionOwnership(
     return null
   }
 
-  const updatedCollection = await ctx.prisma.$transaction(async (prisma) => {
-    // update the owner of the collection and grant admin permissions to the current user
-    const updated = await prisma.answerCollection.update({
-      where: { id },
-      data: {
-        owner: { connect: { id: newOwner.id } },
-        directPermissions: {
-          upsert: {
-            where: {
-              answerCollectionId_userId: {
-                answerCollectionId: id,
-                userId: ctx.user.sub,
-              },
-            },
-            create: {
-              permissionLevel: DB.PermissionLevel.ADMIN,
-              user: { connect: { id: ctx.user.sub } },
-            },
-            update: { permissionLevel: DB.PermissionLevel.ADMIN },
-          },
-        },
-      },
-      include: {
-        directPermissions: {
-          where: { userId: ctx.user.sub },
-          include: {
-            user: { select: { id: true, shortname: true, email: true } },
-          },
-        },
-      },
-    })
+  const updatedCollection = await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // if the new owner previously had a permission on the collection, delete it
-    if (newOwner.sharedObjects.length > 0) {
-      await prisma.permission.delete({
-        where: {
-          answerCollectionId_userId: {
-            answerCollectionId: id,
-            userId: newOwner.id,
+      // update the owner of the collection and grant admin permissions to the current user
+      const updated = await prisma.answerCollection.update({
+        where: { id },
+        data: {
+          owner: { connect: { id: newOwner.id } },
+          directPermissions: {
+            upsert: {
+              where: {
+                answerCollectionId_userId: {
+                  answerCollectionId: id,
+                  userId: ctx.user.sub,
+                },
+              },
+              create: {
+                permissionLevel: DB.PermissionLevel.ADMIN,
+                user: { connect: { id: ctx.user.sub } },
+              },
+              update: { permissionLevel: DB.PermissionLevel.ADMIN },
+            },
+          },
+        },
+        include: {
+          directPermissions: {
+            where: { userId: ctx.user.sub },
+            include: {
+              user: { select: { id: true, shortname: true, email: true } },
+            },
           },
         },
       })
-    }
 
-    // create an audit log entry for the ownership transfer
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.OWNER_TRANSFERRED,
-        objectType: DB.ObjectType.ANSWER_COLLECTION,
-        objectId: String(id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: newOwner.id,
-        message: `Ownership of ${DB.ObjectType.ANSWER_COLLECTION} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
-      },
-    })
+      // if the new owner previously had a permission on the collection, delete it
+      if (newOwner.sharedObjects.length > 0) {
+        await prisma.permission.delete({
+          where: {
+            answerCollectionId_userId: {
+              answerCollectionId: id,
+              userId: newOwner.id,
+            },
+          },
+        })
+      }
 
-    // trigger recomputation of derived permissions for the answer collection for both users
-    await recomputeDerivedPermissions(
-      {
-        answerCollectionId: id,
-        userId: newOwner.id,
-        updateAccessRequests: true,
-      },
-      prisma
-    )
-    await recomputeDerivedPermissions(
-      {
-        answerCollectionId: id,
-        userId: ctx.user.sub,
-        updateAccessRequests: false,
-      },
-      prisma
-    )
+      // create an audit log entry for the ownership transfer
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.OWNER_TRANSFERRED,
+          objectType: DB.ObjectType.ANSWER_COLLECTION,
+          objectId: String(id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: newOwner.id,
+          message: `Ownership of ${DB.ObjectType.ANSWER_COLLECTION} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
+        },
+      })
 
-    return updated
-  })
+      // trigger recomputation of derived permissions for the answer collection for both users
+      await recomputeDerivedPermissions(
+        {
+          answerCollectionId: id,
+          userId: newOwner.id,
+          updateAccessRequests: true,
+        },
+        prisma
+      )
+      await recomputeDerivedPermissions(
+        {
+          answerCollectionId: id,
+          userId: ctx.user.sub,
+          updateAccessRequests: false,
+        },
+        prisma
+      )
+
+      return updated
+    },
+    { timeout: 60000 }
+  )
 
   // return info for new admin permission and corresponding cache update
   const permission = updatedCollection.directPermissions[0]
@@ -3153,74 +3170,79 @@ export async function transferElementOwnership(
     return null
   }
 
-  const updatedElement = await ctx.prisma.$transaction(async (prisma) => {
-    // update the owner of the element and grant admin permissions to the current user
-    const updated = await prisma.element.update({
-      where: { id },
-      data: {
-        owner: { connect: { id: newOwner.id } },
-        directPermissions: {
-          upsert: {
-            where: {
-              elementId_userId: {
-                elementId: id,
-                userId: ctx.user.sub,
-              },
-            },
-            create: {
-              permissionLevel: DB.PermissionLevel.ADMIN,
-              user: { connect: { id: ctx.user.sub } },
-            },
-            update: { permissionLevel: DB.PermissionLevel.ADMIN },
-          },
-        },
-      },
-      include: {
-        directPermissions: {
-          where: { userId: ctx.user.sub },
-          include: {
-            user: { select: { id: true, shortname: true, email: true } },
-          },
-        },
-      },
-    })
+  const updatedElement = await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // if the new owner previously had a permission on the element, delete it
-    if (newOwner.sharedObjects.length > 0) {
-      await prisma.permission.delete({
-        where: {
-          elementId_userId: {
-            elementId: id,
-            userId: newOwner.id,
+      // update the owner of the element and grant admin permissions to the current user
+      const updated = await prisma.element.update({
+        where: { id },
+        data: {
+          owner: { connect: { id: newOwner.id } },
+          directPermissions: {
+            upsert: {
+              where: {
+                elementId_userId: {
+                  elementId: id,
+                  userId: ctx.user.sub,
+                },
+              },
+              create: {
+                permissionLevel: DB.PermissionLevel.ADMIN,
+                user: { connect: { id: ctx.user.sub } },
+              },
+              update: { permissionLevel: DB.PermissionLevel.ADMIN },
+            },
+          },
+        },
+        include: {
+          directPermissions: {
+            where: { userId: ctx.user.sub },
+            include: {
+              user: { select: { id: true, shortname: true, email: true } },
+            },
           },
         },
       })
-    }
 
-    // create an audit log entry for the ownership transfer
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.OWNER_TRANSFERRED,
-        objectType: DB.ObjectType.ELEMENT,
-        objectId: String(id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: newOwner.id,
-        message: `Ownership of ${DB.ObjectType.ELEMENT} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
-      },
-    })
+      // if the new owner previously had a permission on the element, delete it
+      if (newOwner.sharedObjects.length > 0) {
+        await prisma.permission.delete({
+          where: {
+            elementId_userId: {
+              elementId: id,
+              userId: newOwner.id,
+            },
+          },
+        })
+      }
 
-    // trigger recomputation of derived permissions for the element for both users
-    await recomputeDerivedPermissions(
-      { elementId: id, userId: newOwner.id, updateAccessRequests: true },
-      prisma
-    )
-    await recomputeDerivedPermissions(
-      { elementId: id, userId: ctx.user.sub, updateAccessRequests: false },
-      prisma
-    )
+      // create an audit log entry for the ownership transfer
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.OWNER_TRANSFERRED,
+          objectType: DB.ObjectType.ELEMENT,
+          objectId: String(id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: newOwner.id,
+          message: `Ownership of ${DB.ObjectType.ELEMENT} (ID ${id}) transferred from user ${ctx.user.sub} to user ${newOwner.id}.`,
+        },
+      })
 
-    return updated
-  })
+      // trigger recomputation of derived permissions for the element for both users
+      await recomputeDerivedPermissions(
+        { elementId: id, userId: newOwner.id, updateAccessRequests: true },
+        prisma
+      )
+      await recomputeDerivedPermissions(
+        { elementId: id, userId: ctx.user.sub, updateAccessRequests: false },
+        prisma
+      )
+
+      return updated
+    },
+    { timeout: 60000 }
+  )
 
   // return info for new admin permission and corresponding cache update
   const permission = updatedElement.directPermissions[0]
@@ -3262,6 +3284,8 @@ export async function transferCourseOwnership(
 
   const updatedCourse = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // update the owner of the course and grant admin permissions to the current user
       const updated = await prisma.course.update({
         where: { id },
@@ -3372,6 +3396,8 @@ export async function transferLiveQuizOwnership(
 
   const updatedLiveQuiz = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // update the owner of the live quiz and grant admin permissions to the current user
       const updated = await prisma.liveQuiz.update({
         where: { id },
@@ -3482,6 +3508,8 @@ export async function transferPracticeQuizOwnership(
 
   const updatedPracticeQuiz = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // update the owner of the practice quiz and grant admin permissions to the current user
       const updated = await prisma.practiceQuiz.update({
         where: { id },
@@ -3596,6 +3624,8 @@ export async function transferMicroLearningOwnership(
 
   const updatedMicroLearning = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // update the owner of the microlearning and grant admin permissions to the current user
       const updated = await prisma.microLearning.update({
         where: { id },
@@ -3714,6 +3744,8 @@ export async function transferGroupActivityOwnership(
 
   const updatedGroupActivity = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // update the owner of the group activity and grant admin permissions to the current user
       const updated = await prisma.groupActivity.update({
         where: { id },
@@ -4241,8 +4273,13 @@ async function shareElementWithResolvedTarget(
   ctx: ContextWithUser
 ) {
   const permission = await ctx.prisma.$transaction(
-    (prisma) =>
-      grantElementPermission({ ...args, sourceUserId: ctx.user.sub }, prisma),
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
+      return await grantElementPermission(
+        { ...args, sourceUserId: ctx.user.sub },
+        prisma
+      )
+    },
     { timeout: 60000 }
   )
 
@@ -4439,6 +4476,8 @@ async function shareElementForBatch(
     try {
       const result = await ctx.prisma.$transaction(
         async (prisma) => {
+          await lockPermissionChanges(prisma)
+
           if (
             target.kind === 'USER_GROUP' &&
             !(await prisma.userGroup.findFirst({
@@ -4511,7 +4550,9 @@ async function shareElementForBatch(
           }
         },
         {
-          isolationLevel: DB.Prisma.TransactionIsolationLevel.Serializable,
+          // the permission lock serializes changes, each statement has to see
+          // what was committed while waiting for it
+          isolationLevel: DB.Prisma.TransactionIsolationLevel.ReadCommitted,
           maxWait: transactionMaxWaitMs,
           timeout: transactionTimeoutMs,
         }
@@ -4620,6 +4661,8 @@ export async function shareObject(
 
     const permission = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         // upsert new permission for the answer collection under consideration
         const newPermission = await prisma.permission.upsert({
           where: {
@@ -4887,6 +4930,8 @@ export async function shareObject(
 
     const permission = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         // upsert new permission for the answer collection under consideration
         const newPermission = await prisma.permission.upsert({
           where: {
@@ -5395,50 +5440,55 @@ export async function importAnswerCollection(
     return false
   }
 
-  await ctx.prisma.$transaction(async (prisma) => {
-    // create a read permission for the importing user on the answer collection
-    await prisma.permission.upsert({
-      where: {
-        answerCollectionId_userId: {
-          answerCollectionId: collection.id,
-          userId: ctx.user.sub,
-        },
-      },
-      create: {
-        permissionLevel: DB.PermissionLevel.READ,
-        propagation: false,
-        user: {
-          connect: {
-            id: ctx.user.sub,
+  await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
+
+      // create a read permission for the importing user on the answer collection
+      await prisma.permission.upsert({
+        where: {
+          answerCollectionId_userId: {
+            answerCollectionId: collection.id,
+            userId: ctx.user.sub,
           },
         },
-        answerCollection: {
-          connect: {
-            id: collection.id,
+        create: {
+          permissionLevel: DB.PermissionLevel.READ,
+          propagation: false,
+          user: {
+            connect: {
+              id: ctx.user.sub,
+            },
+          },
+          answerCollection: {
+            connect: {
+              id: collection.id,
+            },
           },
         },
-      },
-      update: {},
-    })
+        update: {},
+      })
 
-    // trigger recomputation of derived permissions for the object within the transaction
-    await recomputeDerivedPermissions(
-      { answerCollectionId: collection.id, userId: ctx.user.sub },
-      prisma
-    )
+      // trigger recomputation of derived permissions for the object within the transaction
+      await recomputeDerivedPermissions(
+        { answerCollectionId: collection.id, userId: ctx.user.sub },
+        prisma
+      )
 
-    // set audit log entry (granted read permissions)
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.PERMISSION_GRANTED,
-        objectType: DB.ObjectType.ANSWER_COLLECTION,
-        objectId: String(collection.id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: ctx.user.sub,
-        message: `Read permission granted on answer collection (ID ${collection.id}) through public catalog collection (ID ${catalogCollectionId}) and assignment (ID ${assignment.id}) for user ${ctx.user.sub}.`,
-      },
-    })
-  })
+      // set audit log entry (granted read permissions)
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.PERMISSION_GRANTED,
+          objectType: DB.ObjectType.ANSWER_COLLECTION,
+          objectId: String(collection.id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: ctx.user.sub,
+          message: `Read permission granted on answer collection (ID ${collection.id}) through public catalog collection (ID ${catalogCollectionId}) and assignment (ID ${assignment.id}) for user ${ctx.user.sub}.`,
+        },
+      })
+    },
+    { timeout: 60000 }
+  )
 
   // invalidate cache for the existing collection
   ctx.emitter.emit('invalidate', {
@@ -6646,43 +6696,48 @@ export async function createUserGroup(
     }
   )
 
-  const newUserGroup = await ctx.prisma.$transaction(async (prisma) => {
-    // create the user group
-    const createdUserGroup = await prisma.userGroup.create({
-      data: {
-        name,
-        members: { connect: memberIds.map((id) => ({ id })) },
-        admins: { connect: adminIds.map((id) => ({ id })) },
-        owner: { connect: { id: ctx.user.sub } },
-      },
-      include: {
-        members: {
-          select: { id: true, shortname: true, email: true },
-          orderBy: { shortname: 'asc' },
-        },
-        admins: {
-          select: { id: true, shortname: true, email: true },
-          orderBy: { shortname: 'asc' },
-        },
-        owner: {
-          select: { id: true, shortname: true, email: true },
-        },
-      },
-    })
+  const newUserGroup = await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // create an audit log entry
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.USER_GROUP_CREATED,
-        objectType: DB.ObjectType.USER_GROUP,
-        objectId: String(createdUserGroup.id),
-        sourceUserId: ctx.user.sub,
-        message: `User group created with members [${createdUserGroup.members.map((member) => member.id).join(',')}] and admins [${createdUserGroup.admins.map((admin) => admin.id).join(',')}].`,
-      },
-    })
+      // create the user group
+      const createdUserGroup = await prisma.userGroup.create({
+        data: {
+          name,
+          members: { connect: memberIds.map((id) => ({ id })) },
+          admins: { connect: adminIds.map((id) => ({ id })) },
+          owner: { connect: { id: ctx.user.sub } },
+        },
+        include: {
+          members: {
+            select: { id: true, shortname: true, email: true },
+            orderBy: { shortname: 'asc' },
+          },
+          admins: {
+            select: { id: true, shortname: true, email: true },
+            orderBy: { shortname: 'asc' },
+          },
+          owner: {
+            select: { id: true, shortname: true, email: true },
+          },
+        },
+      })
 
-    return createdUserGroup
-  })
+      // create an audit log entry
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.USER_GROUP_CREATED,
+          objectType: DB.ObjectType.USER_GROUP,
+          objectId: String(createdUserGroup.id),
+          sourceUserId: ctx.user.sub,
+          message: `User group created with members [${createdUserGroup.members.map((member) => member.id).join(',')}] and admins [${createdUserGroup.admins.map((admin) => admin.id).join(',')}].`,
+        },
+      })
+
+      return createdUserGroup
+    },
+    { timeout: 60000 }
+  )
 
   return {
     ...newUserGroup,
@@ -6809,6 +6864,8 @@ export async function leaveUserGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       const updated = await prisma.userGroup.update({
         where: { id: groupId },
         data: {
@@ -6859,7 +6916,6 @@ export async function deleteUserGroup(
   // check if the user is the owner of the group
   const userGroup = await ctx.prisma.userGroup.findUnique({
     where: { id: groupId, ownerId: ctx.user.sub },
-    include: { permissions: true },
   })
 
   if (!userGroup) {
@@ -6868,6 +6924,13 @@ export async function deleteUserGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
+      // read the shared objects under the lock to not miss concurrent shares
+      const permissions = await prisma.permission.findMany({
+        where: { userGroupId: groupId },
+      })
+
       // delete the user group
       await prisma.userGroup.delete({
         where: { id: groupId },
@@ -6885,7 +6948,7 @@ export async function deleteUserGroup(
       })
 
       // recompute the permissions for all objects that were shared with this user gruop
-      for (const permission of userGroup.permissions) {
+      for (const permission of permissions) {
         if (permission.catalogCollectionId !== null) {
           await recomputeDerivedPermissions(
             { catalogCollectionId: permission.catalogCollectionId },
@@ -6956,28 +7019,33 @@ export async function promoteGroupMemberToAdmin(
     return false
   }
 
-  await ctx.prisma.$transaction(async (prisma) => {
-    // disconnect the member from the members and add them to the admins
-    await prisma.userGroup.update({
-      where: { id: groupId },
-      data: {
-        members: { disconnect: { id: memberId } },
-        admins: { connect: { id: memberId } },
-      },
-    })
+  await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // create an audit log entry
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.USER_GROUP_USER_MODIFIED,
-        objectType: DB.ObjectType.USER_GROUP,
-        objectId: String(group.id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: memberId,
-        message: `User promoted from member to admin.`,
-      },
-    })
-  })
+      // disconnect the member from the members and add them to the admins
+      await prisma.userGroup.update({
+        where: { id: groupId },
+        data: {
+          members: { disconnect: { id: memberId } },
+          admins: { connect: { id: memberId } },
+        },
+      })
+
+      // create an audit log entry
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.USER_GROUP_USER_MODIFIED,
+          objectType: DB.ObjectType.USER_GROUP,
+          objectId: String(group.id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: memberId,
+          message: `User promoted from member to admin.`,
+        },
+      })
+    },
+    { timeout: 60000 }
+  )
 
   return true
 }
@@ -7003,28 +7071,33 @@ export async function demoteGroupAdminToMember(
     return false
   }
 
-  await ctx.prisma.$transaction(async (prisma) => {
-    // disconnect the admin from the admins and add them to the members
-    await prisma.userGroup.update({
-      where: { id: groupId },
-      data: {
-        admins: { disconnect: { id: adminId } },
-        members: { connect: { id: adminId } },
-      },
-    })
+  await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
 
-    // create an audit log entry
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.USER_GROUP_USER_MODIFIED,
-        objectType: DB.ObjectType.USER_GROUP,
-        objectId: String(group.id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: adminId,
-        message: `User demoted from admin to member.`,
-      },
-    })
-  })
+      // disconnect the admin from the admins and add them to the members
+      await prisma.userGroup.update({
+        where: { id: groupId },
+        data: {
+          admins: { disconnect: { id: adminId } },
+          members: { connect: { id: adminId } },
+        },
+      })
+
+      // create an audit log entry
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.USER_GROUP_USER_MODIFIED,
+          objectType: DB.ObjectType.USER_GROUP,
+          objectId: String(group.id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: adminId,
+          message: `User demoted from admin to member.`,
+        },
+      })
+    },
+    { timeout: 60000 }
+  )
 
   return true
 }
@@ -7061,6 +7134,8 @@ export async function removeUserFromGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // disconnect the member from the members and admins
       const updatedUserGroup = await prisma.userGroup.update({
         where: { id: groupId },
@@ -7156,61 +7231,66 @@ export async function transferGroupOwnership(
     return false
   }
 
-  await ctx.prisma.$transaction(async (prisma) => {
-    // check if the owner already has an user group with the same name -> potential issues with uniqueness
-    let groupName = userGroup.name
-    let counter = 0
-    let valid = false
-    do {
-      const existingGroup = await prisma.userGroup.findUnique({
-        where: {
-          ownerId_name: {
-            ownerId: newOwnerId,
-            name: groupName,
+  await ctx.prisma.$transaction(
+    async (prisma) => {
+      await lockPermissionChanges(prisma)
+
+      // check if the owner already has an user group with the same name -> potential issues with uniqueness
+      let groupName = userGroup.name
+      let counter = 0
+      let valid = false
+      do {
+        const existingGroup = await prisma.userGroup.findUnique({
+          where: {
+            ownerId_name: {
+              ownerId: newOwnerId,
+              name: groupName,
+            },
+          },
+        })
+
+        if (existingGroup) {
+          counter += 1
+          groupName = `${userGroup.name} (${counter})`
+        } else {
+          valid = true
+        }
+      } while (valid === false && counter < 100)
+
+      // if there was still no valid name found, return null (more than 100 copies of an answer collection with the same name are not realistic -> rate limit)
+      if (!valid) {
+        throw new Error(
+          `Could not find a valid name for the new answer collection.`
+        )
+      }
+
+      // update the user group
+      await prisma.userGroup.update({
+        where: { id },
+        data: {
+          name: groupName,
+          owner: { connect: { id: newOwnerId } },
+          admins: {
+            connect: { id: ctx.user.sub },
+            disconnect: { id: newOwnerId },
           },
         },
       })
 
-      if (existingGroup) {
-        counter += 1
-        groupName = `${userGroup.name} (${counter})`
-      } else {
-        valid = true
-      }
-    } while (valid === false && counter < 100)
-
-    // if there was still no valid name found, return null (more than 100 copies of an answer collection with the same name are not realistic -> rate limit)
-    if (!valid) {
-      throw new Error(
-        `Could not find a valid name for the new answer collection.`
-      )
-    }
-
-    // update the user group
-    await prisma.userGroup.update({
-      where: { id },
-      data: {
-        name: groupName,
-        owner: { connect: { id: newOwnerId } },
-        admins: {
-          connect: { id: ctx.user.sub },
-          disconnect: { id: newOwnerId },
+      // create an audit log entry
+      await prisma.auditLogEntry.create({
+        data: {
+          type: DB.AuditLogType.USER_GROUP_MODIFIED,
+          objectType: DB.ObjectType.USER_GROUP,
+          objectId: String(userGroup.id),
+          sourceUserId: ctx.user.sub,
+          targetUserId: newOwnerId,
+          message: `User group ownership transferred to group admin.`,
         },
-      },
-    })
-
-    // create an audit log entry
-    await prisma.auditLogEntry.create({
-      data: {
-        type: DB.AuditLogType.USER_GROUP_MODIFIED,
-        objectType: DB.ObjectType.USER_GROUP,
-        objectId: String(userGroup.id),
-        sourceUserId: ctx.user.sub,
-        targetUserId: newOwnerId,
-        message: `User group ownership transferred to group admin.`,
-      },
-    })
-  })
+      })
+    },
+    { timeout: 60000 }
+  )
 
   return true
 }
@@ -7260,6 +7340,8 @@ export async function addUserToUserGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // add the user to the group
       const updatedUserGroup = await prisma.userGroup.update({
         where: { id: groupId },
