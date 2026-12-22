@@ -6,21 +6,18 @@
  */
 
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient } from '../types.js'
-import { updateAccessRequestInstances } from './accessRequest.js'
-import {
-  recomputeAnswerCollectionPermissionsObject,
-  recomputeAnswerCollectionPermissionsUser,
-} from './answerCollection.js'
+import type { PrismaTransactionClient } from '../types.js'
+import { updateAccessRequestInstancesBatch } from './accessRequest.js'
+import { recomputeAnswerCollectionPermissionsBatch } from './answerCollection.js'
 
 async function recomputeElementPermissionsSetBased(
-  { id, userId }: { id: number; userId?: string },
+  { ids, userIds }: { ids: number[]; userIds?: string[] },
   prisma: PrismaTransactionClient
 ) {
   await prisma.$executeRaw(
     DB.Prisma.sql`
       WITH target_scope AS (
-        SELECT ${userId ?? null}::uuid AS "userId"
+        SELECT unnest(${userIds ?? [null]}::uuid[]) AS "userId"
       ),
       target_element AS (
         SELECT
@@ -28,7 +25,7 @@ async function recomputeElementPermissionsSetBased(
           element."ownerId",
           element."isDeleted"
         FROM "Element" element
-        WHERE element."id" = ${id}
+        WHERE element."id" = ANY(${ids}::integer[])
       ),
       expanded_group_users AS (
         SELECT
@@ -37,7 +34,7 @@ async function recomputeElementPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "UserGroup" group_data
           ON group_data."id" = permission."userGroupId"
-        WHERE permission."elementId" = ${id}
+        WHERE permission."elementId" = ANY(${ids}::integer[])
           AND permission."userId" IS NULL
 
         UNION
@@ -48,7 +45,7 @@ async function recomputeElementPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "_UserGroupMembers" members
           ON members."B" = permission."userGroupId"
-        WHERE permission."elementId" = ${id}
+        WHERE permission."elementId" = ANY(${ids}::integer[])
           AND permission."userId" IS NULL
 
         UNION
@@ -59,7 +56,7 @@ async function recomputeElementPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "_UserGroupAdmins" admins
           ON admins."B" = permission."userGroupId"
-        WHERE permission."elementId" = ${id}
+        WHERE permission."elementId" = ANY(${ids}::integer[])
           AND permission."userId" IS NULL
       ),
       expanded_permissions AS (
@@ -67,10 +64,11 @@ async function recomputeElementPermissionsSetBased(
           permission."id" AS "permissionId",
           permission."permissionLevel",
           permission."propagation",
-          permission."userId"
+          permission."userId",
+          permission."elementId" AS "objectId"
         FROM "Permission" permission
         CROSS JOIN target_scope
-        WHERE permission."elementId" = ${id}
+        WHERE permission."elementId" = ANY(${ids}::integer[])
           AND permission."userId" IS NOT NULL
           AND (
             target_scope."userId" IS NULL
@@ -83,7 +81,8 @@ async function recomputeElementPermissionsSetBased(
           permission."id" AS "permissionId",
           permission."permissionLevel",
           permission."propagation",
-          expanded_group_users."userId"
+          expanded_group_users."userId",
+          permission."elementId" AS "objectId"
         FROM expanded_group_users
         INNER JOIN "Permission" permission
           ON permission."id" = expanded_group_users."permissionId"
@@ -93,6 +92,7 @@ async function recomputeElementPermissionsSetBased(
       ),
       direct_candidates AS (
         SELECT
+          expanded_permissions."objectId",
           expanded_permissions."userId",
           expanded_permissions."permissionLevel",
           expanded_permissions."permissionId" AS "directPermissionId",
@@ -101,11 +101,13 @@ async function recomputeElementPermissionsSetBased(
           expanded_permissions."propagation",
           expanded_permissions."permissionId"::text AS "sourceKey"
         FROM expanded_permissions
-        CROSS JOIN target_element
+        INNER JOIN target_element
+          ON target_element."id" = expanded_permissions."objectId"
         WHERE NOT target_element."isDeleted"
       ),
       activity_permissions AS (
         SELECT
+          instance."elementId" AS "objectId",
           permission."userId",
           permission."permissionLevel",
           permission."directPermissionId",
@@ -117,7 +119,7 @@ async function recomputeElementPermissionsSetBased(
         INNER JOIN "DerivedPermission" permission
           ON permission."liveQuizId" = block."liveQuizId"
         CROSS JOIN target_scope
-        WHERE instance."elementId" = ${id}
+        WHERE instance."elementId" = ANY(${ids}::integer[])
           AND (
             target_scope."userId" IS NULL
             OR permission."userId" = target_scope."userId"
@@ -126,6 +128,7 @@ async function recomputeElementPermissionsSetBased(
         UNION ALL
 
         SELECT
+          instance."elementId" AS "objectId",
           permission."userId",
           permission."permissionLevel",
           permission."directPermissionId",
@@ -137,7 +140,7 @@ async function recomputeElementPermissionsSetBased(
         INNER JOIN "DerivedPermission" permission
           ON permission."practiceQuizId" = stack."practiceQuizId"
         CROSS JOIN target_scope
-        WHERE instance."elementId" = ${id}
+        WHERE instance."elementId" = ANY(${ids}::integer[])
           AND stack."practiceQuizId" IS NOT NULL
           AND (
             target_scope."userId" IS NULL
@@ -147,6 +150,7 @@ async function recomputeElementPermissionsSetBased(
         UNION ALL
 
         SELECT
+          instance."elementId" AS "objectId",
           permission."userId",
           permission."permissionLevel",
           permission."directPermissionId",
@@ -158,7 +162,7 @@ async function recomputeElementPermissionsSetBased(
         INNER JOIN "DerivedPermission" permission
           ON permission."microLearningId" = stack."microLearningId"
         CROSS JOIN target_scope
-        WHERE instance."elementId" = ${id}
+        WHERE instance."elementId" = ANY(${ids}::integer[])
           AND stack."microLearningId" IS NOT NULL
           AND (
             target_scope."userId" IS NULL
@@ -168,6 +172,7 @@ async function recomputeElementPermissionsSetBased(
         UNION ALL
 
         SELECT
+          instance."elementId" AS "objectId",
           permission."userId",
           permission."permissionLevel",
           permission."directPermissionId",
@@ -179,7 +184,7 @@ async function recomputeElementPermissionsSetBased(
         INNER JOIN "DerivedPermission" permission
           ON permission."groupActivityId" = stack."groupActivityId"
         CROSS JOIN target_scope
-        WHERE instance."elementId" = ${id}
+        WHERE instance."elementId" = ANY(${ids}::integer[])
           AND stack."groupActivityId" IS NOT NULL
           AND (
             target_scope."userId" IS NULL
@@ -188,6 +193,7 @@ async function recomputeElementPermissionsSetBased(
       ),
       activity_candidates AS (
         SELECT
+          activity_permissions."objectId",
           activity_permissions."userId",
           CASE activity_permissions."permissionLevel"
             WHEN 'OWNER' THEN 'ADMIN'::"PermissionLevel"
@@ -219,6 +225,7 @@ async function recomputeElementPermissionsSetBased(
       ),
       candidates AS (
         SELECT
+          target_element."id" AS "objectId",
           target_element."ownerId" AS "userId",
           'OWNER'::"PermissionLevel" AS "permissionLevel",
           NULL::integer AS "directPermissionId",
@@ -242,45 +249,41 @@ async function recomputeElementPermissionsSetBased(
 
         SELECT * FROM activity_candidates
       ),
-      ranked_candidates AS (
-        SELECT
-          candidates.*,
-          ROW_NUMBER() OVER (
-            PARTITION BY candidates."userId"
-            ORDER BY
-              CASE candidates."permissionLevel"
-                WHEN 'OWNER' THEN 5
-                WHEN 'ADMIN' THEN 4
-                WHEN 'WRITE' THEN 3
-                WHEN 'EXECUTE' THEN 2
-                WHEN 'READ' THEN 1
-              END DESC,
-              CASE
-                WHEN candidates."sourceType" = 'OWNER' THEN 0
-                WHEN
-                  candidates."permissionLevel" = 'ADMIN'
-                  AND candidates."sourceType" = 'DIRECT'
-                THEN 1
-                WHEN candidates."sourceType" = 'ACTIVITY' THEN 2
-                ELSE 3
-              END,
-              candidates."propagation" DESC,
-              CASE
-                WHEN candidates."sourceType" = 'DIRECT'
-                THEN candidates."directPermissionId"
-              END DESC,
-              candidates."sourceKey"
-          ) AS "permissionRank"
-        FROM candidates
-      ),
+      -- DISTINCT ON keeps the row estimate realistic; a "rank = 1" filter is
+      -- estimated at one row and leads to quadratic joins for large batches
       desired_permissions AS (
-        SELECT
-          ranked_candidates."userId",
-          ranked_candidates."permissionLevel",
-          ranked_candidates."directPermissionId",
-          ranked_candidates."derived"
-        FROM ranked_candidates
-        WHERE ranked_candidates."permissionRank" = 1
+        SELECT DISTINCT ON (candidates."objectId", candidates."userId")
+          candidates."objectId",
+          candidates."userId",
+          candidates."permissionLevel",
+          candidates."directPermissionId",
+          candidates."derived"
+        FROM candidates
+        ORDER BY
+          candidates."objectId",
+          candidates."userId",
+          CASE candidates."permissionLevel"
+            WHEN 'OWNER' THEN 5
+            WHEN 'ADMIN' THEN 4
+            WHEN 'WRITE' THEN 3
+            WHEN 'EXECUTE' THEN 2
+            WHEN 'READ' THEN 1
+          END DESC,
+          CASE
+            WHEN candidates."sourceType" = 'OWNER' THEN 0
+            WHEN
+              candidates."permissionLevel" = 'ADMIN'
+              AND candidates."sourceType" = 'DIRECT'
+            THEN 1
+            WHEN candidates."sourceType" = 'ACTIVITY' THEN 2
+            ELSE 3
+          END,
+          candidates."propagation" DESC,
+          CASE
+            WHEN candidates."sourceType" = 'DIRECT'
+            THEN candidates."directPermissionId"
+          END DESC,
+          candidates."sourceKey"
       ),
       deleted_permissions AS (
         DELETE FROM "DerivedPermission" derived_permission
@@ -290,10 +293,11 @@ async function recomputeElementPermissionsSetBased(
             target_scope."userId" IS NULL
             OR derived_permission."userId" = target_scope."userId"
           )
-          AND NOT EXISTS (
-            SELECT 1
+          -- NOT IN always uses a hash lookup, while NOT EXISTS can become a
+          -- quadratic join; neither selected column can be NULL
+          AND (derived_permission."elementId", derived_permission."userId") NOT IN (
+            SELECT desired_permissions."objectId", desired_permissions."userId"
             FROM desired_permissions
-            WHERE desired_permissions."userId" = derived_permission."userId"
           )
       )
       INSERT INTO "DerivedPermission" (
@@ -310,7 +314,7 @@ async function recomputeElementPermissionsSetBased(
         desired_permissions."directPermissionId",
         desired_permissions."derived",
         desired_permissions."userId",
-        ${id},
+        desired_permissions."objectId",
         CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP
       FROM desired_permissions
@@ -329,6 +333,60 @@ async function recomputeElementPermissionsSetBased(
 }
 
 /**
+ * Recomputes the derived permissions of many elements and of the
+ * answer collections linked to them with one statement.
+ *
+ * @param params.ids - IDs of the objects to recompute
+ * @param params.userIds - Optional user IDs to limit the recomputation to specific users
+ * @param params.updateAccessRequests - Flag to update access requests for the objects
+ * @param prisma - Prisma transaction client for database operations
+ */
+export async function recomputeElementPermissionsBatch(
+  {
+    ids,
+    userIds,
+    updateAccessRequests,
+  }: { ids: number[]; userIds?: string[]; updateAccessRequests: boolean },
+  prisma: PrismaTransactionClient
+) {
+  if (ids.length === 0) {
+    return
+  }
+
+  await recomputeElementPermissionsSetBased({ ids, userIds }, prisma)
+
+  if (updateAccessRequests) {
+    await updateAccessRequestInstancesBatch(
+      {
+        objectKey: 'elementId',
+        ids,
+        userIds,
+        findSoftDeletedIds: (requestedIds) =>
+          prisma.element.findMany({
+            where: { id: { in: requestedIds }, isDeleted: true },
+            select: { id: true },
+          }),
+      },
+      prisma
+    )
+  }
+
+  const linkedCollections = await prisma.element.findMany({
+    where: { id: { in: ids }, answerCollectionId: { not: null } },
+    distinct: ['answerCollectionId'],
+    select: { answerCollectionId: true },
+  })
+  await recomputeAnswerCollectionPermissionsBatch(
+    {
+      ids: linkedCollections.map((element) => element.answerCollectionId!),
+      userIds,
+      updateAccessRequests,
+    },
+    prisma
+  )
+}
+
+/**
  * Dispatch function for the recomputation of derived permissions for elements.
  *
  * Based on the provided parameters, this function delegates to either user-specific
@@ -336,26 +394,26 @@ async function recomputeElementPermissionsSetBased(
  *
  * @param params - Object containing element ID and optional user ID
  * @param params.id - ID of the element
- * @param params.userId - Optional user ID to limit recomputation to a specific user
+ * @param params.userIds - Optional user IDs to limit recomputation to specific users
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeElementPermissions(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
   }: {
     id: number
-    userId?: string
+    userIds?: string[]
     updateAccessRequests: boolean
   },
   prisma: PrismaTransactionClient
 ) {
-  // if a user is defined, only recompute derived permissions for this user
-  if (userId) {
+  // if users are defined, only recompute derived permissions for them
+  if (userIds) {
     return await recomputeElementPermissionsUser(
-      { id, userId, updateAccessRequests },
+      { id, userIds, updateAccessRequests },
       prisma
     )
   }
@@ -368,9 +426,9 @@ export async function recomputeElementPermissions(
 }
 
 /**
- * Recomputes derived permissions for a specific user on an element.
+ * Recomputes derived permissions for specific users on an element.
  *
- * The set-based recomputation updates or removes only the selected user's row,
+ * The set-based recomputation updates or removes only the selected users' rows,
  * choosing the highest permission from these sources:
  * - direct permission granted to the individual user
  * - direct permission granted to a user group the user is part of
@@ -393,42 +451,22 @@ export async function recomputeElementPermissions(
  *
  * @param params - Object containing element ID and user ID
  * @param params.id - ID of the element
- * @param params.userId - ID of the user to recompute permissions for
+ * @param params.userIds - IDs of the users to recompute permissions for
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeElementPermissionsUser(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
-  }: { id: number; userId: string; updateAccessRequests: boolean },
+  }: { id: number; userIds: string[]; updateAccessRequests: boolean },
   prisma: PrismaTransactionClient
 ) {
-  const targetElement = await prisma.element.findUnique({
-    where: { id },
-    select: { isDeleted: true, answerCollectionId: true },
-  })
-
-  if (!targetElement) {
-    return
-  }
-
-  await recomputeElementPermissionsSetBased({ id, userId }, prisma)
-
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances(
-      { elementId: id, userId, objectSoftDeleted: targetElement.isDeleted },
-      prisma
-    )
-  }
-
-  if (targetElement.answerCollectionId !== null) {
-    await recomputeAnswerCollectionPermissionsUser(
-      { id: targetElement.answerCollectionId, userId, updateAccessRequests },
-      prisma
-    )
-  }
+  await recomputeElementPermissionsBatch(
+    { ids: [id], userIds, updateAccessRequests },
+    prisma
+  )
 }
 
 /**
@@ -462,29 +500,8 @@ export async function recomputeElementPermissionsObject(
   { id, updateAccessRequests }: { id: number; updateAccessRequests: boolean },
   prisma: PrismaTransactionClient
 ) {
-  const targetElement = await prisma.element.findUnique({
-    where: { id },
-    select: { isDeleted: true, answerCollectionId: true },
-  })
-
-  if (!targetElement) {
-    console.error(`Element with id ${id} not found`)
-    return
-  }
-
-  await recomputeElementPermissionsSetBased({ id }, prisma)
-
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances(
-      { elementId: id, objectSoftDeleted: targetElement.isDeleted },
-      prisma
-    )
-  }
-
-  if (targetElement.answerCollectionId !== null) {
-    await recomputeAnswerCollectionPermissionsObject(
-      { id: targetElement.answerCollectionId, updateAccessRequests },
-      prisma
-    )
-  }
+  await recomputeElementPermissionsBatch(
+    { ids: [id], updateAccessRequests },
+    prisma
+  )
 }

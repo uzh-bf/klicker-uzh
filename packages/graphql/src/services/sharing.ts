@@ -1994,68 +1994,67 @@ export async function changeObjectPermissionLevel(
         (previousPermission.permissionLevel === DB.PermissionLevel.ADMIN &&
           permissionLevel !== DB.PermissionLevel.ADMIN)
 
-      for (const affectedUserId of affectedUserIds) {
-        if (typeof catalogCollectionId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              catalogCollectionId,
-              userId: affectedUserId,
-              updateAccessRequests,
-            },
-            prisma
-          )
-        } else if (typeof answerCollectionId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              answerCollectionId,
-              userId: affectedUserId,
-              updateAccessRequests,
-            },
-            prisma
-          )
-        } else if (typeof elementId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { elementId, userId: affectedUserId, updateAccessRequests },
-            prisma
-          )
-        } else if (typeof courseId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { courseId, userId: affectedUserId, updateAccessRequests },
-            prisma
-          )
-        } else if (typeof liveQuizId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { liveQuizId, userId: affectedUserId, updateAccessRequests },
-            prisma
-          )
-        } else if (typeof practiceQuizId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              practiceQuizId,
-              userId: affectedUserId,
-              updateAccessRequests,
-            },
-            prisma
-          )
-        } else if (typeof microLearningId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              microLearningId,
-              userId: affectedUserId,
-              updateAccessRequests,
-            },
-            prisma
-          )
-        } else if (typeof groupActivityId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              groupActivityId,
-              userId: affectedUserId,
-              updateAccessRequests,
-            },
-            prisma
-          )
-        }
+      const userIds = [...new Set(affectedUserIds)]
+      if (typeof catalogCollectionId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            catalogCollectionId,
+            userIds,
+            updateAccessRequests,
+          },
+          prisma
+        )
+      } else if (typeof answerCollectionId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            answerCollectionId,
+            userIds,
+            updateAccessRequests,
+          },
+          prisma
+        )
+      } else if (typeof elementId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { elementId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof courseId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { courseId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof liveQuizId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { liveQuizId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof practiceQuizId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            practiceQuizId,
+            userIds,
+            updateAccessRequests,
+          },
+          prisma
+        )
+      } else if (typeof microLearningId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            microLearningId,
+            userIds,
+            updateAccessRequests,
+          },
+          prisma
+        )
+      } else if (typeof groupActivityId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            groupActivityId,
+            userIds,
+            updateAccessRequests,
+          },
+          prisma
+        )
       }
 
       // create an audit log entry for the updated permission
@@ -2234,69 +2233,68 @@ export async function revokeObjectAccess(
             ]
           : []
 
-      for (const affectedUserId of affectedUserIds) {
-        // update the derived permissions of all affected users
-        if (typeof catalogCollectionId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              catalogCollectionId,
-              userId: affectedUserId,
-              updateAccessRequests: false,
-            },
-            prisma
-          )
-        } else if (typeof answerCollectionId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              answerCollectionId,
-              userId: affectedUserId,
-              updateAccessRequests: false,
-            },
-            prisma
-          )
-        } else if (typeof elementId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { elementId, userId: affectedUserId, updateAccessRequests: false },
-            prisma
-          )
-        } else if (typeof courseId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { courseId, userId: affectedUserId, updateAccessRequests: false },
-            prisma
-          )
-        } else if (typeof liveQuizId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            { liveQuizId, userId: affectedUserId, updateAccessRequests: false },
-            prisma
-          )
-        } else if (typeof practiceQuizId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              practiceQuizId,
-              userId: affectedUserId,
-              updateAccessRequests: false,
-            },
-            prisma
-          )
-        } else if (typeof microLearningId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              microLearningId,
-              userId: affectedUserId,
-              updateAccessRequests: false,
-            },
-            prisma
-          )
-        } else if (typeof groupActivityId !== 'undefined') {
-          await recomputeDerivedPermissions(
-            {
-              groupActivityId,
-              userId: affectedUserId,
-              updateAccessRequests: false,
-            },
-            prisma
-          )
-        }
+      const userIds = [...new Set(affectedUserIds)]
+      // update the derived permissions of all affected users
+      if (typeof catalogCollectionId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            catalogCollectionId,
+            userIds,
+            updateAccessRequests: false,
+          },
+          prisma
+        )
+      } else if (typeof answerCollectionId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            answerCollectionId,
+            userIds,
+            updateAccessRequests: false,
+          },
+          prisma
+        )
+      } else if (typeof elementId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { elementId, userIds, updateAccessRequests: false },
+          prisma
+        )
+      } else if (typeof courseId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { courseId, userIds, updateAccessRequests: false },
+          prisma
+        )
+      } else if (typeof liveQuizId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          { liveQuizId, userIds, updateAccessRequests: false },
+          prisma
+        )
+      } else if (typeof practiceQuizId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            practiceQuizId,
+            userIds,
+            updateAccessRequests: false,
+          },
+          prisma
+        )
+      } else if (typeof microLearningId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            microLearningId,
+            userIds,
+            updateAccessRequests: false,
+          },
+          prisma
+        )
+      } else if (typeof groupActivityId !== 'undefined') {
+        await recomputeDerivedPermissions(
+          {
+            groupActivityId,
+            userIds,
+            updateAccessRequests: false,
+          },
+          prisma
+        )
       }
 
       // if an admin permission was revoked, update the access request instances

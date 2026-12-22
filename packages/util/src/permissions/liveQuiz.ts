@@ -8,21 +8,21 @@
  */
 
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient } from '../types.js'
-import { updateAccessRequestInstances } from './accessRequest.js'
+import type { PrismaTransactionClient } from '../types.js'
+import { updateAccessRequestInstancesBatch } from './accessRequest.js'
 import {
   propagateActivityToElements,
   propagateActivityToElementsUser,
 } from './util.js'
 
 async function recomputeLiveQuizPermissionsSetBased(
-  { id, userId }: { id: string; userId?: string },
+  { ids, userIds }: { ids: string[]; userIds?: string[] },
   prisma: PrismaTransactionClient
 ) {
   await prisma.$executeRaw(
     DB.Prisma.sql`
       WITH target_scope AS (
-        SELECT ${userId ?? null}::uuid AS "userId"
+        SELECT unnest(${userIds ?? [null]}::uuid[]) AS "userId"
       ),
       target_activity AS (
         SELECT
@@ -31,7 +31,7 @@ async function recomputeLiveQuizPermissionsSetBased(
           activity."isDeleted",
           activity."courseId"
         FROM "LiveQuiz" activity
-        WHERE activity."id" = ${id}::uuid
+        WHERE activity."id" = ANY(${ids}::uuid[])
       ),
       expanded_group_users AS (
         SELECT
@@ -40,7 +40,7 @@ async function recomputeLiveQuizPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "UserGroup" group_data
           ON group_data."id" = permission."userGroupId"
-        WHERE permission."liveQuizId" = ${id}::uuid
+        WHERE permission."liveQuizId" = ANY(${ids}::uuid[])
           AND permission."userId" IS NULL
 
         UNION
@@ -51,7 +51,7 @@ async function recomputeLiveQuizPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "_UserGroupMembers" members
           ON members."B" = permission."userGroupId"
-        WHERE permission."liveQuizId" = ${id}::uuid
+        WHERE permission."liveQuizId" = ANY(${ids}::uuid[])
           AND permission."userId" IS NULL
 
         UNION
@@ -62,7 +62,7 @@ async function recomputeLiveQuizPermissionsSetBased(
         FROM "Permission" permission
         INNER JOIN "_UserGroupAdmins" admins
           ON admins."B" = permission."userGroupId"
-        WHERE permission."liveQuizId" = ${id}::uuid
+        WHERE permission."liveQuizId" = ANY(${ids}::uuid[])
           AND permission."userId" IS NULL
       ),
       expanded_permissions AS (
@@ -70,10 +70,11 @@ async function recomputeLiveQuizPermissionsSetBased(
           permission."id" AS "permissionId",
           permission."permissionLevel",
           permission."propagation",
-          permission."userId"
+          permission."userId",
+          permission."liveQuizId" AS "objectId"
         FROM "Permission" permission
         CROSS JOIN target_scope
-        WHERE permission."liveQuizId" = ${id}::uuid
+        WHERE permission."liveQuizId" = ANY(${ids}::uuid[])
           AND permission."userId" IS NOT NULL
           AND (
             target_scope."userId" IS NULL
@@ -86,7 +87,8 @@ async function recomputeLiveQuizPermissionsSetBased(
           permission."id" AS "permissionId",
           permission."permissionLevel",
           permission."propagation",
-          expanded_group_users."userId"
+          expanded_group_users."userId",
+          permission."liveQuizId" AS "objectId"
         FROM expanded_group_users
         INNER JOIN "Permission" permission
           ON permission."id" = expanded_group_users."permissionId"
@@ -96,6 +98,7 @@ async function recomputeLiveQuizPermissionsSetBased(
       ),
       direct_candidates AS (
         SELECT
+          expanded_permissions."objectId",
           expanded_permissions."userId",
           expanded_permissions."permissionLevel",
           expanded_permissions."permissionId" AS "directPermissionId",
@@ -103,11 +106,13 @@ async function recomputeLiveQuizPermissionsSetBased(
           'DIRECT'::text AS "sourceType",
           expanded_permissions."propagation"
         FROM expanded_permissions
-        CROSS JOIN target_activity
+        INNER JOIN target_activity
+          ON target_activity."id" = expanded_permissions."objectId"
         WHERE NOT target_activity."isDeleted"
       ),
       course_candidates AS (
         SELECT
+          target_activity."id" AS "objectId",
           course_permission."userId",
           CASE course_permission."permissionLevel"
             WHEN 'OWNER' THEN 'ADMIN'::"PermissionLevel"
@@ -142,6 +147,7 @@ async function recomputeLiveQuizPermissionsSetBased(
       ),
       candidates AS (
         SELECT
+          target_activity."id" AS "objectId",
           target_activity."ownerId" AS "userId",
           'OWNER'::"PermissionLevel" AS "permissionLevel",
           NULL::integer AS "directPermissionId",
@@ -164,40 +170,36 @@ async function recomputeLiveQuizPermissionsSetBased(
 
         SELECT * FROM course_candidates
       ),
-      ranked_candidates AS (
-        SELECT
-          candidates.*,
-          ROW_NUMBER() OVER (
-            PARTITION BY candidates."userId"
-            ORDER BY
-              CASE candidates."permissionLevel"
-                WHEN 'OWNER' THEN 5
-                WHEN 'ADMIN' THEN 4
-                WHEN 'WRITE' THEN 3
-                WHEN 'EXECUTE' THEN 2
-                WHEN 'READ' THEN 1
-              END DESC,
-              CASE candidates."sourceType"
-                WHEN 'OWNER' THEN 0
-                WHEN 'DIRECT' THEN 1
-                ELSE 2
-              END,
-              candidates."propagation" DESC,
-              CASE
-                WHEN candidates."sourceType" = 'DIRECT'
-                THEN candidates."directPermissionId"
-              END DESC
-          ) AS "permissionRank"
-        FROM candidates
-      ),
+      -- DISTINCT ON keeps the row estimate realistic; a "rank = 1" filter is
+      -- estimated at one row and leads to quadratic joins for large batches
       desired_permissions AS (
-        SELECT
-          ranked_candidates."userId",
-          ranked_candidates."permissionLevel",
-          ranked_candidates."directPermissionId",
-          ranked_candidates."derived"
-        FROM ranked_candidates
-        WHERE ranked_candidates."permissionRank" = 1
+        SELECT DISTINCT ON (candidates."objectId", candidates."userId")
+          candidates."objectId",
+          candidates."userId",
+          candidates."permissionLevel",
+          candidates."directPermissionId",
+          candidates."derived"
+        FROM candidates
+        ORDER BY
+          candidates."objectId",
+          candidates."userId",
+          CASE candidates."permissionLevel"
+            WHEN 'OWNER' THEN 5
+            WHEN 'ADMIN' THEN 4
+            WHEN 'WRITE' THEN 3
+            WHEN 'EXECUTE' THEN 2
+            WHEN 'READ' THEN 1
+          END DESC,
+          CASE candidates."sourceType"
+            WHEN 'OWNER' THEN 0
+            WHEN 'DIRECT' THEN 1
+            ELSE 2
+          END,
+          candidates."propagation" DESC,
+          CASE
+            WHEN candidates."sourceType" = 'DIRECT'
+            THEN candidates."directPermissionId"
+          END DESC
       ),
       deleted_permissions AS (
         DELETE FROM "DerivedPermission" derived_permission
@@ -207,10 +209,11 @@ async function recomputeLiveQuizPermissionsSetBased(
             target_scope."userId" IS NULL
             OR derived_permission."userId" = target_scope."userId"
           )
-          AND NOT EXISTS (
-            SELECT 1
+          -- NOT IN always uses a hash lookup, while NOT EXISTS can become a
+          -- quadratic join; neither selected column can be NULL
+          AND (derived_permission."liveQuizId", derived_permission."userId") NOT IN (
+            SELECT desired_permissions."objectId", desired_permissions."userId"
             FROM desired_permissions
-            WHERE desired_permissions."userId" = derived_permission."userId"
           )
       )
       INSERT INTO "DerivedPermission" (
@@ -227,7 +230,7 @@ async function recomputeLiveQuizPermissionsSetBased(
         desired_permissions."directPermissionId",
         desired_permissions."derived",
         desired_permissions."userId",
-        ${id}::uuid,
+        desired_permissions."objectId",
         CURRENT_TIMESTAMP,
         CURRENT_TIMESTAMP
       FROM desired_permissions
@@ -246,6 +249,45 @@ async function recomputeLiveQuizPermissionsSetBased(
 }
 
 /**
+ * Recomputes the derived permissions of many live quizzes with one statement.
+ *
+ * @param params.ids - IDs of the objects to recompute
+ * @param params.userIds - Optional user IDs to limit the recomputation to specific users
+ * @param params.updateAccessRequests - Flag to update access requests for the objects
+ * @param prisma - Prisma transaction client for database operations
+ */
+export async function recomputeLiveQuizPermissionsBatch(
+  {
+    ids,
+    userIds,
+    updateAccessRequests,
+  }: { ids: string[]; userIds?: string[]; updateAccessRequests: boolean },
+  prisma: PrismaTransactionClient
+) {
+  if (ids.length === 0) {
+    return
+  }
+
+  await recomputeLiveQuizPermissionsSetBased({ ids, userIds }, prisma)
+
+  if (updateAccessRequests) {
+    await updateAccessRequestInstancesBatch(
+      {
+        objectKey: 'liveQuizId',
+        ids,
+        userIds,
+        findSoftDeletedIds: (requestedIds) =>
+          prisma.liveQuiz.findMany({
+            where: { id: { in: requestedIds }, isDeleted: true },
+            select: { id: true },
+          }),
+      },
+      prisma
+    )
+  }
+}
+
+/**
  * Dispatch function for the recomputation of derived permissions for live quizzes.
  *
  * Based on the provided parameters, this function delegates to either user-specific
@@ -253,26 +295,26 @@ async function recomputeLiveQuizPermissionsSetBased(
  *
  * @param params - Object containing live quiz ID and optional user ID
  * @param params.id - ID of the live quiz
- * @param params.userId - Optional user ID to limit recomputation to a specific user
+ * @param params.userIds - Optional user IDs to limit recomputation to specific users
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeLiveQuizPermissions(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
   }: {
     id: string
-    userId?: string
+    userIds?: string[]
     updateAccessRequests: boolean
   },
   prisma: PrismaTransactionClient
 ) {
-  // if a user is defined, only recompute derived permissions for this user
-  if (userId) {
+  // if users are defined, only recompute derived permissions for them
+  if (userIds) {
     return await recomputeLiveQuizPermissionsUser(
-      { id, userId, updateAccessRequests },
+      { id, userIds, updateAccessRequests },
       prisma
     )
   }
@@ -285,9 +327,9 @@ export async function recomputeLiveQuizPermissions(
 }
 
 /**
- * Recomputes derived permissions for a specific user on a live quiz.
+ * Recomputes derived permissions for specific users on a live quiz.
  *
- * The set-based recomputation updates or removes only the selected user's row,
+ * The set-based recomputation updates or removes only the selected users' rows,
  * choosing the highest permission from these sources:
  * - direct permission granted to the individual user
  * - direct permission granted to a user group the user is part of
@@ -306,43 +348,33 @@ export async function recomputeLiveQuizPermissions(
  *
  * @param params - Object containing live quiz ID and user ID
  * @param params.id - ID of the live quiz
- * @param params.userId - ID of the user to recompute permissions for
+ * @param params.userIds - IDs of the users to recompute permissions for
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeLiveQuizPermissionsUser(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
-  }: { id: string; userId: string; updateAccessRequests: boolean },
+  }: { id: string; userIds: string[]; updateAccessRequests: boolean },
   prisma: PrismaTransactionClient
 ) {
   const liveQuiz = await prisma.liveQuiz.findUnique({
     where: { id },
-    select: {
-      isDeleted: true,
-      blocks: {
-        select: { elements: true },
-      },
-    },
+    select: { blocks: { select: { elements: true } } },
   })
 
   if (!liveQuiz) {
     return
   }
 
-  await recomputeLiveQuizPermissionsSetBased({ id, userId }, prisma)
-
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances(
-      { liveQuizId: id, userId, objectSoftDeleted: liveQuiz.isDeleted },
-      prisma
-    )
-  }
-
+  await recomputeLiveQuizPermissionsBatch(
+    { ids: [id], userIds, updateAccessRequests },
+    prisma
+  )
   await propagateActivityToElementsUser(
-    { stacks: liveQuiz.blocks, userId, updateAccessRequests },
+    { stacks: liveQuiz.blocks, userIds, updateAccessRequests },
     prisma
   )
 }
@@ -373,12 +405,7 @@ export async function recomputeLiveQuizPermissionsObject(
 ) {
   const liveQuiz = await prisma.liveQuiz.findUnique({
     where: { id },
-    select: {
-      isDeleted: true,
-      blocks: {
-        select: { elements: true },
-      },
-    },
+    select: { blocks: { select: { elements: true } } },
   })
 
   if (!liveQuiz) {
@@ -386,15 +413,10 @@ export async function recomputeLiveQuizPermissionsObject(
     return
   }
 
-  await recomputeLiveQuizPermissionsSetBased({ id }, prisma)
-
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances(
-      { liveQuizId: id, objectSoftDeleted: liveQuiz.isDeleted },
-      prisma
-    )
-  }
-
+  await recomputeLiveQuizPermissionsBatch(
+    { ids: [id], updateAccessRequests },
+    prisma
+  )
   await propagateActivityToElements(
     { stacks: liveQuiz.blocks, updateAccessRequests },
     prisma

@@ -9,16 +9,13 @@
  */
 
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient } from '../types.js'
+import type { PrismaTransactionClient } from '../types.js'
 import {
   inversePermissionLevelMap,
   permissionLevelMap,
   type UserAccessMap,
 } from './constants.js'
-import {
-  recomputeElementPermissionsObject,
-  recomputeElementPermissionsUser,
-} from './element.js'
+import { recomputeElementPermissionsBatch } from './element.js'
 
 /**
  * This function consumes all the direct permissions on an object that were granted
@@ -215,8 +212,8 @@ export function getActivityAccessFromCourse({
   coursePermissionLevel: DB.PermissionLevel
   directCoursePermission?: DB.Permission | null
 }) {
-  let maxAccessLevel: DB.PermissionLevel | undefined = undefined
-  let parentPermissionId: number | undefined = undefined
+  let maxAccessLevel: DB.PermissionLevel | undefined
+  let parentPermissionId: number | undefined
   let derived = false
 
   switch (coursePermissionLevel) {
@@ -288,8 +285,8 @@ export function getActivityPermissionsUser({
   })[]
 }) {
   // determine the maximum access level of the user
-  let maxAccessLevel: DB.PermissionLevel | undefined = undefined
-  let parentPermissionId: number | undefined = undefined
+  let maxAccessLevel: DB.PermissionLevel | undefined
+  let parentPermissionId: number | undefined
   let derived = false
 
   // if user is answer collection owner, set the corresponding permission
@@ -360,19 +357,19 @@ export function getActivityPermissionsUser({
  *
  * @param params - Object containing stacks and user ID
  * @param params.stacks - Array of element stacks or blocks with their instances
- * @param params.userId - ID of the user to recompute permissions for
+ * @param params.userIds - IDs of the users to recompute permissions for
  * @param prisma - Prisma transaction client for database operations
  */
 export async function propagateActivityToElementsUser(
   {
     stacks,
-    userId,
+    userIds,
     updateAccessRequests,
   }: {
     stacks:
       | (Partial<DB.ElementBlock> & { elements: DB.ElementInstance[] }[])
       | (Partial<DB.ElementStack> & { elements: DB.ElementInstance[] }[])
-    userId: string
+    userIds: string[]
     updateAccessRequests: boolean
   },
   prisma: PrismaTransactionClient
@@ -385,13 +382,10 @@ export async function propagateActivityToElementsUser(
     ),
   ]
 
-  // sequentially update all elements
-  for (const elementId of elementIds) {
-    await recomputeElementPermissionsUser(
-      { id: elementId, userId, updateAccessRequests },
-      prisma
-    )
-  }
+  await recomputeElementPermissionsBatch(
+    { ids: elementIds, userIds, updateAccessRequests },
+    prisma
+  )
 }
 
 /**
@@ -501,11 +495,8 @@ export async function propagateActivityToElements(
     ),
   ]
 
-  // sequentially update all elements
-  for (const elementId of elementIds) {
-    await recomputeElementPermissionsObject(
-      { id: elementId, updateAccessRequests },
-      prisma
-    )
-  }
+  await recomputeElementPermissionsBatch(
+    { ids: elementIds, updateAccessRequests },
+    prisma
+  )
 }

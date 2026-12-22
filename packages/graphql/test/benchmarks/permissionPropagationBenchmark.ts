@@ -30,6 +30,7 @@ const LARGE_ACTIVITY_COUNT = 50
 const LARGE_ELEMENTS_PER_ACTIVITY = 30
 const LARGE_PERMISSION_USER_COUNT = 30
 const GROUP_OBJECT_GRANT_COUNT = 20
+const LARGE_GROUP_MEMBER_COUNT = 30
 
 type BenchmarkPrismaClient = PrismaClient<'query'>
 type ActivityKind =
@@ -73,6 +74,7 @@ type CourseFixture = {
   directTarget: BenchmarkUser
   transferTarget: BenchmarkUser
   groupMember: BenchmarkUser
+  largeGroupMembers: BenchmarkUser[]
   allUsers: BenchmarkUser[]
   stats: CourseShapeStats
   configuredPermissionUsers: number
@@ -661,6 +663,10 @@ async function createCourseFixture(
     `${shape.label}-transfer-target`,
     `${shape.label}-group-member`,
     ...Array.from(
+      { length: LARGE_GROUP_MEMBER_COUNT },
+      (_, index) => `${shape.label}-large-group-member-${index}`
+    ),
+    ...Array.from(
       { length: ambientUserCount },
       (_, index) =>
         `${shape.label}-ambient-${(index + 1).toString().padStart(2, '0')}`
@@ -671,6 +677,11 @@ async function createCourseFixture(
   const directTarget = requireUser(userMap, `${shape.label}-direct-target`)
   const transferTarget = requireUser(userMap, `${shape.label}-transfer-target`)
   const groupMember = requireUser(userMap, `${shape.label}-group-member`)
+  const largeGroupMembers = Array.from(
+    { length: LARGE_GROUP_MEMBER_COUNT },
+    (_, index) =>
+      requireUser(userMap, `${shape.label}-large-group-member-${index}`)
+  )
   const ambientUsers = Array.from({ length: ambientUserCount }, (_, index) =>
     requireUser(
       userMap,
@@ -800,6 +811,7 @@ async function createCourseFixture(
     directTarget,
     transferTarget,
     groupMember,
+    largeGroupMembers,
     allUsers: [...userMap.values()],
     stats: getShapeStats(shape),
     configuredPermissionUsers,
@@ -1058,6 +1070,8 @@ function skippedScenario({
   }
 }
 
+class StripRollback extends Error {}
+
 async function benchmarkCourseFixture(
   harness: BenchmarkHarness,
   fixture: CourseFixture,
@@ -1225,6 +1239,78 @@ async function benchmarkCourseFixture(
       ),
   })
   results.push(groupRevoke.measurement)
+
+  // the members of this group have no other access to the course
+  const largeGroup = await harness.prisma.userGroup.create({
+    data: {
+      name: `${runPrefix}-${fixture.label}-large-group`,
+      ownerId: currentOwner.id,
+      members: { connect: fixture.largeGroupMembers.map(({ id }) => ({ id })) },
+    },
+  })
+  const largeGroupScenario = {
+    fixture: fixture.label,
+    rootObjectType: 'COURSE',
+    configuredPermissionUsers: fixture.configuredPermissionUsers,
+    descendants: fixture.stats,
+    affectedUserIds: fixture.allUsers.map((user) => user.id),
+  }
+  const largeGroupShare = await measureScenario(harness, {
+    ...largeGroupScenario,
+    scenario: `${fixture.label}:share-group-${LARGE_GROUP_MEMBER_COUNT}-members`,
+    operation: 'share',
+    mode: 'object',
+    run: () =>
+      shareObject(
+        {
+          permissionLevel: PermissionLevel.ADMIN,
+          userGroupId: largeGroup.id,
+          propagation: true,
+          courseId: fixture.courseId,
+        },
+        currentOwnerContext
+      ),
+  })
+  results.push(largeGroupShare.measurement)
+
+  const largeGroupPermissionId = largeGroupShare.result?.permissionId
+  if (typeof largeGroupPermissionId === 'number') {
+    const memberIds = fixture.largeGroupMembers.map((user) => user.id)
+    const strip = await measureScenario(harness, {
+      ...largeGroupScenario,
+      scenario: `${fixture.label}:strip-only-${LARGE_GROUP_MEMBER_COUNT}-members-rolled-back`,
+      operation: 'strip',
+      mode: 'user',
+      run: async () => {
+        await harness.instrumentedPrisma
+          .$transaction(async (prisma) => {
+            const deleted = await prisma.$executeRaw`
+              DELETE FROM "DerivedPermission"
+              WHERE "userId" = ANY(${memberIds}::uuid[])
+                AND "permissionLevel" <> 'OWNER'`
+            console.log(JSON.stringify({ strippedRows: deleted }))
+            throw new StripRollback()
+          })
+          .catch((error) => {
+            if (!(error instanceof StripRollback)) throw error
+          })
+      },
+    })
+    results.push(strip.measurement)
+
+    const largeGroupRevoke = await measureScenario(harness, {
+      ...largeGroupScenario,
+      scenario: `${fixture.label}:revoke-group-${LARGE_GROUP_MEMBER_COUNT}-members`,
+      operation: 'revoke',
+      mode: 'user',
+      run: () =>
+        revokeObjectAccess(
+          { permissionId: largeGroupPermissionId, courseId: fixture.courseId },
+          currentOwnerContext
+        ),
+    })
+    results.push(largeGroupRevoke.measurement)
+  }
 
   return results
 }
