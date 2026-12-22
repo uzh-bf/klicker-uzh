@@ -15,6 +15,10 @@ export interface LaunchContextClaims {
 
 const MAX_CLAIM_LENGTH = 255
 const MAX_ROLES = 20
+// keeps the token, which is also set as the lti-token cookie, well below the
+// browser's ~4 KB cookie limit: a dropped cookie would leave a stale one in
+// place, and the PWA prefers the cookie over the fresh ?jwt= parameter
+const MAX_ROLES_TOTAL_LENGTH = 1024
 
 export function extractLaunchContextClaims(
   token: unknown
@@ -37,10 +41,20 @@ export function extractLaunchContextClaims(
   }
 
   if (Array.isArray(platformContext.roles)) {
-    const roles = platformContext.roles
-      .map((role) => boundedString(role))
-      .filter((role): role is string => typeof role === 'string')
-      .slice(0, MAX_ROLES)
+    const roles: string[] = []
+    let totalLength = 0
+    for (const value of platformContext.roles) {
+      const role = boundedString(value)
+      if (!role) continue
+      if (
+        roles.length >= MAX_ROLES ||
+        totalLength + role.length > MAX_ROLES_TOTAL_LENGTH
+      ) {
+        break
+      }
+      roles.push(role)
+      totalLength += role.length
+    }
     if (roles.length > 0) claims.roles = roles
   }
 

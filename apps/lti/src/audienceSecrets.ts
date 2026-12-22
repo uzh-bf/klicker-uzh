@@ -5,14 +5,25 @@
 // not hold APP_SECRET gets its own secret here, keyed by the exact launch
 // target origin. Its tokens are then useless to Klicker and to other apps.
 //
-// LTI_AUDIENCE_SECRETS='{"https://navigator.df-app.ch":"<secret>"}'
+// LTI_AUDIENCE_SECRETS='{"https://competencies.klicker.uzh.ch":"<secret>"}'
+//
+// The service refuses to start on a malformed value, so validate the JSON
+// before deploying it.
 
 export type SigningSecret =
   | { kind: 'app'; secret: string }
   | { kind: 'audience'; secret: string }
 
 export function parseAudienceSecrets(
-  raw: string | undefined
+  raw: string | undefined,
+  options: {
+    // the Klicker APP_SECRET; an audience secret must differ from it, or the
+    // audience app would receive tokens that Klicker accepts
+    appSecret: string
+    // whether a launch may redirect to this host; a key that no launch can
+    // reach would silently fall back to APP_SECRET for the intended app
+    isAllowedHost: (host: string) => boolean
+  }
 ): Map<string, string> {
   const secrets = new Map<string, string>()
   if (!raw || raw.trim().length === 0) return secrets
@@ -40,9 +51,30 @@ export function parseAudienceSecrets(
         `LTI_AUDIENCE_SECRETS keys must be bare origins, got: ${origin}`
       )
     }
+    const url = new URL(normalizedOrigin)
+    if (url.protocol !== 'https:') {
+      throw new Error(
+        `LTI_AUDIENCE_SECRETS keys must be https origins, got: ${origin}`
+      )
+    }
+    if (!options.isAllowedHost(url.hostname)) {
+      throw new Error(
+        `LTI_AUDIENCE_SECRETS origin is not an allowed launch target: ${origin}`
+      )
+    }
     if (typeof secret !== 'string' || secret.length < 32) {
       throw new Error(
         `LTI_AUDIENCE_SECRETS secret for ${normalizedOrigin} must be a string of at least 32 characters`
+      )
+    }
+    if (secret === options.appSecret) {
+      throw new Error(
+        `LTI_AUDIENCE_SECRETS secret for ${normalizedOrigin} must not equal APP_SECRET`
+      )
+    }
+    if ([...secrets.values()].includes(secret)) {
+      throw new Error(
+        `LTI_AUDIENCE_SECRETS secret for ${normalizedOrigin} is shared with another origin`
       )
     }
     secrets.set(normalizedOrigin, secret)

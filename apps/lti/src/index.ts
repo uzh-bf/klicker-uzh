@@ -4,7 +4,11 @@ import { Provider } from 'ltijs'
 import Database from 'ltijs-sequelize'
 import { parseAudienceSecrets, selectSigningSecret } from './audienceSecrets.js'
 import { extractLaunchContextClaims } from './launchClaims.js'
-import { appendJwt, resolveLaunchTarget } from './launchTarget.js'
+import {
+  appendJwt,
+  isAllowedLaunchHost,
+  resolveLaunchTarget,
+} from './launchTarget.js'
 
 // Validate required environment variables
 if (!process.env.APP_ORIGIN_LTI) {
@@ -13,7 +17,13 @@ if (!process.env.APP_ORIGIN_LTI) {
 }
 
 // fail fast on a malformed configuration instead of on the first launch
-const AUDIENCE_SECRETS = parseAudienceSecrets(process.env.LTI_AUDIENCE_SECRETS)
+const AUDIENCE_SECRETS = parseAudienceSecrets(
+  process.env.LTI_AUDIENCE_SECRETS,
+  {
+    appSecret: process.env.APP_SECRET as string,
+    isAllowedHost: isAllowedLaunchHost,
+  }
+)
 
 const PROVIDER_OPTIONS = {
   appRoute: '/',
@@ -109,8 +119,9 @@ Provider.onConnect(async (token, req, res) => {
       sub: token.user,
       email: token.userInfo.email,
       scope: 'LTI1.3',
-      // the launch target origin, so a receiving app can reject tokens that
-      // were issued for another app under the same secret
+      // the launch target origin; an audience app checks it against its own
+      // origin. Klicker's own verifiers do not check aud, so an APP_SECRET
+      // token stays a valid Klicker login wherever it is delivered
       aud: launchTarget.target.origin,
       ...contextClaims,
     },
