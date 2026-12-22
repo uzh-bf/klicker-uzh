@@ -301,9 +301,6 @@ async function createActivityLogElement(page: Page) {
   await page
     .getByTestId('insert-answer-field-0')
     .pressSequentially(data.SC.choices[0].value)
-  await page.getByTestId('insert-question-title').click()
-  await page.getByTestId('add-new-answer').click()
-  await page.waitForTimeout(500)
   await page.getByTestId('insert-answer-field-1').click()
   await page
     .getByTestId('insert-answer-field-1')

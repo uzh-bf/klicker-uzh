@@ -567,17 +567,20 @@ test.describe('W4 activity wizard safety', () => {
                 'W4 Selection Recovery'
               )
 
-              // Move to the element stack step and require the page-owned
-              // selection to remain available after recovery.
+              // Move to the questions step and require the recovered selection
+              // to be placed into the still empty quiz.
               await page.getByTestId('next-or-submit').click()
               await page
                 .getByTestId('insert-live-display-name')
                 .fill('W4 Selection Recovery Display Name')
               await page.getByTestId('next-or-submit').click()
               await page.getByTestId('next-or-submit').click()
+              await expect(page.getByTestId('element-0-block-0')).toContainText(
+                selectionRecoveryElementName.substring(0, 20)
+              )
               await expect(
                 page.getByTestId('add-selection-to-one-block')
-              ).toBeVisible()
+              ).toHaveCount(0)
 
               await page.getByTestId('cancel-activity-creation').click()
               await page.getByTestId('discard-activity-creation').click()

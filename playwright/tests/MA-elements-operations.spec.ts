@@ -32,6 +32,7 @@ import {
   createQuestionSC,
   createQuestionSE,
   deleteElement,
+  ensureAnswerSlot,
   searchAndEdit,
   validateElement,
 } from '../util/fixtures/elements.js'
@@ -159,9 +160,7 @@ async function enterSCQuestionContent(page: Page) {
     .pressSequentially(data.autoSave.choices[0].value)
 
   for (let ix = 1; ix < data.autoSave.choices.length; ix++) {
-    await page.getByTestId('insert-question-title').click()
-    await page.getByTestId('add-new-answer').click()
-    await page.waitForTimeout(500)
+    await ensureAnswerSlot(page, ix)
     await page.getByTestId(`insert-answer-field-${ix}`).click()
     await page
       .getByTestId(`insert-answer-field-${ix}`)
@@ -464,9 +463,6 @@ test.describe('Create different types of elements (with and without sample solut
         .pressSequentially(data.duplication.content)
       await page.getByTestId('insert-answer-field-0').click()
       await page.getByTestId('insert-answer-field-0').pressSequentially('50%')
-      await page.getByTestId('insert-question-title').click()
-      await page.getByTestId('add-new-answer').click()
-      await page.waitForTimeout(500)
       await page.getByTestId('insert-answer-field-1').click()
       await page.getByTestId('insert-answer-field-1').pressSequentially('100%')
       await saveElementModal(page)

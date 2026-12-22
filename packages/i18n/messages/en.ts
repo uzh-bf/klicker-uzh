@@ -4136,7 +4136,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'In this step, you can make settings for the live quiz.',
       liveQuizBlocks: 'Questions & Blocks',
       liveQuizDragDrop:
-        'Use drag&drop on the plus icon to add questions to your blocks. New blocks can be created either by drag&drop on the corresponding field or by clicking on the button.',
+        'Click on the plus icon to create a question or choose one from the library, or drag&drop questions onto it. New blocks can be created either by drag&drop on the corresponding field or by clicking on the button.',
       liveQuizCreationFailed: 'Creating the live quiz failed...',
       liveQuizEditingFailed: 'Editing the live quiz failed...',
       liveQuizName:
@@ -4170,6 +4170,15 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       liveQuizStudentDocs:
         'For more information on the student view, visit the <link>Student Documentation</link>.',
       liveQuizStartNow: 'Start now',
+      addQuestionToBlock: 'Add a question to block {number}',
+      addNewQuestion: 'New question',
+      chooseFromLibrary: 'Choose from library',
+      chooseFromLibraryHint:
+        'Select one or more questions in the list, then add them with the orange button below the block.',
+      questionSavedAndAdded:
+        'The question has been saved and added to the live quiz.',
+      liveQuizStartFailed:
+        'The live quiz could not be started. Please try again.',
       liveQuizAdvancedSettings: 'Advanced Settings',
       liveQuizCustomizedGrading: 'Customized Grading',
       liveQuizPointsExplanation:

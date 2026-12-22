@@ -18,6 +18,7 @@ import { ELEMENT_CREATION_AUTOSAVE_KEY } from '@lib/elementCreationRecovery'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import { useRouter } from 'next/router'
 import React, { useMemo, useState } from 'react'
+import type { ElementInstanceFormInput } from '../../activities/creation/WizardLayout'
 import ElementEditForm from './ElementEditForm'
 import {
   createInlineCaseStudyCollection,
@@ -47,6 +48,8 @@ interface ElementEditModalProps {
   triggerSuccessToast: () => void
   elementId?: number
   mode: ElementEditMode
+  allowedTypes?: ElementType[]
+  onElementCreated?: (element: ElementInstanceFormInput) => void
   refetchElements: () => Promise<void>
 }
 
@@ -58,6 +61,8 @@ function ElementEditModal({
   triggerSuccessToast,
   elementId,
   mode,
+  allowedTypes,
+  onElementCreated,
   refetchElements,
 }: ElementEditModalProps): React.ReactElement {
   const router = useRouter()
@@ -132,6 +137,7 @@ function ElementEditModal({
   return (
     <ElementEditForm
       mode={mode}
+      allowedTypes={allowedTypes}
       elementId={elementId}
       inputsDisabled={inputsDisabled}
       preserveDraftOnDismiss={preserveDraftOnDismiss}
@@ -164,6 +170,8 @@ function ElementEditModal({
       setIncludeTemplateUpdates={setIncludeTemplateUpdates}
       onSubmitElement={async (values) => {
         try {
+          let savedElementId: number | undefined
+
           switch (values.type) {
             case ElementType.Content: {
               const args = prepareContentArgs({
@@ -182,6 +190,7 @@ function ElementEditModal({
               if (data?.__typename !== 'ContentElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -203,6 +212,7 @@ function ElementEditModal({
               if (data?.__typename !== 'FlashcardElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -226,6 +236,7 @@ function ElementEditModal({
               if (data?.__typename !== 'ChoicesElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -248,6 +259,7 @@ function ElementEditModal({
               if (data?.__typename !== 'NumericalElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -269,6 +281,7 @@ function ElementEditModal({
               if (data?.__typename !== 'FreeTextElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -310,6 +323,7 @@ function ElementEditModal({
               if (data?.__typename !== 'SelectionElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -351,6 +365,7 @@ function ElementEditModal({
               if (data?.__typename !== 'CaseStudyElement' || !data.id) {
                 return false
               }
+              savedElementId = data.id
 
               break
             }
@@ -378,6 +393,19 @@ function ElementEditModal({
             typeof elementId !== 'undefined'
           ) {
             await flagOutdatedElementInstances({ variables: { elementId } })
+          } else if (
+            mode === ElementEditMode.CREATE &&
+            typeof savedElementId !== 'undefined'
+          ) {
+            onElementCreated?.({
+              id: savedElementId,
+              title: values.name,
+              type: values.type,
+              hasSampleSolution:
+                'options' in values ? values.options.hasSampleSolution : true,
+              existingInstanceId: null,
+              duplicateInstance: false,
+            })
           }
 
           return true
