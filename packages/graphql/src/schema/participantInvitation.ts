@@ -49,6 +49,7 @@ export const AssessmentParticipantInvitation =
       }),
       invitedAt: t.expose('invitedAt', { type: 'Date' }),
       acceptedAt: t.expose('acceptedAt', { type: 'Date', nullable: true }),
+      extraTimeMinutes: t.exposeInt('extraTimeMinutes', { nullable: true }),
     }),
   })
 
