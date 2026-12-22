@@ -1,10 +1,12 @@
 import { signJWT } from '@klicker-uzh/util'
+import { cookies } from 'next/headers'
 import type { AuthMode } from '@/src/lib/server/ltiGuest'
 
 // JWT lives 5 min; cache evicts one minute earlier so a cached token
 // can't expire mid-request.
 const JWT_TTL_SECONDS = 5 * 60
 const CACHE_TTL_MS = 4 * 60 * 1000
+const TOKEN_EXCHANGE_TIMEOUT_MS = 5_000
 
 export const LECTURER_MCP_SCOPE_FULL = 'manage:read manage:draft'
 export const LECTURER_MCP_SCOPE_READ_ONLY = 'manage:read'
@@ -145,6 +147,73 @@ function pruneExpiredCacheEntries(
 }
 
 /**
+ * The token endpoint and client credentials for obtaining lecturer MCP tokens
+ * from the Klicker authorization server (apps/auth), or null while the
+ * exchange is not configured.
+ */
+function lecturerTokenExchange() {
+  const tokenUrl = process.env.MANAGE_ASSISTANT_OAUTH_TOKEN_URL
+  if (!tokenUrl) return null
+  const clientSecret = process.env.OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET
+  if (!clientSecret) {
+    throw new McpAuthMintError(
+      'OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET is not set; cannot exchange the lecturer session'
+    )
+  }
+  return {
+    clientId:
+      process.env.OAUTH_MANAGE_ASSISTANT_CLIENT_ID || 'manage-assistant',
+    clientSecret,
+    tokenUrl,
+  }
+}
+
+/**
+ * Exchanges the lecturer's session token from the current request for an
+ * access token bound to the lecturer MCP server (RFC 8693). The
+ * authorization server verifies the session itself and limits the scopes.
+ */
+async function exchangeLecturerSession(
+  exchange: NonNullable<ReturnType<typeof lecturerTokenExchange>>,
+  mcpScope: string
+): Promise<string> {
+  const sessionToken = (await cookies()).get('next-auth.session-token')?.value
+  if (!sessionToken) {
+    throw new McpAuthMintError('No lecturer session to exchange')
+  }
+
+  const credentials = [exchange.clientId, exchange.clientSecret]
+    .map(encodeURIComponent)
+    .join(':')
+  const response = await fetch(exchange.tokenUrl, {
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      scope: mcpScope,
+      subject_token: sessionToken,
+      subject_token_type:
+        'urn:klicker:params:oauth:token-type:lecturer-session',
+    }),
+    cache: 'no-store',
+    headers: {
+      authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
+    },
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
+  })
+  if (!response.ok) {
+    throw new McpAuthMintError(
+      `Lecturer session exchange failed with status ${response.status}`
+    )
+  }
+  const body = (await response.json()) as { access_token?: unknown }
+  if (typeof body.access_token !== 'string' || !body.access_token) {
+    throw new McpAuthMintError('Lecturer session exchange returned no token')
+  }
+  return body.access_token
+}
+
+/**
  * Mints a short-lived HS256 JWT identifying a Manage lecturer for the
  * lecturer MCP server. `sessionScope` is the lecturer's `UserLoginScope`
  * from their Manage session (see `getAuthenticatedManageUser`); it is
@@ -152,6 +221,10 @@ function pruneExpiredCacheEntries(
  * token never grants more than the session itself would allow at the
  * GraphQL layer. Cached per lecturer *and* effective MCP scope, since one
  * user can hold sessions with different scopes.
+ *
+ * With `MANAGE_ASSISTANT_OAUTH_TOKEN_URL` set, the token comes from the
+ * Klicker authorization server instead, in exchange for the session of the
+ * current request.
  *
  * Throws `McpAuthMintError` if required env is missing (fails loud on
  * misconfiguration) or if `sessionScope` is `OTP` (activation/reset
@@ -167,20 +240,6 @@ export async function mintLecturerMcpJwt(
     )
   }
 
-  const secret = process.env.MCP_LECTURER_JWT_SECRET ?? process.env.APP_SECRET
-  const issuer = process.env.APP_ORIGIN_AUTH
-
-  if (!secret) {
-    throw new McpAuthMintError(
-      'APP_SECRET or MCP_LECTURER_JWT_SECRET is not set; cannot mint lecturer MCP JWT'
-    )
-  }
-  if (!issuer) {
-    throw new McpAuthMintError(
-      'APP_ORIGIN_AUTH is not set; cannot mint lecturer MCP JWT'
-    )
-  }
-
   const mcpScope = resolveLecturerMcpScope(sessionScope)
   const cacheKey = `${userId}:${mcpScope}`
 
@@ -193,6 +252,27 @@ export async function mintLecturerMcpJwt(
   }
   if (cached) {
     lecturerCache.delete(cacheKey)
+  }
+
+  const exchange = lecturerTokenExchange()
+  if (exchange) {
+    const jwt = await exchangeLecturerSession(exchange, mcpScope)
+    lecturerCache.set(cacheKey, { jwt, mintedAtMs: now })
+    return jwt
+  }
+
+  const secret = process.env.MCP_LECTURER_JWT_SECRET ?? process.env.APP_SECRET
+  const issuer = process.env.APP_ORIGIN_AUTH
+
+  if (!secret) {
+    throw new McpAuthMintError(
+      'APP_SECRET or MCP_LECTURER_JWT_SECRET is not set; cannot mint lecturer MCP JWT'
+    )
+  }
+  if (!issuer) {
+    throw new McpAuthMintError(
+      'APP_ORIGIN_AUTH is not set; cannot mint lecturer MCP JWT'
+    )
   }
 
   const jwt = await signJWT(

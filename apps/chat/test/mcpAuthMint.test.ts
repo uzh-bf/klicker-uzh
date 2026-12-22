@@ -1,6 +1,9 @@
 import { verifyJWT } from '@klicker-uzh/util'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+const { getCookie } = vi.hoisted(() => ({ getCookie: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: getCookie }) }))
+
 let {
   LECTURER_MCP_SCOPE_FULL,
   STUDENT_MCP_SCOPE_FULL,
@@ -246,5 +249,67 @@ describe('resolveLecturerMcpScope', () => {
     [undefined, LECTURER_MCP_SCOPE_READ_ONLY],
   ])('maps session scope %s to %s', (sessionScope, expected) => {
     expect(resolveLecturerMcpScope(sessionScope)).toBe(expected)
+  })
+})
+
+describe('mintLecturerMcpJwt through the authorization server', () => {
+  const fetchMock = vi.fn()
+
+  beforeEach(() => {
+    vi.stubEnv(
+      'MANAGE_ASSISTANT_OAUTH_TOKEN_URL',
+      'https://auth.klicker.test/api/oauth/token'
+    )
+    vi.stubEnv('OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET', 'synthetic-secret')
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    getCookie.mockReset().mockReturnValue({ value: 'session-token' })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  test('exchanges the session once per lecturer and scope', async () => {
+    fetchMock.mockResolvedValue(Response.json({ access_token: 'mcp-token' }))
+
+    expect(await mintLecturerMcpJwt('lecturer-a', 'READ_ONLY')).toBe(
+      'mcp-token'
+    )
+    expect(await mintLecturerMcpJwt('lecturer-a', 'READ_ONLY')).toBe(
+      'mcp-token'
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('https://auth.klicker.test/api/oauth/token')
+    expect(init.headers.authorization).toBe(
+      `Basic ${Buffer.from('manage-assistant:synthetic-secret').toString('base64')}`
+    )
+    expect(init.body.get('subject_token')).toBe('session-token')
+    expect(init.body.get('scope')).toBe(LECTURER_MCP_SCOPE_READ_ONLY)
+  })
+
+  test('fails instead of falling back when the exchange is refused', async () => {
+    vi.stubEnv('APP_SECRET', TEST_SECRET)
+    vi.stubEnv('APP_ORIGIN_AUTH', TEST_ISSUER)
+    fetchMock.mockResolvedValue(new Response(null, { status: 400 }))
+    await expect(
+      mintLecturerMcpJwt('lecturer-a', 'FULL_ACCESS')
+    ).rejects.toThrow(McpAuthMintError)
+  })
+
+  test('requires the client secret and a session', async () => {
+    getCookie.mockReturnValue(undefined)
+    await expect(
+      mintLecturerMcpJwt('lecturer-a', 'FULL_ACCESS')
+    ).rejects.toThrow(McpAuthMintError)
+
+    vi.stubEnv('OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET', '')
+    await expect(
+      mintLecturerMcpJwt('lecturer-a', 'FULL_ACCESS')
+    ).rejects.toThrow(McpAuthMintError)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

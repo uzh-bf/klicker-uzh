@@ -22,6 +22,9 @@ export interface OAuthServerConfig {
   cookieKeys: string[]
   // Confidential client the lecturer MCP server uses for token exchange.
   exchangeClient: { clientId: string; clientSecret: string }
+  // Confidential client the Manage assistant (apps/chat) uses to exchange a
+  // lecturer session for an MCP access token; absent when not configured.
+  assistantClient?: { clientId: string; clientSecret: string }
   // Secret and issuer of the backend session tokens that token exchange
   // mints, matching the contract the backend verifies.
   backendTokenSecret: string
@@ -108,6 +111,30 @@ export function readOAuthServerConfig(
     )
   }
 
+  const exchangeClientId =
+    env.OAUTH_MCP_LECTURER_CLIENT_ID?.trim() || 'mcp-lecturer'
+
+  let assistantClient: OAuthServerConfig['assistantClient']
+  const assistantSecret = env.OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET?.trim()
+  if (assistantSecret) {
+    if (assistantSecret.length < 32) {
+      throw new OAuthServerConfigError(
+        'OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET needs at least 32 characters'
+      )
+    }
+    const assistantClientId =
+      env.OAUTH_MANAGE_ASSISTANT_CLIENT_ID?.trim() || 'manage-assistant'
+    if (assistantClientId === exchangeClientId) {
+      throw new OAuthServerConfigError(
+        'the Manage assistant and the lecturer MCP server need distinct client ids'
+      )
+    }
+    assistantClient = {
+      clientId: assistantClientId,
+      clientSecret: assistantSecret,
+    }
+  }
+
   const issuer = httpsUrl(env, 'OAUTH_ISSUER')
   if (new URL(issuer).pathname !== OAUTH_MOUNT_PATH) {
     throw new OAuthServerConfigError(
@@ -120,10 +147,8 @@ export function readOAuthServerConfig(
     mcpResource: httpsUrl(env, 'OAUTH_MCP_LECTURER_RESOURCE'),
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys,
-    exchangeClient: {
-      clientId: env.OAUTH_MCP_LECTURER_CLIENT_ID?.trim() || 'mcp-lecturer',
-      clientSecret,
-    },
+    exchangeClient: { clientId: exchangeClientId, clientSecret },
+    ...(assistantClient ? { assistantClient } : {}),
     backendTokenSecret: required(env, 'APP_SECRET'),
     backendTokenIssuer: required(env, 'APP_ORIGIN_AUTH'),
   }
