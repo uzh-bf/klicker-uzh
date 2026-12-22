@@ -70,6 +70,9 @@ CREATE INDEX "PersonalElement_participantId_courseId_nextDueAt_idx" ON "Personal
 CREATE UNIQUE INDEX "PersonalElement_participantId_courseId_candidateId_key" ON "PersonalElement"("participantId", "courseId", "candidateId");
 
 -- CreateIndex
+CREATE INDEX "CardGenerationLease_planMessageId_idx" ON "CardGenerationLease"("planMessageId");
+
+-- CreateIndex
 CREATE INDEX "CardGenerationLease_leaseExpiresAt_idx" ON "CardGenerationLease"("leaseExpiresAt");
 
 -- CreateIndex

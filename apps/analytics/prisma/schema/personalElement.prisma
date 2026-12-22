@@ -67,6 +67,7 @@ model CardGenerationLease {
   updatedAt DateTime @updatedAt
 
   @@unique([participantId, planMessageId, planToolCallId])
+  @@index([planMessageId])
   @@index([leaseExpiresAt])
 }
 
