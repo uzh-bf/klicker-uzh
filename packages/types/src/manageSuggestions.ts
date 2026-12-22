@@ -5,6 +5,7 @@ export const MANAGE_SUGGESTION_OPTION_MAX_LENGTH = 5_000
 export const MANAGE_SUGGESTION_MAX_OPTIONS = 20
 export const MANAGE_SUGGESTION_INSTRUCTION_MAX_LENGTH = 500
 export const MANAGE_SUGGESTION_MAX_DISTRACTORS = 3
+export const MANAGE_SUGGESTION_MAX_TAGS = 500
 export const KPRIM_OPTION_COUNT = 4
 
 export type ManageQuestionSuggestionsRequest = {
@@ -40,6 +41,23 @@ export type ManageTalkingPoints = {
   followUpQuestion: string | null
 }
 
+export type ManageTagSuggestionsRequest = {
+  task: 'tags'
+  name: string
+  content: string
+  options: string[]
+  /** Existing tags of the lecturer. Suggestions never go beyond these. */
+  tags: string[]
+}
+
+export type ManageTagSuggestions = {
+  /** Best match first. */
+  tags: string[]
+}
+
+/** Answer to a GET request. Tag suggestions need a separately configured model. */
+export type ManageSuggestionAvailability = { tags: boolean }
+
 /** Response of each request, by its `task`. */
 export type ManageSuggestionTasks = {
   question: {
@@ -49,5 +67,9 @@ export type ManageSuggestionTasks = {
   talkingPoints: {
     request: ManageTalkingPointsRequest
     response: ManageTalkingPoints
+  }
+  tags: {
+    request: ManageTagSuggestionsRequest
+    response: ManageTagSuggestions
   }
 }
