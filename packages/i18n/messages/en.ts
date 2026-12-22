@@ -693,6 +693,7 @@ export default {
       meetingClockElapsed: '{minutes} min since your first message',
       meetingClockTime: '{time} (Zurich time)',
       examOpensAt: 'The exam opens at {time} (Zurich time).',
+      examOpensOn: 'The exam opens on {date} at {time} (Zurich time).',
       examOpensIn: 'The exam opens at {time} (Zurich time), in {minutes} min.',
       examDuration: 'You have {minutes} min from your first question.',
       examTimeLeft: '{minutes} min left',

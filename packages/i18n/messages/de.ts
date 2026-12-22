@@ -711,6 +711,8 @@ export default {
       meetingClockElapsed: '{minutes} Min. seit Deiner ersten Nachricht',
       meetingClockTime: '{time} Uhr (Zürcher Zeit)',
       examOpensAt: 'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit).',
+      examOpensOn:
+        'Die Prüfung beginnt am {date} um {time} Uhr (Zürcher Zeit).',
       examOpensIn:
         'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit), in {minutes} Min.',
       examDuration: 'Du hast {minutes} Min. ab Deiner ersten Frage.',

@@ -164,11 +164,6 @@ function ChatbotExamSchedule({
                   className="h-10 rounded-md border border-slate-300 px-2 font-normal"
                   data-cy={`chatbot-exam-${name === 'opensAt' ? 'opens' : 'closes'}-at`}
                 />
-                {errors[name] ? (
-                  <span className="text-xs font-normal text-red-600">
-                    {errors[name]}
-                  </span>
-                ) : null}
               </label>
             ))}
             <FormikNumberField
@@ -190,6 +185,11 @@ function ChatbotExamSchedule({
             >
               {t('shared.generic.save')}
             </Button>
+            {errors.closesAt ? (
+              <p role="alert" className="w-full text-xs text-red-600">
+                {errors.closesAt}
+              </p>
+            ) : null}
           </Form>
         )}
       </Formik>

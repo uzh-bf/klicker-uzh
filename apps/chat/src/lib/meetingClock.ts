@@ -17,6 +17,16 @@ export function elapsedMeetingMinutes(startedAt: Date, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - startedAt.getTime()) / 60_000))
 }
 
+/** Weekday, day and month in the meeting clock's time zone. */
+export function meetingDate(date: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: MEETING_CLOCK_TIME_ZONE,
+  }).format(date)
+}
+
 /** `HH:MM` in the meeting clock's time zone. */
 export function meetingTimeOfDay(now: Date): string {
   return TIME_OF_DAY_FORMAT.format(now)

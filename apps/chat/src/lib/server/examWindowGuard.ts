@@ -87,6 +87,7 @@ export async function loadExamWindow(
         settings.durationMinutes === null
           ? null
           : settings.durationMinutes + Math.max(0, extraTimeMinutes ?? 0),
+      started: firstQuestion !== null,
       serverNow: now.toISOString(),
     },
   }

@@ -2,7 +2,7 @@
 
 import { useAuiState } from '@assistant-ui/react'
 import { TimerIcon } from 'lucide-react'
-import { useNow, useTranslations } from 'next-intl'
+import { useLocale, useNow, useTranslations } from 'next-intl'
 import { type FC, useEffect, useRef } from 'react'
 import { twMerge } from 'tailwind-merge'
 import {
@@ -12,7 +12,7 @@ import {
   minutesUntil,
   readExamPhase,
 } from '@/src/lib/examWindow'
-import { meetingTimeOfDay } from '@/src/lib/meetingClock'
+import { meetingDate, meetingTimeOfDay } from '@/src/lib/meetingClock'
 import { useSettingsStore } from '@/src/stores/settingsStore'
 import { useChatUi } from './chat-ui-context'
 
@@ -65,20 +65,38 @@ export const ExamWindowStatus: FC<{
   prominent?: boolean
 }> = ({ view, prominent = false }) => {
   const t = useTranslations()
+  const locale = useLocale()
   const { phase, window, serverNow } = view
+
+  // Until the first question the duration has not started, so a countdown to
+  // a later closing time would promise more time than the student gets.
+  const durationPending =
+    !window.started &&
+    window.durationMinutes !== null &&
+    (!window.endsAt ||
+      minutesUntil(window.endsAt, serverNow) > window.durationMinutes)
 
   let text: string
   let urgent = false
   if (phase === 'NOT_OPEN' && window.opensAt) {
     const minutes = minutesUntil(window.opensAt, serverNow)
-    const time = meetingTimeOfDay(new Date(window.opensAt))
-    text =
-      minutes <= 60
-        ? t('chat.composer.examOpensIn', { time, minutes })
-        : t('chat.composer.examOpensAt', { time })
+    const opensAt = new Date(window.opensAt)
+    const time = meetingTimeOfDay(opensAt)
+    const date = meetingDate(opensAt, locale)
+    if (minutes <= 60) {
+      text = t('chat.composer.examOpensIn', { time, minutes })
+    } else if (date === meetingDate(serverNow, locale)) {
+      text = t('chat.composer.examOpensAt', { time })
+    } else {
+      text = t('chat.composer.examOpensOn', { date, time })
+    }
   } else if (phase === 'CLOSED') {
     const end = window.endsAt ? new Date(window.endsAt) : serverNow
     text = t('chat.composer.examEnded', { time: meetingTimeOfDay(end) })
+  } else if (durationPending) {
+    text = t('chat.composer.examDuration', {
+      minutes: window.durationMinutes ?? 0,
+    })
   } else if (window.endsAt) {
     const minutes = minutesUntil(window.endsAt, serverNow)
     urgent = minutes <= EXAM_ENDING_SOON_MINUTES
@@ -88,10 +106,6 @@ export const ExamWindowStatus: FC<{
           minutes,
           time: meetingTimeOfDay(new Date(window.endsAt)),
         })
-  } else if (window.durationMinutes !== null) {
-    text = t('chat.composer.examDuration', {
-      minutes: window.durationMinutes,
-    })
   } else {
     return null
   }

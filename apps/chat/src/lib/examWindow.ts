@@ -103,6 +103,8 @@ export type ExamWindowPayload = {
   endsAt: string | null
   /** Duration including extra time, for a countdown before the first message. */
   durationMinutes: number | null
+  /** Whether the first message already started the duration. */
+  started: boolean
   serverNow: string
 }
 
@@ -159,6 +161,7 @@ export function parseExamWindowPayload(
     !isTime(candidate.endsAt) ||
     typeof candidate.serverNow !== 'string' ||
     Number.isNaN(Date.parse(candidate.serverNow)) ||
+    typeof candidate.started !== 'boolean' ||
     (candidate.durationMinutes !== null &&
       typeof candidate.durationMinutes !== 'number')
   ) {

@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vitest'
 // shown without pinning its wording.
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => 'en',
   useNow: () => new Date(),
 }))
 
@@ -34,6 +35,7 @@ const payload: ExamWindowPayload = {
   opensAt: at('08:00').toISOString(),
   endsAt: at('08:33').toISOString(),
   durationMinutes: 30,
+  started: true,
   serverNow: at('08:10').toISOString(),
 }
 
@@ -75,6 +77,15 @@ describe('ExamWindowStatus', () => {
     expect(html).toContain('data-phase="NOT_OPEN"')
   })
 
+  test('names the day when the exam opens on another day', () => {
+    const show = (serverNow: Date) =>
+      render({ phase: 'NOT_OPEN', window: payload, serverNow })
+    expect(show(at('01:00'))).toContain('chat.composer.examOpensAt')
+    expect(show(new Date('2027-01-14T07:00:00.000Z'))).toContain(
+      'chat.composer.examOpensOn'
+    )
+  })
+
   test('shows the remaining time, and a notice near the end', () => {
     expect(
       render({ phase: 'OPEN', window: payload, serverNow: at('08:10') })
@@ -92,10 +103,19 @@ describe('ExamWindowStatus', () => {
     expect(
       render({
         phase: 'OPEN',
-        window: { ...payload, endsAt: null },
+        window: { ...payload, endsAt: null, started: false },
         serverNow: at('08:10'),
       })
     ).toContain('chat.composer.examDuration')
+    // A later closing time is not the student's end yet.
+    const beforeFirst = { ...payload, started: false }
+    expect(
+      render({ phase: 'OPEN', window: beforeFirst, serverNow: at('08:01') })
+    ).toContain('chat.composer.examDuration')
+    // Less than the duration remains until the closing time.
+    expect(
+      render({ phase: 'OPEN', window: beforeFirst, serverNow: at('08:15') })
+    ).toContain('chat.composer.examTimeLeftUntil')
   })
 
   test('shows the end afterwards', () => {

@@ -715,8 +715,8 @@ const ThreadWelcome: FC<{
   const modeDescription = activeMode
     ? getModeDescription(t, activeMode, modeOptions)
     : null
-  // Before an exam opens, the mode's welcome and starters stay hidden: they
-  // can reveal the scenario.
+  // Before an exam opens, the mode's welcome, description and starters stay
+  // hidden: they can reveal the scenario.
   const examNotOpen = useExamWindow()?.phase === 'NOT_OPEN'
   const customModeWelcome =
     !welcomeMessage && !isKnownMode(activeMode) && !examNotOpen
@@ -799,7 +799,7 @@ const ThreadWelcome: FC<{
                 >
                   {t('chat.thread.welcomeTo', { chatbot: chatbotName })}
                 </p>
-                {isKnownMode(activeMode) && (
+                {isKnownMode(activeMode) && !examNotOpen && (
                   <p
                     className={twMerge(
                       'text-muted-foreground animate-in fade-in slide-in-from-bottom-2 mt-1 text-base text-pretty delay-100 duration-300 motion-reduce:animate-none',
@@ -811,7 +811,7 @@ const ThreadWelcome: FC<{
                 )}
               </>
             )}
-            {!welcomeMessage && !embedded && modeLabel && (
+            {!welcomeMessage && !embedded && modeLabel && !examNotOpen && (
               <div
                 data-cy="chat-welcome-mode"
                 className={twMerge(
