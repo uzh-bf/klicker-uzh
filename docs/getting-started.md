@@ -205,16 +205,24 @@ dependencies are installed. By default, the dispatcher uses `devrouter exec` for
 checkout; start that runtime explicitly before committing or pushing. Hooks
 never start services or disable pnpm dependency validation.
 
-Host contract tests also need the root tooling dependencies in this checkout;
-an ancestor checkout's installation does not count. Install them explicitly:
+In container mode, plain `node`/`bash` checks run in the container too. Only
+the host contract tests listed in `HOST_CHECK_TASKS` stay on the host, and a
+commit runs them only when it stages a root-level file or a path under
+`.devcontainer/`, `.github/`, `.husky/`, `packages/next-config/`, `playwright/` or `util/`; CI runs
+them on every change. Those commits need the root tooling dependencies in this
+checkout; an ancestor checkout's installation does not count. Install them
+explicitly:
 `pnpm --filter @klicker-uzh/monorepo install --frozen-lockfile --ignore-scripts`.
+`--ignore-scripts` also skips husky, and Git silently runs no hooks when the
+worktree's `.husky/_` is missing, so install them once per worktree with
+`node util/run-git-hook.mjs install`. It fails when the hooks are still absent.
 This partial host install does not change the default container routing.
 `KLICKER_GIT_HOOK_RUNTIME=container` explicitly retains that routing.
 `KLICKER_GIT_HOOK_RUNTIME=host` explicitly selects a complete native installation.
 Hooks never install dependencies automatically.
 
-Secret scanning, identity checks, staged-file discovery and host contract tests
-stay on the host. Container formatting reuses the staged-format rules with
+Secret scanning, identity checks, staged-file discovery and the listed host
+contract tests stay on the host. Container formatting reuses the staged-format rules with
 literal filenames and refuses partially staged files; fully stage or unstage
 those files first. It does not stash, rewrite files or modify the index.
 Independent checks do not inherit Git's hook environment, preventing temporary
@@ -283,14 +291,13 @@ into other documents.
 
 ### Klicker chatbot evaluation
 
-Run the external evaluation framework from the main repository with:
-
-```bash
-git submodule update --init --checkout evaluation/framework
-pnpm run eval:klicker -- --mode eval --qa-file /path/to/synthetic-qa.json --limit 1
-```
-
-The wrapper's restricted secret mapping, model defaults, runtime requirements,
-and proof boundaries are documented in the
-[evaluation README](../evaluation/README.md). Eval mode judges an existing QA
-artifact; it does not test Klicker's authenticated chat target.
+The evaluation launcher, LiteLLM judge, metrics, ground truth and judge context
+live in the `klicker-uzh-catalyst` repository under `evaluation/` (run
+`pnpm run eval:klicker` there). Everything that runs Klicker chat code stays in
+`apps/chat/`: the local evaluation target, trajectory driver and runner,
+numeric reference, budget ledger, spend guard and context renderer in
+`scripts/`, and the synthetic trajectory corpora in `evaluation/`. The catalyst
+launcher loads the target from a klicker-uzh checkout set by
+`KLICKER_REPO_ROOT`.
+Eval mode judges an existing QA artifact; it does not test Klicker's
+authenticated chat target.

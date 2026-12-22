@@ -28,17 +28,18 @@ import { ChatUiProvider, useChatUi } from './chat-ui-context'
 import { MobileCreditsBar } from './credits-footer'
 import { DisclaimerModal } from './disclaimer-modal'
 import { EmbeddedToolbar } from './embedded-settings'
-import { OpenInNewTabButton } from './open-in-new-tab-button'
-import { ChatGraphModeSwitch } from './knowledge-graph/ChatGraphModeSwitch'
-import {
-  ChatKnowledgeGraphPanel,
-  useChatGraphPanel,
-} from './knowledge-graph/ChatKnowledgeGraphPanel'
 import { HandoffPrefill } from './handoff-prefill'
+import { ChatGraphModeSwitch } from './knowledge-graph/ChatGraphModeSwitch'
 import { ModeSwitcher } from './mode-switcher'
+import { OpenInNewTabButton } from './open-in-new-tab-button'
 import { Thread } from './thread'
-import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import { toolbarIconButtonClassName } from './ui/toolbar-icon-button'
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
+import {
+  ChatWorkspaceProvider,
+  useChatWorkspace,
+} from './workspace/chat-workspace-context'
+import { ChatWorkspaceLayout } from './workspace/chat-workspace-layout'
 
 interface ChatbotDisclaimer {
   id: string
@@ -62,15 +63,19 @@ interface AssistantProps {
   readonly initialModeOptions: ChatModeOptions
   readonly initialModeOptionsAreFallback?: boolean
   readonly knowledgeGraphVisible: boolean
+  readonly pwaUrl: string
+  readonly assessment?: boolean
 }
 
 interface ParticipationRequiredProps {
   readonly embedded: boolean
+  readonly pwaUrl: string
   readonly message: string | null
 }
 
 interface DisclaimerDeclinedProps {
   readonly embedded: boolean
+  readonly assessment: boolean
   readonly disclaimer: ChatbotDisclaimer | null
   readonly showDisclaimerModal: boolean
   readonly actionError: boolean
@@ -84,6 +89,8 @@ export function Assistant({
   initialModeOptions,
   initialModeOptionsAreFallback = false,
   knowledgeGraphVisible,
+  pwaUrl,
+  assessment = false,
 }: AssistantProps) {
   // Stuff `?_t=<token>` (CHIPS-unsupported-browser fallback) into
   // sessionStorage and strip it from the URL on first render.
@@ -113,6 +120,7 @@ export function Assistant({
     return (
       <ParticipationRequired
         embedded={embedded}
+        pwaUrl={pwaUrl}
         message={
           participationMessage ??
           t('chat.assistant.participationRequiredDefaultMessage')
@@ -131,6 +139,7 @@ export function Assistant({
     return (
       <DisclaimerDeclined
         embedded={embedded}
+        assessment={assessment}
         disclaimer={disclaimer}
         showDisclaimerModal={showDisclaimerModal}
         actionError={disclaimerActionError}
@@ -143,18 +152,23 @@ export function Assistant({
 
   return (
     <>
-      <ChatUiProvider>
+      <ChatUiProvider assessment={assessment}>
         <RuntimeProvider
           chatbotId={chatbot.id}
           initialModeOptions={initialModeOptions}
         >
           <HandoffPrefill />
-          <AssistantLayout
-            chatbot={chatbot}
-            initialModeOptions={initialModeOptions}
-            initialModeOptionsAreFallback={initialModeOptionsAreFallback}
-            knowledgeGraphVisible={knowledgeGraphVisible}
-          />
+          <ChatWorkspaceProvider
+            chatbotId={chatbot.id}
+            graphEnabled={knowledgeGraphVisible}
+          >
+            <AssistantLayout
+              chatbot={chatbot}
+              initialModeOptions={initialModeOptions}
+              initialModeOptionsAreFallback={initialModeOptionsAreFallback}
+              knowledgeGraphVisible={knowledgeGraphVisible}
+            />
+          </ChatWorkspaceProvider>
         </RuntimeProvider>
       </ChatUiProvider>
 
@@ -163,6 +177,7 @@ export function Assistant({
         <DisclaimerModal
           disclaimer={disclaimer}
           isOpen={showDisclaimerModal}
+          assessment={assessment}
           onAccept={handleAcceptDisclaimer}
           onDecline={handleDeclineDisclaimer}
           errorMessage={
@@ -310,11 +325,9 @@ function useDisclaimerGate(chatbotId: string, participationRequired: boolean) {
 function ParticipationRequired({
   embedded,
   message,
+  pwaUrl,
 }: ParticipationRequiredProps) {
   const t = useTranslations()
-  const pwaBaseUrl = process.env.NEXT_PUBLIC_PWA_URL
-    ? process.env.NEXT_PUBLIC_PWA_URL.replace(/\/$/, '')
-    : 'https://pwa.klicker.uzh.ch'
 
   return (
     <main
@@ -350,7 +363,7 @@ function ParticipationRequired({
         </p>
         {!embedded && (
           <Link
-            href={pwaBaseUrl}
+            href={pwaUrl}
             className="bg-primary hover:bg-primary/90 focus-visible:outline-primary/40 mt-8 inline-flex w-full items-center justify-center rounded-md px-4 py-2 text-base font-semibold text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
             prefetch={false}
           >
@@ -410,6 +423,7 @@ function ChatLoading({ embedded }: { readonly embedded: boolean }) {
 
 function DisclaimerDeclined({
   embedded,
+  assessment,
   disclaimer,
   showDisclaimerModal,
   actionError,
@@ -464,6 +478,7 @@ function DisclaimerDeclined({
         <DisclaimerModal
           disclaimer={disclaimer}
           isOpen={showDisclaimerModal}
+          assessment={assessment}
           onAccept={onAccept}
           onDecline={onDecline}
           errorMessage={actionError ? t('chat.disclaimer.actionError') : null}
@@ -503,20 +518,18 @@ function ThreadSkeleton() {
 
 function SidebarMain({
   chatbot,
-  graphPanel,
   knowledgeGraphVisible,
   initialModeOptions,
   initialModeOptionsAreFallback,
 }: {
   chatbot: { id: string; name: string; avatar?: string }
-  graphPanel: ReturnType<typeof useChatGraphPanel>
   knowledgeGraphVisible: boolean
   initialModeOptions: ChatModeOptions
   initialModeOptionsAreFallback: boolean
 }) {
   const t = useTranslations()
   const { open } = useSidebar()
-  const { headerless } = useChatUi()
+  const { assessment, headerless } = useChatUi()
   const { chatbotId } = useParams<{ chatbotId: string }>()
   const router = useRouter()
   const createThread = useChatStore((state) => state.createThread)
@@ -524,6 +537,7 @@ function SidebarMain({
     (state) => state.participationRequired
   )
   const isLoading = useChatStore((state) => state.isLoading)
+  const graphPanel = useChatWorkspace().graph
 
   const handleNewThread = async () => {
     if (participationRequired) return
@@ -535,7 +549,8 @@ function SidebarMain({
     }
   }
 
-  const newChatButton = (
+  // The exam chat keeps one conversation per student, so it offers no new chat.
+  const newChatButton = assessment ? null : (
     <Tooltip>
       <TooltipTrigger asChild>
         <button
@@ -573,10 +588,12 @@ function SidebarMain({
                 open && 'md:hidden'
               )}
             >
-              <SidebarTrigger
-                className={toolbarIconButtonClassName}
-                aria-label={t('chat.sidebar.openSidebar')}
-              />
+              {assessment ? null : (
+                <SidebarTrigger
+                  className={toolbarIconButtonClassName}
+                  aria-label={t('chat.sidebar.openSidebar')}
+                />
+              )}
               {newChatButton}
             </div>
             {/* Below md the sidebar is a drawer, so the mode stays reachable
@@ -607,10 +624,15 @@ function SidebarMain({
             on screen at any given time. A flex row (not a fixed grid) keeps
             the title truncating in the remaining width when this trigger and
             the new-chat action are hidden. */}
-          <SidebarTrigger
-            className={twMerge(toolbarIconButtonClassName, open && 'md:hidden')}
-            aria-label={t('chat.sidebar.openSidebar')}
-          />
+          {assessment ? null : (
+            <SidebarTrigger
+              className={twMerge(
+                toolbarIconButtonClassName,
+                open && 'md:hidden'
+              )}
+              aria-label={t('chat.sidebar.openSidebar')}
+            />
+          )}
           {/* Persistent header identity (V3): name (+ avatar) stays visible
             here regardless of sidebar open/closed state, so the sidebar's own
             header no longer repeats it (see app-sidebar.tsx). */}
@@ -652,27 +674,25 @@ function SidebarMain({
               <ThreadSkeleton />
             </div>
           )}
-          <ChatKnowledgeGraphPanel
-            chatbotId={chatbot.id}
-            open={graphPanel.open}
-            onClose={graphPanel.close}
-            focusRequest={graphPanel.focusRequest}
-            onFocusConcept={graphPanel.focusConcept}
-          >
+          <ChatWorkspaceLayout>
             <Thread
               chatbotAvatar={chatbot.avatar ?? ''}
               chatbotName={chatbot.name}
               initialModeOptions={initialModeOptions}
               initialModeOptionsAreFallback={initialModeOptionsAreFallback}
+              {...(assessment
+                ? { maxImageAttachments: 0, allowDocumentAttachments: false }
+                : {})}
             />
-          </ChatKnowledgeGraphPanel>
+          </ChatWorkspaceLayout>
         </div>
       </main>
     </SidebarInset>
   )
 }
 
-function AssistantLayout({
+// Exported for the exam layout test.
+export function AssistantLayout({
   chatbot,
   initialModeOptions,
   initialModeOptionsAreFallback,
@@ -684,9 +704,8 @@ function AssistantLayout({
   knowledgeGraphVisible: boolean
 }) {
   const t = useTranslations('chat.thread.learningContext')
-  const { showSidebar } = useChatUi()
+  const { showSidebar, assessment } = useChatUi()
   const isLoading = useChatStore((state) => state.isLoading)
-  const graphPanel = useChatGraphPanel(chatbot.id, knowledgeGraphVisible)
   useEmbeddedChatContext()
   const context = useChatContextStore((state) => state.context)
   const contextUnavailable = useChatContextStore(
@@ -699,10 +718,11 @@ function AssistantLayout({
   if (showSidebar) {
     return (
       <SidebarProvider className="h-dvh overflow-hidden">
-        <AppSidebar />
+        {/* The exam chat has one conversation and a fixed model, so the
+            sidebar would offer nothing to do. */}
+        {assessment ? null : <AppSidebar />}
         <SidebarMain
           chatbot={chatbot}
-          graphPanel={graphPanel}
           knowledgeGraphVisible={knowledgeGraphVisible}
           initialModeOptions={initialModeOptions}
           initialModeOptionsAreFallback={initialModeOptionsAreFallback}
@@ -737,13 +757,7 @@ function AssistantLayout({
           )}
           {/* Embedded mode shows no graph toggle, but the /graph deep link
               stays reachable for direct embedding of the graph pane. */}
-          <ChatKnowledgeGraphPanel
-            chatbotId={chatbot.id}
-            open={graphPanel.open}
-            onClose={graphPanel.close}
-            focusRequest={graphPanel.focusRequest}
-            onFocusConcept={graphPanel.focusConcept}
-          >
+          <ChatWorkspaceLayout>
             <Thread
               chatbotAvatar={chatbot.avatar ?? ''}
               chatbotName={chatbot.name}
@@ -751,8 +765,11 @@ function AssistantLayout({
               contextualSuggestions={hasQuestionContext}
               initialModeOptions={initialModeOptions}
               initialModeOptionsAreFallback={initialModeOptionsAreFallback}
+              {...(assessment
+                ? { maxImageAttachments: 0, allowDocumentAttachments: false }
+                : {})}
             />
-          </ChatKnowledgeGraphPanel>
+          </ChatWorkspaceLayout>
         </div>
       </main>
     </div>
