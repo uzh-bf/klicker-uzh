@@ -153,7 +153,7 @@ commit on the PR branch before the `/final-review`:
 | Every reconciliation writes `Participation` | `studyStreak.ts` runs `tx.participation.update` unconditionally | Skip the write when the reconciled state equals the loaded state |
 | The streak card refetch races the submit button | `QGetStudyStreakParticipation` omits `studyStreakLongest` and `studyStreakFreezeBalance`, and `ElementStack.tsx` awaits `refetchStudyStreak()` while the button only checks `responsesInitialized` | Add the two fields and disable the button during the awaited refetch |
 | Dates in the course element are hardcoded to `de-CH` | `CourseElement.tsx` builds `Intl.DateTimeFormat('de-CH', …)` | Use the active locale |
-| Docs disagree with behavior | `docs/adr/0009-private-study-streaks.md` says each missed weekday consumes a freeze; the backfill one-way door and its reversal path are undocumented; `CLAUDE.md` does not say that leaving the leaderboard resets the streak | Fix the ADR freeze clause, add the backfill reversal path to the ADR, add the `isActive` streak-reset clause |
+| Docs disagree with behavior | `docs/adr/0061-private-study-streaks.md` says each missed weekday consumes a freeze; the backfill one-way door and its reversal path are undocumented; `CLAUDE.md` does not say that leaving the leaderboard resets the streak | Fix the ADR freeze clause, add the backfill reversal path to the ADR, add the `isActive` streak-reset clause |
 
 **Decide before merge** — each needs a ruling; the recommendation is in the row:
 
@@ -177,7 +177,7 @@ commit on the PR branch before the `/final-review`:
 
 **Rulings (2026-10-06)** — The user approved the "do before merge" set, the
 narrowed `QuestionResponse` index, image rollback as the documented off switch
-(ADR-0009), and deferring the no-content-day and broken-versus-never-started
+(ADR-0061), and deferring the no-content-day and broken-versus-never-started
 questions to the term review. One item was not changed: `CourseElement.tsx`
 keeps `de-CH` dates, because `v3` already showed `DD.MM.YYYY` in both locales
 and the `en` locale would switch English students to US month-first dates.
@@ -921,7 +921,7 @@ Append entries; do not rewrite history.
   discoverable.
 - 2026-08-24 — Package complete on `rs/gamification-achievement-receipts`
   through commit `355759370`. S2 private Study streaks landed in
-  `5ca259911` (ADR 0009, state machine + reconciliation + course-overview
+  `5ca259911` (ADR 0061, state machine + reconciliation + course-overview
   card). S3 achievement catalog hygiene and award receipts landed in
   `d7aad7c85` (isDiscoverable gate, receiptAcknowledgedAt column,
   acknowledgeAchievementReceipt mutation, seed gating to Dream Team and Team

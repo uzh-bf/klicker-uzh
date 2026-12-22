@@ -56,10 +56,10 @@ a failed fixture assertion can otherwise resemble a routing failure.
 The standalone evaluation judge has a separate retry boundary. LiteLLM's Router
 can inherit the OpenAI SDK retry default even when the evaluator admits one
 attempt. Set both `num_retries` and `max_fallbacks` to zero in
-[the judge configuration](../../../evaluation/litellm.yaml). Qualify the actual
+the judge configuration (`evaluation/litellm.yaml` in `klicker-uzh-catalyst`). Qualify the actual
 proxy config loader and HTTP completion endpoint, counting provider transport
 sends on synthetic success and failure. A Router-only probe misses config-loader
-behavior; [the existing judge tests](../../../util/test-klicker-eval-judge.py)
+behavior; the existing judge tests (`evaluation/tests/test-klicker-eval-judge.py` in `klicker-uzh-catalyst`)
 exercise that seam inside the launcher's pinned image with networking disabled.
 
 Managed startup re-sources canonical development settings. Explicit guarded
@@ -67,7 +67,7 @@ settings must survive that sourcing, and configuration changes must replace
 the owned process. Use a nonsecret generation for credential changes rather
 than hashing keys into a process fingerprint. The application must reject
 per-chatbot routing overrides before decryption or provider construction.
-See [evaluation routing setup](../../../evaluation/README.md#trajectories-and-provider-admission)
+See the evaluation routing setup in `klicker-uzh-catalyst`'s `evaluation/README.md`
 and [the evaluator correction PR](https://github.com/uzh-bf/klicker-uzh/pull/6489).
 
 ### Paid upstream smoke
@@ -135,7 +135,20 @@ The managed MCP startup now uses
 to rotate ephemeral credentials and restart both Chat and the fixture together.
 Its seed repair accepts only the exact synthetic owner, course and two mode
 bindings. An ownership conflict stops startup instead of replacing another
-configuration. Plaintext credentials remain in the local process environment;
+configuration. The current `scope_token` seed is recognized alongside the legacy
+seed; repair preserves each binding's enabled state and disables obsolete
+chatbot-ID forwarding. A disabled binding stays disabled after credential
+rotation, so successful startup does not prove tool activation.
+Playwright cleanup deletes the native fixture's course, chatbot and bindings,
+while retaining its MCP server. The browser seed uses a different course ID.
+On the next managed startup, repair can restore entirely absent parents for
+the exact synthetic lecturer and owned scoped server. Both restored bindings
+remain disabled and the chatbot remains a draft. Partial parents, unrelated
+consumers and unrecognized ownership stop recovery without writes. Use retained
+canonical repair; generic reseeding also changes unrelated MCP configuration.
+The transaction acceptance script uses PostgreSQL temporary tables and must
+match the real JSON type of `allowedTools` to detect insertion failures.
+Plaintext credentials remain in the local process environment;
 the database stores only the encrypted transport token. The local shared
 process environment is not an isolation boundary between apps.
 
