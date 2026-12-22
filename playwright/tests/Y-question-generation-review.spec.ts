@@ -83,7 +83,10 @@ test.describe('Generated element review inbox', () => {
       await expect(review).toContainText('Page 12')
       await expect(review).toContainText('Learning design')
       await expect(review).toContainText('Bloom: Understand')
-      await expect(review).toContainText('Difficulty: Medium')
+      // Each of the 15 questions shows an estimate; flashcards have none.
+      await expect(
+        review.locator('[data-cy^="generated-element-estimated-difficulty-"]')
+      ).toHaveCount(15)
       // The flagged draft explains itself with one reason node, an unflagged
       // draft renders none.
       await expect(
@@ -233,6 +236,15 @@ test.describe('Generated element review inbox', () => {
         .click()
       await expect(discardEditor).toBeHidden()
       await expect(discardRow).toContainText('Discarded')
+      await review
+        .getByTestId(`generated-element-rejection-UNCLEAR-${discardDraftId}`)
+        .check()
+      await review
+        .getByTestId(`generated-element-rejection-submit-${discardDraftId}`)
+        .click()
+      await expect(
+        discardRow.getByTestId(`generated-element-rejection-${discardDraftId}`)
+      ).toBeVisible()
 
       await review.getByTestId('element-generation-filter-kept').click()
       await expect(review.locator('tbody tr')).toHaveCount(1)
@@ -435,21 +447,33 @@ test.describe('Generated element review inbox', () => {
       await expect(reasons(fixture.attentionDraftIds.unknownFlags)).toHaveCount(
         1
       )
-      await expect(reasons(fixture.attentionDraftIds.noFlags)).toHaveCount(0)
+      // Advisory findings are listed as hints.
+      await expect(
+        review.getByTestId(
+          `generated-element-hints-${fixture.attentionDraftIds.hintsOnly}`
+        )
+      ).toBeVisible()
+      await expect(reasons(fixture.attentionDraftIds.hintsOnly)).toHaveCount(2)
+      // Findings about the whole set are shown once, above the table.
+      await expect(
+        review
+          .getByTestId('generated-element-set-findings')
+          .getByRole('listitem')
+      ).toHaveCount(1)
       // A pending library save is explained even without a quality flag.
       await expect(
         reasons(fixture.attentionDraftIds.acceptedUnsaved)
       ).toHaveCount(1)
 
-      // Attention filtering is unchanged: flagged drafts and the pending save
-      // need attention, the unflagged draft stays in the open queue.
+      // Flagged drafts and the pending save need attention; the draft with
+      // hints only stays in the open queue.
       await review.getByTestId('element-generation-filter-attention').click()
       await expect(review.locator('tbody tr')).toHaveCount(3)
       await review.getByTestId('element-generation-filter-open').click()
       await expect(review.locator('tbody tr')).toHaveCount(1)
       await expect(
         review.getByTestId(
-          `generated-element-row-${fixture.attentionDraftIds.noFlags}`
+          `generated-element-row-${fixture.attentionDraftIds.hintsOnly}`
         )
       ).toBeVisible()
     } finally {

@@ -43,7 +43,7 @@ const FINISHED_BUILD_STATUSES: DB.ElementGenerationBuildStatus[] = [
   DB.ElementGenerationBuildStatus.FAILED,
 ]
 
-const MAX_REVISION_NOTE_LENGTH = 1000
+const MAX_DECISION_NOTE_LENGTH = 1000
 
 export type UpdateGeneratedQuestionDraftInput = {
   draftId: string
@@ -307,6 +307,40 @@ export async function rejectOtherRevisionChainDrafts(
   })
 }
 
+type StoredRejection = Pick<
+  DB.GeneratedElementDraft,
+  'decision' | 'rejectionReason' | 'rejectionNote'
+>
+
+// Resolves the decision and rejection feedback to store, or null when the
+// request changes nothing. Feedback only exists on a rejected draft: leaving
+// that state clears it, and repeating a rejection without feedback keeps it.
+export function decisionUpdate(
+  stored: StoredRejection,
+  input: {
+    decision: DB.GeneratedElementDecision
+    rejectionReason?: DB.GeneratedElementRejectionReason | null
+    note?: string | null
+  }
+): StoredRejection | null {
+  const isRejection = input.decision === DB.GeneratedElementDecision.REJECTED
+  const rejectionReason = input.rejectionReason ?? null
+  const rejectionNote = isRejection ? normalizeDecisionNote(input.note) : null
+  if (rejectionReason !== null && !isRejection) {
+    return draftError('A rejection reason is only accepted with a rejection')
+  }
+  const hasFeedback = rejectionReason !== null || rejectionNote !== null
+  if (
+    stored.decision === input.decision &&
+    (!hasFeedback ||
+      (stored.rejectionReason === rejectionReason &&
+        stored.rejectionNote === rejectionNote))
+  ) {
+    return null
+  }
+  return { decision: input.decision, rejectionReason, rejectionNote }
+}
+
 export async function updateGeneratedQuestionDraft(
   input: UpdateGeneratedQuestionDraftInput,
   ctx: ContextWithUser
@@ -417,10 +451,10 @@ export async function duplicateGeneratedQuestionDraft(
   })
 }
 
-function normalizeRevisionNote(value: string | null | undefined) {
+function normalizeDecisionNote(value: string | null | undefined) {
   const note = value?.trim() ?? ''
-  if (note.length > MAX_REVISION_NOTE_LENGTH) {
-    return draftError('The revision note is too long')
+  if (note.length > MAX_DECISION_NOTE_LENGTH) {
+    return draftError('The note is too long')
   }
   return note || null
 }
@@ -489,6 +523,7 @@ export async function setGeneratedQuestionDecision(
   input: {
     draftId: string
     decision: GeneratedQuestionDecisionInput
+    rejectionReason?: DB.GeneratedElementRejectionReason | null
     note?: string | null
   },
   ctx: ContextWithUser
@@ -499,9 +534,15 @@ export async function setGeneratedQuestionDecision(
   }
   const isRevision =
     input.decision === DB.GeneratedElementDecision.REVISION_REQUESTED
-  const note = normalizeRevisionNote(input.note)
-  if (note !== null && !isRevision) {
-    return draftError('A note is only accepted with a revision request')
+  const note = normalizeDecisionNote(input.note)
+  if (
+    note !== null &&
+    !isRevision &&
+    input.decision !== DB.GeneratedElementDecision.REJECTED
+  ) {
+    return draftError(
+      'A note is only accepted with a revision request or a rejection'
+    )
   }
   const draft = await findOwnedDraft(input.draftId, ctx)
   if (isRevision && !elementTypeSupportsRevision(draft.elementType)) {
@@ -516,7 +557,7 @@ export async function setGeneratedQuestionDecision(
       'Generated question decisions require a completed build'
     )
   }
-  if (draft.decision === input.decision && !isRevision) return draft
+  if (!isRevision && decisionUpdate(draft, input) === null) return draft
 
   return ctx.prisma.$transaction(async (transaction) => {
     await lockQuestionGenerationBuild(transaction, draft.buildId)
@@ -535,7 +576,8 @@ export async function setGeneratedQuestionDecision(
       )
     }
     await assertNoUnfinishedRevision(transaction, current.id)
-    if (current.decision === input.decision && !isRevision) return current
+    const update = decisionUpdate(current, input)
+    if (update === null && !isRevision) return current
 
     if (isRevision) {
       const runtime = ctx.elementGenerationRuntime
@@ -590,7 +632,7 @@ export async function setGeneratedQuestionDecision(
 
     const updated = await transaction.generatedElementDraft.updateMany({
       where: { id: current.id, savedElementId: null },
-      data: { decision: input.decision },
+      data: update ?? { decision: input.decision },
     })
     if (updated.count !== 1) {
       throw questionGenerationServiceError(

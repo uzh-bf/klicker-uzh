@@ -38,6 +38,8 @@ type QuestionElementGenerationCompletionInput = {
   // summary so the reviewing client can serve the attention cards without
   // downloading the result manifest again.
   slotFailures?: ElementGenerationSlotFailure[]
+  // Codes of the worker's findings about the whole set.
+  reviewFindings?: string[]
   // Present when the worker's result provided slot specifications; builds from
   // an older worker keep the design summary as it is.
   slotSpecifications?: ElementGenerationSlotSpecification[]
@@ -288,17 +290,23 @@ export async function completeElementGeneration(
     const completion =
       input.kind === 'questions'
         ? {
-            // planSummary is the schema-less build-summary JSON. A partial run
-            // stores its per-slot attention cards alongside the reviewed Plan
-            // so the build query can serve them without re-reading the result
-            // manifest; a strict run leaves the summary untouched.
+            // planSummary is the schema-less build-summary JSON. Per-slot
+            // attention cards of a partial run and findings about the whole
+            // set are stored alongside the reviewed Plan so the build query
+            // can serve them without re-reading the worker's artifacts; a run
+            // with neither leaves the summary untouched.
             summaryData: {
-              ...(input.slotFailures && input.slotFailures.length > 0
+              ...(input.slotFailures?.length || input.reviewFindings?.length
                 ? {
                     planSummary: {
                       ...((build.planSummary ??
                         {}) as QuestionGenerationPlanSummary),
-                      slotFailures: input.slotFailures,
+                      ...(input.slotFailures?.length
+                        ? { slotFailures: input.slotFailures }
+                        : {}),
+                      ...(input.reviewFindings?.length
+                        ? { reviewFindings: input.reviewFindings }
+                        : {}),
                     },
                   }
                 : {}),

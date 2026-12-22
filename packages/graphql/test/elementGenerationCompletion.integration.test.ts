@@ -352,6 +352,7 @@ describe('initial Element completion', () => {
         questions: [{ ...question(), provenance: null }],
         resultStatus: 'incomplete',
         unresolvedElementCount: 1,
+        reviewFindings: ['entailment_not_run'],
         slotFailures: [
           {
             slotId: 'q02',
@@ -379,6 +380,7 @@ describe('initial Element completion', () => {
       generatedElementCount: 1,
       unresolvedElementCount: 1,
       planSummary: {
+        reviewFindings: ['entailment_not_run'],
         slotFailures: [
           expect.objectContaining({
             slotId: 'q02',

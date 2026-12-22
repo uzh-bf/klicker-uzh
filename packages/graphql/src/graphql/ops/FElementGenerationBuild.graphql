@@ -24,6 +24,7 @@ fragment ElementGenerationBuildData on ElementGenerationBuild {
     detail
     suggestions
   }
+  reviewFindings
   startedAt
   completedAt
   incompletePublishedAt
@@ -173,6 +174,8 @@ fragment ElementGenerationBuildData on ElementGenerationBuild {
     suggestedTags
     revision
     decision
+    rejectionReason
+    rejectionNote
     bloomLevel
     targetDifficulty
     predictedDifficulty

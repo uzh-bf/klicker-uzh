@@ -102,6 +102,16 @@ enum GeneratedElementDecision {
   REVISION_REQUESTED
 }
 
+enum GeneratedElementRejectionReason {
+  INCORRECT
+  OFF_TOPIC
+  UNCLEAR
+  TOO_EASY
+  TOO_HARD
+  DUPLICATE
+  OTHER
+}
+
 model KB {
   id          String  @id @default(uuid()) @db.Uuid
   name        String
@@ -571,6 +581,10 @@ model GeneratedElementDraft {
 
   revision Int                      @default(0)
   decision GeneratedElementDecision @default(OPEN)
+
+  // Optional lecturer feedback on a REJECTED draft; cleared on restore.
+  rejectionReason GeneratedElementRejectionReason?
+  rejectionNote   String?
 
   bloomLevel          String?
   targetDifficulty    Int?

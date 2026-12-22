@@ -1512,6 +1512,7 @@ type ElementGenerationBuild {
   planSummary: ElementGenerationPlanSummary
   requestedElementCount: Int!
   retryCount: Int!
+  reviewFindings: [String!]!
   reviews: [ElementGenerationReview!]!
   slotFailures: [ElementGenerationSlotFailure!]!
   sources: [ElementGenerationBuildSource!]!
@@ -2170,6 +2171,8 @@ type GeneratedElementDraft {
   predictedDifficulty: Float
   provenance: Json
   qualityFlags: [String!]!
+  rejectionNote: String
+  rejectionReason: GeneratedElementRejectionReason
   revision: Int!
   revisionBuilds: [ElementRevisionBuild!]!
   revisionNote: String
@@ -2206,6 +2209,16 @@ input GeneratedElementEditableInput {
   prompt: String!
   tagSelection: GeneratedElementTagSelectionInput
   tags: [String!]
+}
+
+enum GeneratedElementRejectionReason {
+  DUPLICATE
+  INCORRECT
+  OFF_TOPIC
+  OTHER
+  TOO_EASY
+  TOO_HARD
+  UNCLEAR
 }
 
 type GeneratedElementTagSelection {
@@ -3926,6 +3939,7 @@ input SetGeneratedElementDecisionInput {
   decision: GeneratedElementDecision!
   draftId: ID!
   note: String
+  rejectionReason: GeneratedElementRejectionReason
 }
 
 type SharingRequestResponse {

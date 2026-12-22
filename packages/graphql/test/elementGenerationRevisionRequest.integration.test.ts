@@ -262,6 +262,37 @@ describe('revision request decision', () => {
     expect(stored.decision).toBe(DB.GeneratedElementDecision.REVISION_REQUESTED)
   })
 
+  it('keeps rejection feedback only while the draft is rejected', async () => {
+    const draft = await createDraft()
+    const decide = (
+      input: Omit<Parameters<typeof setGeneratedQuestionDecision>[0], 'draftId'>
+    ) => setGeneratedQuestionDecision({ draftId: draft.id, ...input }, ctx())
+
+    await expect(
+      decide({ decision: 'ACCEPTED', rejectionReason: 'UNCLEAR' })
+    ).rejects.toMatchObject({ code: 'DRAFT_INVALID' })
+
+    // Feedback is given after the rejection, and a repeated plain rejection
+    // does not erase it.
+    await decide({ decision: 'REJECTED' })
+    await decide({
+      decision: 'REJECTED',
+      rejectionReason: 'UNCLEAR',
+      note: ' Two readings ',
+    })
+    await expect(decide({ decision: 'REJECTED' })).resolves.toMatchObject({
+      decision: 'REJECTED',
+      rejectionReason: 'UNCLEAR',
+      rejectionNote: 'Two readings',
+    })
+
+    await expect(decide({ decision: 'OPEN' })).resolves.toMatchObject({
+      decision: 'OPEN',
+      rejectionReason: null,
+      rejectionNote: null,
+    })
+  })
+
   it('refuses a revision request until the element type supports it', async () => {
     vi.stubEnv('ELEMENT_REVISION_WORKER_ENABLED', 'false')
     const draft = await createDraft()

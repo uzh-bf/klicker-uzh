@@ -9,6 +9,7 @@ import {
   deriveGeneratedQuestionName,
   normalizeGeneratedTagSuggestions,
   parseQuestionGenerationDesign,
+  parseQuestionGenerationBankFindings,
   parseQuestionGenerationFinalBank,
   parseQuestionGenerationGraphManifest,
   parseQuestionGenerationPlan,
@@ -1377,11 +1378,19 @@ describe('question-generation artifact normalization', () => {
     })
     currentBank.metadata.format = 'SC'
     currentBank.metadata.item_format = 'sc'
-    // A newer worker's extra top-level section must not fail the bank.
+    // A newer worker's extra top-level section must not fail the bank, and
+    // neither must a finding that does not match the contract.
     const bankWithReviewFlags = {
       ...currentBank,
+      future_report: { synthetic: true },
       review_flags: [
-        { code: 'bloom_mismatch', detail: 'synthetic', question_id: 'q01' },
+        { code: 'stem_key_overlap', detail: 'private one', question_id: 'q01' },
+        { code: 'bloom_mismatch', detail: 'private two', question_id: 'q01' },
+        { code: 'bloom_mismatch', detail: 'private two', question_id: 'q01' },
+        { code: 'repeated_question', detail: 'other', question_id: 'q99' },
+        { code: 'entailment_not_run', detail: 'route', question_id: null },
+        { code: 'Free text with a key', detail: '', question_id: 'q01' },
+        'malformed',
       ],
     }
     const questions = parseQuestionGenerationFinalBank(
@@ -1396,6 +1405,16 @@ describe('question-generation artifact normalization', () => {
       }
     )
 
+    expect(questions[0]?.qualityFlags).toEqual([
+      'bloom_mismatch',
+      'stem_key_overlap',
+      'weak_distractors',
+    ])
+    expect(JSON.stringify(questions)).not.toContain('private')
+    expect(
+      parseQuestionGenerationBankFindings(bytes(bankWithReviewFlags))
+    ).toEqual(['entailment_not_run'])
+    expect(parseQuestionGenerationBankFindings(bytes(currentBank))).toEqual([])
     expect(questions[0]?.tags).toEqual([
       'Gärung',
       'Weinchemie',
@@ -2520,6 +2539,36 @@ describe('question-generation artifact normalization', () => {
         result,
       })
     ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('accepts a question listed for review because of a finding', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        completedResult({
+          status: 'completed_with_review',
+          review_required_questions: 1,
+          review_required_question_ids: ['q01'],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 1 }
+    )
+
+    const questions = parseQuestionGenerationFinalBank(
+      bytes({
+        ...finalBank(),
+        review_flags: [
+          { question_id: 'q01', code: 'stem_key_overlap', detail: 'synthetic' },
+        ],
+      }),
+      {
+        questionCount: 1,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01'],
+        result,
+      }
+    )
+
+    expect(questions[0]?.qualityFlags).toContain('stem_key_overlap')
   })
 
   it('preserves a validation failure as a bounded quality flag', () => {

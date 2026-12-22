@@ -43,6 +43,7 @@ import {
   withQuestionTagConflictRetry,
 } from './generatedQuestionTags.js'
 import {
+  parseQuestionGenerationBankFindings,
   parseQuestionGenerationDesign,
   parseQuestionGenerationFinalBank,
   parseQuestionGenerationGraphManifest,
@@ -1196,6 +1197,7 @@ async function synchronizeLeasedBuild(
                 : 'completed',
             unresolvedElementCount: result.slotFailures.length,
             slotFailures: result.slotFailures,
+            reviewFindings: parseQuestionGenerationBankFindings(finalBytes),
             ...(slotSpecifications ? { slotSpecifications } : {}),
             resultManifestArtifact: artifact.ref,
             finalBankArtifact: finalQuestions,

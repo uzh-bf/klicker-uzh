@@ -40,7 +40,7 @@ export type QuestionGenerationReviewFixture = {
   attentionDraftIds: {
     mixedFlags: string
     unknownFlags: string
-    noFlags: string
+    hintsOnly: string
     acceptedUnsaved: string
   }
   gateBuildId: string
@@ -456,6 +456,10 @@ export async function seedQuestionGenerationReviewFixture(): Promise<QuestionGen
       idempotencyKey: `${FIXTURE_PREFIX}-attention`,
       configurationHash: 'synthetic-configuration-attention',
       configuration: buildConfiguration(),
+      planSummary: {
+        ...planSummaryWithFailures(4, [], []),
+        reviewFindings: ['entailment_not_run'],
+      },
       requestedElementCount: 4,
       generatedElementCount: 4,
       warningCount: 2,
@@ -470,8 +474,9 @@ export async function seedQuestionGenerationReviewFixture(): Promise<QuestionGen
             'manual_review_required',
             'weak_distractors',
           ]),
-          attentionDraft(1, ['weak_distractors', 'synthetic_review_flag']),
-          attentionDraft(2, []),
+          attentionDraft(1, ['synthetic_flag_one', 'synthetic_flag_two']),
+          // Advisory findings only: shown as hints, not queued for attention.
+          attentionDraft(2, ['bloom_mismatch', 'option_justification']),
           {
             ...attentionDraft(3, []),
             decision: DB.GeneratedElementDecision.ACCEPTED,
@@ -835,7 +840,7 @@ export async function seedQuestionGenerationReviewFixture(): Promise<QuestionGen
     attentionDraftIds: {
       mixedFlags: attentionDraftId(0),
       unknownFlags: attentionDraftId(1),
-      noFlags: attentionDraftId(2),
+      hintsOnly: attentionDraftId(2),
       acceptedUnsaved: attentionDraftId(3),
     },
     gateBuildId,

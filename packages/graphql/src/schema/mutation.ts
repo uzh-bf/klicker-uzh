@@ -2406,7 +2406,8 @@ export const Mutation = builder.mutationType({
               input.draftId,
               input.decision,
               ctx,
-              input.note
+              input.note,
+              input.rejectionReason
             )
           )
         },
