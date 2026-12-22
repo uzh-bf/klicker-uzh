@@ -89,6 +89,8 @@
     "web-push": "~3.6.7"
   },
   "scripts": {
+    "benchmark:permission-propagation": "pnpm --filter @klicker-uzh/util build && cross-env PERMISSION_RECOMPUTE_BENCHMARK=1 tsx test/benchmarks/permissionPropagationBenchmark.ts",
+    "benchmark:permission-propagation:run": "pnpm --filter @klicker-uzh/util build && cross-env DRY_RUN=false PERMISSION_RECOMPUTE_BENCHMARK=1 tsx test/benchmarks/permissionPropagationBenchmark.ts",
     "build": "cross-env NODE_ENV=production run-s --npm-path pnpm generate build:ts",
     "build:instrument": "nyc instrument --compact=false src instrumented",
     "build:test": "run-s --npm-path pnpm build:instrument build",
@@ -107,6 +109,8 @@
     "generate": "graphql-codegen --config codegen.ts",
     "pretest": "pnpm run generate",
     "pretest:watch": "pnpm run generate",
+    "prototype:permission-propagation-contract": "cross-env PERMISSION_PROPAGATION_PROTOTYPE=1 tsx test/prototypes/permissionPropagationContract.ts",
+    "prototype:permission-propagation-contract:run": "cross-env DRY_RUN=false PERMISSION_PROPAGATION_PROTOTYPE=1 tsx test/prototypes/permissionPropagationContract.ts",
     "script": "../../util/_run_with_infisical.sh --env dev tsx --env-file=.env",
     "script:element-import": "tsx src/scripts/importElementWorkbook.ts",
     "script:invitations:dev": "CONFIG=dev ../../util/_run_with_infisical.sh --env dev tsx src/scripts/importParticipantInvitations.ts",
