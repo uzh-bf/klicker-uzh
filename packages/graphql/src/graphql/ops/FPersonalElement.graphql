@@ -1,6 +1,7 @@
 fragment FPersonalElement on PersonalElement {
   id
   courseId
+  courseName
   type
   version
   name

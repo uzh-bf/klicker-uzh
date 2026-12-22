@@ -61,3 +61,11 @@ where a card came from, but it does not assert correctness, entailment, or
 course-team review. If a lecturer later adopts a card, the flow copies its
 content into a new lecturer-owned `Element` and leaves the participant row
 unchanged.
+
+## Amendment — 2026-12-22
+
+Personal cards belong to the student and outlive their course. Deleting a
+course sets `PersonalElement.courseId` to null instead of deleting the cards,
+and `courseName` keeps them identifiable. The records of discarded candidates
+are still deleted with the course, because they only matter in its chatbot.
+Deleting the participant account deletes all personal cards.

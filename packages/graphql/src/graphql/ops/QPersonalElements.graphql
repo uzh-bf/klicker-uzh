@@ -1,4 +1,4 @@
-query QPersonalElements($courseId: String!) {
+query QPersonalElements($courseId: String) {
   personalElements(courseId: $courseId) {
     ...FPersonalElement
   }

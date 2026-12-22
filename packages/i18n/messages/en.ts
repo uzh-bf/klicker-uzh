@@ -1811,6 +1811,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       dueCount:
         '{count, plural, =0 {Nothing due} one {# card due} other {# cards due}}',
       empty: 'You have not saved any personal cards for this course yet.',
+      emptyDetached: 'You have no cards from deleted courses.',
+      detachedLink:
+        '{count, plural, =0 {My cards from deleted courses} other {My cards from deleted courses · # due}}',
       noDue: 'You have no cards due right now. Come back later.',
       error: 'The cards could not be loaded or updated. Please try again.',
       retry: 'Try again',

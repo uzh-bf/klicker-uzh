@@ -221,5 +221,7 @@ cards to the pooled practice query. Keep source-linked origin and course-review
 wording, course-local source links, due ordering, response state, and delete
 confirmation visible on the page. `/repetition` lists the practice quizzes of
 each course and adds a link to the own cards once the participant has saved
-at least one. New cards are participant-owned, course-scoped, and available only to authenticated
+at least one. Cards of deleted courses stay with the student: `/personal` shows
+them on the same page with their course name, and `/repetition` links to it when
+there are any. New cards are participant-owned, course-scoped, and available only to authenticated
 non-temporary participants.

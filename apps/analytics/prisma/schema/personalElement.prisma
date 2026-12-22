@@ -9,8 +9,11 @@ model PersonalElement {
   participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   participantId String      @db.Uuid
 
-  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  courseId String @db.Uuid
+  /// Empty once the course has been deleted. The card stays with the student.
+  course   Course? @relation(fields: [courseId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  courseId String? @db.Uuid
+  /// Course name at the time of saving, so the card stays identifiable without its course.
+  courseName String
 
   version     Int        @default(1)
   type        ElementType

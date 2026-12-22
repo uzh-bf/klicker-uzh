@@ -6,7 +6,8 @@ CREATE TYPE "PersonalElementOrigin" AS ENUM ('AI_GENERATED', 'AUTHORED');
 CREATE TABLE "PersonalElement" (
     "id" UUID NOT NULL,
     "participantId" UUID NOT NULL,
-    "courseId" UUID NOT NULL,
+    "courseId" UUID,
+    "courseName" TEXT NOT NULL,
     "version" INTEGER NOT NULL DEFAULT 1,
     "type" "ElementType" NOT NULL,
     "name" TEXT NOT NULL,
@@ -91,7 +92,7 @@ CREATE INDEX "PersonalElementDiscard_courseId_idx" ON "PersonalElementDiscard"("
 ALTER TABLE "PersonalElement" ADD CONSTRAINT "PersonalElement_participantId_fkey" FOREIGN KEY ("participantId") REFERENCES "Participant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "PersonalElement" ADD CONSTRAINT "PersonalElement_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "PersonalElement" ADD CONSTRAINT "PersonalElement_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES "Course"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CardGenerationLease" ADD CONSTRAINT "CardGenerationLease_participantId_fkey" FOREIGN KEY ("participantId") REFERENCES "Participant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
