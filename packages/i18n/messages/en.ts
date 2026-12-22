@@ -4759,6 +4759,17 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Please confirm that the active block should be closed. After your confirmation, the system will not accept any further answers from the students and the complete evaluation (including sample solution) can be displayed.',
     },
     evaluation: {
+      talkingPoints: {
+        title: 'Talking points',
+        loading: 'Creating talking points…',
+        failed: 'No talking points could be created.',
+        rateLimited:
+          'You have requested many suggestions. Please try again in a few minutes.',
+        retry: 'Try again',
+        followUp: 'Follow-up question',
+        disclaimer:
+          'AI created these points from the question and the number of answers per option. Check them before you use them. If you are projecting this page, your audience sees them too.',
+      },
       evaluationNotYetAvailable:
         'The evaluation for this question cannot be displayed yet. If you want to embed this page somewhere, e.g. via the PowerPoint plugin, the evaluation will be displayed automatically after starting the question.',
       noSignedInStudents:

@@ -10,17 +10,19 @@ import {
   ElementType,
   LocaleType,
 } from '@klicker-uzh/graphql/dist/ops'
-import Footer from '@klicker-uzh/shared-components/src/Footer'
 import {
   ACTIVE_CHART_TYPES,
   ChartType,
 } from '@klicker-uzh/shared-components/src/constants'
+import Footer from '@klicker-uzh/shared-components/src/Footer'
 import { Button, Select, Switch, Tooltip } from '@uzh-bf/design-system'
-import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
+import { useTranslations } from 'next-intl'
 import { Dispatch, SetStateAction } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { useManageAssistantAvailable } from '../featureFlags/ManageFeatureFlagProvider'
 import { ActiveStackType } from './ActivityEvaluation'
+import TalkingPoints from './TalkingPoints'
 import { TextSizeType } from './textSizes'
 
 interface EvaluationFooterProps {
@@ -28,6 +30,7 @@ interface EvaluationFooterProps {
   currentInstance?: ElementInstanceEvaluation
   activeStack: ActiveStackType
   isStackActive: boolean
+  isAssessmentEnabled: boolean
   textSize: TextSizeType
   setTextSize: Dispatch<{ type: string }>
   showSolution: boolean
@@ -43,6 +46,7 @@ function EvaluationFooter({
   currentInstance,
   activeStack,
   isStackActive,
+  isAssessmentEnabled,
   textSize,
   setTextSize,
   showSolution,
@@ -54,12 +58,22 @@ function EvaluationFooter({
 }: EvaluationFooterProps) {
   const t = useTranslations()
   const router = useRouter()
+  const assistantAvailable = useManageAssistantAvailable()
   const hasSolution = currentInstance?.hasSampleSolution ?? false
   const hasExplanation =
     currentInstance?.explanation &&
     currentInstance?.explanation !== '' &&
     !currentInstance?.explanation.match(/^(<br>(\n)*)$/g)
   const hasSolutionAndExplanation = hasSolution && hasExplanation
+
+  // The points reveal the solution, so they wait until the block is closed.
+  // Embedded pages (public link or without controls) never offer them.
+  const talkingPointsAvailable =
+    assistantAvailable &&
+    !isStackActive &&
+    !isAssessmentEnabled &&
+    !router.query.hmac &&
+    router.query.hideControls !== 'true'
 
   return (
     <Footer>
@@ -77,6 +91,14 @@ function EvaluationFooter({
                 })}
           </div>
           <div className="flex flex-row items-center gap-7">
+            {talkingPointsAvailable &&
+            currentInstance?.__typename === 'ChoicesActivityEvaluationData' &&
+            currentInstance.results.totalAnswers > 0 ? (
+              <TalkingPoints
+                key={currentInstance.id}
+                evaluation={currentInstance}
+              />
+            ) : null}
             <div className="ml-2 flex flex-row items-center gap-2">
               <Button
                 onClick={() => {

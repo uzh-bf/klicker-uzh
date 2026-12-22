@@ -4869,6 +4869,17 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Bitte bestätigen Sie, dass der Block geschlossen werden soll. Ab diesem Zeitpunkt akzeptiert das System keine weiteren Antworten der Studierenden und die vollständige Auswertung (inkl. Musterlösung) kann eingesehen werden.',
     },
     evaluation: {
+      talkingPoints: {
+        title: 'Diskussionspunkte',
+        loading: 'Diskussionspunkte werden erstellt…',
+        failed: 'Es konnten keine Diskussionspunkte erstellt werden.',
+        rateLimited:
+          'Sie haben viele Vorschläge angefordert. Bitte versuchen Sie es in einigen Minuten erneut.',
+        retry: 'Erneut versuchen',
+        followUp: 'Anschlussfrage',
+        disclaimer:
+          'Eine KI hat diese Punkte aus der Frage und der Anzahl Antworten pro Option erstellt. Prüfen Sie sie, bevor Sie sie verwenden. Wenn Sie diese Seite projizieren, sieht auch Ihr Publikum die Punkte.',
+      },
       evaluationNotYetAvailable:
         'Die Evaluation zu dieser Frage kann leider (noch) nicht angezeigt werden. Sollten Sie diese Seite irgendwo einbinden wollen, beispielsweise über das PowerPoint-Plugin, wird die Evaluation automatisch nach Starten der Frage angezeigt.',
       noSignedInStudents:
