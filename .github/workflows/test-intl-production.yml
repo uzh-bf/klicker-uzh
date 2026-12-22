@@ -62,7 +62,7 @@ jobs:
     if: >-
       !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
       (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
@@ -89,17 +89,30 @@ jobs:
         id: route
         uses: ./.ci-priority/.github/actions/priority-ci-route
 
-  filter:
+  # Selection, suite and required status share one job, so a validation waits for
+  # a runner once. The job always starts and gates its steps instead: a job that
+  # the path filter skipped would leave a context that GitHub accepts. It must
+  # not use always(), because GitHub keeps such a job running after a newer push
+  # cancels the run.
+  test-intl-production-status:
+    name: ${{ (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'test-intl-production-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-intl-production-status' || 'test-intl-production-status (priority not admitted)') }}
     needs: priority-route
     if: >-
       !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
       (!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true'))
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
+    runs-on: ${{ needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt) && needs.priority-route.outputs.runner_x64 || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ needs.priority-route.outputs.admitted == 'true' && fromJSON(needs.priority-route.outputs.job_timeout || '30') || 30 }}
+    permissions:
+      contents: read
+      checks: read
     steps:
+      - name: Reject a stale paid preparation
+        if: needs.priority-route.outputs.admitted == 'true' && needs.priority-route.outputs.run_attempt != format('{0}', github.run_attempt)
+        run: exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Check for changes
         id: check
         uses: ./.github/actions/changed-paths
@@ -107,52 +120,39 @@ jobs:
           pattern: '^(apps/frontend-pwa/|apps/frontend-manage/|apps/frontend-control/|apps/auth/|apps/chat/|packages/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.npmrc$|turbo\.json$|tsconfig\.json$|\.github/workflows/test-intl-production\.yml$|\.github/scripts/intl-production-smoke\.mjs$|\.github/fixtures/intl-production/|util/test-intl-resolution\.mjs$|\.github/actions/changed-paths/|\.github/scripts/required-ci-status\.cjs$)'
           prior-check-name: test-intl-production-status
 
-  intl-production-smoke:
-    name: intl-production-smoke (${{ matrix.app }})
-    needs: [filter, priority-route]
-    if: >-
-      !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
-      (!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && (needs.priority-route.outputs.admitted != 'true' || needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt)) && needs.filter.outputs.should_run == 'true')
-    runs-on: ${{ needs.priority-route.outputs.runner_x64 || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ needs.priority-route.outputs.admitted == 'true' && fromJSON(needs.priority-route.outputs.job_timeout || '30') || 30 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [frontend-pwa, frontend-manage]
-    steps:
-      - uses: actions/checkout@v4
+      - name: Record the suite selection
+        id: select
+        env:
+          SHOULD_RUN: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
+        run: echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the candidate head
+        id: candidate
+        if: steps.select.outputs.should_run == 'true'
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Build and render through the production provider
-        run: node .github/scripts/intl-production-smoke.mjs '${{ matrix.app }}' '${{ github.event.pull_request.head.sha || github.sha }}'
 
-  # Always reports a status even when the path filter selects nothing, so this
-  # job is the required check. It runs unconditionally so a skipped context can
-  # never read as acceptable; the helper fails on cancellation, an unexpected
-  # skip or a failed smoke.
-  test-intl-production-status:
-    name: ${{ (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'test-intl-production-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-intl-production-status' || 'test-intl-production-status (priority not admitted)') }}
-    needs: [filter, intl-production-smoke, priority-route]
-    if: >-
-      !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
-      (always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
+      - name: Build and render frontend-pwa through the production provider
+        if: steps.select.outputs.should_run == 'true'
+        id: pwa
+        run: node .github/scripts/intl-production-smoke.mjs 'frontend-pwa' '${{ github.event.pull_request.head.sha || github.sha }}'
+
+      - name: Build and render frontend-manage through the production provider
+        id: manage
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: node .github/scripts/intl-production-smoke.mjs 'frontend-manage' '${{ github.event.pull_request.head.sha || github.sha }}'
+
       - name: Report required status
+        if: always()
         env:
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          FILTER_RESULT: ${{ needs.filter.result }}
-          SHOULD_RUN: ${{ needs.filter.outputs.should_run }}
-          TEST_RESULT: ${{ needs.intl-production-smoke.result }}
+          FILTER_RESULT: ${{ steps.select.outcome }}
+          SHOULD_RUN: ${{ steps.select.outputs.should_run }}
+          TEST_RESULT: ${{ job.status != 'success' && job.status || steps.pwa.outcome == steps.manage.outcome && steps.pwa.outcome || 'skipped' }}
           REF_NAME: ${{ github.ref_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
@@ -163,10 +163,10 @@ jobs:
           WORKFLOW_PATH: .github/workflows/test-intl-production.yml
           TERMINAL_JOB: test-intl-production-status
           EVIDENCE_PATH: required-ci-evidence.json
-          SELECTION_JOB: filter
-          SELECTION_JOB_RESULT: ${{ needs.filter.result }}
-          SUITE_JOBS: '["intl-production-smoke (frontend-pwa)","intl-production-smoke (frontend-manage)"]'
-          SUITE_JOB_RESULT: ${{ needs.intl-production-smoke.result }}
+          SELECTION_STEP: select
+          SELECTION_STEP_RESULT: ${{ steps.select.outcome }}
+          SUITE_STEPS: '["pwa","manage"]'
+          SUITE_STEP_RESULT: ${{ job.status != 'success' && job.status || steps.pwa.outcome == steps.manage.outcome && steps.pwa.outcome || 'skipped' }}
         run: node .github/scripts/required-ci-status.cjs report
       - name: Upload required CI evidence
         if: always()
@@ -193,7 +193,7 @@ jobs:
     needs: priority-execution
     if: >-
       always() && (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions: {}
     steps:
