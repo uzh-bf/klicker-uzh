@@ -8,7 +8,7 @@ description: Measure and compare KlickerUZH Chat Auto router tier maps and model
 Scripts and their flags: `evaluation/routing/README.md` in `klicker-uzh-catalyst`,
 which holds the routing scripts, ground truth and the `eval:klicker` launcher.
 Run the commands below from that repository's root.
-Router and registry facts: [docs/chat-platform.md](../../../docs/chat-platform.md).
+Router and registry facts: [docs/chat-models-and-credits.md](../../../docs/chat-models-and-credits.md).
 This skill is the procedure and the decision rules.
 
 ## Ground rules

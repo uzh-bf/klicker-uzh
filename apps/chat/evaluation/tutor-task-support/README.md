@@ -70,7 +70,7 @@ To compare several models on a deployed chat, run this corpus with
 `matrix-checks.json` lists, per case, the result, the turns where stating it
 is a leak or where it must appear exactly, the turns that must use the
 calculator, and graded-task values that must not reach it. See
-[Comparing models on a deployed chat](../../../../docs/chat-platform.md#comparing-models-on-a-deployed-chat).
+[Comparing models on a deployed chat](../../../../docs/chat-models-and-credits.md#comparing-models-on-a-deployed-chat).
 
 ## Scoring
 
