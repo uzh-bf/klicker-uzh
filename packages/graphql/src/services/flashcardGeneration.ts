@@ -19,7 +19,12 @@ import {
   releaseUnclaimedElementGenerationSpend,
   reserveFlashcardRetrySpend,
 } from './elementGenerationAccounting.js'
+import { completeElementGeneration } from './elementGenerationCompletion.js'
 import { dispatchCostAccountedElementGeneration } from './elementGenerationDispatch.js'
+import {
+  acquireElementGenerationLease,
+  releaseElementGenerationLease,
+} from './elementGenerationLease.js'
 import {
   parseFlashcardGenerationResult,
   parseTerminalFlashcardGenerationBank,
@@ -31,11 +36,14 @@ import {
   normalizeFlashcardGenerationConfiguration,
 } from './flashcardGenerationConfiguration.js'
 import {
-  persistInitialGeneratedFlashcardDrafts,
   setGeneratedFlashcardDecision,
   updateGeneratedFlashcardDraft,
 } from './flashcardGenerationDrafts.js'
-import { claimIncompleteFlashcardPublication } from './flashcardGenerationPersistence.js'
+import {
+  claimIncompleteFlashcardPublication,
+  correlateFlashcardPublication,
+  recoverUndispatchedFlashcardPublication,
+} from './flashcardPublicationLifecycle.js'
 import {
   isFlashcardGenerationRuntime,
   requireFlashcardGenerationRuntime,
@@ -51,7 +59,6 @@ import type {
   FlashcardWorkflowStartPayload,
 } from './questionGenerationRuntime.js'
 
-const SYNC_LEASE_MILLISECONDS = 15_000
 const NON_SYNCHRONIZING_STATUSES = new Set<DB.ElementGenerationBuildStatus>([
   DB.ElementGenerationBuildStatus.AWAITING_INCOMPLETE_PUBLICATION,
   DB.ElementGenerationBuildStatus.COMPLETED,
@@ -74,6 +81,7 @@ const buildInclude = {
         select: {
           resourceId: true,
           title: true,
+          type: true,
           contentSha256: true,
           sourceUrl: true,
           blobName: true,
@@ -336,26 +344,17 @@ async function resumePreparingBuild(
   runtime: FlashcardGenerationRuntime,
   ctx: ContextWithUser
 ) {
-  const leaseOwner = randomUUID()
-  const now = new Date()
-  const acquired = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      status: DB.ElementGenerationBuildStatus.PREPARING_INPUT,
-      OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-    },
-    data: {
-      syncLeaseOwner: leaseOwner,
-      syncLeaseUntil: new Date(now.getTime() + SYNC_LEASE_MILLISECONDS),
-    },
+  const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
+    expectedStatus: DB.ElementGenerationBuildStatus.PREPARING_INPUT,
   })
-  if (acquired.count !== 1) return findOwnedBuild(build.id, ctx)
+  if (!leaseOwner) return findOwnedBuild(build.id, ctx)
 
   try {
     await dispatchPreparingBuild(build, runtime, leaseOwner, ctx)
   } catch (error) {
-    return recordStartFailure(
+    return await recordStartFailure(
       build.id,
       build.providerDispatchAttemptId,
       error,
@@ -363,10 +362,7 @@ async function resumePreparingBuild(
       leaseOwner
     )
   } finally {
-    await ctx.prisma.elementGenerationBuild.updateMany({
-      where: { id: build.id, syncLeaseOwner: leaseOwner },
-      data: { syncLeaseOwner: null, syncLeaseUntil: null },
-    })
+    await releaseElementGenerationLease(ctx.prisma, build.id, leaseOwner)
   }
   return findOwnedBuild(build.id, ctx)
 }
@@ -385,7 +381,7 @@ export async function startFlashcardGeneration(
   let normalized: ReturnType<typeof normalizeFlashcardGenerationConfiguration>
   try {
     normalized = normalizeFlashcardGenerationConfiguration(input, {
-      language: null,
+      language: graph.language,
     })
   } catch (error) {
     if (error instanceof FlashcardGenerationConfigurationError) {
@@ -547,50 +543,25 @@ async function dispatchIncompletePublication(
         if (!recovered) throw error
         recoveredRunId = recovered.runId
       } else {
-        await ctx.prisma.elementGenerationBuild.updateMany({
-          where: {
-            id: build.id,
-            ownerId: ctx.user.sub,
-            status: DB.ElementGenerationBuildStatus.PUBLISHING_INCOMPLETE,
-            syncLeaseOwner: leaseOwner,
-            providerPublicationDispatchAttemptId: dispatchAttemptId,
-            providerPublicationEventId: null,
-            providerPublicationWorkflowRunId: null,
-          },
-          data: {
-            status:
-              DB.ElementGenerationBuildStatus.AWAITING_INCOMPLETE_PUBLICATION,
-            stage: 'awaiting_incomplete_publication',
-            incompletePublishedById: null,
-            incompletePublishedAt: null,
-            providerPublicationDispatchAttemptId: null,
-          },
-        })
+        await recoverUndispatchedFlashcardPublication(
+          build.id,
+          leaseOwner,
+          dispatchAttemptId,
+          ctx
+        )
         return
       }
     }
   }
 
-  const updated = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      status: DB.ElementGenerationBuildStatus.PUBLISHING_INCOMPLETE,
-      syncLeaseOwner: leaseOwner,
-      providerPublicationDispatchAttemptId: dispatchAttemptId,
-    },
-    data: {
-      providerPublicationEventId: eventId,
-      providerPublicationWorkflowRunId: recoveredRunId,
-      lastSynchronizedAt: new Date(),
-    },
-  })
-  if (updated.count !== 1) {
-    return serviceError(
-      'CONCURRENT_MODIFICATION',
-      'Incomplete flashcard publication was changed by another request'
-    )
-  }
+  await correlateFlashcardPublication(
+    build.id,
+    leaseOwner,
+    dispatchAttemptId,
+    eventId,
+    recoveredRunId,
+    ctx
+  )
 }
 
 async function markResumableOrFailed(
@@ -741,8 +712,9 @@ async function synchronizeLeasedBuild(
         result.status === 'incomplete' ? 'incomplete' : 'complete',
       checkpointSnapshot: result.checkpointSnapshot,
     })
-    await persistInitialGeneratedFlashcardDrafts(
+    await completeElementGeneration(
       {
+        kind: 'flashcards',
         buildId: build.id,
         leaseOwner,
         cards: bank.cards,
@@ -777,6 +749,7 @@ async function synchronizeLeasedBuild(
               'ARTIFACT_INVALID',
               'Flashcard-generation output could not be validated'
             )
+    console.error('[element-generation] Flashcard synchronization failed')
     await ctx.prisma.elementGenerationBuild.updateMany({
       where: { id: build.id, syncLeaseOwner: leaseOwner },
       data: {
@@ -807,27 +780,15 @@ export async function getFlashcardGenerationBuild(
   }
   assertElementGenerationCostAccounted(build)
 
-  const leaseOwner = randomUUID()
-  const now = new Date()
-  const acquired = await ctx.prisma.elementGenerationBuild.updateMany({
-    where: {
-      id: build.id,
-      ownerId: ctx.user.sub,
-      OR: [{ syncLeaseUntil: null }, { syncLeaseUntil: { lt: now } }],
-    },
-    data: {
-      syncLeaseOwner: leaseOwner,
-      syncLeaseUntil: new Date(now.getTime() + SYNC_LEASE_MILLISECONDS),
-    },
+  const leaseOwner = await acquireElementGenerationLease(ctx.prisma, {
+    buildId: build.id,
+    ownerId: ctx.user.sub,
   })
-  if (acquired.count === 1) {
+  if (leaseOwner) {
     try {
       await synchronizeLeasedBuild(build, runtime, leaseOwner, ctx)
     } finally {
-      await ctx.prisma.elementGenerationBuild.updateMany({
-        where: { id: build.id, syncLeaseOwner: leaseOwner },
-        data: { syncLeaseOwner: null, syncLeaseUntil: null },
-      })
+      await releaseElementGenerationLease(ctx.prisma, build.id, leaseOwner)
     }
   }
   return findOwnedBuild(buildId, ctx)

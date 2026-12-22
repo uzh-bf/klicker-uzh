@@ -1,5 +1,9 @@
-import { hasExactCitationIndexes } from '@klicker-uzh/util/citations'
 import { ResponseExampleStyle as DBResponseExampleStyle } from '@klicker-uzh/prisma/client'
+import {
+  type ChatModeMCPConfiguration,
+  normalizeChatbotStandardModeConfig,
+} from '@klicker-uzh/util'
+import { hasCompleteResponseExampleCitationParity } from '@klicker-uzh/util/response-example-eligibility'
 import { z } from 'zod'
 
 export const RESPONSE_EXAMPLE_CHAT_MODE_MAX_LENGTH = 100
@@ -30,19 +34,32 @@ export function canApplyResponseExampleAction(
   }
 }
 
-export function extractChatbotModes(systemPrompts: unknown): string[] {
-  if (
-    !systemPrompts ||
-    typeof systemPrompts !== 'object' ||
-    Array.isArray(systemPrompts)
-  ) {
-    return ['tutor']
+export function extractChatbotModes(
+  systemPrompts: unknown,
+  standardModeConfig: unknown = null,
+  _mcpConfigurations: readonly ChatModeMCPConfiguration[] = []
+): string[] {
+  const standard = normalizeChatbotStandardModeConfig(
+    standardModeConfig,
+    systemPrompts
+  )
+  const modes = new Set(
+    systemPrompts &&
+      typeof systemPrompts === 'object' &&
+      !Array.isArray(systemPrompts)
+      ? Object.keys(systemPrompts).filter((mode) => mode.trim())
+      : []
+  )
+  for (const [mode, enabled] of [
+    ['tutor', standard.tutorEnabled],
+    ['explainer', standard.explainerEnabled],
+    ['quizzer', standard.quizzerEnabled],
+  ] as const) {
+    if (enabled) modes.add(mode)
+    else modes.delete(mode)
   }
 
-  const modes = Object.keys(systemPrompts).filter((mode) => mode.trim())
-  if (modes.length === 0) return ['tutor']
-
-  return modes.sort((left, right) => {
+  return [...modes].sort((left, right) => {
     if (left < right) return -1
     if (left > right) return 1
     return 0
@@ -71,20 +88,12 @@ export function hasCompleteEligibleCitationParity(
     evidenceEligible: boolean
   }>
 ): boolean {
-  if (
-    evidenceReferences.length === 0 ||
-    evidenceReferences.some(
-      (reference) =>
-        !reference.evidenceEligible ||
-        !Number.isInteger(reference.citationIndex) ||
-        reference.citationIndex < 1
-    )
-  ) {
+  if (evidenceReferences.some((reference) => !reference.evidenceEligible)) {
     return false
   }
 
-  return hasExactCitationIndexes(
+  return hasCompleteResponseExampleCitationParity({
     referenceAnswer,
-    evidenceReferences.map((reference) => reference.citationIndex)
-  )
+    evidenceReferences,
+  })
 }

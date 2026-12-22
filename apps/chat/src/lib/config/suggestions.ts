@@ -11,6 +11,10 @@ export type ThreadSuggestionId =
   | 'workThroughProblem'
   | 'explainConcept'
   | 'compareConcepts'
+  | 'startPracticeQuiz'
+  | 'practiceWeakSpot'
+  | 'reviewWriting'
+  | 'reviewRevision'
 
 export interface ThreadSuggestion {
   id: ThreadSuggestionId
@@ -19,10 +23,12 @@ export interface ThreadSuggestion {
 const THREAD_SUGGESTIONS_BY_MODE: Record<KnownMode, ThreadSuggestion[]> = {
   tutor: [{ id: 'practiceTopic' }, { id: 'workThroughProblem' }],
   explainer: [{ id: 'explainConcept' }, { id: 'compareConcepts' }],
+  quizzer: [{ id: 'startPracticeQuiz' }, { id: 'practiceWeakSpot' }],
+  'writing-coach': [{ id: 'reviewWriting' }, { id: 'reviewRevision' }],
 }
 
 export function getThreadSuggestions(mode: string): ThreadSuggestion[] {
-  return isKnownMode(mode)
-    ? THREAD_SUGGESTIONS_BY_MODE[mode]
-    : THREAD_SUGGESTIONS_BY_MODE.tutor
+  // Platform starter IDs are translated by the caller. Custom-mode starters
+  // come from that mode's approved configuration instead of these defaults.
+  return isKnownMode(mode) ? THREAD_SUGGESTIONS_BY_MODE[mode] : []
 }

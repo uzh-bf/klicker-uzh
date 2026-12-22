@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import {
   DEFAULT_CHAT_MODEL_REGISTRY,
+  getNewChatbotModelId,
   parseChatModelRegistry as parseBackendRegistry,
 } from '../../../packages/graphql/src/services/chatbots'
 import {
@@ -53,28 +54,27 @@ function costsById(models: readonly ParityModel[]) {
 
 const expectedDefaultCosts = {
   auto: { input: 1, output: 5 },
-  'gpt-5.6-luna': { input: 0.2, output: 1.2 },
-  'gpt-5.5': { input: 5, output: 30 },
+  'gpt-6-luna': { input: 0.1, output: 0.5 },
+  'gpt-6-sol': { input: 2, output: 10 },
+  'gpt-6.1-sol': { input: 2, output: 10 },
   'gpt-5.4': { input: 2.5, output: 15 },
-  'gpt-5.1': { input: 1.25, output: 10 },
   'gpt-4.1': { input: 2, output: 8 },
-  'gpt-4.1-mini': { input: 0.4, output: 1.6 },
-}
-
-const expectedDeployedCosts = {
-  auto: { input: 1, output: 5 },
-  'gpt-5.6-luna': { input: 0.2, output: 1.2 },
-  'gpt-4.1': { input: 2, output: 8 },
-  'gpt-5.1': { input: 1.25, output: 10 },
-  'gpt-5.4': { input: 2.5, output: 15 },
-  'gpt-5.5': { input: 5, output: 30 },
-  'gpt-4.1-mini': { input: 0.4, output: 1.6 },
 }
 
 const chatModels: ParityModel[] = DEFAULT_MODEL_REGISTRY
 const backendModels: ParityModel[] = DEFAULT_CHAT_MODEL_REGISTRY
 
 describe('default chat model registry parity', () => {
+  test('retired GPT-4.1 Mini is absent from active registries', () => {
+    expect([...byId(chatModels).keys()]).not.toContain('gpt-4.1-mini')
+    expect([...byId(backendModels).keys()]).not.toContain('gpt-4.1-mini')
+  })
+
+  test('retired GPT-5.5 is absent from active registries', () => {
+    expect([...byId(chatModels).keys()]).not.toContain('gpt-5.5')
+    expect([...byId(backendModels).keys()]).not.toContain('gpt-5.5')
+  })
+
   test('both registries expose the same model ids', () => {
     expect([...byId(backendModels).keys()].sort()).toEqual(
       [...byId(chatModels).keys()].sort()
@@ -120,7 +120,7 @@ describe('default chat model registry parity', () => {
   test('both registries designate the same fallback model', () => {
     expect(fallbackIds(chatModels)).toHaveLength(1)
     expect(fallbackIds(backendModels)).toEqual(fallbackIds(chatModels))
-    expect(fallbackIds(chatModels)).toEqual(['gpt-5.6-luna'])
+    expect(fallbackIds(chatModels)).toEqual(['gpt-6-luna'])
   })
 
   test('every model carries the same explicit usage class in both copies', () => {
@@ -129,8 +129,8 @@ describe('default chat model registry parity', () => {
       expect(backendById.get(model.id)?.usageClass).toBe(model.usageClass)
     }
     expect(chatModels.find((m) => m.id === 'auto')?.usageClass).toBe('ADVANCED')
-    expect(baseModelIds(chatModels)).toEqual(['gpt-5.6-luna'])
-    expect(baseModelIds(backendModels)).toEqual(['gpt-5.6-luna'])
+    expect(baseModelIds(chatModels)).toEqual(['gpt-6-luna'])
+    expect(baseModelIds(backendModels)).toEqual(['gpt-6-luna'])
   })
 
   test('every model carries the same verified input and output cost', () => {
@@ -138,10 +138,14 @@ describe('default chat model registry parity', () => {
     expect(costsById(backendModels)).toEqual(expectedDefaultCosts)
   })
 
+  test('new chatbots start on GPT-6 Luna in the default registry', () => {
+    expect(getNewChatbotModelId(DEFAULT_CHAT_MODEL_REGISTRY)).toBe('gpt-6-luna')
+  })
+
   test('both consumers reject duplicate model ids', () => {
     const duplicateRegistry = [
       ...chatModels,
-      { ...chatModels.find((model) => model.id === 'gpt-5.6-luna')! },
+      { ...chatModels.find((model) => model.id === 'gpt-6-luna')! },
     ]
 
     expect(() => parseChatRegistry(duplicateRegistry)).toThrow(
@@ -169,7 +173,7 @@ describe('default chat model registry parity', () => {
 
   test('both consumers reject invalid participant-credit base policy', () => {
     const soleNonLunaBaseRegistry = chatModels.map((model) => {
-      if (model.id === 'gpt-5.6-luna') {
+      if (model.id === 'gpt-6-luna') {
         return { ...model, usageClass: 'ADVANCED' as const }
       }
       if (model.id === 'gpt-4.1') {
@@ -178,16 +182,32 @@ describe('default chat model registry parity', () => {
       return model
     })
     const nonFallbackLunaRegistry = chatModels.map((model) =>
-      model.id === 'gpt-5.6-luna' ? { ...model, fallback: false } : model
+      model.id === 'gpt-6-luna' ? { ...model, fallback: false } : model
     )
 
     for (const parseRegistry of [parseChatRegistry, parseBackendRegistry]) {
       expect(() => parseRegistry(soleNonLunaBaseRegistry)).toThrow(
-        /gpt-5\.6-luna.*only BASE/
+        /gpt-6-luna.*BASE model/
       )
       expect(() => parseRegistry(nonFallbackLunaRegistry)).toThrow(
         /participant-credit fallback/
       )
+    }
+  })
+
+  test('both consumers reject invalid Auto registry policy', () => {
+    const withoutAuto = chatModels.filter((model) => model.id !== 'auto')
+    const autoFallback = chatModels.map((model) =>
+      model.id === 'auto' ? { ...model, fallback: true } : model
+    )
+    const autoReasoning = chatModels.map((model) =>
+      model.id === 'auto' ? { ...model, supportsReasoning: true } : model
+    )
+
+    for (const parseRegistry of [parseChatRegistry, parseBackendRegistry]) {
+      expect(() => parseRegistry(withoutAuto)).toThrow(/auto.*exactly once/i)
+      expect(() => parseRegistry(autoFallback)).toThrow(/auto.*fallback/i)
+      expect(() => parseRegistry(autoReasoning)).toThrow(/auto.*reasoning/i)
     }
   })
 })
@@ -229,6 +249,19 @@ describe('deployed chat model registry parity (values.yaml)', () => {
     }
   })
 
+  test('retired GPT-5.5 is absent from both deployment registries', () => {
+    for (const { name, chat, backend } of deployed) {
+      expect(
+        chat.map((model) => model.id),
+        name
+      ).not.toContain('gpt-5.5')
+      expect(
+        backend.map((model) => model.id),
+        name
+      ).not.toContain('gpt-5.5')
+    }
+  })
+
   for (const { name, raw, chat, backend } of deployed) {
     test(`${name}: every entry declares an explicit usage class`, () => {
       for (const [index, entry] of raw.entries()) {
@@ -246,23 +279,28 @@ describe('deployed chat model registry parity (values.yaml)', () => {
     })
 
     test(`${name}: both consumers accept every entry and classify identically`, () => {
+      const declared = raw as Pick<ParityModel, 'id' | 'usageClass' | 'cost'>[]
+      const chatById = byId(chat)
       const backendById = byId(backend)
-      for (const model of chat) {
-        const backendModel = backendById.get(model.id)
-        expect(
-          backendModel,
-          `missing backend entry for ${model.id}`
-        ).toBeDefined()
-        expect(backendModel?.usageClass).toBe(model.usageClass)
-        expect(backendModel?.fallback).toBe(model.fallback)
-        expect(backendModel?.cost).toEqual(model.cost)
-        expect(model.maxOutputTokens).toBe(4096)
+      expect(chatById.size).toBe(declared.length)
+      expect(backendById.size).toBe(declared.length)
+
+      for (const { id, usageClass, cost } of declared) {
+        const chatModel = chatById.get(id)
+        const backendModel = backendById.get(id)
+        expect(chatModel, `missing chat entry for ${id}`).toBeDefined()
+        expect(backendModel, `missing backend entry for ${id}`).toBeDefined()
+        expect(chatModel?.usageClass).toBe(usageClass)
+        expect(backendModel?.usageClass).toBe(usageClass)
+        expect(backendModel?.fallback).toBe(chatModel?.fallback)
+        expect(chatModel?.cost).toEqual(cost)
+        expect(backendModel?.cost).toEqual(cost)
+        expect(chatModel?.maxOutputTokens).toBe(4096)
         expect(backendModel?.maxOutputTokens).toBe(4096)
       }
-      expect(chat.find((m) => m.id === 'auto')?.usageClass).toBe('ADVANCED')
-      expect(baseModelIds(chat)).toEqual(['gpt-5.6-luna'])
-      expect(fallbackIds(chat)).toEqual(['gpt-5.6-luna'])
-      expect(costsById(chat)).toEqual(expectedDeployedCosts)
+      expect(chat.find((m) => m.id === 'auto')?.usageClass).toBe('BASE')
+      expect(fallbackIds(chat)).toEqual(['gpt-6-luna'])
+      expect(getNewChatbotModelId(backend)).toBe('gpt-6-luna')
     })
   }
 

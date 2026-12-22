@@ -13,7 +13,7 @@ Facts about the test landscape: [docs/testing.md](../../../docs/testing.md). Thi
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pure logic in grading/util/export/word-cloud and feature-flags core/Node adapters | `pnpm --filter @klicker-uzh/<pkg> test` — safe with no services                                                                                                                             |
 | Chat app logic (`apps/chat`)                                                      | `pnpm --filter @klicker-uzh/chat test:run` — the package has no plain `test` script; CI includes it in `test-unit.yml`, but still run it locally before claiming verification               |
-| `packages/graphql` services/schema                                                | `pnpm --filter @klicker-uzh/graphql test:local` — one-command bootstrap (real Postgres + Redis + Hatchet); serialized, don't parallelize                                                    |
+| `packages/graphql` services/schema                                                | `pnpm --filter @klicker-uzh/graphql test` inside the provisioned self-contained environment (marked disposable Postgres + Redis + Hatchet); serialized, don't parallelize                   |
 | Auth adapter against shared Prisma client                                         | `pnpm --filter @klicker-uzh/auth test:prisma-adapter` — guarded, disposable local PostgreSQL only                                                                                           |
 | React/browser feature-flag behavior                                               | browser verification with `npx agent-browser@0.32.2`; use e2e when a user flow covers it                                                                                                    |
 | UI or user flows                                                                  | e2e — use `klicker-playwright-e2e`                                                                                                                                                          |
@@ -37,11 +37,24 @@ For KB quota changes, use real PostgreSQL for exact 100-resource/500-MiB boundar
 
 For KB pagination and bulk operations, use real PostgreSQL for tied keyset order, malformed/owner/filter-mismatched cursors, status changes between resource pages, exact grouped metrics, tombstone hiding, deterministic lock order, all-or-nothing active/foreign guards, input bounds, and independent post-commit dispatch failure. The KB UI has no component-test layer; use the real delegated-login browser for EN/DE desktop catalog and detail flows. Mobile layout is not a Manage-app priority.
 
-For the lecturer AI gate, verify the GrowthBook `ai-beta` flag and the live `User.aiFeaturesEnabled` entitlement independently, including fail-closed missing-account behavior and no entitlement query while the flag is off. Every lecturer KB service entry point and Manage chatbot operation returns `AI_BETA_ACCESS_REQUIRED` when the gate is closed; participant chatbot discovery and worker-only KB settlement stay available. Toggle `KB_INGESTION_DISABLED` at call time and prove it blocks upload-ticket issue, URL creation, and ingestion while leaving deletion available. Browser proof covers top-level AI navigation for an enabled lecturer and direct-route denial for a disabled one.
+For the lecturer AI gate, verify the GrowthBook `ai-beta` flag and the live `User.aiFeaturesEnabled` entitlement independently, including fail-closed missing-account behavior and no entitlement query while the flag is off. Every lecturer KB and question/graph-generation entry point retains the AI approval and returns `AI_BETA_ACCESS_REQUIRED` when the combined gate is closed; chatbot authoring uses the beta preference and rollout without requiring AI approval, while chatbot publication and model usage retain it. Participant chatbot discovery and worker-only KB settlement stay available. Toggle `KB_INGESTION_DISABLED` at call time and prove it blocks upload-ticket issue, URL creation, and ingestion while leaving deletion available. Browser proof covers Resources navigation and the element-library generation action for an enabled lecturer, plus direct-route denial for a disabled one.
 
 For KB file-upload browser proof, use the managed DevPod's routed Azurite service. Upload a synthetic PDF/TXT/MD fixture through the real hidden `[data-cy="kb-file-input"]`, then verify the resource row, exact size, and cleared upload reservation. The browser flow must cover ticket issue, Blob PUT, and confirmation; a CORS preflight may supplement it, but never print the SAS query. This proves local upload and confirmation only, not external ingestion acceptance.
 
 For maintenance recovery, prove a stale `QUEUED` UPSERT with no external operation id re-dispatches the same stored attempt id, young/in-flight/tombstoned/DELETE rows are excluded, and a repeated sweep creates no replacement run. Source-gateway coverage uses real PostgreSQL to prove the exact version, non-tombstoned BLOB, digest, and QUEUED/PROCESSING predicate before Blob access; direct resolver tests cover loopback/private/link-local/IPv6 rejection without external network.
+
+Every new destructive test setup, cleanup or test-seed entrypoint must await
+`requireDisposableDatabase(client)` on the actual client before its first
+database operation, including cleanup after failed setup. Do not use a separate
+verification client or a hostname-only check. A refusal requires correcting the
+disposable environment, never bypassing the guard or marking retained data.
+
+For Git fixture or hook changes, run the focused Node test that exercises the
+fixture plus `pnpm run check:git-identity` and
+`bash util/check-git-identity.sh current`. The guard test covers synthetic
+normal, fixture-author, and fixture-trailer commit ranges. The guard's explicit
+range mode is also the pull-request CI entry point. It must reject the exact
+fixture identity without rejecting ordinary GitHub or human commit identities.
 
 For OpenAI-compatible chat stream changes, run
 `apps/chat/test/openai-chat-streaming.test.ts` before the full chat suite. The
@@ -54,6 +67,62 @@ For OpenAI-compatible request-policy or prompt-cache changes, run
 `apps/chat/test/prompt-cache-identity.test.ts` after the streaming fixture;
 see [docs/testing.md](../../../docs/testing.md#which-level-for-which-change)
 for contract details and evidence boundaries.
+
+The evaluation launcher, judge and data live in the `klicker-uzh-catalyst`
+repository under `evaluation/`; paths in this section are relative to it. This
+repository keeps only the chat-side target in `apps/chat/scripts/`, tested by
+`apps/chat/test/klicker-evaluation-target.test.mjs`.
+
+For the external synthetic evaluation wrapper, run
+`bash evaluation/tests/test-klicker-eval-wrapper.sh` before any credentialed
+smoke test. Then validate all FineCo Markdown cases against
+`evaluation/data/tools/klicker_fineco.yaml` without a provider request. Use the
+approved secret manager or masked CI variables for live judge checks. Require
+caller-provided `LITELLM_API_BASE` and a visible namespaced model first;
+`LITELLM_API_KEY` is optional because the wrapper fetches
+`PIPELINES_LITELLM_API_KEY` with the standard Infisical CLI (klicker-uzh
+project, `stg` environment; targets CLI 0.43.x flags) when it is unset, and the
+wrapper test suite covers that fetch path. Require the wrapper to fail fast on
+a missing CLI, a failed fetch, or an empty key before starting the evaluator,
+and require its metrics, tools, and ground-truth preflights to fail before
+invoking the evaluator. Eval mode judges an existing QA artifact; it does not
+query Klicker's authenticated AI-SDK chat route and is not live
+product-quality evidence.
+
+For local Klicker target evaluation, start the exact worktree after the VPN is
+active. Map the developer Foundry values to `UPSTREAM_OPENAI_API_KEY` and
+`UPSTREAM_OPENAI_BASE_URL` with the approved secret manager. The wrapper
+fetches its own judge key via the standard Infisical CLI when
+`LITELLM_API_KEY` is unset, so no personal operator is needed; the Infisical
+examples are documented in catalyst's `evaluation/README.md`.
+
+If the LiteLLM container already exists with different upstream values, stop
+the exact checkout and rerun this command. Run the wrapper fake-runtime test
+before credentialed traffic. Set namespaced KLICKER_EVAL_API_ORIGIN and
+KLICKER_EVAL_CHAT_ORIGIN plus seeded participant credentials in the invoking
+shell; the wrapper keeps them out of the evaluator child and creates an
+ephemeral loopback target key. Use --local-target with direct gpt-6-luna and
+one in-flight request.
+
+The KB_doc_query canary is only synthetic transport evidence. It proves the
+local authentication, disclaimer, thread/message persistence, mode, and
+expected-tool gates, but it does not prove FineCo quality. Do not run the
+20-case FineCo phase unless EXPERT_df_fineco_expert is already reachable through
+an authorized synthetic binding with a finite response bound; otherwise record
+delivery_pending and do not establish a tunnel or substitute the canary. Keep
+caller-provided `LITELLM_API_BASE` and `LITELLM_API_KEY` for the judge path
+separate from the developer-Foundry values injected into the local Chat
+container. Stop and verify the exact devrouter checkout after the run.
+
+For course-chat prompt compiler or fixed-policy changes, use
+`apps/chat/test/system-prompt-compiler.test.ts` as the primary composition
+seam. Also run `language-instructions.test.ts` or
+`citation-instructions.test.ts` when those contracts change, and the focused
+chat-route test when its selected chatbot data or compiler context changes.
+These static tests prove section ownership, ordering, and required text; they
+do not prove model obedience. Pure prompt-source changes do not by themselves
+require a runtime or browser, but the normal package check, formatting, lint,
+build, and focused tests remain required before merge.
 
 For chat conversation-rendering changes, `playwright/util/chat.ts` supports
 `textChunks` and `chunkDelayMs` to deliver separate deltas through a browser
@@ -100,9 +169,9 @@ value. Keep environment-specific mappings in the app's `.env.stg` and
 `.env.prd` files and add a build failure when silently omitting the value would
 withdraw a user-facing surface.
 
-For Next framework or bundler changes, verify both repository-supported paths. `pnpm run build:test` uses Turbopack in all five Next apps. `pnpm run build` uses Turbopack for auth/chat and Webpack for control/manage/PWA until their service-worker integration moves to Serwist. Confirm standalone server paths for all five apps and `sw.js`, Workbox, and custom worker outputs for the three PWA apps.
+For Next framework or bundler changes, `pnpm run build:test` must delegate to each app's canonical production build with `NODE_ENV=production`: Turbopack for auth/chat and Webpack for control/manage/PWA until their service-worker integration moves to Serwist. Its standalone runtime archive is served by `start:test`; inspect build/start receipts and exercise real browser flows. Confirm standalone server paths for all five apps and `sw.js`, Workbox, and custom worker outputs for the three PWA apps.
 
-The Playwright build job must tar the five `.next` trees before artifact upload and extract them in each shard. Direct artifact upload dereferences Turbopack's `.next/node_modules` symlinks and can omit transitive runtime links, producing HTTP 500 before the suite starts. Each shard restores the generated GraphQL client map from `packages/graphql/dist/client.json` before tests because Turbo cache hits do not restore generated source files.
+The Playwright build job must tar the five `.next` trees before artifact upload and extract them in each shard. Direct artifact upload dereferences Turbopack's `.next/node_modules` symlinks and can omit transitive runtime links, producing HTTP 500 before the suite starts. The archive also carries `.next/playwright-runtime.tar`, which contains each production standalone server and its static/public assets. Verify the relocated server, including service workers; a successful build alone is insufficient. Each shard restores the generated GraphQL client map from `packages/graphql/dist/client.json` before tests because Turbo cache hits do not restore generated source files.
 
 Public PR ARM64 jobs may restore GitHub caches but must use the restore-only
 cache action. They must not spend post-job time uploading pnpm or Turbo caches
@@ -110,12 +179,25 @@ from public PR code. Keep the build at four concurrent Turbo tasks for the
 four-runner, 16-vCPU host layout, and keep service health polling at five
 seconds so container readiness is detected promptly.
 
+For CI result-reuse changes, run `ci-verified-reuse.test.cjs`,
+`ci-reuse-policy.test.cjs`,
+`ci-equivalent-run.test.cjs`, `ci-event-gates.test.cjs`,
+`validate-public-playwright-workflow.test.cjs` and `stg-release-promoter.test.js`.
+Keep the sparse trusted-control boundary and fingerprint synchronized. Reuse
+requires real full coverage on the same route and architecture; neither a reduced
+plan nor an ARM64 PR result can satisfy hosted staging coverage. Test the
+promoter with real ZIP/digest fixtures, including forged and missing evidence.
+The opt-in `CI_VERIFIED_REUSE_ENABLED` variable must not be changed as part of a
+code-only task. PR tests exercise the verifier, but the `@v3` reusable workflow
+and trusted staging controller execute their new code only after landing.
+
 ## Decide whether e2e is warranted locally
 
 CI runs Playwright (8-way shard) on almost every code PR — CI is the real e2e gate. Run e2e locally only when your change plausibly breaks a flow (new UI, changed selectors/`data-cy`, auth/redirect changes, activity lifecycle). If you do:
 
-- Run `pnpm playwright:host -- <args>` from the host. Never invoke Playwright or install browsers through `devrouter exec`, a DevPod shell, or another local container.
-- You are **authorized to start the required servers for this purpose** through the host launcher. It reconciles the full devrouter profile, including the Hatchet workers, response-api, and response processor.
+- Run `node util/run-playwright-host.mjs <args>` from the host. Never invoke Playwright or install browsers through `devrouter exec`, a DevPod shell, or another local container.
+- You are **authorized to start the required servers for this purpose** through the host launcher. By default it reconciles the full devrouter profile, including the Hatchet workers, response-api, and response processor. For focused tests with an existing synthetic baseline, explicit local options `--runtime-profile chat --preserve-database` before Playwright arguments select Chat dependencies and skip global reset/seed. Inspect the selected spec's own fixture writes and cleanup first; those remain active. CI and default setup are unchanged.
+- A local failure that CI does not show usually comes from the dev servers. Rerun with `--ci-runtime` before the Playwright arguments to serve CI's production test builds; a later run without the flag returns to the dev servers.
 - If the launcher started a runtime for your task, tear it down afterwards with `devrouter stop .`; leave the machine as you found it.
 - On environment failure, switch to `klicker-environment-doctor` before blaming the test.
 
@@ -155,7 +237,7 @@ During the live stream, a completed tool chip may precede answer text, but the
 source section must stay absent for the assistant message's entire running
 state, including after answer text begins. A terminal incomplete or aborted
 tool-only turn must still expose valid completed sources after reload.
-Use direct `GPT-5.6 Luna` only to isolate the router from the model/tool path.
+Use direct `GPT-6 Luna` only to isolate the router from the model/tool path.
 
 For source citation presentation changes, the browser pass must verify that
 source cards keep the source name and locator visible while excerpts stay in
@@ -180,6 +262,8 @@ For Hatchet deployment endpoint changes, render the target environment's Helm ch
 For a staging source-branch or image-tag change, render the target environment's Helm chart from the exact branch ArgoCD will track and inspect every workload image tag. After an authorized sync, verify `Synced` and `Healthy` independently, then inspect non-ready pods for image-pull failures, restarts, and memory termination. A green image build or successful ArgoCD sync does not prove runtime readiness. See [CI & Deployment](../../../docs/ci-and-deployment.md#staging-promotion).
 
 For a Node ESM service that TypeScript emits without bundling, import the emitted module with Node after compilation. Source checks and Vitest can resolve package directories that the production Node ESM loader rejects. The student MCP package build includes this check for its Apollo-backed GraphQL client.
+
+For deployment scheduling changes (`topologySpreadConstraints`, affinity, selectors), a values-file read is not render proof: the production spread constraints stayed inert precisely because the values existed but no template rendered them. Run `node deploy/scripts/verify-topology-spread.mjs` — it invokes `helm lint` and `helm template` for chart defaults, staging values, and production values, parses the result with the repo's `yaml` library, and asserts that each of the seven expected Deployments (three Hatchet workers, assessment frontend, assessment backend, MCP student, MCP lecturer) carries exactly one zone and one hostname constraint at `spec.template.spec` with `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, and selectors matching the pod component labels, that defaults and staging render no spread field, and that no unlisted workload carries one. The same script compares the contract's values paths with the production values in both directions, so a workload cannot leave the assertions unnoticed. The required `check` workflow runs that script together with the negative cases in `deploy/scripts/verify-topology-spread.test.mjs`, which is what the check counts as render proof. Render proof is still not live-rollout proof: after Argo sync, confirm the deployed pod specs and actual pod placement.
 
 For TypeScript or other compiler/toolchain upgrades, root `check:all` includes the Playwright compiler through its package `check` script. Also run `pnpm run build:test` and the Docs production build; those surfaces remain outside the root check. Use direct package `tsc --noEmit -p tsconfig.json` commands only to isolate a Playwright failure. When a check config extends a declaration-emitting config, verify the resolved compiler options: `noEmit` does not disable declaration portability analysis, so the check may also need explicit `declaration: false` and `declarationMap: false`. Incremental checks must use a different `tsBuildInfoFile` from the emitting build.
 

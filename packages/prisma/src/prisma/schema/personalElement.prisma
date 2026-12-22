@@ -27,8 +27,10 @@ model PersonalElement {
   sourceToolCallId String?
   candidateId      String
 
-  eFactor              Float              @default(2.5)
-  interval             Int                @default(0)
+  fsrsStability     Float?
+  fsrsStabilityFast Float?
+  fsrsDifficulty    Float?
+
   correctCountStreak   Int                @default(0)
   correctCount         Int                @default(0)
   partialCorrectCount  Int                @default(0)

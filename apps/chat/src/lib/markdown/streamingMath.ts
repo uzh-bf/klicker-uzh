@@ -235,3 +235,171 @@ export function hideIncompleteMath(input: string) {
     ? input
     : input.slice(0, incompleteMathStart)
 }
+
+/** CommonMark closes a code span with a backtick run of the same length. */
+function findCodeSpanEnd(
+  input: string,
+  index: number,
+  runLength: number
+): number {
+  const run = '`'.repeat(runLength)
+  let candidate = input.indexOf(run, index + runLength)
+  while (candidate !== -1 && input[candidate + runLength] === '`') {
+    candidate = input.indexOf(run, candidate + 1)
+  }
+  return candidate
+}
+
+/**
+ * Blanks out fenced code blocks and code spans while keeping the input length
+ * and every offset outside those regions, so a text scan can skip exactly what
+ * the Markdown parser treats as literal code. An unterminated fence masks the
+ * rest of the input, matching how the renderer shows a half-streamed answer.
+ */
+export function maskCodeRegions(input: string): string {
+  if (!input.includes('`') && !input.includes('~')) return input
+
+  const masked = input.split('')
+  const blank = (start: number, end: number) => {
+    for (let cursor = start; cursor < end && cursor < masked.length; cursor++) {
+      if (masked[cursor] !== '\n') masked[cursor] = ' '
+    }
+  }
+
+  let index = 0
+  while (index < input.length) {
+    const fence = isLineStart(input, index) ? readFence(input, index) : null
+    if (fence) {
+      let cursor = fence.start + fence.length
+      while (cursor < input.length) {
+        const close = isLineStart(input, cursor)
+          ? readFence(input, cursor)
+          : null
+        if (close && isFenceClose(input, cursor, fence)) {
+          cursor = close.start + close.length
+          break
+        }
+        cursor += 1
+      }
+      blank(fence.start, cursor)
+      index = cursor
+      continue
+    }
+
+    if (input[index] === '`') {
+      const runLength = countRun(input, index, '`')
+      const closing = findCodeSpanEnd(input, index, runLength)
+      const end = closing === -1 ? input.length : closing + runLength
+      blank(index, end)
+      index = end
+      continue
+    }
+
+    index += 1
+  }
+
+  return masked.join('')
+}
+
+function isSingleDollar(input: string, index: number) {
+  return (
+    input[index] === '$' &&
+    input[index - 1] !== '$' &&
+    input[index + 1] !== '$' &&
+    !isEscaped(input, index)
+  )
+}
+
+// Pandoc's rule: a closing `$` follows a non-space character and is not
+// followed by a digit, so "$90,000, leaving $10,000" is not a formula. Only
+// the next single `$` can close, as in remark-math, and dollars inside code
+// spans are skipped because they never close math.
+function findInlineMathClose(input: string, opening: number) {
+  for (let index = opening + 1; index < input.length; index++) {
+    if (input.startsWith('\n\n', index)) return -1
+    if (input[index] === '`') {
+      const codeLength = countRun(input, index, '`')
+      const closing = input.indexOf('`'.repeat(codeLength), index + codeLength)
+      index = (closing === -1 ? index : closing) + codeLength - 1
+      continue
+    }
+    if (isSingleDollar(input, index)) {
+      const closes =
+        !/\s/.test(input[index - 1] ?? '') && !/\d/.test(input[index + 1] ?? '')
+      return closes ? index : -1
+    }
+  }
+
+  return -1
+}
+
+// remark-math ignores backslash escapes inside inline math, so the `$` of an
+// escaped dollar such as `$120/1.05 = \$114.29$` would end the formula early.
+// KaTeX renders `\char36` as the same dollar sign without a `$` character.
+export function protectEscapedDollars(math: string) {
+  return math.replace(/(?<!\\)((?:\\\\)*)\\\$/g, (_, evenBackslashes) => {
+    return String.raw`${evenBackslashes}\char36 `
+  })
+}
+
+/**
+ * Escapes single dollar signs that do not form inline math, such as currency
+ * amounts, because remark-math would otherwise pair them across prose. Code
+ * spans, fenced code and `$$` display math are left unchanged.
+ */
+export function escapeNonMathDollars(input: string) {
+  let output = ''
+  let fence: Fence | null = null
+
+  for (let index = 0; index < input.length; index++) {
+    if (isLineStart(input, index)) {
+      const candidate = readFence(input, index)
+      const opens: boolean = !fence && candidate !== null
+      if (opens || (fence && isFenceClose(input, index, fence))) {
+        fence = opens ? candidate : null
+        const lineEnd = input.indexOf('\n', index)
+        const end = lineEnd === -1 ? input.length : lineEnd
+        output += input.slice(index, end)
+        index = end - 1
+        continue
+      }
+    }
+    if (fence) {
+      output += input[index]
+      continue
+    }
+
+    if (input[index] === '`') {
+      const codeLength = countRun(input, index, '`')
+      const closing = input.indexOf('`'.repeat(codeLength), index + codeLength)
+      const end = closing === -1 ? index + codeLength : closing + codeLength
+      output += input.slice(index, end)
+      index = end - 1
+      continue
+    }
+
+    if (!isEscaped(input, index) && input.startsWith('$$', index)) {
+      const closing = input.indexOf('$$', index + 2)
+      const end = closing === -1 ? input.length : closing + 2
+      output += input.slice(index, end)
+      index = end - 1
+      continue
+    }
+
+    if (isSingleDollar(input, index)) {
+      const opensMath = !/\s/.test(input[index + 1] ?? ' ')
+      const closing = opensMath ? findInlineMathClose(input, index) : -1
+      if (closing !== -1) {
+        output += protectEscapedDollars(input.slice(index, closing + 1))
+        index = closing
+        continue
+      }
+      output += '\\$'
+      continue
+    }
+
+    output += input[index]
+  }
+
+  return output
+}

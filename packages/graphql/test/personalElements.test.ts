@@ -108,8 +108,9 @@ function context(participantId: string) {
 function expectNewLearningState(
   element: Pick<
     PersonalElement,
-    | 'eFactor'
-    | 'interval'
+    | 'fsrsStability'
+    | 'fsrsStabilityFast'
+    | 'fsrsDifficulty'
     | 'correctCountStreak'
     | 'correctCount'
     | 'partialCorrectCount'
@@ -122,8 +123,9 @@ function expectNewLearningState(
     | 'lastResponseCorrectness'
   >
 ) {
-  expect(element.eFactor).toBe(2.5)
-  expect(element.interval).toBe(0)
+  expect(element.fsrsStability).toBeNull()
+  expect(element.fsrsStabilityFast).toBeNull()
+  expect(element.fsrsDifficulty).toBeNull()
   expect(element.correctCountStreak).toBe(0)
   expect(element.correctCount).toBe(0)
   expect(element.partialCorrectCount).toBe(0)
@@ -588,7 +590,7 @@ describe('personal elements service', () => {
     ).toBe(false)
   })
 
-  it('progresses SM-2 and guards revisions by version', async () => {
+  it('schedules with FSRS and guards revisions by version', async () => {
     const { course, participant } = await createFixture()
     const [element] = await createPersonalElements(
       { courseId: course.id, candidates: [candidate()] },
@@ -604,8 +606,16 @@ describe('personal elements service', () => {
       },
       context(participant.id)
     )
-    expect(first.interval).toBe(2)
     expect(first.correctCountStreak).toBe(1)
+    const firstInterval =
+      first.nextDueAt!.getTime() - first.lastAnsweredAt!.getTime()
+    expect(firstInterval).toBeGreaterThan(0)
+
+    // answer again when the card is due
+    await prisma.personalElement.update({
+      where: { id: element!.id },
+      data: { lastAnsweredAt: new Date(Date.now() - firstInterval) },
+    })
     const second = await respondToPersonalElement(
       {
         id: element!.id,
@@ -614,16 +624,15 @@ describe('personal elements service', () => {
       },
       context(participant.id)
     )
-    expect(second.interval).toBe(6)
-    const third = await respondToPersonalElement(
-      {
-        id: element!.id,
-        response: FlashcardCorrectness.CORRECT,
-        expectedVersion: 1,
-      },
-      context(participant.id)
-    )
-    expect(third.interval).toBeGreaterThan(6)
+    expect(second.fsrsStability!).toBeGreaterThan(first.fsrsStability!)
+    const secondInterval =
+      second.nextDueAt!.getTime() - second.lastAnsweredAt!.getTime()
+    expect(secondInterval).toBeGreaterThan(firstInterval)
+
+    await prisma.personalElement.update({
+      where: { id: element!.id },
+      data: { lastAnsweredAt: new Date(Date.now() - secondInterval) },
+    })
     const reset = await respondToPersonalElement(
       {
         id: element!.id,
@@ -632,7 +641,9 @@ describe('personal elements service', () => {
       },
       context(participant.id)
     )
-    expect(reset.interval).toBe(1)
+    expect(
+      reset.nextDueAt!.getTime() - reset.lastAnsweredAt!.getTime()
+    ).toBeLessThan(secondInterval)
     expect(reset.correctCountStreak).toBe(0)
 
     const revised = await updatePersonalElement(
@@ -714,7 +725,7 @@ describe('personal elements service', () => {
     )
     expect(renamed.version).toBe(2)
     expect(renamed.name).toBe('Alternative cost')
-    expect(renamed.interval).toBe(answered.interval)
+    expect(renamed.fsrsStability).toBe(answered.fsrsStability)
     expect(renamed.correctCountStreak).toBe(answered.correctCountStreak)
     expect(renamed.correctCount).toBe(answered.correctCount)
     expect(renamed.nextDueAt).toEqual(answered.nextDueAt)
@@ -815,7 +826,7 @@ describe('personal elements service', () => {
       context(participant.id)
     )
     expect(unchanged.version).toBe(3)
-    expect(unchanged.interval).toBe(revised.interval)
+    expect(unchanged.fsrsStability).toBe(revised.fsrsStability)
     expect(unchanged.partialCorrectCount).toBe(revised.partialCorrectCount)
     expect(unchanged.lastResponseCorrectness).toBe(
       revised.lastResponseCorrectness

@@ -6,14 +6,25 @@ import type {
 
 const MODULE_ID = 'M1'
 
+// Rollout gate for the neutral-objective marker. The deployed content-generation
+// worker rejects unknown fields on blueprint objective rows (its
+// exam_blueprint.py validates against a closed allowlist), so objective_source
+// must only be emitted while a worker release that accepts the field is live.
+// Enabled after the evidence-anchoring worker build was deployed; lower this
+// constant again if the worker is rolled back to a build without the field.
+export const BLUEPRINT_OBJECTIVE_SOURCE_ENABLED = true
+
 function sourceBasename(sourceFile: string): string {
   return basename(sourceFile.replaceAll('\\', '/'))
 }
 
 export async function createQuestionGenerationBlueprint(
   configuration: QuestionGenerationConfiguration,
-  sourceSnapshot: KBGraphSourceSnapshot
+  sourceSnapshot: KBGraphSourceSnapshot,
+  options: { emitObjectiveSource?: boolean } = {}
 ): Promise<Buffer> {
+  const emitObjectiveSource =
+    options.emitObjectiveSource ?? BLUEPRINT_OBJECTIVE_SOURCE_ENABLED
   const sourcesById = new Map(
     sourceSnapshot.map((source) => [source.resourceId, source])
   )
@@ -43,16 +54,15 @@ export async function createQuestionGenerationBlueprint(
     : configuration.sourceScopes.map((scope) => {
         const source = sourcesById.get(scope.resourceId)!
         const unbounded = scope.pageFrom === null && scope.pageTo === null
-        if (unbounded && source.pageCount === null) {
-          throw new Error(
-            'Selected question-generation source has no trustworthy page count'
-          )
-        }
 
         return {
           module_id: MODULE_ID,
           source_file: sourceBasename(source.sourceFile),
-          page_from: unbounded ? 1 : scope.pageFrom,
+          page_from: unbounded
+            ? source.pageCount === null
+              ? null
+              : 1
+            : scope.pageFrom,
           page_to: unbounded ? source.pageCount : scope.pageTo,
         }
       })
@@ -66,6 +76,9 @@ export async function createQuestionGenerationBlueprint(
           ? 'mc'
           : 'sc',
     objective_form: 1,
+    ...(configuration.focusTopic === null
+      ? {}
+      : { focus_topic: configuration.focusTopic }),
     modules: [
       {
         module_id: MODULE_ID,
@@ -85,6 +98,9 @@ export async function createQuestionGenerationBlueprint(
       ...(objective.bloomLevel === null
         ? {}
         : { bloom_level: objective.bloomLevel }),
+      ...(emitObjectiveSource && objective.objectiveSource !== undefined
+        ? { objective_source: objective.objectiveSource }
+        : {}),
     })),
     sources,
     pool_allocation: [],

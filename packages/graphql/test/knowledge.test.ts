@@ -1,26 +1,54 @@
 import { BlobServiceClient } from '@azure/storage-blob'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
+import type { FeatureFlagKey } from '@klicker-uzh/feature-flags'
+import { getDefaultKBGraphDomainCatalog } from '@klicker-uzh/knowledge-graph'
 import { prisma as prismaClient } from '@klicker-uzh/prisma'
 import {
   KBGraphBuildStatus,
   KBIngestionOperation,
   KBIngestionStatus,
+  KBResourceMaterialType,
   KBResourceStatus,
   KBResourceType,
   type PrismaClient,
 } from '@klicker-uzh/prisma/client'
 import {
   MAX_KB_RESOURCE_COUNT,
+  MAX_KB_SOURCE_SIZE_BYTES,
   MAX_KB_TOTAL_SIZE_BYTES,
 } from '@klicker-uzh/types'
 import { randomUUID } from 'crypto'
 import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
-import { buildSchema, parse, validate } from 'graphql'
+import {
+  buildSchema,
+  GraphQLEnumType,
+  GraphQLObjectType,
+  type GraphQLScalarType,
+  getNamedType,
+  parse,
+  validate,
+} from 'graphql'
 import { vi } from 'vitest'
 import type { ContextWithUser } from '../src/lib/context.js'
+
+vi.mock('@/src/lib/config/toolNames', async () =>
+  vi.importActual('../../../apps/chat/src/lib/config/toolNames.ts')
+)
+vi.mock('@/src/lib/server/mcpRuntimePolicy', async () =>
+  vi.importActual('../../../apps/chat/src/lib/server/mcpRuntimePolicy.ts')
+)
+const { resolveMcpScope } = await vi.importActual<{
+  resolveMcpScope: (
+    configurations: readonly unknown[],
+    selectedMode: string,
+    effectiveConfigurations: readonly unknown[]
+  ) => string[] | undefined
+}>('../../../apps/chat/src/services/mcpScope.ts')
+
 import {
   attachKbToChatbot,
+  confirmKbFileReplacement,
   confirmKbFileUpload,
   createKb,
   createKbUrlResource,
@@ -31,16 +59,21 @@ import {
   getKb,
   getKbChatbotBindings,
   getKbKnowledgeGraphConfig,
+  getKbKnowledgeGraphDomainConfig,
   getKbKnowledgeGraphNeighbors,
   getKbKnowledgeGraphOverview,
   getKbResourceIngestionRuns,
   getKbResourcesConnection,
   getUserKbsConnection,
+  ingestAllKbResources,
   ingestKbResource,
   rebuildKbKnowledgeGraph,
+  requestKbFileReplacement,
   requestKbFileUpload,
   searchKbKnowledgeGraph,
   setKbKnowledgeGraphEnabled,
+  updateKb,
+  updateKbResourceMaterialType,
 } from '../src/services/knowledge.js'
 import { seedCourse, testCleanup, testInitialization } from './helpers.js'
 
@@ -71,6 +104,30 @@ function legacyUrlResources(kbId: string, count: number) {
     title: `Legacy URL ${index}`,
     sourceUrl: `https://example.com/legacy-${index}`,
   }))
+}
+
+/**
+ * Denies one admission for a single actor while the shared fixture keeps the
+ * others. The refusal is the actor's, not the deployment's, so the same request
+ * on the original context still succeeds. An evaluator that is absent or fails
+ * is covered by `featureFlagAccess.test.ts`, because every gate shares the same
+ * fail-closed helper.
+ */
+function withDeniedFeatureFlag(
+  ctx: ContextWithUser,
+  deniedKey: FeatureFlagKey
+): ContextWithUser {
+  const evaluator = ctx.featureFlags
+  return {
+    ...ctx,
+    featureFlags: {
+      ...evaluator!,
+      isEnabled: (key, attributes) =>
+        key === deniedKey
+          ? false
+          : (evaluator?.isEnabled(key, attributes) ?? false),
+    },
+  }
 }
 
 function withIngestionClaimSignal(
@@ -143,6 +200,28 @@ function withKbBindingSnapshotPause(
 }
 
 describe('Knowledge base GraphQL contract', () => {
+  it('serializes aggregate byte metrics above the signed 32-bit range', () => {
+    const schema = buildSchema(
+      readFileSync(
+        new URL('../src/public/schema.graphql', import.meta.url),
+        'utf8'
+      )
+    )
+    const fields = (
+      schema.getType('KBMetrics') as GraphQLObjectType
+    ).getFields()
+    for (const name of [
+      'visibleSizeBytes',
+      'quotaSizeBytes',
+      'storageLimitBytes',
+      'pendingCleanupSizeBytes',
+      'reservedSizeBytes',
+    ]) {
+      const scalar = getNamedType(fields[name]!.type) as GraphQLScalarType
+      expect(scalar.serialize(4096 * 1024 * 1024)).toBe(4096 * 1024 * 1024)
+    }
+  })
+
   it('requires the resource id for ingestion', () => {
     const schema = buildSchema(
       readFileSync(
@@ -161,6 +240,57 @@ describe('Knowledge base GraphQL contract', () => {
     expect(validate(schema, document).map(({ message }) => message)).toEqual([
       'Field "ingestKbResource" argument "id" of type "ID!" is required, but it was not provided.',
     ])
+  })
+
+  it('exposes complete-KB ingestion and material-category contracts', () => {
+    const schema = buildSchema(
+      readFileSync(
+        new URL('../src/public/schema.graphql', import.meta.url),
+        'utf8'
+      )
+    )
+    const materialType = schema.getType('KBResourceMaterialType')
+    const resourceConnection = schema.getType('KBResourceConnection')
+    const ingestAll = schema.getMutationType()?.getFields().ingestAllKbResources
+    const updateMaterialType = schema
+      .getMutationType()
+      ?.getFields().updateKbResourceMaterialType
+
+    expect(materialType).toBeInstanceOf(GraphQLEnumType)
+    expect(
+      (materialType as GraphQLEnumType)
+        .getValues()
+        .map(({ name }) => name)
+        .sort()
+    ).toEqual(['ADMINISTRATIVE', 'COURSE_CONTENT', 'UNCLASSIFIED'])
+    expect(resourceConnection).toBeInstanceOf(GraphQLObjectType)
+    expect(
+      (resourceConnection as GraphQLObjectType)
+        .getFields()
+        .needsIngestionCount!.type.toString()
+    ).toBe('Int!')
+    expect(
+      (resourceConnection as GraphQLObjectType)
+        .getFields()
+        .failedIngestionCount!.type.toString()
+    ).toBe('Int!')
+    expect(
+      (resourceConnection as GraphQLObjectType)
+        .getFields()
+        .inProgressCount!.type.toString()
+    ).toBe('Int!')
+    expect(
+      ingestAll?.args.find(({ name }) => name === 'kbId')?.type.toString()
+    ).toBe('ID!')
+    expect(updateMaterialType?.args.map(({ name }) => name)).toEqual([
+      'id',
+      'materialType',
+    ])
+    expect(
+      updateMaterialType?.args
+        .find(({ name }) => name === 'materialType')
+        ?.type.toString()
+    ).toBe('KBResourceMaterialType!')
   })
 })
 
@@ -185,6 +315,7 @@ describe('Integration tests for knowledge base CRUD', () => {
   let blobServiceUrl: string
   const graphCostEnvironmentKeys = [
     'KB_GRAPH_DISABLED',
+    'KB_GRAPH_DOMAIN_CATALOG_REVISION',
     'KB_GRAPH_COST_CURRENCY',
     'KB_GRAPH_STANDARD_ESTIMATE_MINOR_UNITS',
     'KB_GRAPH_HIGH_ESTIMATE_MINOR_UNITS',
@@ -346,8 +477,25 @@ describe('Integration tests for knowledge base CRUD', () => {
     await testCleanup(prisma)
   })
 
-  it('requires graph opt-in and the kill switch before dispatching a build', async () => {
+  it('opts a new knowledge base into the graph only for owners admitted to the AI beta', async () => {
+    const optedIn = await createKb({ name: 'Auto graph' }, userOneCtx)
+    const manual = await createKb(
+      { name: 'Manual graph' },
+      withDeniedFeatureFlag(userOneCtx, 'ai-beta')
+    )
+
+    expect(optedIn.knowledgeGraphEnabled).toBe(true)
+    expect(manual.knowledgeGraphEnabled).toBe(false)
+  })
+
+  it('requires graph opt-in and the rollout admission before dispatching a build', async () => {
     const kb = await createKb({ name: 'Graph controls' }, userOneCtx)
+    // New knowledge bases start opted in; switching off is never gated.
+    await setKbKnowledgeGraphEnabled(
+      { kbId: kb.id, enabled: false },
+      userOneCtx
+    )
+    const deniedCtx = withDeniedFeatureFlag(userOneCtx, 'ai-beta')
 
     await expect(
       rebuildKbKnowledgeGraph({ kbId: kb.id }, userOneCtx)
@@ -355,20 +503,35 @@ describe('Integration tests for knowledge base CRUD', () => {
       extensions: { code: 'KB_GRAPH_NOT_ENABLED' },
     })
 
-    process.env.KB_GRAPH_DISABLED = 'true'
+    // Opt-in and rebuild both start new work, so both are refused before any
+    // cost reservation exists, and neither leaves a state change behind.
     await expect(
-      setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
+      setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, deniedCtx)
     ).rejects.toMatchObject({
       extensions: { code: 'KB_GRAPH_DISABLED' },
     })
+    await expect(
+      rebuildKbKnowledgeGraph({ kbId: kb.id }, deniedCtx)
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DISABLED' },
+    })
+    await expect(
+      prisma.kB.findUniqueOrThrow({
+        where: { id: kb.id },
+        select: { knowledgeGraphEnabled: true },
+      })
+    ).resolves.toEqual({ knowledgeGraphEnabled: false })
+    await expect(
+      prisma.kBGraphBuild.count({ where: { kbId: kb.id } })
+    ).resolves.toBe(0)
 
-    process.env.KB_GRAPH_DISABLED = 'false'
     await setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
     await prisma.kBResource.create({
       data: {
         kbId: kb.id,
         type: KBResourceType.URL,
         title: 'Graph source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
         sourceUrl: 'https://example.com/graph-source',
         status: KBResourceStatus.READY,
         activeResourceVersion: 1,
@@ -395,6 +558,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         type: KBResourceType.URL,
         title: 'Graph source',
         sourceUrl: 'https://example.com/ambiguous-graph-source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
         status: KBResourceStatus.READY,
         activeResourceVersion: 1,
         activeContentSha256: 'b'.repeat(64),
@@ -425,6 +589,325 @@ describe('Integration tests for knowledge base CRUD', () => {
     await expect(
       prisma.kBGraphBuild.count({ where: { kbId: kb.id } })
     ).resolves.toBe(1)
+  })
+
+  it('rejects an unusable selection on the knowledge base and freezes the stored pair onto the build', async () => {
+    const catalog = getDefaultKBGraphDomainCatalog()
+    process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION = catalog.revision
+
+    // The knowledge base owns the choice, so every rejection lands where the
+    // lecturer makes it instead of when a build is dispatched.
+    await expect(
+      createKb(
+        { name: 'Partial domain', domainPolicyId: 'finance' },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DOMAIN_SELECTION_INCOMPLETE' },
+    })
+    await expect(
+      createKb(
+        {
+          name: 'Unknown domain',
+          domainPolicyId: 'retired-policy',
+          domainPolicyVersion: 1,
+          domainPolicyLanguage: 'German',
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DOMAIN_UNKNOWN_POLICY' },
+    })
+    await expect(
+      createKb(
+        {
+          name: 'Unsupported version',
+          domainPolicyId: 'finance',
+          domainPolicyVersion: 2,
+          domainPolicyLanguage: 'German',
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DOMAIN_UNSUPPORTED_VERSION' },
+    })
+
+    const kb = await createKb(
+      {
+        name: 'Domain-scoped graph',
+        domainPolicyId: 'finance',
+        domainPolicyVersion: 1,
+        domainPolicyLanguage: 'German',
+      },
+      userOneCtx
+    )
+    expect(kb).toMatchObject({
+      domainPolicyId: 'finance',
+      domainPolicyVersion: 1,
+      domainPolicyLanguage: 'German',
+    })
+    await setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
+    await prisma.kBResource.create({
+      data: {
+        kbId: kb.id,
+        type: KBResourceType.URL,
+        title: 'Domain graph source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+        sourceUrl: 'https://example.com/domain-graph-source',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'c'.repeat(64),
+      },
+    })
+
+    // The build carries no selection of its own: it reads the stored pair and
+    // freezes it, so a later change to the knowledge base cannot relabel it.
+    const config = await rebuildKbKnowledgeGraph({ kbId: kb.id }, userOneCtx)
+    expect(config).toMatchObject({
+      domainPolicyId: 'finance',
+      domainPolicyVersion: 1,
+      domainPolicyLanguage: 'German',
+      publishedDomainPolicyId: null,
+    })
+    expect(config.domainCategories).not.toBeNull()
+    await expect(
+      prisma.kBGraphBuild.findUniqueOrThrow({
+        where: { id: config.buildId! },
+        select: {
+          domainPolicyId: true,
+          domainPolicyVersion: true,
+          domainPolicyLanguage: true,
+        },
+      })
+    ).resolves.toEqual({
+      domainPolicyId: 'finance',
+      domainPolicyVersion: 1,
+      domainPolicyLanguage: 'German',
+    })
+
+    // The catalog revision does not stand in for the actor's rollout. An actor
+    // the rollout does not admit cannot record a selection, and the capability
+    // handshake advertises no options for them.
+    const deniedCtx = withDeniedFeatureFlag(userOneCtx, 'ai-beta')
+    await expect(
+      updateKb(
+        {
+          id: kb.id,
+          domainPolicyId: 'economics',
+          domainPolicyVersion: 1,
+          domainPolicyLanguage: 'German',
+        },
+        deniedCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DOMAIN_CAPABILITY_DISABLED' },
+    })
+    await expect(
+      getKbKnowledgeGraphDomainConfig({ kbId: kb.id }, deniedCtx)
+    ).resolves.toMatchObject({ capabilityEnabled: false, options: [] })
+  })
+
+  it('builds on the provider default when the deployment cannot honor the stored pair', async () => {
+    const catalog = getDefaultKBGraphDomainCatalog()
+    process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION = catalog.revision
+    const kb = await createKb(
+      {
+        name: 'Unhonorable domain graph',
+        domainPolicyId: 'finance',
+        domainPolicyVersion: 1,
+        domainPolicyLanguage: 'German',
+      },
+      userOneCtx
+    )
+    await setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
+    await prisma.kBResource.create({
+      data: {
+        kbId: kb.id,
+        type: KBResourceType.URL,
+        title: 'Unhonorable domain source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+        sourceUrl: 'https://example.com/unhonorable-domain-source',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'e'.repeat(64),
+      },
+    })
+
+    // A deployment shipping another catalog cannot honor the stored pair, and
+    // the same closed gate hides the controls that would replace it. Refusing
+    // would leave a knowledge base that can neither be rebuilt nor
+    // reconfigured, so the build runs on the provider default instead.
+    delete process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION
+    const config = await rebuildKbKnowledgeGraph({ kbId: kb.id }, userOneCtx)
+    expect(config).toMatchObject({
+      domainPolicyId: null,
+      domainPolicyVersion: null,
+      domainPolicyLanguage: null,
+    })
+    await expect(
+      prisma.kBGraphBuild.findUniqueOrThrow({
+        where: { id: config.buildId! },
+        select: {
+          domainPolicyId: true,
+          domainPolicyVersion: true,
+          domainPolicyLanguage: true,
+        },
+      })
+    ).resolves.toEqual({
+      domainPolicyId: null,
+      domainPolicyVersion: null,
+      domainPolicyLanguage: null,
+    })
+  })
+
+  it('records a normalized lecturer focus and refuses one the deployment cannot honor', async () => {
+    const catalog = getDefaultKBGraphDomainCatalog()
+    const kb = await createKb({ name: 'Focused graph' }, userOneCtx)
+    await setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
+    await prisma.kBResource.create({
+      data: {
+        kbId: kb.id,
+        type: KBResourceType.URL,
+        title: 'Focused graph source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+        sourceUrl: 'https://example.com/focused-graph-source',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'd'.repeat(64),
+      },
+    })
+    process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION = catalog.revision
+
+    // The provider refuses a longer focus, so the request fails before a cost
+    // reservation exists rather than after dispatch.
+    await expect(
+      rebuildKbKnowledgeGraph(
+        { kbId: kb.id, focusTopic: 'x'.repeat(301) },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_FOCUS_TOPIC_TOO_LONG' },
+    })
+
+    // A focus rides the same capability gate as an explicit domain, so a
+    // deployment that closed the gate must not record guidance it would drop.
+    delete process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION
+    await expect(
+      rebuildKbKnowledgeGraph(
+        { kbId: kb.id, focusTopic: 'Capital budgeting' },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_DOMAIN_CAPABILITY_DISABLED' },
+    })
+
+    await expect(
+      prisma.kBGraphBuild.count({ where: { kbId: kb.id } })
+    ).resolves.toBe(0)
+
+    // A blank focus is no focus: the build still reserves, and it stores no
+    // empty string the panel would report back as a recorded focus.
+    process.env.KB_GRAPH_DOMAIN_CATALOG_REVISION = catalog.revision
+    const unfocusedConfig = await rebuildKbKnowledgeGraph(
+      { kbId: kb.id, focusTopic: '   ' },
+      userOneCtx
+    )
+    expect(unfocusedConfig.focusTopic).toBeNull()
+
+    // A supplied focus is trimmed and frozen onto the build that reports it.
+    const focusedKb = await createKb({ name: 'Padded focus graph' }, userOneCtx)
+    await setKbKnowledgeGraphEnabled(
+      { kbId: focusedKb.id, enabled: true },
+      userOneCtx
+    )
+    await prisma.kBResource.create({
+      data: {
+        kbId: focusedKb.id,
+        type: KBResourceType.URL,
+        title: 'Padded focus graph source',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+        sourceUrl: 'https://example.com/padded-focus-graph-source',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'e'.repeat(64),
+      },
+    })
+    const focusedConfig = await rebuildKbKnowledgeGraph(
+      { kbId: focusedKb.id, focusTopic: '  Capital budgeting  ' },
+      userOneCtx
+    )
+    expect(focusedConfig.focusTopic).toBe('Capital budgeting')
+    await expect(
+      prisma.kBGraphBuild.findUniqueOrThrow({
+        where: { id: focusedConfig.buildId! },
+        select: { focusTopic: true },
+      })
+    ).resolves.toEqual({ focusTopic: 'Capital budgeting' })
+  })
+
+  it('builds only from course-content resources and refuses builds without any', async () => {
+    const kb = await createKb({ name: 'Tagged graph sources' }, userOneCtx)
+    await setKbKnowledgeGraphEnabled({ kbId: kb.id, enabled: true }, userOneCtx)
+    await prisma.kBResource.create({
+      data: {
+        kbId: kb.id,
+        type: KBResourceType.URL,
+        title: 'Lecture script',
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+        sourceUrl: 'https://example.com/script',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'c'.repeat(64),
+      },
+    })
+    await prisma.kBResource.create({
+      data: {
+        kbId: kb.id,
+        type: KBResourceType.URL,
+        title: 'Platform tutorial',
+        materialType: KBResourceMaterialType.ADMINISTRATIVE,
+        sourceUrl: 'https://example.com/tutorial',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'd'.repeat(64),
+      },
+    })
+
+    const config = await rebuildKbKnowledgeGraph({ kbId: kb.id }, userOneCtx)
+    const sources = await prisma.kBGraphBuildSource.findMany({
+      where: { buildId: config.buildId! },
+    })
+    expect(sources.map(({ title }) => title)).toEqual(['Lecture script'])
+
+    const untaggedKb = await createKb(
+      { name: 'Untagged graph sources' },
+      userOneCtx
+    )
+    await setKbKnowledgeGraphEnabled(
+      { kbId: untaggedKb.id, enabled: true },
+      userOneCtx
+    )
+    await prisma.kBResource.create({
+      data: {
+        kbId: untaggedKb.id,
+        type: KBResourceType.URL,
+        title: 'Syllabus',
+        materialType: KBResourceMaterialType.ADMINISTRATIVE,
+        sourceUrl: 'https://example.com/syllabus',
+        status: KBResourceStatus.READY,
+        activeResourceVersion: 1,
+        activeContentSha256: 'e'.repeat(64),
+      },
+    })
+
+    await expect(
+      rebuildKbKnowledgeGraph({ kbId: untaggedKb.id }, userOneCtx)
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_GRAPH_NO_COURSE_CONTENT' },
+    })
+    await expect(
+      prisma.kBGraphBuild.count({ where: { kbId: untaggedKb.id } })
+    ).resolves.toBe(0)
   })
 
   it('creates and lists only the current users knowledge bases', async () => {
@@ -482,9 +965,11 @@ describe('Integration tests for knowledge base CRUD', () => {
     expect(bindings).toEqual([
       {
         chatbotId: chatbot.id,
-        chatbotName: 'Finance tutor',
+        chatbotName: chatbot.name,
+        chatbotStatus: chatbot.status,
         enabledKbId: kb.id,
-        enabledKbName: 'Finance notes',
+        enabledKbName: kb.name,
+        enabledKbs: [{ id: kb.id, name: kb.name }],
       },
     ])
   })
@@ -505,6 +990,60 @@ describe('Integration tests for knowledge base CRUD', () => {
       { kbId: firstKb.id, chatbotId: chatbot.id },
       userOneCtx
     )
+
+    const readConfigurations = () =>
+      prisma.chatbotMCPConfig.findMany({
+        where: { chatbotId: chatbot.id, mcpServer: { name: 'KB' } },
+        include: { mcpServer: { select: { id: true, name: true } } },
+        orderBy: { chatMode: 'asc' },
+      })
+    const expectScopedConfigurations = async (kbId: string) => {
+      const configurations = await readConfigurations()
+      expect(configurations).toHaveLength(2)
+      expect(configurations).toEqual([
+        expect.objectContaining({
+          chatMode: 'explainer',
+          allowedTools: ['doc_query'],
+          parameters: {
+            required: true,
+            toolAlias: 'doc_query',
+            kb_id: kbId,
+          },
+          isEnabled: true,
+        }),
+        expect.objectContaining({
+          chatMode: 'tutor',
+          allowedTools: ['doc_query'],
+          parameters: {
+            required: true,
+            toolAlias: 'doc_query',
+            kb_id: kbId,
+          },
+          isEnabled: true,
+        }),
+      ])
+      expect(
+        resolveMcpScope(
+          configurations,
+          'tutor',
+          configurations.filter(
+            (configuration) => configuration.chatMode === 'tutor'
+          )
+        )
+      ).toEqual([kbId])
+      expect(
+        resolveMcpScope(
+          configurations,
+          'explainer',
+          configurations.filter(
+            (configuration) => configuration.chatMode === 'explainer'
+          )
+        )
+      ).toEqual([kbId])
+    }
+
+    await expectScopedConfigurations(firstKb.id)
+
     await attachKbToChatbot(
       { kbId: secondKb.id, chatbotId: chatbot.id },
       userOneCtx
@@ -519,23 +1058,245 @@ describe('Integration tests for knowledge base CRUD', () => {
       expect.objectContaining({ kbId: secondKb.id }),
     ])
 
+    await expectScopedConfigurations(secondKb.id)
+  })
+
+  it('provisions only standard retrieval rows for approved custom modes', async () => {
+    const kb = await createKb({ name: 'Case notes' }, userOneCtx)
+    const course = await seedCourse({}, userOneCtx)
+    const chatbot = await prisma.chatbot.create({
+      data: {
+        name: 'Case interview trainer',
+        ownerId: userOneCtx.user.sub,
+        courseId: course.id,
+        systemPrompts: {
+          tutor: { enabled: false },
+          explainer: { enabled: false },
+          quizzer: { enabled: false },
+          'unapproved-mode': { description: 'Draft' },
+        },
+        customModeConfig: {
+          modes: [
+            {
+              key: 'cm_approved',
+              name: 'Scenario',
+              description: null,
+              personaText: null,
+            },
+          ],
+        },
+      },
+    })
+    await attachKbToChatbot({ kbId: kb.id, chatbotId: chatbot.id }, userOneCtx)
+    await attachKbToChatbot({ kbId: kb.id, chatbotId: chatbot.id }, userOneCtx)
     const configurations = await prisma.chatbotMCPConfig.findMany({
       where: { chatbotId: chatbot.id, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
       orderBy: { chatMode: 'asc' },
     })
-    expect(configurations).toHaveLength(2)
-    expect(configurations).toEqual([
-      expect.objectContaining({
-        chatMode: 'explainer',
+    expect(configurations).toEqual(
+      ['explainer', 'tutor'].map((chatMode) =>
+        expect.objectContaining({
+          chatMode,
+          allowedTools: ['doc_query'],
+          parameters: { required: true, toolAlias: 'doc_query', kb_id: kb.id },
+          isEnabled: true,
+        })
+      )
+    )
+  })
+
+  it('reconciles approved exact bindings and disables stale legacy rows', async () => {
+    const firstKb = await createKb({ name: 'First KB' }, userOneCtx)
+    const secondKb = await createKb({ name: 'Second KB' }, userOneCtx)
+    const course = await seedCourse({}, userOneCtx)
+    const mode = (key: string, name: string) => ({
+      key,
+      name,
+      description: null,
+      personaText: null,
+    })
+    const chatbot = await prisma.chatbot.create({
+      data: {
+        name: 'Case interview trainer',
+        ownerId: userOneCtx.user.sub,
+        courseId: course.id,
+        // A retained prompt key does not confer participant approval.
+        systemPrompts: { 'legacy-removed': { description: 'Retained prompt' } },
+        customModeConfig: {
+          modes: [
+            mode('cm_approved', 'Scenario'),
+            mode('cm_disabled', 'Optional scenario'),
+            mode('Case', 'Uppercase'),
+            mode('', 'Blank'),
+            mode('   ', 'Whitespace'),
+            mode('quizzer', 'Platform collision'),
+            mode('cm_approved', 'Duplicate'),
+          ],
+        },
+      },
+    })
+    const mcpServer = await prisma.chatbotMCPServer.findUniqueOrThrow({
+      where: { name: 'KB' },
+      select: { id: true },
+    })
+    await attachKbToChatbot(
+      { kbId: firstKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+    await prisma.chatbotMCPConfig.createMany({
+      data: [
+        { chatMode: 'cm_approved', isEnabled: true },
+        { chatMode: 'cm_disabled', isEnabled: false },
+        { chatMode: 'Case', isEnabled: true },
+        { chatMode: 'case', isEnabled: true },
+        { chatMode: '', isEnabled: true },
+        { chatMode: '   ', isEnabled: true },
+        { chatMode: 'legacy-removed', isEnabled: true },
+        { chatMode: 'quizzer', isEnabled: false },
+      ].map((configuration) => ({
+        ...configuration,
+        chatbotId: chatbot.id,
+        mcpServerId: mcpServer.id,
         allowedTools: ['doc_query'],
-        isEnabled: true,
-      }),
-      expect.objectContaining({
-        chatMode: 'tutor',
+        parameters: {
+          required: true,
+          toolAlias: 'doc_query',
+          kb_id: firstKb.id,
+        },
+      })),
+    })
+    await attachKbToChatbot(
+      { kbId: secondKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+    const configurations = await prisma.chatbotMCPConfig.findMany({
+      where: { chatbotId: chatbot.id, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
+      orderBy: { chatMode: 'asc' },
+    })
+    expect(configurations.filter(({ isEnabled }) => isEnabled)).toEqual(
+      ['Case', 'cm_approved', 'explainer', 'tutor'].map((chatMode) =>
+        expect.objectContaining({
+          chatMode,
+          parameters: {
+            required: true,
+            toolAlias: 'doc_query',
+            kb_id: secondKb.id,
+          },
+        })
+      )
+    )
+    expect(configurations.filter(({ isEnabled }) => !isEnabled)).toEqual(
+      ['', '   ', 'case', 'cm_disabled', 'legacy-removed', 'quizzer'].map(
+        (chatMode) =>
+          expect.objectContaining({
+            chatMode,
+            parameters: {
+              required: true,
+              toolAlias: 'doc_query',
+              kb_id: firstKb.id,
+            },
+          })
+      )
+    )
+    expect(
+      resolveMcpScope(
+        configurations.filter(({ isEnabled }) => isEnabled),
+        'cm_approved',
+        configurations.filter(({ chatMode }) => chatMode === 'cm_approved')
+      )
+    ).toEqual([secondKb.id])
+
+    // Removing the approved key retires its exact binding on reattachment.
+    await prisma.chatbot.update({
+      where: { id: chatbot.id },
+      data: { customModeConfig: { modes: [] } },
+    })
+    await attachKbToChatbot(
+      { kbId: secondKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+    expect(
+      await prisma.chatbotMCPConfig.findFirstOrThrow({
+        where: { chatbotId: chatbot.id, chatMode: 'cm_approved' },
+      })
+    ).toMatchObject({ isEnabled: false })
+  })
+
+  it('reconciles an enabled quizzer binding to the replacement knowledge base', async () => {
+    const firstKb = await createKb({ name: 'First KB' }, userOneCtx)
+    const secondKb = await createKb({ name: 'Second KB' }, userOneCtx)
+    const course = await seedCourse({}, userOneCtx)
+    const chatbot = await prisma.chatbot.create({
+      data: {
+        name: 'Finance tutor',
+        ownerId: userOneCtx.user.sub,
+        courseId: course.id,
+      },
+    })
+    const mcpServer = await prisma.chatbotMCPServer.findUniqueOrThrow({
+      where: { name: 'KB' },
+      select: { id: true },
+    })
+
+    await attachKbToChatbot(
+      { kbId: firstKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+    await prisma.chatbotMCPConfig.create({
+      data: {
+        chatbotId: chatbot.id,
+        mcpServerId: mcpServer.id,
+        chatMode: 'quizzer',
         allowedTools: ['doc_query'],
+        parameters: {
+          required: true,
+          toolAlias: 'doc_query',
+          kb_id: firstKb.id,
+        },
         isEnabled: true,
-      }),
-    ])
+      },
+    })
+
+    await attachKbToChatbot(
+      { kbId: secondKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+    // Re-attaching the same knowledge base cannot add rows.
+    await attachKbToChatbot(
+      { kbId: secondKb.id, chatbotId: chatbot.id },
+      userOneCtx
+    )
+
+    const configurations = await prisma.chatbotMCPConfig.findMany({
+      where: { chatbotId: chatbot.id, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
+      orderBy: { chatMode: 'asc' },
+    })
+    expect(configurations).toEqual(
+      ['explainer', 'quizzer', 'tutor'].map((chatMode) =>
+        expect.objectContaining({
+          chatMode,
+          allowedTools: ['doc_query'],
+          parameters: {
+            required: true,
+            toolAlias: 'doc_query',
+            kb_id: secondKb.id,
+          },
+          isEnabled: true,
+        })
+      )
+    )
+    expect(
+      resolveMcpScope(
+        configurations,
+        'quizzer',
+        configurations.filter(
+          (configuration) => configuration.chatMode === 'quizzer'
+        )
+      )
+    ).toEqual([secondKb.id])
   })
 
   it('serializes concurrent replacements to one enabled binding', async () => {
@@ -667,9 +1428,22 @@ describe('Integration tests for knowledge base CRUD', () => {
     ).resolves.toBe(0)
     const configurations = await prisma.chatbotMCPConfig.findMany({
       where: { chatbotId: chatbot.id, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
     })
     expect(configurations).toHaveLength(2)
     expect(configurations.every(({ isEnabled }) => !isEnabled)).toBe(true)
+    const enabledConfigurations = configurations.filter(
+      ({ isEnabled }) => isEnabled
+    )
+    expect(
+      resolveMcpScope(
+        enabledConfigurations,
+        'tutor',
+        enabledConfigurations.filter(
+          (configuration) => configuration.chatMode === 'tutor'
+        )
+      )
+    ).toBeUndefined()
   })
 
   it('disables chatbot retrieval when its knowledge base is tombstoned', async () => {
@@ -1313,6 +2087,8 @@ describe('Integration tests for knowledge base CRUD', () => {
       sizeBytes: 1024,
     }
 
+    const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+
     const first = await confirmKbFileUpload(args, userOneCtx)
     const second = await confirmKbFileUpload(args, userOneCtx)
     await expect(
@@ -1334,6 +2110,88 @@ describe('Integration tests for knowledge base CRUD', () => {
     await expect(
       prisma.kBUploadTicket.findUnique({ where: { id: first.id } })
     ).resolves.toBeNull()
+
+    // Confirmation now starts ingestion immediately instead of waiting for a
+    // separate manual trigger: the resource is claimed for its first upsert
+    // and the same attempt id backs both the resource and its run row.
+    expect(first).toMatchObject({
+      status: KBResourceStatus.QUEUED,
+      ingestionAttemptId: expect.any(String),
+      resourceVersion: 1,
+      ingestionOperation: KBIngestionOperation.UPSERT,
+    })
+    await expect(
+      prisma.kBIngestionRun.count({
+        where: { id: first.ingestionAttemptId!, resourceId: first.id },
+      })
+    ).resolves.toBe(1)
+    expect(runNoWait).toHaveBeenCalledOnce()
+    expect(runNoWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceId: first.id,
+        resourceVersion: 1,
+      })
+    )
+
+    // Closing the rollout after a confirmation succeeded must not turn a
+    // client retry into a refusal: the resource exists and is already queued,
+    // so the retry is asking for nothing new.
+    await expect(
+      confirmKbFileUpload(args, withDeniedFeatureFlag(userOneCtx, 'ai-beta'))
+    ).resolves.toMatchObject({ id: first.id })
+    expect(runNoWait).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a confirmed upload queue-failed rather than stranded in QUEUED when dispatch is rejected', async () => {
+    const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const ticket = await requestKbFileUpload(
+      {
+        kbId: created.id,
+        fileName: 'notes.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1024,
+      },
+      userOneCtx
+    )
+    const runNoWait = vi
+      .spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+      .mockRejectedValueOnce(new Error('queue unavailable'))
+
+    await expect(
+      confirmKbFileUpload(
+        {
+          kbId: created.id,
+          blobName: ticket.blobName,
+          title: 'Finance notes',
+          originalFilename: 'notes.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1024,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+    })
+    expect(runNoWait).toHaveBeenCalledOnce()
+
+    const blobId = ticket.blobName.slice(0, -4)
+    const failed = await prisma.kBResource.findUniqueOrThrow({
+      where: { id: blobId },
+    })
+    expect(failed).toMatchObject({
+      status: KBResourceStatus.FAILED,
+      statusMessage: 'The ingestion operation could not be queued.',
+      errorCode: 'QUEUE_DISPATCH_FAILED',
+    })
+    await expect(
+      prisma.kBIngestionRun.findUniqueOrThrow({
+        where: { id: failed.ingestionAttemptId! },
+      })
+    ).resolves.toMatchObject({
+      status: KBIngestionStatus.FAILED,
+      resourceId: blobId,
+      errorCode: 'QUEUE_DISPATCH_FAILED',
+    })
   })
 
   it('safely converts a legacy zero-size upload ticket under the KB quota lock', async () => {
@@ -1555,6 +2413,8 @@ describe('Integration tests for knowledge base CRUD', () => {
       sizeBytes: 1024,
     }
 
+    const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+
     const [first, second] = await Promise.all([
       confirmKbFileUpload(args, userOneCtx),
       confirmKbFileUpload(args, userOneCtx),
@@ -1564,6 +2424,10 @@ describe('Integration tests for knowledge base CRUD', () => {
     await expect(
       prisma.kBResource.count({ where: { blobName: ticket.blobName } })
     ).resolves.toBe(1)
+    // The race must dispatch ingestion exactly once: whichever call loses
+    // the claim returns the winner's already-dispatched resource instead of
+    // queuing a second, duplicate attempt.
+    expect(runNoWait).toHaveBeenCalledOnce()
   })
 
   it('rejects absent blobs and deletes mismatched uploads', async () => {
@@ -1602,6 +2466,414 @@ describe('Integration tests for knowledge base CRUD', () => {
     await expect(
       prisma.kBResource.count({ where: { kbId: created.id } })
     ).resolves.toBe(0)
+  })
+
+  async function createReadyFileResource(kbId: string) {
+    process.env.BLOB_STORAGE_ACCOUNT_URL =
+      'https://blob.klicker.localhost/kbtestaccount'
+    process.env.BLOB_STORAGE_INTERNAL_ACCOUNT_URL =
+      'http://kb-poc-azurite:10000/kbtestaccount'
+    const originalTicket = await requestKbFileUpload(
+      {
+        kbId,
+        fileName: 'notes.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 1024,
+      },
+      userOneCtx
+    )
+    const resource = await confirmKbFileUpload(
+      {
+        kbId,
+        blobName: originalTicket.blobName,
+        title: 'Finance notes',
+        originalFilename: 'notes.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+      },
+      userOneCtx
+    )
+    await prisma.kBResource.update({
+      where: { id: resource.id },
+      data: {
+        status: KBResourceStatus.READY,
+        resourceVersion: 1,
+        contentSha256: 'a'.repeat(64),
+        activeResourceVersion: 1,
+        activeContentSha256: 'a'.repeat(64),
+        ingestedAt: new Date(),
+      },
+    })
+    return { resource, originalTicket }
+  }
+
+  it('reserves replacement bytes without consuming another resource slot', async () => {
+    const created = await createKb({ name: 'Quota replacement' }, userOneCtx)
+    const { resource } = await createReadyFileResource(created.id)
+    await prisma.kBResource.createMany({
+      data: Array.from({ length: MAX_KB_RESOURCE_COUNT - 1 }, (_, index) => {
+        const id = randomUUID()
+        return {
+          id,
+          kbId: created.id,
+          type: KBResourceType.BLOB,
+          title: `Archive ${index}`,
+          originalFilename: `archive-${index}.txt`,
+          mimeType: 'text/plain',
+          sizeBytes: 1,
+          blobName: `${id}.txt`,
+          blobHref: `https://blob.example/${id}.txt`,
+        }
+      }),
+    })
+
+    const ticket = await requestKbFileReplacement(
+      {
+        kbId: created.id,
+        resourceId: resource.id,
+        fileName: 'updated.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 2048,
+      },
+      userOneCtx
+    )
+    await expect(
+      requestKbFileUpload(
+        {
+          kbId: created.id,
+          fileName: 'extra.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 1,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_RESOURCE_LIMIT_REACHED' },
+    })
+
+    getBlobProperties.mockResolvedValue({
+      contentLength: 2048,
+      contentType: 'application/pdf',
+    })
+    await expect(
+      confirmKbFileUpload(
+        {
+          kbId: created.id,
+          blobName: ticket.blobName,
+          title: 'Wrong confirmation path',
+          originalFilename: 'updated.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
+  })
+
+  it('replaces a file in place and immediately queues its ingestion', async () => {
+    const created = await createKb({ name: 'Replaceable notes' }, userOneCtx)
+    const { resource, originalTicket } = await createReadyFileResource(
+      created.id
+    )
+    const replacementTicket = await requestKbFileReplacement(
+      {
+        kbId: created.id,
+        resourceId: resource.id,
+        fileName: 'updated.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 2048,
+      },
+      userOneCtx
+    )
+    getBlobProperties.mockResolvedValue({
+      contentLength: 2048,
+      contentType: 'application/pdf',
+    })
+    const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+
+    const replaced = await confirmKbFileReplacement(
+      {
+        kbId: created.id,
+        resourceId: resource.id,
+        blobName: replacementTicket.blobName,
+        originalFilename: 'updated.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 2048,
+      },
+      userOneCtx
+    )
+
+    expect(replaced).toMatchObject({
+      id: resource.id,
+      blobName: replacementTicket.blobName,
+      originalFilename: 'updated.pdf',
+      sizeBytes: 2048,
+      status: KBResourceStatus.QUEUED,
+      title: 'Finance notes',
+      materialType: KBResourceMaterialType.COURSE_CONTENT,
+      resourceVersion: 2,
+      activeResourceVersion: 1,
+      activeContentSha256: 'a'.repeat(64),
+      contentSha256: null,
+      ingestionAttemptId: expect.any(String),
+    })
+    expect(replaced.blobHref).toBe(
+      `https://blob.klicker.localhost/kbtestaccount/${containerName}/${replacementTicket.blobName}`
+    )
+    expect(runNoWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceId: resource.id,
+        blobName: replacementTicket.blobName,
+        resourceVersion: 2,
+      })
+    )
+    await expect(
+      prisma.kBUploadTicket.findFirst({
+        where: { blobName: replacementTicket.blobName },
+      })
+    ).resolves.toBeNull()
+    await expect(
+      prisma.kBIngestionRun.count({
+        where: { resourceId: resource.id, resourceVersion: 2 },
+      })
+    ).resolves.toBe(1)
+    expect(deleteBlobIfExists).toHaveBeenCalledOnce()
+    expect(requestedBlobName).toBe(originalTicket.blobName)
+
+    await expect(
+      confirmKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          blobName: replacementTicket.blobName,
+          originalFilename: 'updated.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).resolves.toMatchObject({
+      id: resource.id,
+      blobName: replacementTicket.blobName,
+      resourceVersion: 2,
+    })
+    expect(runNoWait).toHaveBeenCalledOnce()
+    await expect(
+      prisma.kBIngestionRun.count({
+        where: { resourceId: resource.id, resourceVersion: 2 },
+      })
+    ).resolves.toBe(1)
+  })
+
+  it('allows multiple replacement uploads but accepts only one confirmation', async () => {
+    const created = await createKb(
+      { name: 'Concurrent replacement' },
+      userOneCtx
+    )
+    const { resource } = await createReadyFileResource(created.id)
+    const tickets = await Promise.all([
+      requestKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          fileName: 'first.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      ),
+      requestKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          fileName: 'second.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      ),
+    ])
+    getBlobProperties.mockResolvedValue({
+      contentLength: 2048,
+      contentType: 'application/pdf',
+    })
+    const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+    const confirm = (blobName: string, originalFilename: string) =>
+      confirmKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          blobName,
+          originalFilename,
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+
+    const results = await Promise.allSettled([
+      confirm(tickets[0]!.blobName, 'first.pdf'),
+      confirm(tickets[1]!.blobName, 'second.pdf'),
+    ])
+
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(
+      1
+    )
+    expect(results.filter(({ status }) => status === 'rejected')).toHaveLength(
+      1
+    )
+    await expect(
+      prisma.kBResource.findUniqueOrThrow({ where: { id: resource.id } })
+    ).resolves.toMatchObject({
+      resourceVersion: 2,
+      status: KBResourceStatus.QUEUED,
+    })
+    await expect(
+      prisma.kBIngestionRun.count({
+        where: { resourceId: resource.id, resourceVersion: 2 },
+      })
+    ).resolves.toBe(1)
+    expect(runNoWait).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the canonical replacement retryable when queueing and cleanup fail', async () => {
+    const created = await createKb(
+      { name: 'Retryable replacement' },
+      userOneCtx
+    )
+    const { resource } = await createReadyFileResource(created.id)
+    const replacementTicket = await requestKbFileReplacement(
+      {
+        kbId: created.id,
+        resourceId: resource.id,
+        fileName: 'updated.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 2048,
+      },
+      userOneCtx
+    )
+    getBlobProperties.mockResolvedValue({
+      contentLength: 2048,
+      contentType: 'application/pdf',
+    })
+    const runNoWait = vi
+      .spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+      .mockRejectedValueOnce(new Error('queue unavailable'))
+    deleteBlobIfExists.mockRejectedValueOnce(new Error('cleanup unavailable'))
+
+    await expect(
+      confirmKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          blobName: replacementTicket.blobName,
+          originalFilename: 'updated.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+    })
+    await expect(
+      prisma.kBResource.findUniqueOrThrow({ where: { id: resource.id } })
+    ).resolves.toMatchObject({
+      blobName: replacementTicket.blobName,
+      originalFilename: 'updated.pdf',
+      status: KBResourceStatus.FAILED,
+      resourceVersion: 2,
+      activeResourceVersion: 1,
+      activeContentSha256: 'a'.repeat(64),
+      errorCode: 'QUEUE_DISPATCH_FAILED',
+    })
+
+    runNoWait.mockResolvedValueOnce([])
+    await ingestKbResource({ id: resource.id }, userOneCtx)
+    expect(runNoWait).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        resourceId: resource.id,
+        blobName: replacementTicket.blobName,
+        resourceVersion: 3,
+        mimeType: 'application/pdf',
+        sizeBytes: 2048,
+      })
+    )
+  })
+
+  it('rejects expired, foreign, and non-file replacement requests', async () => {
+    const created = await createKb(
+      { name: 'Validated replacement' },
+      userOneCtx
+    )
+    const { resource, originalTicket } = await createReadyFileResource(
+      created.id
+    )
+    const urlResource = await createKbUrlResource(
+      { kbId: created.id, title: 'Website', url: 'https://example.com' },
+      userOneCtx
+    )
+    await expect(
+      requestKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: urlResource.id,
+          fileName: 'updated.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).rejects.toThrow('KB resource is not a file')
+    const foreignKb = await createKb({ name: 'Foreign notes' }, userTwoCtx)
+    await expect(
+      requestKbFileReplacement(
+        {
+          kbId: foreignKb.id,
+          resourceId: resource.id,
+          fileName: 'updated.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).rejects.toThrow('KB not found')
+
+    const ticket = await requestKbFileReplacement(
+      {
+        kbId: created.id,
+        resourceId: resource.id,
+        fileName: 'updated.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 2048,
+      },
+      userOneCtx
+    )
+    await prisma.kBUploadTicket.updateMany({
+      where: { blobName: ticket.blobName },
+      data: { expiresAt: new Date(Date.now() - 1) },
+    })
+    await expect(
+      confirmKbFileReplacement(
+        {
+          kbId: created.id,
+          resourceId: resource.id,
+          blobName: ticket.blobName,
+          originalFilename: 'updated.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_UPLOAD_TICKET_MISMATCH' },
+    })
+    await expect(
+      prisma.kBResource.findUniqueOrThrow({ where: { id: resource.id } })
+    ).resolves.toMatchObject({ blobName: originalTicket.blobName })
   })
 
   it('validates URL resources and denies foreign knowledge bases', async () => {
@@ -1653,6 +2925,7 @@ describe('Integration tests for knowledge base CRUD', () => {
 
   it('creates and deletes an owned URL resource', async () => {
     const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const runNoWait = vi.spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
     const resource = await createKbUrlResource(
       {
         kbId: created.id,
@@ -1667,10 +2940,34 @@ describe('Integration tests for knowledge base CRUD', () => {
       title: 'Lecture recording',
       type: KBResourceType.URL,
       sourceUrl: 'https://video.example.com/watch?id=123',
+      status: KBResourceStatus.QUEUED,
+      ingestionAttemptId: expect.any(String),
+      resourceVersion: 1,
+      ingestionOperation: KBIngestionOperation.UPSERT,
     })
+    await expect(
+      prisma.kBIngestionRun.count({
+        where: { id: resource.ingestionAttemptId!, resourceId: resource.id },
+      })
+    ).resolves.toBe(1)
+    expect(runNoWait).toHaveBeenCalledOnce()
+    expect(runNoWait).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceId: resource.id,
+        resourceVersion: 1,
+      })
+    )
     await expect(
       deleteKbResource({ id: resource.id }, userTwoCtx)
     ).rejects.toThrow('KB resource not found')
+
+    // Creation auto-starts ingestion, so the resource must settle out of
+    // QUEUED before deletion is permitted; this update stands in for that
+    // completed ingestion rather than exercising deletion timing itself.
+    await prisma.kBResource.update({
+      where: { id: resource.id },
+      data: { status: KBResourceStatus.READY },
+    })
 
     await deleteKbResource({ id: resource.id }, userOneCtx)
     await expect(
@@ -1680,11 +2977,50 @@ describe('Integration tests for knowledge base CRUD', () => {
       deletedAt: expect.any(Date),
       ingestionOperation: KBIngestionOperation.DELETE,
       status: KBResourceStatus.QUEUED,
-      resourceVersion: 1,
+      resourceVersion: 2,
     })
     await expect(
       getKbResourcesConnection({ kbId: created.id }, userOneCtx)
     ).resolves.toMatchObject({ items: [] })
+  })
+
+  it('leaves a created URL resource queue-failed rather than stranded in QUEUED when dispatch is rejected', async () => {
+    const created = await createKb({ name: 'Finance notes' }, userOneCtx)
+    const runNoWait = vi
+      .spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
+      .mockRejectedValueOnce(new Error('queue unavailable'))
+
+    await expect(
+      createKbUrlResource(
+        {
+          kbId: created.id,
+          title: 'Lecture recording',
+          url: 'https://video.example.com/watch?id=123',
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_INGESTION_QUEUE_FAILED' },
+    })
+    expect(runNoWait).toHaveBeenCalledOnce()
+
+    const failed = await prisma.kBResource.findFirstOrThrow({
+      where: { kbId: created.id },
+    })
+    expect(failed).toMatchObject({
+      status: KBResourceStatus.FAILED,
+      statusMessage: 'The ingestion operation could not be queued.',
+      errorCode: 'QUEUE_DISPATCH_FAILED',
+    })
+    await expect(
+      prisma.kBIngestionRun.findUniqueOrThrow({
+        where: { id: failed.ingestionAttemptId! },
+      })
+    ).resolves.toMatchObject({
+      status: KBIngestionStatus.FAILED,
+      resourceId: failed.id,
+      errorCode: 'QUEUE_DISPATCH_FAILED',
+    })
   })
 
   it('keeps a tombstone hidden when queueing its delete task fails', async () => {
@@ -1697,6 +3033,13 @@ describe('Integration tests for knowledge base CRUD', () => {
       },
       userOneCtx
     )
+    // Creation auto-starts ingestion, so the resource must settle out of
+    // QUEUED before deletion is permitted; this update stands in for that
+    // completed ingestion rather than exercising deletion timing itself.
+    await prisma.kBResource.update({
+      where: { id: resource.id },
+      data: { status: KBResourceStatus.READY },
+    })
     vi.spyOn(
       userOneCtx.tasks.deleteKBResource,
       'runNoWait'
@@ -1730,14 +3073,12 @@ describe('Integration tests for knowledge base CRUD', () => {
 
   it('returns only the five newest ingestion runs to the resource owner', async () => {
     const created = await createKb({ name: 'Finance notes' }, userOneCtx)
-    const resource = await createKbUrlResource(
-      {
-        kbId: created.id,
-        title: 'Lecture recording',
-        url: 'https://video.example.com/watch?id=123',
-      },
-      userOneCtx
-    )
+    // A direct create keeps this resource free of the automatic ingestion
+    // run that the ordinary creation mutation would enqueue, so the six
+    // runs seeded below are the only ones competing for the top five.
+    const resource = await prisma.kBResource.create({
+      data: legacyUrlResources(created.id, 1)[0]!,
+    })
     const runIds = Array.from({ length: 6 }, () => randomUUID())
 
     for (const [index, id] of runIds.entries()) {
@@ -2170,6 +3511,74 @@ describe('Integration tests for knowledge base CRUD', () => {
     expect(filtered.totalCount).toBe(1)
   })
 
+  it('keeps a storage override scoped to one KB and accounts for reservations above 2 GiB', async () => {
+    const enlarged = await createKb({ name: 'Capacity fixture' }, userOneCtx)
+    const ordinary = await createKb(
+      { name: 'Default capacity fixture' },
+      userOneCtx
+    )
+    await prisma.kB.update({
+      where: { id: enlarged.id },
+      data: { storageLimitMiB: 4096 },
+    })
+    await prisma.kBResource.createMany({
+      data: Array.from({ length: 90 }, (_, index) => ({
+        kbId: enlarged.id,
+        type: KBResourceType.URL,
+        title: `Synthetic source ${index}`,
+      })),
+    })
+    const metrics = (await getKb({ id: enlarged.id }, userOneCtx)).metrics
+    expect(metrics.storageLimitBytes).toBe(4096 * 1024 * 1024)
+    expect(metrics.quotaSizeBytes).toBe(90 * MAX_KB_SOURCE_SIZE_BYTES)
+    expect(
+      (await getKb({ id: ordinary.id }, userOneCtx)).metrics.storageLimitBytes
+    ).toBe(MAX_KB_TOTAL_SIZE_BYTES)
+    await expect(
+      createKbUrlResource(
+        {
+          kbId: enlarged.id,
+          title: 'Synthetic URL',
+          url: 'https://example.com/capacity',
+        },
+        userOneCtx
+      )
+    ).resolves.toBeDefined()
+    await prisma.kBResource.updateMany({
+      where: { kbId: enlarged.id },
+      data: { sizeBytes: MAX_KB_SOURCE_SIZE_BYTES },
+    })
+    const measuredMetrics = (await getKb({ id: enlarged.id }, userOneCtx))
+      .metrics
+    expect(measuredMetrics.quotaSizeBytes).toBe(91 * MAX_KB_SOURCE_SIZE_BYTES)
+    await expect(
+      createKbUrlResource(
+        {
+          kbId: enlarged.id,
+          title: 'Synthetic measured-capacity URL',
+          url: 'https://example.com/measured-capacity',
+        },
+        userOneCtx
+      )
+    ).resolves.toBeDefined()
+    await prisma.kB.update({
+      where: { id: enlarged.id },
+      data: { storageLimitMiB: null },
+    })
+    await expect(
+      createKbUrlResource(
+        {
+          kbId: enlarged.id,
+          title: 'Synthetic URL',
+          url: 'https://example.com/over-capacity',
+        },
+        userOneCtx
+      )
+    ).rejects.toMatchObject({
+      extensions: { code: 'KB_STORAGE_LIMIT_REACHED' },
+    })
+  })
+
   it('returns exact visible, retained, reserved, cleanup, and limit metrics', async () => {
     const kb = await createKb({ name: 'Metrics test' }, userOneCtx)
     await prisma.kBResource.createMany({
@@ -2179,11 +3588,16 @@ describe('Integration tests for knowledge base CRUD', () => {
           type: KBResourceType.BLOB,
           title: 'Visible file',
           sizeBytes: 100,
+          // A failed replacement keeps serving the previous revision.
+          status: KBResourceStatus.FAILED,
+          resourceVersion: 2,
+          activeResourceVersion: 1,
         },
         {
           kbId: kb.id,
           type: KBResourceType.URL,
           title: 'Visible URL',
+          status: KBResourceStatus.QUEUED,
         },
         {
           kbId: kb.id,
@@ -2192,6 +3606,8 @@ describe('Integration tests for knowledge base CRUD', () => {
           sizeBytes: 50,
           deletedAt: new Date(),
           deletedById: userOneCtx.user.sub,
+          status: KBResourceStatus.READY,
+          activeResourceVersion: 1,
         },
       ],
     })
@@ -2219,6 +3635,10 @@ describe('Integration tests for knowledge base CRUD', () => {
       reservedResourceCount: 1,
       reservedSizeBytes: 25,
       linkedConsumerCount: 0,
+      servingResourceCount: 1,
+      processingResourceCount: 1,
+      failedResourceCount: 1,
+      lastChangedAt: expect.any(Date),
     })
   })
 
@@ -2229,6 +3649,7 @@ describe('Integration tests for knowledge base CRUD', () => {
     const kbA = await createKb({ name: 'Alpha KB' }, userOneCtx)
     const kbB = await createKb({ name: 'Beta KB' }, userOneCtx)
     const kbC = await createKb({ name: 'Gamma KB' }, userOneCtx)
+    const alphaLastChangedAt = new Date('2026-02-01T00:00:00Z')
 
     await prisma.kBResource.createMany({
       data: [
@@ -2238,12 +3659,16 @@ describe('Integration tests for knowledge base CRUD', () => {
           type: KBResourceType.BLOB,
           title: 'Alpha visible blob',
           sizeBytes: 100,
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
         },
         {
           kbId: kbA.id,
           type: KBResourceType.URL,
           title: 'Alpha visible url (unknown size)',
+          updatedAt: alphaLastChangedAt,
         },
+        // The tombstone changed last, but a deleted resource is not a change
+        // the lecturer can see.
         {
           kbId: kbA.id,
           type: KBResourceType.BLOB,
@@ -2251,6 +3676,7 @@ describe('Integration tests for knowledge base CRUD', () => {
           sizeBytes: 30,
           deletedAt: new Date(),
           deletedById: userOneCtx.user.sub,
+          updatedAt: new Date('2026-03-01T00:00:00Z'),
         },
         // Beta: 1 visible resource, 2 unknown-size tombstones, no reservation, no consumer
         {
@@ -2325,6 +3751,10 @@ describe('Integration tests for knowledge base CRUD', () => {
       reservedResourceCount: 1,
       reservedSizeBytes: 10,
       linkedConsumerCount: 1,
+      servingResourceCount: 0,
+      processingResourceCount: 0,
+      failedResourceCount: 0,
+      lastChangedAt: alphaLastChangedAt,
     })
     expect(byId.get(kbB.id)?.metrics).toEqual({
       visibleResourceCount: 1,
@@ -2339,6 +3769,10 @@ describe('Integration tests for knowledge base CRUD', () => {
       reservedResourceCount: 0,
       reservedSizeBytes: 0,
       linkedConsumerCount: 0,
+      servingResourceCount: 0,
+      processingResourceCount: 0,
+      failedResourceCount: 0,
+      lastChangedAt: expect.any(Date),
     })
     expect(byId.get(kbC.id)?.metrics).toEqual({
       visibleResourceCount: 0,
@@ -2353,6 +3787,10 @@ describe('Integration tests for knowledge base CRUD', () => {
       reservedResourceCount: 1,
       reservedSizeBytes: 5,
       linkedConsumerCount: 0,
+      servingResourceCount: 0,
+      processingResourceCount: 0,
+      failedResourceCount: 0,
+      lastChangedAt: null,
     })
 
     // cross-check the single-KB detail path against the multi-KB catalog
@@ -2377,6 +3815,13 @@ describe('Integration tests for knowledge base CRUD', () => {
         )
       )
     )
+    // Creation auto-started ingestion, so each resource must settle out of
+    // QUEUED before bulk deletion is permitted; this stands in for that
+    // completed ingestion rather than exercising deletion timing itself.
+    await prisma.kBResource.updateMany({
+      where: { id: { in: resources.map(({ id }) => id) } },
+      data: { status: KBResourceStatus.READY },
+    })
     const runNoWait = vi
       .spyOn(userOneCtx.tasks.deleteKBResource, 'runNoWait')
       .mockRejectedValueOnce(new Error('queue unavailable'))
@@ -2483,6 +3928,15 @@ describe('Integration tests for knowledge base CRUD', () => {
       () => deleteKbResource({ id: resourceId }, nonAiCtx),
       () => deleteKbResources({ kbId, ids: [resourceId] }, nonAiCtx),
       () => ingestKbResource({ id: resourceId }, nonAiCtx),
+      () => ingestAllKbResources({ kbId }, nonAiCtx),
+      () =>
+        updateKbResourceMaterialType(
+          {
+            id: resourceId,
+            materialType: KBResourceMaterialType.ADMINISTRATIVE,
+          },
+          nonAiCtx
+        ),
       () =>
         requestKbFileUpload(
           {
@@ -2520,7 +3974,7 @@ describe('Integration tests for knowledge base CRUD', () => {
       () => rebuildKbKnowledgeGraph({ kbId }, nonAiCtx),
     ]
 
-    expect(entryPoints).toHaveLength(21)
+    expect(entryPoints).toHaveLength(23)
     for (const callEntryPoint of entryPoints) {
       await expect(callEntryPoint()).rejects.toMatchObject({
         extensions: { code: 'AI_BETA_ACCESS_REQUIRED' },
@@ -2528,54 +3982,203 @@ describe('Integration tests for knowledge base CRUD', () => {
     }
   })
 
-  it('refuses new KB content dispatch while the ingestion kill switch is enabled', async () => {
-    const kb = await createKb({ name: 'Kill switch KB' }, userOneCtx)
+  it('refuses new KB content dispatch for an actor the ingestion rollout does not admit', async () => {
+    const kb = await createKb({ name: 'Denied ingestion KB' }, userOneCtx)
     const existingResource = await createKbUrlResource(
       { kbId: kb.id, title: 'Existing', url: 'https://example.com/existing' },
       userOneCtx
     )
+    const deniedCtx = withDeniedFeatureFlag(userOneCtx, 'ai-beta')
+    const deniedUploadBlobId = randomUUID()
 
-    vi.stubEnv('KB_INGESTION_DISABLED', 'true')
-    try {
-      const blockedCalls: Array<() => Promise<unknown>> = [
-        () =>
-          createKbUrlResource(
-            {
-              kbId: kb.id,
-              title: 'Blocked',
-              url: 'https://example.com/blocked',
-            },
-            userOneCtx
-          ),
-        () =>
-          requestKbFileUpload(
-            {
-              kbId: kb.id,
-              fileName: 'blocked.pdf',
-              contentType: 'application/pdf',
-              sizeBytes: 1024,
-            },
-            userOneCtx
-          ),
-        () => ingestKbResource({ id: existingResource.id }, userOneCtx),
-      ]
-      for (const callBlockedEntryPoint of blockedCalls) {
-        await expect(callBlockedEntryPoint()).rejects.toMatchObject({
-          extensions: { code: 'KB_INGESTION_DISABLED' },
-        })
-      }
-
-      // reads and deletion of already-registered content stay live
-      await expect(getKb({ id: kb.id }, userOneCtx)).resolves.toMatchObject({
-        id: kb.id,
+    const blockedCalls: Array<() => Promise<unknown>> = [
+      () =>
+        createKbUrlResource(
+          {
+            kbId: kb.id,
+            title: 'Blocked',
+            url: 'https://example.com/blocked',
+          },
+          deniedCtx
+        ),
+      () =>
+        confirmKbFileUpload(
+          {
+            kbId: kb.id,
+            blobName: `${deniedUploadBlobId}.pdf`,
+            title: 'Blocked upload',
+            originalFilename: 'blocked.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          deniedCtx
+        ),
+      () =>
+        requestKbFileUpload(
+          {
+            kbId: kb.id,
+            fileName: 'blocked.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          deniedCtx
+        ),
+      () =>
+        requestKbFileReplacement(
+          {
+            kbId: kb.id,
+            resourceId: existingResource.id,
+            fileName: 'blocked.pdf',
+            contentType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          deniedCtx
+        ),
+      () =>
+        confirmKbFileReplacement(
+          {
+            kbId: kb.id,
+            resourceId: existingResource.id,
+            blobName: 'blocked.pdf',
+            originalFilename: 'blocked.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 1024,
+          },
+          deniedCtx
+        ),
+      () => ingestKbResource({ id: existingResource.id }, deniedCtx),
+      () => ingestAllKbResources({ kbId: kb.id }, deniedCtx),
+    ]
+    for (const callBlockedEntryPoint of blockedCalls) {
+      await expect(callBlockedEntryPoint()).rejects.toMatchObject({
+        extensions: { code: 'KB_INGESTION_DISABLED' },
       })
-      const deleted = await deleteKbResource(
-        { id: existingResource.id },
-        userOneCtx
-      )
-      expect(deleted.id).toBe(existingResource.id)
-    } finally {
-      vi.unstubAllEnvs()
     }
+    // Upload confirmation starts real ingestion work, so a refusal must also
+    // leave no resource row behind rather than parking one that depends on a
+    // manual trigger the lecturer can no longer reach.
+    await expect(
+      prisma.kBResource.findUnique({ where: { id: deniedUploadBlobId } })
+    ).resolves.toBeNull()
+
+    // The denied actor keeps everything it already owns: reads, deletion and
+    // the graph lifecycle configuration stay independent of new-work admission.
+    await expect(getKb({ id: kb.id }, deniedCtx)).resolves.toMatchObject({
+      id: kb.id,
+    })
+    await expect(
+      updateKbResourceMaterialType(
+        {
+          id: existingResource.id,
+          materialType: KBResourceMaterialType.ADMINISTRATIVE,
+        },
+        deniedCtx
+      )
+    ).resolves.toMatchObject({
+      id: existingResource.id,
+      materialType: KBResourceMaterialType.ADMINISTRATIVE,
+    })
+    await expect(
+      getKbKnowledgeGraphConfig({ kbId: kb.id }, deniedCtx)
+    ).resolves.toMatchObject({ isEnabled: true })
+    // Creation auto-started ingestion, so the resource must settle out of
+    // QUEUED before deletion is permitted; this stands in for that
+    // completed ingestion rather than exercising deletion timing itself.
+    await prisma.kBResource.update({
+      where: { id: existingResource.id },
+      data: { status: KBResourceStatus.READY },
+    })
+    const deleted = await deleteKbResource(
+      { id: existingResource.id },
+      deniedCtx
+    )
+    expect(deleted.id).toBe(existingResource.id)
+  })
+
+  it('classifies resources and keeps complete-KB ingestion counts across filters', async () => {
+    const kb = await createKb({ name: 'Material categories' }, userOneCtx)
+    // Direct creation keeps these resources at their pre-ingestion ADDED
+    // status so the reconciliation counts below reflect the classification
+    // and status overrides this test applies, not the ordinary creation
+    // mutation's automatic QUEUED transition.
+    const resources = await Promise.all(
+      ['content', 'administrative', 'unclassified'].map((title) =>
+        prisma.kBResource.create({
+          data: {
+            kbId: kb.id,
+            type: KBResourceType.URL,
+            title,
+            sourceUrl: `https://example.com/${title}`,
+            materialType:
+              title === 'content'
+                ? KBResourceMaterialType.COURSE_CONTENT
+                : title === 'administrative'
+                  ? KBResourceMaterialType.ADMINISTRATIVE
+                  : undefined,
+          },
+        })
+      )
+    )
+    const [content, administrative, unclassified] = resources as [
+      (typeof resources)[number],
+      (typeof resources)[number],
+      (typeof resources)[number],
+    ]
+
+    await expect(content.materialType).toBe(
+      KBResourceMaterialType.COURSE_CONTENT
+    )
+    await expect(administrative.materialType).toBe(
+      KBResourceMaterialType.ADMINISTRATIVE
+    )
+    await expect(unclassified.materialType).toBe(
+      KBResourceMaterialType.UNCLASSIFIED
+    )
+
+    const failedAttemptId = randomUUID()
+    await prisma.kBResource.update({
+      where: { id: administrative.id },
+      data: {
+        status: KBResourceStatus.FAILED,
+        ingestionAttemptId: failedAttemptId,
+        resourceVersion: 1,
+      },
+    })
+    await prisma.kBIngestionRun.create({
+      data: {
+        id: failedAttemptId,
+        resourceId: administrative.id,
+        operation: KBIngestionOperation.UPSERT,
+        resourceVersion: 1,
+        status: KBIngestionStatus.FAILED,
+      },
+    })
+
+    const filtered = await getKbResourcesConnection(
+      {
+        kbId: kb.id,
+        materialType: KBResourceMaterialType.COURSE_CONTENT,
+      },
+      userOneCtx
+    )
+    expect(filtered.items.map(({ id }) => id)).toEqual([content.id])
+    expect(filtered.totalCount).toBe(1)
+    expect(filtered.needsIngestionCount).toBe(3)
+    expect(filtered.failedIngestionCount).toBe(1)
+    expect(filtered.inProgressCount).toBe(0)
+
+    const changed = await updateKbResourceMaterialType(
+      {
+        id: unclassified.id,
+        materialType: KBResourceMaterialType.ADMINISTRATIVE,
+      },
+      userOneCtx
+    )
+    expect(changed.materialType).toBe(KBResourceMaterialType.ADMINISTRATIVE)
+    await expect(
+      prisma.kBResource.findUniqueOrThrow({ where: { id: unclassified.id } })
+    ).resolves.toMatchObject({
+      materialType: KBResourceMaterialType.ADMINISTRATIVE,
+    })
   })
 })

@@ -1,16 +1,21 @@
 'use client'
 
+import { Select } from '@uzh-bf/design-system'
+import { ChevronDown, ChevronUp, Settings2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
-import { type ModelID } from '../lib/config/models'
+import {
+  ANSWER_STYLES,
+  ANSWER_TONES,
+  type AnswerStyle,
+  type AnswerTone,
+} from '../lib/config/answerStyles'
+import type { ModelID } from '../lib/config/models'
 import {
   formatReasoningEffort,
   type ReasoningEffort,
 } from '../lib/config/reasoning'
 import { useSettingsStore } from '../stores/settingsStore'
-
-import { Select } from '@uzh-bf/design-system'
-import { ChevronDown, ChevronUp, Settings2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
 
 /**
  * Ids that tie each visible label to the control it names. The design system
@@ -20,17 +25,24 @@ import { useTranslations } from 'next-intl'
  */
 const MODEL_SELECT_ID = 'chat-model-select'
 const REASONING_EFFORT_SELECT_ID = 'chat-reasoning-effort-select'
+const ANSWER_STYLE_SELECT_ID = 'chat-answer-style-select'
+const ANSWER_TONE_SELECT_ID = 'chat-answer-tone-select'
 
 export function SettingsPanel() {
   const t = useTranslations()
   const {
     selectedModel,
     selectedReasoningEffort,
+    answerStyle,
+    answerTone,
+    answerPreferencesEnabled,
     credits,
     modelOptions,
     modelSelectionEnabled,
     setSelectedModel,
     setSelectedReasoningEffort,
+    setAnswerStyle,
+    setAnswerTone,
   } = useSettingsStore()
   const [open, setOpen] = useState(false)
 
@@ -69,11 +81,11 @@ export function SettingsPanel() {
         type="button"
         data-cy="chat-settings-toggle"
         aria-expanded={open}
-        className="hover:bg-accent focus-visible:ring-ring flex w-full items-center gap-2 border-t px-3 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-1"
+        className="hover:bg-accent focus-visible:ring-ring flex min-h-11 w-full items-center gap-2 border-t px-3 py-1.5 text-start transition-colors focus-visible:outline-none focus-visible:ring-1 fine-pointer:min-h-9"
         onClick={() => setOpen(!open)}
       >
         <Settings2 className="h-4 w-4" />
-        <span className="text-base font-medium">
+        <span className="text-sm font-medium">
           {t('chat.settingsPanel.title')}
         </span>
         {/* Chevron points down while closed (more to reveal) and flips up
@@ -139,9 +151,13 @@ export function SettingsPanel() {
                       ?.name || selectedModel}
                   </div>
                   <p className="text-muted-foreground text-sm">
-                    {t('chat.settingsPanel.autoSelectionInfo')}{' '}
+                    {selectedModel === 'auto'
+                      ? t('chat.settingsPanel.autoSelectionInfo')
+                      : t('chat.settingsPanel.fixedModelInfo')}{' '}
                     {credits.current > 0
-                      ? t('chat.settingsPanel.usingPrimaryModel')
+                      ? selectedModel === 'auto'
+                        ? t('chat.settingsPanel.usingPrimaryModel')
+                        : null
                       : t('chat.settingsPanel.usingFallbackModel')}
                   </p>
                 </>
@@ -178,6 +194,55 @@ export function SettingsPanel() {
               </div>
             ) : null}
           </div>
+
+          {answerPreferencesEnabled ? (
+            <>
+              <div data-cy="chat-answer-style-selection" className="space-y-1">
+                <label
+                  htmlFor={ANSWER_STYLE_SELECT_ID}
+                  className="text-sm font-bold"
+                >
+                  {t('chat.settingsPanel.answerStyleLabel')}
+                </label>
+                <Select
+                  id={ANSWER_STYLE_SELECT_ID}
+                  data={{ cy: 'chat-answer-style-select' }}
+                  items={ANSWER_STYLES.map((value) => ({
+                    value,
+                    label: t(`chat.settingsPanel.answerStyles.${value}`),
+                  }))}
+                  onChange={(newValue) => {
+                    setAnswerStyle(newValue as AnswerStyle)
+                  }}
+                  value={answerStyle}
+                />
+                <p className="text-muted-foreground text-sm">
+                  {t('chat.settingsPanel.answerStyleHint')}
+                </p>
+              </div>
+
+              <div data-cy="chat-answer-tone-selection" className="space-y-1">
+                <label
+                  htmlFor={ANSWER_TONE_SELECT_ID}
+                  className="text-sm font-bold"
+                >
+                  {t('chat.settingsPanel.answerToneLabel')}
+                </label>
+                <Select
+                  id={ANSWER_TONE_SELECT_ID}
+                  data={{ cy: 'chat-answer-tone-select' }}
+                  items={ANSWER_TONES.map((value) => ({
+                    value,
+                    label: t(`chat.settingsPanel.answerTones.${value}`),
+                  }))}
+                  onChange={(newValue) => {
+                    setAnswerTone(newValue as AnswerTone)
+                  }}
+                  value={answerTone}
+                />
+              </div>
+            </>
+          ) : null}
         </div>
       )}
     </div>

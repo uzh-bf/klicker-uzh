@@ -1,4 +1,5 @@
 {{- $fullName := include "chart.fullname" . -}}
+{{- $scopedMcpEnv := include "chart.docQueryScopedMcpEnv" . -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -14,16 +15,11 @@ data:
   APP_STUDENT_SUBDOMAIN: {{ .Values.backendGraphql.appStudentSubdomain | quote }}
   APP_CONTROL_SUBDOMAIN: {{ .Values.backendGraphql.appControlSubdomain | quote }}
   COOKIE_DOMAIN: {{ .Values.backendGraphql.cookieDomain | quote }}
+  RESPONSE_EXAMPLE_RECEIPT_ISSUER: {{ .Values.chat.responseExampleReceipt.issuer | quote }}
+  RESPONSE_EXAMPLE_RECEIPT_AUDIENCE: {{ .Values.chat.responseExampleReceipt.audience | quote }}
+  RESPONSE_EXAMPLE_RECEIPT_KID: {{ .Values.chat.responseExampleReceipt.keyId | quote }}
   {{- if .Values.backendGraphql.debug }}
   DEBUG: {{ .Values.backendGraphql.debug | quote }}
-  {{ end }}
-  {{- if .Values.backendGraphql.kbIngestionDisabled }}
-  # interim kill switch: refuses new KB content ingestion while reads/deletes/serving stay live
-  KB_INGESTION_DISABLED: {{ .Values.backendGraphql.kbIngestionDisabled | quote }}
-  {{ end }}
-  {{- if .Values.backendGraphql.kbGraphDisabled }}
-  # parked graph lifecycle: refuses new graph opt-ins and dispatches
-  KB_GRAPH_DISABLED: {{ .Values.backendGraphql.kbGraphDisabled | quote }}
   {{ end }}
   {{- if .Values.heartbeats.dailyGroupScores }}
   HEARTBEAT_DAILY_GROUP_SCORES: {{ .Values.heartbeats.dailyGroupScores | quote }}
@@ -33,20 +29,20 @@ data:
   # allow-list offers exactly the models the chat app can actually serve.
   CHAT_MODEL_REGISTRY_JSON: {{ .Values.chat.modelRegistry | toJson | quote }}
   {{- end }}
-  {{- if .Values.backendGraphql.betaSavedGroupId }}
-  # Non-secret: the id of the GrowthBook saved group the beta opt-in writes to.
-  # The write credential itself arrives separately through the optional
-  # management Secret, which is why this belongs in the ConfigMap.
-  GROWTHBOOK_BETA_SAVED_GROUP_ID: {{ .Values.backendGraphql.betaSavedGroupId | quote }}
-  {{- end }}
   HATCHET_CLIENT_TLS_STRATEGY: {{ .Values.hatchet.client.tlsStrategy | quote }}
   # Deprecated - kept for backward compatibility during transition
   HATCHET_API_URL: {{ .Values.hatchet.client.apiUrl | quote }}
+  {{- if $scopedMcpEnv }}
+  {{- $scopedMcpEnv | nindent 2 }}
+  {{- end }}
   {{- if .Values.backendGraphql.knowledgeGraph.host }}
   KB_FALKORDB_HOST: {{ .Values.backendGraphql.knowledgeGraph.host | quote }}
   KB_FALKORDB_PORT: {{ .Values.backendGraphql.knowledgeGraph.port | quote }}
   KB_FALKORDB_TLS: {{ .Values.backendGraphql.knowledgeGraph.tls | quote }}
   KB_FALKORDB_QUERY_TIMEOUT_MS: {{ .Values.backendGraphql.knowledgeGraph.queryTimeoutMs | quote }}
+  {{- if .Values.backendGraphql.knowledgeGraph.domainCatalogRevision }}
+  KB_GRAPH_DOMAIN_CATALOG_REVISION: {{ .Values.backendGraphql.knowledgeGraph.domainCatalogRevision | quote }}
+  {{- end }}
   {{- end }}
   {{- if or .Values.hatchet.kbGraph.workflowName .Values.backendGraphql.elementGeneration.enabled }}
   # Shared graph and element-generation semester quota ledger.
@@ -75,4 +71,5 @@ data:
   KB_ELEMENT_GENERATION_FLASHCARD_COST_MINOR_UNITS: {{ required "backendGraphql.elementGeneration.cost.flashcardMinorUnits is required when element generation is enabled" .Values.backendGraphql.elementGeneration.cost.flashcardMinorUnits | quote }}
   KB_ELEMENT_GENERATION_FLASHCARD_RETRY_COST_MINOR_UNITS: {{ required "backendGraphql.elementGeneration.cost.flashcardRetryMinorUnits is required when element generation is enabled" .Values.backendGraphql.elementGeneration.cost.flashcardRetryMinorUnits | quote }}
   KB_ELEMENT_GENERATION_COST_PRICING_VERSION: {{ required "backendGraphql.elementGeneration.cost.pricingVersion is required when element generation is enabled" .Values.backendGraphql.elementGeneration.cost.pricingVersion | quote }}
+  ELEMENT_REVISION_WORKER_ENABLED: {{ .Values.backendGraphql.elementGeneration.revisionWorkerEnabled | default false | quote }}
   {{- end }}

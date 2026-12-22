@@ -1,27 +1,37 @@
-import { faChevronRight } from '@fortawesome/free-solid-svg-icons'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { type Chatbot } from '@klicker-uzh/graphql/dist/ops'
+import type { Chatbot } from '@klicker-uzh/graphql/dist/ops'
+import { KnowledgeBaseMaterialsReadiness } from '@klicker-uzh/kb-management'
 import { Badge } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
 import { getChatbotStatusTranslationKey } from './chatbotStatus'
 
+// The list only reads these fields, so its items do not have to carry the whole
+// chatbot entity.
+type ChatbotListItem = Pick<
+  Chatbot,
+  'courses' | 'enabledKnowledgeBases' | 'id' | 'name' | 'status'
+>
+
 function ChatbotItem({
   chatbot,
-  onOpen,
-}: Readonly<{
-  chatbot: Chatbot
-  onOpen: () => void
-}>) {
+  selected,
+  onSelect,
+}: {
+  chatbot: ChatbotListItem
+  selected?: boolean
+  onSelect: () => void
+}) {
   const t = useTranslations()
   const courseNames = chatbot.courses?.map((course) => course.name) ?? []
+  const knowledgeBase = chatbot.enabledKnowledgeBases?.[0]
 
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={onSelect}
       className={twMerge(
-        'my-[0.2rem] flex w-full items-center justify-between gap-3 rounded-md border border-gray-200 bg-white px-4 py-3 text-left shadow-sm transition-all hover:border-primary hover:shadow-md'
+        'my-[0.2rem] flex w-full items-center justify-between rounded-md border border-solid px-4 py-3 text-left shadow-sm transition-all hover:shadow-md',
+        selected && 'border-primary-100 bg-orange-50'
       )}
       data-cy={`chatbot-${chatbot.name}`}
     >
@@ -42,13 +52,22 @@ function ChatbotItem({
               })
             : t('manage.resources.noLinkedCourses')}
         </div>
+        <div className="text-sm text-gray-500" data-cy="chatbot-list-materials">
+          {knowledgeBase
+            ? t('manage.resources.chatbotListKnowledgeBase', {
+                kbName: knowledgeBase.name,
+              })
+            : t('manage.resources.chatbotListNoKnowledgeBase')}
+        </div>
+        {knowledgeBase?.materialsReadiness ? (
+          <KnowledgeBaseMaterialsReadiness
+            metrics={knowledgeBase.materialsReadiness}
+          />
+        ) : null}
       </div>
-      <FontAwesomeIcon
-        icon={faChevronRight}
-        className="h-4 w-4 shrink-0 text-gray-400"
-      />
     </button>
   )
 }
 
 export default ChatbotItem
+export type { ChatbotListItem }

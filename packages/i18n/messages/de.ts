@@ -1,5 +1,173 @@
 export default {
   chat: {
+    courseImages: {
+      pixelsProvided: 'Bildpixel an das Modell übermittelt',
+      descriptionOnly: 'Nur Beschreibung',
+      pixelsProvidedExplanation:
+        'Die Pixel dieser Abbildung waren vor der Auswahl in der Modelleingabe enthalten. Das belegt nicht, auf welche Eingaben sich das Modell gestützt hat.',
+      descriptionOnlyExplanation:
+        'Die Pixel dieser Abbildung waren vor der Auswahl nicht in der Modelleingabe enthalten. Dem Modell standen der abgerufene Text und gegebenenfalls die Bildunterschrift oder Beschreibung zur Verfügung.',
+      expandLabel: 'Bild vergrössern: {label}',
+      closeViewer: 'Bildansicht schliessen',
+      zoomIn: 'Vergrössern',
+      zoomOut: 'Verkleinern',
+      zoomLevel: 'Zoomstufe relativ zum eingepassten Bild',
+      fitImage: 'Bild einpassen',
+      panHint: 'Zum Erkunden des vergrösserten Bildes scrollen oder wischen.',
+      source: '{title} · Seite {page}',
+      unavailable: 'Dieses Kursbild ist derzeit nicht verfügbar.',
+      retry: 'Bild erneut laden',
+    },
+    workspace: {
+      toolbar: 'Bedienelemente des Bereichs',
+    },
+    graphPanel: {
+      missingEndpoint: 'Unbekannter Begriff',
+      aiGenerated: 'KI-generiert',
+      aiGeneratedHint:
+        'Diese Karte wurde von KI aus Ihren Kursmaterialien erstellt. Sie kann Fehler enthalten; prüfen Sie die Quellen.',
+      aiGeneratedNote:
+        'KI-generiert aus den Kursmaterialien. Prüfen Sie die Quellen.',
+      title: 'Wissensgraph',
+      open: 'Wissensgraph öffnen',
+      close: 'Wissensgraph schliessen',
+      fullscreen: 'Graph im Vollbild anzeigen',
+      restore: 'Graph in der Seitenleiste anzeigen',
+      resize: 'Grösse des Wissensgraphen ändern',
+      resizeHint:
+        'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      enlarge: 'Graph neben dem Chat vergrössern',
+      shrink: 'Graph wieder schmal anzeigen',
+      ask: 'Dazu eine Frage stellen',
+      showConcept: 'Begriff im Wissensgraph anzeigen',
+      nodePrompt: 'Hilf mir, den Begriff «{topic}» zu verstehen.',
+      nodePromptTutor:
+        'Hilf mir mit Leitfragen, den Begriff «{topic}» selbst zu erarbeiten.',
+      nodePromptExplainer:
+        'Erkläre den Begriff «{topic}» an einem einfachen Beispiel.',
+      edgePromptTutor:
+        'Hilf mir mit Leitfragen herauszufinden, wie «{source}» und «{target}» zusammenhängen («{relationship}»).',
+      edgePromptExplainer:
+        'Erkläre an einem einfachen Beispiel, wie «{source}» mit «{target}» zusammenhängt («{relationship}»).',
+      quiz: 'Teste mich dazu',
+      allConnectionsShown: 'Alle Verbindungen angezeigt',
+      quizNodePrompt: 'Teste mich zum Begriff «{topic}».',
+      quizEdgePrompt:
+        'Teste mich dazu, wie «{source}» mit «{target}» zusammenhängt («{relationship}»).',
+      inferredRelation:
+        'Abgeleitet: Diese Beziehung ist aus den Kursunterlagen erschlossen und wird dort nicht direkt genannt.',
+      unsourcedRelation:
+        'Für diese Beziehung ist keine belegende Quelle erfasst.',
+      inferredRelationLegend: 'Gestrichelt: abgeleitet oder ohne Quelle',
+      relationTypes: {
+        prerequisite_of: 'Voraussetzung für',
+        part_of: 'Teil von',
+        example_of: 'Beispiel für',
+        applies_to: 'Gilt für',
+        is_a: 'Ist ein(e)',
+        has_formula: 'Hat Formel',
+        has_variable: 'Hat Variable',
+        decision_rule: 'Entscheidungsregel für',
+        advantage_of: 'Vorteil von',
+        disadvantage_of: 'Nachteil von',
+        contrasts_with: 'Im Gegensatz zu',
+        synonym_of: 'Synonym für',
+        related: 'Verwandt mit',
+      },
+      relationStatuses: {
+        source: 'In der Quelle genannt',
+        inferred: 'Abgeleitet',
+        extracted: 'Gemeinsam in der Quelle erwähnt',
+      },
+      viewer: {
+        explorerAriaLabel: 'Wissensgraph-Explorer',
+        searchAriaLabel: 'Im Wissensgraph suchen',
+        searchLabel: 'Begriffe suchen',
+        searchPlaceholder: 'Begriffe suchen…',
+        searching: 'Suche läuft…',
+        search: 'Suchen',
+        truncatedNotice:
+          'Diese Ansicht zeigt nur einen Teil des Wissensgraphen. Suchen Sie nach einem Begriff, um ihn in den Mittelpunkt zu stellen.',
+        viewLimitNotice:
+          'Diese Ansicht ist auf eine Auswahl von Begriffen beschränkt. Suchen Sie nach einem Begriff, um ihn in den Mittelpunkt zu stellen.',
+        suggestionsAriaLabel: 'Begriffsvorschläge',
+        noSuggestions: 'Keine passenden Begriffe.',
+        suggestionsUnavailable:
+          'Vorschläge sind vorübergehend nicht verfügbar.',
+        backToOverview: 'Zurück zur Übersicht',
+        retry: 'Erneut versuchen',
+        canvasAriaLabel:
+          'Interaktiver Wissensgraph. Nutzen Sie die Begriffs- und Beziehungslisten unten für die Navigation mit der Tastatur.',
+        zoomInAriaLabel: 'In den Wissensgraph hineinzoomen',
+        zoomIn: 'Vergrössern',
+        zoomOutAriaLabel: 'Aus dem Wissensgraph herauszoomen',
+        zoomOut: 'Verkleinern',
+        fitView: 'Ansicht einpassen',
+        resetLayout: 'Anordnung zurücksetzen',
+        legendAriaLabel: 'Legende der Begriffstypen',
+        conceptTypes: 'Begriffstypen',
+        shapeCircle: 'Kreis',
+        shapeDiamond: 'Raute',
+        shapeRoundedSquare: 'abgerundetes Quadrat',
+        shapeHexagon: 'Sechseck',
+        shapeTriangle: 'Dreieck',
+        shapePentagon: 'Fünfeck',
+        shapeStar: 'Stern',
+        shapeOctagon: 'Achteck',
+        loading: 'Wissensgraph wird geladen…',
+        searchFirstPrompt:
+          'Suchen Sie nach einem Begriff, um den Wissensgraph zu erkunden.',
+        unavailableTitle: 'Wissensgraph nicht verfügbar',
+        notReadyTitle: 'Wissensgraph noch nicht bereit',
+        checkAgain: 'Erneut prüfen',
+        searchResults: 'Suchergebnisse',
+        showAsList: 'Als Liste anzeigen',
+        loadedConcepts: 'Geladene Begriffe ({count})',
+        noConceptsLoaded: 'Keine Begriffe geladen.',
+        loadedRelationships: 'Geladene Beziehungen ({count})',
+        noRelationshipsLoaded: 'Keine Beziehungen geladen.',
+        selectRelationship:
+          'Beziehung von {source} zu {target} auswählen: {label}',
+        selectSymmetricRelationship:
+          'Beziehung zwischen {source} und {target} auswählen: {label}',
+        searchUnavailable:
+          'Die Suche ist vorübergehend nicht verfügbar. Versuchen Sie es erneut.',
+        connectionsUnavailable:
+          'Verbindungen sind vorübergehend nicht verfügbar. Versuchen Sie es erneut.',
+        graphUnavailable: 'Der Wissensgraph ist vorübergehend nicht verfügbar.',
+        searchResultsLoadedAnnouncement:
+          '{count, plural, one {# Suchergebnis geladen.} other {# Suchergebnisse geladen.}}',
+        conceptsLoadedAnnouncement:
+          '{count, plural, one {# Begriff geladen.} other {# Begriffe geladen.}}',
+        selectedConceptAnnouncement: '{label} ausgewählt.',
+        selectedRelationshipAnnouncement: 'Beziehung ausgewählt.',
+        detailsClosedAnnouncement: 'Details geschlossen.',
+        notAvailableYet:
+          'Der Wissensgraph ist noch nicht verfügbar. Bitte versuchen Sie es später erneut oder wenden Sie sich an Ihre Dozentin oder Ihren Dozenten.',
+      },
+      details: {
+        detailsFallback: 'Details',
+        ariaLabel: 'Details zum Wissensgraph',
+        relationship: 'Beziehung',
+        concept: 'Begriff',
+        closeAriaLabel: 'Details schliessen',
+        type: 'Typ',
+        connections: 'Verbindungen',
+        summary: 'Zusammenfassung',
+        content: 'Inhalt',
+        sources: 'Quellen',
+        loadingConnections: 'Verbindungen werden geladen…',
+        expandConnections: 'Verbindungen erweitern',
+        from: 'Von',
+        to: 'Zu',
+        concepts: 'Begriffe',
+        evidence: 'Belege',
+        pages: '{count, plural, one {Seite {pages}} other {Seiten {pages}}}',
+        properties: 'Eigenschaften',
+      },
+      edgePrompt:
+        'Erkläre die Beziehung «{relationship}» zwischen «{source}» und «{target}».',
+    },
     common: {
       opensInNewTab: '(öffnet in neuem Tab)',
     },
@@ -10,10 +178,17 @@ export default {
       switcherLabel: 'Chat-Modus',
       tutor: 'Tutor',
       tutorDescription:
-        'Erhalte geduldige, schrittweise Hilfe bei Deinen Fragen.',
+        'Erhalte schrittweise Begleitung mit gezielten Fragen, Hinweisen und Rückmeldungen.',
       explainer: 'Erklärer',
       explainerDescription:
-        'Erhalte klare Erklärungen zu schwierigen Konzepten.',
+        'Erhalte direkte Erklärungen mit Definitionen und Beispielen aus den Kursunterlagen.',
+      'writing-coach': 'Schreibcoach',
+      'writing-coachDescription':
+        'Erhalte konkretes Feedback und Tipps zu deinem Text und überarbeite ihn anschliessend selbst.',
+      quizzer: 'Quiz',
+      quizzerDescription:
+        'Übe mit prüfungsnahen Fragen aus den Kursunterlagen, jeweils eine nach der anderen, mit Rückmeldung.',
+      custom: 'Eigener Modus',
     },
     settingsPanel: {
       title: 'Einstellungen',
@@ -29,10 +204,12 @@ export default {
         'Verbraucht weniger Credits und bleibt verfügbar, wenn Deine Credits aufgebraucht sind.',
       autoSelectionInfo:
         'KlickerUZH wählt für jede Nachricht ein passendes Modell aus.',
+      fixedModelInfo:
+        'Die Lehrperson hat dieses Modell für alle Teilnehmenden festgelegt.',
       usingPrimaryModel:
-        'Das Standardmodell wird verwendet, solange Credits verfügbar sind.',
+        'Die automatische Auswahl wird verwendet, solange Credits verfügbar sind.',
       usingFallbackModel:
-        'Es sind keine Credits mehr übrig. Einige Modelle sind möglicherweise nicht mehr verfügbar.',
+        'Es sind keine Credits mehr übrig. Das Basismodell kann als Credit-Fallback verwendet werden.',
       reasoningEffortLabel: 'Denkaufwand',
       selectReasoningEffort: 'Denkaufwand auswählen',
       reasoningEffortHint:
@@ -45,9 +222,23 @@ export default {
         high: 'Hoch',
         xhigh: 'Sehr hoch',
       },
+      answerStyleLabel: 'Antwortformat',
+      answerStyleHint:
+        'Ändert, wie neue Antworten gegliedert sind, nicht wie viel Unterstützung Du bekommst.',
+      answerStyles: {
+        balanced: 'Standard',
+        bullets: 'Stichpunkte',
+      },
+      answerToneLabel: 'Ton',
+      answerTones: {
+        neutral: 'Neutral',
+        friendly: 'Freundlich',
+        direct: 'Direkt',
+      },
     },
     credits: {
       title: 'Verfügbare Credits',
+      embeddedLabel: 'Credits: {percent}%',
       costHint:
         'Jede Nachricht verbraucht Credits — wie viele, hängt vom Modell und der Länge des Austauschs ab.',
       resetAt: 'Werden am {date} wieder aufgefüllt.',
@@ -66,6 +257,14 @@ export default {
       logoAlt: 'Klicker-Logo',
       copyright:
         '©{year} DF Teaching Center, Department of Finance, University of Zurich. Alle Rechte vorbehalten.',
+    },
+    embedded: {
+      close: 'Chat schliessen',
+    },
+    openInNewTab: {
+      label: 'In neuem Tab öffnen',
+      failed:
+        'Der neue Tab konnte nicht geöffnet werden. Erlaube Pop-ups und versuche es erneut.',
     },
     assistant: {
       participationRequiredTitle: 'Kurszugang erforderlich',
@@ -88,14 +287,67 @@ export default {
     manageAssistant: {
       welcome: 'Hallo! Wie kann ich helfen?',
       manageContext: 'Verwalten',
+      context: {
+        surface: {
+          questionPool: 'Fragepool',
+          elementEditor: 'Frageneditor',
+          courseDashboard: 'Kursübersicht',
+          activityCreation: 'Aktivität einrichten',
+          evaluation: 'Auswertung',
+          general: 'Verwalten',
+        },
+        course: 'Kurs {id}',
+        activity: 'Aktivität {id}',
+        question: 'Frage {id}',
+        changed: 'Der Manage-Kontext wurde zu {context} geändert',
+        cleared: 'Der aktuelle Manage-Kontext ist nicht mehr verfügbar',
+      },
       capabilitySearch: 'Kurse und Fragensammlung durchsuchen',
       capabilityDraft:
         'Single-Choice-, Multiple-Choice- und Freitextfragen entwerfen — sie werden erst nach Deiner Bestätigung in der Fragensammlung gespeichert',
+      capabilityNoSaveDraft:
+        'Fragenentwürfe vorbereiten, ohne sie zu speichern',
       capabilityFeedback: 'Verbesserungen für Fragefeedback vorschlagen',
       capabilityDocumentation:
-        'Funktionen von KlickerUZH anhand der Dokumentation und Anleitungen erklären',
+        'Gängige KlickerUZH-Abläufe anhand eines kuratierten Verzeichnisses der Dokumentation und Anleitungen erklären',
+      capabilityChecking:
+        'Verfügbarkeit von Live-Daten und Entwurfsfunktionen wird geprüft…',
+      capabilityReadOnly:
+        'Live-Abfragen sind verfügbar, aber in dieser Sitzung können keine Entwurfsvorschläge gespeichert werden. Entwürfe ohne Speicherung und Hilfe zur Dokumentation bleiben verfügbar.',
+      capabilityUnavailable:
+        'Live-Werkzeuge für Kurse und die Fragensammlung sind vorübergehend nicht verfügbar. Entwürfe ohne Speicherung und Hilfe zur Dokumentation bleiben verfügbar.',
+      capabilityRetry: 'Erneut versuchen',
+      suggestions: {
+        'question-pool-draft': 'Frage entwerfen',
+        'question-pool-find': 'Fragen finden',
+        'question-pool-feedback': 'Feedback verbessern',
+        'element-editor-improve': 'Diese Frage verbessern',
+        'element-editor-variant': 'Variante entwerfen',
+        'element-editor-feedback': 'Besseres Feedback',
+        'course-dashboard-summarize': 'Diesen Kurs zusammenfassen',
+        'course-dashboard-draft': 'Kursfrage entwerfen',
+        'course-dashboard-find': 'Kursmaterial finden',
+        'activity-creation-draft': 'Quizfragen entwerfen',
+        'activity-creation-reuse': 'Fragen wiederverwenden',
+        'activity-creation-balance': 'Schwierigkeit ausgleichen',
+        'evaluation-explain': 'Resultate erklären',
+        'evaluation-followup': 'Vertiefungsfrage',
+        'evaluation-similar': 'Ähnliche Fragen',
+        'general-draft': 'Frage entwerfen',
+        'general-find': 'Fragen finden',
+        'general-feedback': 'Feedback verbessern',
+        planQuestion: 'Frage planen',
+        planQuizQuestions: 'Quizfragen planen',
+        planCourseQuestion: 'Kursfrage planen',
+        planVariant: 'Variante planen',
+        planFollowUp: 'Vertiefungsfrage planen',
+        improveFeedback: 'Feedback verbessern',
+        documentation: 'KlickerUZH Hilfe',
+      },
       limitsNote:
-        'Alles andere ist schreibgeschützt — der Assistent veröffentlicht nichts und bearbeitet keine bestehenden Inhalte.',
+        'Die Dokumentationshilfe nutzt ein kuratiertes Verzeichnis und keine vollständige Suche. Der Assistent veröffentlicht nichts und bearbeitet keine bestehenden Inhalte.',
+      degradedLimitsNote:
+        'Gib fehlende Inhalte direkt an, wenn die Live-Abfrage nicht verfügbar ist. Ohne Vorschlagskarte und Deine Bestätigung wird nichts gespeichert.',
       proposalReview: {
         reviewLabel: 'Fragenentwurf prüfen',
         draftQuestion: 'Fragenentwurf',
@@ -113,6 +365,66 @@ export default {
         multipleChoice: 'Multiple Choice',
         freeText: 'Freitext',
       },
+      proposal: {
+        dismissed: 'Verworfen: {summary}',
+        draftCreated: 'Entwurf erstellt',
+        confirmationRequired: 'Bestätigung erforderlich',
+        draft: 'Entwurf',
+        createDraft: 'Entwurf erstellen',
+        dismiss: 'Verwerfen',
+        draftCreatedInQuestionPool: 'Entwurf im Fragepool erstellt',
+        openDraft: 'Entwurf öffnen',
+        confirmationFailed:
+          'Der Entwurf konnte nicht erstellt werden. Versuche es erneut.',
+        showRawJson: 'Rohes JSON anzeigen',
+      },
+    },
+    ownerPreview: {
+      badge: 'Eigentümer-Vorschau',
+      description:
+        'Teste die aktuelle Chatbot-Konfiguration. Dieses Gespräch wird nicht zu Deinen gespeicherten Gesprächen hinzugefügt.',
+      backToManage: 'Zurück zu den Chatbot-Einstellungen',
+      sidebarLabel: 'Vorschaugespräche der Eigentümerin oder des Eigentümers',
+      sidebarTitle: 'Testgespräche',
+      conversationListLabel: 'Liste der Testgespräche',
+      newTestConversation: 'Neue Testkonversation',
+      testConversation: 'Testkonversation {number}',
+      savedSettings: 'Gespeicherte Einstellungen',
+      savedSettingsNotice:
+        'Diese Vorschau startet mit der gespeicherten Chatbot-Konfiguration.',
+      temporarySettings: 'Temporäre Einstellungen',
+      temporarySettingsNotice:
+        'Modell- und Reasoning-Änderungen gelten nur für diese temporäre Konversation.',
+      fixedPolicy: 'Festgelegte Modelleinstellung',
+      fixedPolicyNotice:
+        'Teilnehmende können diese gespeicherte Einstellung nicht ändern.',
+      modelUnavailable: 'Für diesen Chatbot ist kein Modell verfügbar.',
+      toolLimitsTitle: 'Vorschau-Limits',
+      toolLimitsNotice:
+        'Die Vorschau unterstützt Dokumentabfragen und Feedbackkarten. Anhänge und andere Tools sind nicht verfügbar.',
+      loginTitle: 'Anmeldung für Dozierende erforderlich',
+      loginMessage:
+        'Melde Dich in KlickerUZH Manage mit dem Konto an, dem dieser Chatbot gehört, um die Vorschau zu öffnen.',
+      loginButton: 'KlickerUZH Manage öffnen',
+      opensInNewTab:
+        '(öffnet in einem neuen Tab; kehre nach der Anmeldung hierher zurück)',
+      responseExample: {
+        captureAction: 'Diese Antwort als Antwortbeispiel speichern',
+        captureUnavailable:
+          'Diese Antwort kann nicht gespeichert werden. Starte eine neue Vorschau, um es erneut zu versuchen.',
+        capturePending: 'Antwortbeispiel wird gespeichert…',
+        captureCreated: 'Antwortbeispiel gespeichert und zur Prüfung bereit.',
+        captureDuplicate:
+          'Dieses Antwortbeispiel ist bereits gespeichert und zur Prüfung bereit.',
+        captureStale:
+          'Das Quellenmaterial hat sich geändert. Starte eine neue Vorschau, um diese Antwort erneut zu erfassen.',
+        captureExpired:
+          'Diese Erfassung ist abgelaufen. Starte eine neue Vorschau, um es erneut zu versuchen.',
+        captureFailed: 'Das Antwortbeispiel konnte nicht gespeichert werden.',
+        captureRetry: 'Erneut versuchen',
+        reviewNow: 'Jetzt prüfen',
+        startNewPreview: 'Neue Vorschau starten',
+      },
     },
     recovery: {
       notFoundTitle: 'Chatbot nicht gefunden',
@@ -121,6 +433,9 @@ export default {
       errorTitle: 'Chatbot nicht verfügbar',
       errorMessage:
         'Der Chatbot konnte nicht geladen werden. Versuche es erneut oder kehre zu KlickerUZH zurück.',
+      accessDeniedTitle: 'Kein Zugriff auf diesen Chatbot',
+      accessDeniedMessage:
+        'Dein Konto kann diesen Chatbot nicht öffnen. Kehre zu KlickerUZH zurück und öffne den Chatbot über seinen Kurs.',
       retry: 'Erneut versuchen',
       openKlickerUzh: 'KlickerUZH öffnen',
     },
@@ -144,15 +459,33 @@ export default {
       partial: 'Unvollständige Antwort',
       error: 'Fehler',
     },
+    documentNotice: {
+      title: 'Bevor du Dokumente anhängst',
+      allowed:
+        'Hänge nur Material an, das du teilen darfst: eigene Notizen und Arbeiten, Kursmaterial, das du verwenden darfst, oder frei lizenziertes Material.',
+      notAllowed:
+        'Hänge keine vollständigen urheberrechtlich geschützten Werke ohne Erlaubnis an und keine Dokumente mit persönlichen oder vertraulichen Informationen über andere, sensiblen Daten oder Passwörtern.',
+      access:
+        'Dass du Zugriff auf eine Datei hast, heisst nicht, dass du sie teilen darfst. Frag im Zweifel deine Dozierenden.',
+      dataBoundary:
+        'Der Dokumenttext wird an den Anbieter des KI-Modells gesendet. Wenn das gewählte Modell Bilder lesen kann, können auch gerenderte PDF-Seiten zur visuellen Prüfung gesendet werden. KlickerUZH speichert den Text und eine allfällige Zusammenfassung der visuellen Prüfung mit diesem Gespräch, aber nicht die Seitenbilder.',
+      once: 'Dieser Hinweis erscheint auf diesem Gerät nur einmal.',
+      remove: 'Dokumente entfernen',
+      accept: 'Verstanden',
+    },
     disclaimer: {
       mediaTitle: 'Haftungsausschluss-Medien',
       introAlt: 'Chatbot-Einführung',
       studentResponsibilityTitle: 'Verantwortung der Studierenden',
       studentResponsibilityText:
         'Antworten des Chatbots können mehr oder weniger Informationen enthalten, als zum Bestehen des Kurses erforderlich sind, und sind daher für sich genommen nicht prüfungsrelevant (nur das zugrunde liegende Kursmaterial ist es). Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
+      studentResponsibilityTextAssessment:
+        'Wir sind zwar bestrebt, über den Chatbot korrekte Informationen bereitzustellen, übernehmen jedoch keine Gewähr für die Richtigkeit, Vollständigkeit oder Aktualität der Antworten. Bitte überprüfe wichtige Informationen anhand der offiziellen Kursmaterialien und Quellen.',
       dataProtectionTitle: 'Datenschutz',
       dataProtectionText:
         'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. Unterhaltungen können in anonymisierter Form vom KlickerUZH-Team oder Deinen Dozierenden überprüft werden, um die Qualität des Chatbots und die Kursinhalte zu verbessern.',
+      dataProtectionTextAssessment:
+        'Teile keine persönlichen Informationen mit dem Chatbot. Deine Eingaben werden ausschliesslich über Azure-OpenAI-Instanzen verarbeitet, die in der EU oder in der Schweiz gehostet werden. In diesem Assessment werden Deine Unterhaltungen zusammen mit Deiner Identität gespeichert. Berechtigte Dozierende und Assessment-Mitarbeitende erhalten sie zur Bewertung, Prüfungseinsicht und Nachbearbeitung. Andere Teilnehmende sehen sie nicht.',
       consentText:
         'Durch die Nutzung des Chatbots erkennst Du diese Bedingungen an und akzeptierst sie. Bei Feedback oder Bedenken wende Dich bitte an Deine Dozierenden.',
       decline: 'Ablehnen',
@@ -173,6 +506,13 @@ export default {
       hydrationError:
         'Die Bildanhänge für diese Nachricht konnten nicht geladen werden. Bitte versuche es erneut.',
       attachedImageAlt: 'Angehängtes Bild {index}',
+    },
+    documentPreview: {
+      open: 'Vorschau von {name}',
+      extractedText: 'Text, den der Chat aus dieser Datei gelesen hat:',
+      extractedTextOnly:
+        'Die Originaldatei wird nicht gespeichert. Nach dem Neuladen wird nur der Text angezeigt, den der Chat daraus gelesen hat:',
+      openOriginal: 'Originaldatei öffnen',
     },
     imageViewer: {
       previewUnavailable: 'Vorschau nicht verfügbar',
@@ -198,6 +538,15 @@ export default {
       loadError: 'Deine Chats konnten nicht geladen werden.',
       retry: 'Erneut versuchen',
       loading: 'Deine Chats werden geladen...',
+      filterLabel: 'Chats nach Titel filtern',
+      filterPlaceholder: 'Nach Titel filtern',
+      filterClear: 'Filter löschen',
+      filterNoMatch: 'Kein Chat passt zu diesem Filter.',
+      exportMarkdown: 'Als Markdown exportieren',
+      exportUserLabel: 'Du',
+      exportAssistantLabel: 'Assistent',
+      exportSourcesLabel: 'Quellen',
+      elearningTag: 'eLearning',
     },
     thread: {
       viewportLabel: 'Gesprächsverlauf',
@@ -212,8 +561,102 @@ export default {
       welcomeTo: 'Du chattest mit {chatbot}.',
       welcomeSubtitle: 'Wähle einen Einstieg oder schreibe Deine eigene Frage.',
       welcomeMode: 'Ausgewählter Modus: {mode}',
+      explanation: {
+        preparing: 'Interaktive Erklärung wird vorbereitet...',
+        rejected: 'Entwurf der interaktiven Erklärung abgelehnt',
+        unavailable: 'Interaktive Erklärung nicht verfügbar',
+        fallbackTitle: 'Interaktive Erklärung',
+        header: 'Interaktive Erklärung · KI-generierter Entwurf, nicht geprüft',
+        openLarge: 'Gross öffnen',
+        close: 'Schliessen',
+        loading: 'Wird geladen...',
+        openInPanel: 'Neben dem Chat öffnen',
+        closePanel: 'Erklärungsbereich schliessen',
+        shownInPanel: 'wird neben dem Chat angezeigt',
+        aiDraft: 'KI-generierter Entwurf',
+        previous: 'Vorherige Erklärung',
+        next: 'Nächste Erklärung',
+        position: '{current} von {total}',
+        reload: 'Erklärung neu starten',
+        enlarge: 'Erklärung neben dem Chat vergrössern',
+        shrink: 'Erklärung schmaler anzeigen',
+        fullscreen: 'Erklärung im Vollbild anzeigen',
+        restore: 'Chat wieder neben der Erklärung anzeigen',
+        resize: 'Grösse der Erklärung ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      },
+      feedback: {
+        preparing: 'Feedback wird vorbereitet...',
+        rejected: 'Feedback-Entwurf abgelehnt',
+        fallbackTitle: 'Feedback',
+        strengths: 'Was bereits gut ist',
+        criteria: 'Geprüfte Kriterien',
+        points: 'Woran du arbeiten kannst',
+        nextStep: 'Nächster Schritt',
+        copy: 'Feedback kopieren',
+        copied: 'Kopiert',
+        status: {
+          met: 'erfüllt',
+          partial: 'teilweise erfüllt',
+          missing: 'fehlt',
+        },
+        rollup: '{met} von {total} erfüllt',
+        notes: 'Allgemeine Hinweise',
+        viewLabel: 'Darstellung des Feedbacks',
+        viewAnnotated: 'In deinem Text',
+        viewList: 'Als Liste',
+        textGap: 'Hier ist ein Teil deines Textes ausgelassen',
+        markLabel: 'Hinweise zu: {text}',
+        comments: 'Hinweise',
+        closeComment: 'Hinweis schliessen',
+        previousComment: 'Vorheriger Hinweis',
+        nextComment: 'Nächster Hinweis',
+        position: '{current} von {total}',
+        improvementNumber: 'Punkt {number}',
+        openInPanel: 'Neben dem Chat öffnen',
+        close: 'Schliessen',
+        shownInPanel: 'Feedback wird neben dem Chat angezeigt',
+        closePanel: 'Feedback-Bereich schliessen',
+        enlarge: 'Feedback neben dem Chat vergrössern',
+        shrink: 'Feedback schmaler anzeigen',
+        fullscreen: 'Feedback im Vollbild anzeigen',
+        restore: 'Chat wieder neben dem Feedback anzeigen',
+        resize: 'Grösse des Feedbacks ändern',
+        resizeHint:
+          'Zum Ändern der Grösse ziehen. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      },
+      learningContext: {
+        refreshUnavailable:
+          'Der Seitenkontext konnte für diese Frage nicht aktualisiert werden. Antworten können abgerufene Kursmaterialien verwenden.',
+        summary: 'Verwendeter Lernkontext',
+        location: 'Ort',
+        observed: 'Erhoben am',
+        evidence: 'Beleglage',
+        completionLabel: 'Fortschritt',
+        truncated: 'gekürzt',
+        completion: {
+          confirmed_complete: 'abgeschlossen',
+          pending: 'ausstehend',
+          incomplete: 'unvollständig',
+          unavailable: 'nicht verfügbar',
+        },
+        availability: {
+          'full-text': 'Seitentext verfügbar',
+          metadata: 'nur Beschreibung',
+          unavailable: 'Inhalt nicht einsehbar',
+          unknown: 'Verfügbarkeit unbekannt',
+        },
+      },
     },
     suggestions: {
+      reviewWriting: 'Feedback zum Text',
+      reviewWritingPrompt:
+        'Gib mir Feedback zum folgenden Textausschnitt aus meiner Kursarbeit. Erkläre die wichtigsten Verbesserungen und wie ich sie selbst umsetzen kann.\n\n[Textausschnitt hier einfügen]',
+      reviewRevision: 'Überarbeitung prüfen',
+      reviewRevisionPrompt:
+        'Ich habe meinen Textausschnitt aus der Kursarbeit überarbeitet. Gib mir Feedback dazu, was sich verbessert hat und worauf ich als Nächstes achten sollte.\n\n[Überarbeitung hier einfügen]',
+
       sectionLabel: 'Gesprächseinstiege',
       editHint: 'Wähle einen Einstieg und passe ihn vor dem Senden an.',
       practiceTopic: 'Ein Thema üben',
@@ -228,6 +671,12 @@ export default {
       compareConcepts: 'Zwei Konzepte vergleichen',
       compareConceptsPrompt:
         'Vergleiche zwei Konzepte anhand der Kursunterlagen. Erkläre den wichtigsten Unterschied, wann welches Konzept gilt, und nenne die relevanten Quellen.',
+      startPracticeQuiz: 'Übungsquiz starten',
+      startPracticeQuizPrompt:
+        'Starte ein Übungsquiz auf Basis der Kursunterlagen. Wähle ein passendes Thema und stelle mir jeweils eine Frage.',
+      practiceWeakSpot: 'Unsicheres Thema üben',
+      practiceWeakSpotPrompt:
+        'Hilf mir, ein Thema zu üben, bei dem ich noch unsicher bin. Frage zuerst nach dem Thema und stelle mir danach jeweils eine prüfungsnahe Frage auf Basis der Kursunterlagen.',
     },
     message: {
       creditsUsed:
@@ -238,17 +687,31 @@ export default {
       editDisabledTooltip:
         'Bearbeiten nicht möglich: Das ausgewählte Modell unterstützt keine Bilder',
       copy: 'Kopieren',
+      readAloud: 'Vorlesen',
+      stopReadAloud: 'Vorlesen stoppen',
+      readAloudFormula: 'Formel',
       refresh: 'Aktualisieren',
       retry: 'Erneut versuchen',
       rateUp: 'Hilfreiche Antwort',
       rateDown: 'Keine hilfreiche Antwort',
       ratingError: 'Bewertung konnte nicht gespeichert werden.',
       stoppedNotice: 'Du hast diese Antwort gestoppt.',
+      interruptedNotice:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war.',
+      interruptedNoticeAssessment:
+        'Diese Antwort wurde unterbrochen, bevor sie fertig war. Sende Deine Nachricht erneut, um eine vollständige Antwort zu erhalten.',
       toolCallsGroupLabel:
         '{count, plural, one {1 Tool-Aufruf} other {{count} Tool-Aufrufe}}',
     },
     composer: {
       placeholder: 'Nachricht schreiben...',
+      replyLanguageEn: 'Dieses Gespräch findet auf Englisch statt',
+      replyLanguageDe: 'Dieses Gespräch findet auf Deutsch statt',
+      meetingClockNotStarted: 'Die Uhr startet mit Deiner ersten Nachricht',
+      meetingClockElapsed: '{minutes} Min. seit Deiner ersten Nachricht',
+      meetingClockTime: '{time} Uhr (Zürcher Zeit)',
+      modeUnavailable:
+        'Für diesen Chatbot ist derzeit kein Chatmodus verfügbar. Wende Dich bitte an Deine Dozierenden.',
       send: 'Nachricht senden',
       stop: 'Antwort stoppen',
       disclaimerHint:
@@ -257,10 +720,72 @@ export default {
       attachmentReadError:
         'Das Bild konnte nicht gelesen werden. Bitte versuche es mit einer anderen Datei.',
       dismissError: 'Fehler schliessen',
+      dropFiles: 'Dateien zum Anhängen hier ablegen',
       dropImages: 'Bilder zum Anhängen hier ablegen',
       attachmentPreviewAlt: 'Anhang-Vorschau',
       removeAttachment: 'Anhang entfernen',
+      attachFile: 'Bild oder Dokument anhängen',
       attachImage: 'Bild anhängen',
+      attachmentTypeError:
+        'Dieser Dateityp kann nicht angehängt werden. Verwende ein Bild, ein PDF, eine Word-Datei (.docx) oder eine Text-, Markdown- oder CSV-Datei.',
+      documentOnlyTypeError:
+        'Das ausgewählte Modell kann keine Bilder lesen. Verwende ein PDF, eine Word-Datei (.docx) oder eine Text-, Markdown- oder CSV-Datei.',
+      documentLimitError: 'Du kannst höchstens {max} Dokumente anhängen.',
+      documentTooLarge: 'Dokumente müssen kleiner als {max} MB sein.',
+      documentNoText: 'Diese Datei enthält keinen lesbaren Text.',
+      documentPdfNoText:
+        'Dieses PDF enthält keinen markierbaren Text. Gescannte PDFs können noch nicht gelesen werden.',
+      documentPresentation:
+        'PowerPoint-Dateien können nicht gelesen werden. Speichere die Präsentation als PDF und hänge das PDF an.',
+      documentReadError:
+        'Das Dokument konnte nicht gelesen werden. Bitte versuche es mit einer anderen Datei.',
+      documentReading: 'Dokument wird gelesen…',
+      documentPages: '{count, plural, one {# Seite} other {# Seiten}}',
+      documentTokens: '~{count} Tokens',
+      documentShortened: 'Auf die ersten {max} Tokens gekürzt',
+      documentVisualReviewed:
+        '{count, plural, one {Seite visuell geprüft} other {Seiten visuell geprüft}}',
+      documentVisualTooManyPages:
+        '{count, plural, one {Seite nicht visuell geprüft} other {Seiten nicht visuell geprüft}}: höchstens {max} Seiten pro Nachricht',
+      documentVisualNoImageSupport:
+        '{count, plural, one {Seite nicht visuell geprüft} other {Seiten nicht visuell geprüft}}: Dieses Modell kann keine Bilder lesen',
+      documentVisualSkipped:
+        '{count, plural, one {Seite nicht visuell geprüft} other {Seiten nicht visuell geprüft}}',
+      documentDefaultQuestion:
+        'Bitte beziehe dich auf die angehängte(n) Datei(en).',
+      dictation: 'Nachricht diktieren',
+      dictationSetup: 'Diktieren einrichten',
+      dictationStop: 'Diktieren beenden',
+      dictationListening: 'Hört zu...',
+      dictationLanguageHint: 'Das deutsche Diktat verwendet Standarddeutsch.',
+      dictationSheetTitle: 'Lokales Diktieren aktivieren',
+      dictationSheetBody:
+        'Die Erkennung läuft auf diesem Gerät, und es wird kein Audio an den Chatdienst gesendet. Dein Browser fragt beim Start nach Mikrofonzugriff.',
+      dictationSheetDownload: 'Herunterladen',
+      dictationSheetNotNow: 'Jetzt nicht',
+      dictationSheetInstalling: 'Sprachpaket wird heruntergeladen...',
+      dictationSheetFailed:
+        'Das Sprachpaket konnte nicht installiert werden. Versuche es erneut oder schreibe weiter.',
+      dictationSheetRetry: 'Erneut herunterladen',
+      dictationSheetCheckAgain: 'Verfügbarkeit erneut prüfen',
+      dictationSheetReady: 'Das Sprachpaket ist auf diesem Gerät bereit.',
+      dictationSheetStart: 'Diktieren starten',
+      dictationErrorAborted: 'Das Diktieren wurde abgebrochen.',
+      dictationErrorAudioCapture:
+        'Das Mikrofon konnte nicht geöffnet werden. Überprüfe die Browserberechtigungen.',
+      dictationErrorInstall:
+        'Das lokale Sprachpaket konnte nicht installiert werden.',
+      dictationErrorLanguageNotSupported:
+        'Diese Sprache wird für lokales Diktieren nicht unterstützt.',
+      dictationErrorNetwork:
+        'Der Browser meldete einen Netzwerkfehler beim Diktieren.',
+      dictationErrorNoSpeech: 'Keine Sprache erkannt. Versuche es erneut.',
+      dictationErrorNotAllowed:
+        'Der Mikrofonzugriff wurde verweigert. Erlaube ihn in den Browsereinstellungen.',
+      dictationErrorServiceNotAllowed:
+        'Der Browser hat den Diktierdienst nicht zugelassen.',
+      dictationErrorUnknown:
+        'Das Diktieren konnte nicht gestartet werden. Versuche es erneut.',
       attachmentFallbackLabel: 'Anhang',
       editCancel: 'Abbrechen',
       editSend: 'Senden',
@@ -273,6 +798,14 @@ export default {
       showMore:
         '{count, plural, one {Mehr anzeigen (# weitere Zeile)} other {Mehr anzeigen (# weitere Zeilen)}}',
       docQueryQueryLabel: 'Suchanfrage',
+      unnamedSource: 'Unbenannte Quelle',
+      originUnavailable: 'Original-URL der Quelle nicht verfügbar',
+      chunkUnavailable: 'Inhalt des Abschnitts nicht verfügbar',
+      resultUnavailable: 'Suchdetails nicht verfügbar',
+      openSource: 'Quelle öffnen',
+      showFullChunk: 'Vollständigen Abschnitt anzeigen',
+      moreChunks: 'Weitere Abschnitte anzeigen ({count} verbleibend)',
+      moreSources: 'Weitere Quellen anzeigen ({count} verbleibend)',
       docQuerySourcesHint:
         'Die Treffer erscheinen als Quellen unter der Antwort.',
     },
@@ -295,8 +828,14 @@ export default {
       saveAll: 'Alle speichern',
       practiceNow: 'Jetzt üben',
     },
+    videoFrames: {
+      source: '{title} · Einzelbild bei {timestamp}',
+      unavailable: 'Dieses Video-Einzelbild ist derzeit nicht verfügbar.',
+      retry: 'Einzelbild erneut laden',
+    },
     sources: {
       title: 'Quellen',
+      otherRetrieved: 'Weitere gefundene Materialien ({count})',
       page: 'S. {page}',
       video: 'Video',
       image: 'Bild',
@@ -311,6 +850,9 @@ export default {
         'Du musst ein KlickerUZH-Konto erstellen oder Dich anmelden, bevor Du auf diesen Chatbot zugreifen kannst.',
       redirectNotice: 'Nach der Anmeldung kehrst Du zu diesem Chatbot zurück.',
       loginButton: 'Zur KlickerUZH-Anmeldung',
+      assessmentMessage:
+        'Melde Dich mit Deiner Edu-ID in der Prüfungs-App an und öffne danach den Chatbot-Link erneut.',
+      assessmentLoginButton: 'Zur Prüfungsanmeldung',
     },
     response: {
       errorLabel: 'Fehler',
@@ -318,6 +860,8 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      turnInProgress:
+        'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:
@@ -344,6 +888,8 @@ export default {
     },
     DRAFT: {
       statusLabel: 'Entwurf',
+      statusDescription:
+        'Manueller Status: noch nicht fertig und in Bearbeitung.',
     },
     SCHEDULED: {
       statusLabel: 'Geplant',
@@ -366,51 +912,70 @@ export default {
     },
     REVIEW: {
       statusLabel: 'Review',
+      statusDescription: 'Manueller Status: Review angefragt.',
     },
     READY: {
       statusLabel: 'Bereit',
+      statusDescription:
+        'Manueller Status: als wiederverwendbar eingestuft; Standard für neue Elemente.',
     },
     SC: {
       short: 'SC',
       typeLabel: 'Single Choice (SC)',
+      description:
+        'Studierende wählen genau eine der vorgegebenen Antwortmöglichkeiten.',
       text: 'Bitte eine einzige Option auswählen.',
       richtext: 'Bitte <b>eine einzige</b> Option auswählen.',
     },
     MC: {
       short: 'MC',
       typeLabel: 'Multiple Choice (MC)',
+      description:
+        'Studierende wählen eine oder mehrere der vorgegebenen Antwortmöglichkeiten.',
       text: 'Bitte eine oder mehrere Optionen auswählen.',
       richtext: 'Bitte <b>eine oder mehrere</b> Optionen auswählen.',
     },
     KPRIM: {
       short: 'KP',
       typeLabel: 'Kprim (KP)',
+      description:
+        'Studierende beurteilen genau vier Aussagen jeweils als richtig oder falsch.',
       text: 'Beurteile die Aussagen auf ihre Richtigkeit.',
       richtext: 'Beurteile die Aussagen auf ihre <b>Richtigkeit</b>.',
     },
     FREE_TEXT: {
       short: 'FT',
       typeLabel: 'Freitext (FT)',
+      description:
+        'Studierende antworten in Freitext, optional begrenzt durch eine maximale Länge.',
       text: 'Bitte eine Antwort eingeben.',
       richtext: 'Bitte eine <b>Antwort</b> eingeben.',
     },
     NUMERICAL: {
       short: 'NR',
       typeLabel: 'Numerisch (NR)',
+      description:
+        'Studierende antworten mit einer Zahl, optional begrenzt durch Bereich, Genauigkeit und Einheit.',
       text: 'Bitte eine Zahl eingeben.',
       richtext: 'Bitte eine <b>Zahl</b> eingeben.',
     },
     CONTENT: {
       short: 'CT',
       typeLabel: 'Inhalt (CT)',
+      description:
+        'Stellt Studierenden zusätzliche Informationen bereit, ohne Frage.',
     },
     FLASHCARD: {
       short: 'FC',
       typeLabel: 'Lernkarte (FC)',
+      description:
+        'Studierende üben Inhalte auswendig und bewerten selbst, ob sie diese erinnert haben.',
     },
     SELECTION: {
       short: 'SE',
       typeLabel: 'Auswahl (SE)',
+      description:
+        'Studierende wählen eine bestimmte Anzahl von Elementen aus einer Antwort-Sammlung.',
       text: 'Bitte wählen Sie die richtigen Antworten aus der Liste.',
       richtext:
         'Bitte wählen Sie die <b>richtigen Antworten</b> aus der Liste.',
@@ -418,6 +983,8 @@ export default {
     CASE_STUDY: {
       short: 'CS',
       typeLabel: 'Fallstudie (CS)',
+      description:
+        'Studierende bewerten Elemente anhand von Kriterien innerhalb einer oder mehrerer Fallszenarien.',
       text: 'Bitte bewerten Sie alle Möglichkeiten auf die vorgegebenen Kriterien.',
       richtext:
         'Bitte bewerten Sie alle Möglichkeiten auf die vorgegebenen Kriterien.',
@@ -783,6 +1350,8 @@ export default {
         'Wählen Sie diese Einstellung, um eine LaTeX-Formel inline einzubinden. Benutzen Sie dieselbe Schreibweise, um Formeln in Antortmöglichkeiten einzubinden.',
       latexCentered:
         'Wählen Sie diese Einstellung, um eine LaTeX-Formel zentriert auf einer separaten Zeile einzubinden.',
+      undo: 'Letzte Formatierungsänderung rückgängig machen.',
+      redo: 'Letzte Formatierungsänderung wiederholen.',
     },
     leaderboard: {
       lqLeaderboard: 'Quiz Leaderboard',
@@ -807,6 +1376,9 @@ export default {
       rank: 'Rang',
       username: 'Nutzername',
       email: 'E-Mail',
+      entryAriaLabel: 'Rang {rank}: {name}, {points} Punkte',
+      selfPositionDivider: 'deine Position',
+      podiumEmpty: 'Noch keine Einträge auf dem Podest',
     },
     error: {
       '404': '404 Seite nicht gefunden',
@@ -832,6 +1404,17 @@ export default {
     privacyUrl: 'https://www.klicker.uzh.ch/datenschutz',
     loginInfo:
       'Sie müssen sich nur hier einloggen, wenn Sie eigene Aktivitäten und Kurse erstellen möchten, nicht um an solchen teilzunehmen.',
+    sessionCheckFailed:
+      'Ihr Login konnte nicht überprüft werden, da der Dienst vorübergehend nicht verfügbar ist. Bitte versuchen Sie es in einem Moment erneut.',
+    sessionCheckRetry: 'Erneut versuchen',
+    restart: {
+      title: 'Login',
+      info: 'Der Login-Vorgang konnte nicht fortgesetzt werden. Bitte wählen Sie, wie Sie sich erneut anmelden möchten.',
+      errorInfo:
+        'Der Login-Anbieter hat einen Fehler gemeldet. Bitte wählen Sie, wie Sie sich erneut anmelden möchten.',
+      studentLogin: 'Studenten-Login (Assessment)',
+      lecturerLogin: 'Dozenten-Login',
+    },
   },
   pwa: {
     general: {
@@ -876,6 +1459,13 @@ export default {
       activeLiveQuizzesInCourse: 'Aktive Live Quizzes in {name}',
       noPracticeQuizzesActive: 'Keine Übungs-Quizzes aktiv.',
       activePracticeQuizzesInCourse: 'Aktive Übungs-Quizzes in {name}',
+      practicePoolPromotionTitle: 'Gezielt mit Spaced Repetition üben',
+      practicePoolPromotionDescription:
+        'Bis zu 25 Fragensets aus allen Übungs-Quizzes. Deine bisherigen Antworten können die Reihenfolge beeinflussen.',
+      startPracticePool: 'Übungspool starten',
+      practicePoolRoundComplete:
+        'Runde abgeschlossen! Starte eine weitere Runde, um weiter zu üben. Deine bisherigen Antworten können die Auswahl der Fragensets beeinflussen.',
+      individualPracticeQuizzes: 'Einzelne Übungs-Quizzes',
       noMicroLearningsActive: 'Keine Microlearnings aktiv.',
       activeMicroLearningsInCourse: 'Aktive Microlearnings in {name}',
       joinLeaderboardNotice: `
@@ -889,6 +1479,8 @@ Andere Teilnehmende sehen nur Dein öffentliches **Teilnehmendenprofil**, einsch
         'Sie sehen eine Vorschau der Aktivität {activity} "{name}" (Anzeigename "{displayName}"). Bitte beachten Sie, dass diese Vorschau als Test-Ansicht für Dozierende konzipiert wurde. Während die meisten Interaktionsfunktionalitäten unterstützt werden, werden keine eingereichten Antworten gespeichert oder in der Auswertungsansicht angezeigt.',
     },
     chatbot: {
+      graphChoiceLabel: 'Wissensgraph',
+      graphChoicePlaceholder: 'Wissensgraph auswählen',
       loginRequiredMessage:
         'Für diesen Chatbot benötigen Sie ein KlickerUZH-Konto. Bitte melden Sie sich an oder erstellen Sie zuerst ein Konto.',
       goToLogin: 'Zum Login',
@@ -941,6 +1533,66 @@ Deine Daten werden niemals an weitere Parteien weitergegeben und nicht für komm
         'Deine Kontodaten, wie z.B. Profilinformationen, Erfolge und Erfahrungspunkte sowie Antworten, die du auf Fragen im KlickerUZH gibst, werden für die Lebenszeit Deines Kontos gespeichert. Deine Punkte und Platzierungen bei Kursaktivitäten und Bestenlisten werden so lange gespeichert, wie Du an der jeweiligen Kursrangliste teilnimmst. Du kannst jederzeit die Löschung Deiner Daten und Deines Kontos beantragen.',
       confirmationMessage:
         'Ich stimme den KlickerUZH [Datenschutzbestimmungen](https://www.klicker.uzh.ch/privacy_policy) und [Nutzungsbedingungen](https://www.klicker.uzh.ch/terms_of_service) zu und erkläre mich mit der darin beschriebenen Verarbeitung meiner Daten einverstanden. Mir ist bewusst, dass ich anonym und ohne Konto an den Lernaktivitäten teilnehmen kann, wenn ich diesen Bedingungen nicht zustimme.',
+      signup: {
+        accountTitle: 'Dein Konto',
+        emailLabel: 'E-Mail',
+        usernameHint:
+          'Dein Benutzername wird angezeigt, wenn Du einer Kursrangliste beitrittst.',
+        assessmentTitle: 'Zugang zum Assessment freischalten',
+        assessmentSubmit: 'Zugang freischalten',
+        assessmentDataCollectionNotice:
+          'Wir speichern deine Kontodaten und die von Switch edu-ID übermittelten Identitätsangaben sowie Daten aus Kursen und Aktivitäten: etwa Antworten und Eingaben in Aktivitäten, Bewertungen, Punkte und Rückmeldungen.\n\nIm Assessment kommen Identitätsangaben wie deine Matrikelnummer sowie detaillierte Protokolle deiner Antwortversuche und Interaktionen (Audit Logs) hinzu.',
+        assessmentDataSharingNotice:
+          'Dozierende und weitere berechtigte Personen sehen die Angaben, die sie für Durchführung und Auswertung des Kurses benötigen. Bei einem Ranglistenbeitritt sehen andere Teilnehmende deinen Benutzernamen und deine Ranglistenangaben. Learning Analytics zeigt ihnen nur zusammengefasste Gruppenwerte.\n\nIm Assessment erhalten berechtigte Dozierende und Assessment-Mitarbeitende zusätzlich deine Identität, Antwortdetails und Ergebnisse zur Bewertung und Nachbearbeitung. Andere Teilnehmende sehen diese Assessment-Daten nicht.',
+        assessmentDataUsageNotice:
+          'Dozierende nutzen deine erhobenen Daten, um die Lehre interaktiver zu gestalten. Wir verwenden deine Daten, um dein Konto zu betreiben und Kursaktivitäten durchzuführen und auszuwerten. Im Assessment dienen sie zusätzlich der Bewertung und Nachvollziehbarkeit. Für Forschung und Learning Analytics gilt deine Auswahl in den Kontoeinstellungen. Sie hat keinen Einfluss auf Punkte, Noten oder den Zugang zum Assessment.',
+        assessmentDataStorageNotice:
+          'Kontodaten und Antworten werden während der Lebensdauer deines Kontos gespeichert. Dein Assessment-Konto und die zugehörigen Daten kannst du nicht selbst löschen: Sie bleiben für die Nachvollziehbarkeit und während der geltenden Einsprache- und Aufbewahrungsfristen erhalten. Danach werden sie gelöscht oder anonymisiert. [Details in den Datenschutzbestimmungen](https://www.klicker.uzh.ch/datenschutz)',
+        assessmentAcknowledgement:
+          'Ich habe die [KlickerUZH Datenschutzbestimmungen](https://www.klicker.uzh.ch/datenschutz) gelesen, akzeptiere die [Nutzungsbedingungen](https://www.klicker.uzh.ch/terms_of_service) und bestätige meine Auswahl. Die zusätzlichen Hinweise zu Assessment-Daten, Einsicht und Aufbewahrung habe ich zur Kenntnis genommen.',
+        accessTitle: 'Dein Zugang',
+        accessNoPassword:
+          'Du brauchst kein Passwort und keine weiteren Eingaben.',
+        dataUseTitle: 'Datennutzung und Einstellungen',
+        dataCollectionTitle: 'Welche Daten werden über mich gesammelt?',
+        dataCollectionNotice:
+          'Wir speichern deine Kontodaten sowie Daten aus deinen Kursen und Aktivitäten, etwa Antworten und Eingaben in Aktivitäten, deren Bewertung, Punkte und Rückmeldungen.',
+        dataSharingTitle: 'Wer sieht meine Daten?',
+        dataSharingNotice:
+          'Dozierende und weitere berechtigte Personen sehen die Angaben, die sie für die Durchführung und Auswertung des Kurses benötigen. Bei einem Ranglistenbeitritt sehen andere Teilnehmende deinen Benutzernamen und deine Ranglistenangaben. Learning Analytics zeigt Dozierenden nur zusammengefasste Gruppenwerte.',
+        dataUsageTitle: 'Wofür werden meine Daten genutzt?',
+        dataUsageNotice:
+          'Dozierende nutzen deine erhobenen Daten, um die Lehre interaktiver zu gestalten. Wir verwenden deine Daten, um dein Konto zu betreiben und Kursaktivitäten durchzuführen und auszuwerten. Für Forschung und Learning Analytics gilt deine Auswahl in den Kontoeinstellungen.',
+        dataStorageTitle: 'Wie lange werden meine Daten gespeichert?',
+        dataStorageNotice:
+          'Deine Kontodaten und Antworten werden gespeichert, solange dein Konto besteht. Daten können bis zum Ablauf rechtlicher oder vertraglicher Aufbewahrungsfristen gespeichert bleiben. Danach werden sie gelöscht oder so verändert, dass sie keiner Person mehr zugeordnet werden können. Du kannst die Löschung deines Kontos und deiner Daten beantragen.',
+        acknowledgement:
+          'Ich habe die KlickerUZH [Datenschutzbestimmungen](https://www.klicker.uzh.ch/datenschutz) gelesen, akzeptiere die [Nutzungsbedingungen](https://www.klicker.uzh.ch/terms_of_service) und bestätige meine Auswahl. Forschung und Learning Analytics sind freiwillig.',
+        researchConsentTitle: 'Daten für Forschung',
+        researchConsentDescription:
+          'Deine Nutzungs- und Lerndaten dürfen ohne personenbezogene Identifikatoren für Forschungs- und Lehrprojekte der UZH verwendet werden. Du kannst jederzeit in den Einstellungen widersprechen. Deine Daten werden dann aus künftigen Forschungsexporten ausgeschlossen. [Mehr zum Datenschutz](https://www.klicker.uzh.ch/datenschutz)',
+        researchConsentDescriptionAssessment:
+          'Deine Nutzungs- und Lerndaten dürfen ohne direkte Identifikatoren für Forschungs- und Lehrprojekte der UZH verwendet werden. Du kannst jederzeit in den Einstellungen widersprechen. Deine Daten werden dann aus künftigen Forschungsexporten ausgeschlossen. [Mehr zum Datenschutz](https://www.klicker.uzh.ch/datenschutz)',
+        researchConsentBadgeAllowed: 'Zugelassen',
+        researchConsentBadgeRefused: 'Widersprochen',
+        researchConsentBadgeUnanswered: 'Nicht beantwortet',
+        researchConsentYes: 'Zulassen',
+        researchConsentNo: 'Widersprechen',
+        researchConsentControlLabel: 'Nutzung für Forschung:',
+        learningAnalyticsConsentTitle: 'Learning Analytics',
+        learningAnalyticsConsentDescription:
+          'Erhalte persönliche Einblicke in dein Lernen. Dozierende sehen de-identifizierte Gruppenberichte. Die Teilnahme ist freiwillig und jederzeit änderbar.\n\nLA erfasst Daten nur, wenn es für dein Konto und den Kurs aktiv ist. Beim Ausschalten werden die betreffenden LA-Daten automatisch gelöscht. [Mehr zu Learning Analytics](https://www.klicker.uzh.ch/lernanalyse)',
+        learningAnalyticsDecisionRequired: 'Entscheidung erforderlich',
+        learningAnalyticsConsentYes: 'Ja, teilnehmen',
+        learningAnalyticsConsentYesDescription:
+          'Private Einblicke und geschützte Gruppenberichte.',
+        learningAnalyticsConsentNo: 'Nein, nicht teilnehmen',
+        learningAnalyticsConsentNoDescription:
+          'Kurse, Punkte und Chat funktionieren wie gewohnt.',
+        submit: 'Konto erstellen',
+        acknowledgementRequired: 'Bitte bestätige Deine Auswahl.',
+        dataUseChoiceRequired: 'Bitte wähle Ja oder Nein.',
+      },
     },
     studentDocs: {
       assessmentInstanceWarning:
@@ -1128,7 +1780,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       microLearningEndedToast:
         'Microlearning "{activityName}" beendet, keine weiteren Abgaben sind möglich.',
       coursePracticeArea:
-        'Dies ist der Übungspool für den Kurs {courseName}. Hier stehen euch die Inhalte aus allen Übungs-Quizzes kombiniert zur Verfügung. Für gezielte Wiederholungen werden immer 25 Fragen gemäss unserer Spaced Repeitition Logik und basierend auf euren bisherigen Antworten ausgewählt.',
+        'Dies ist der Übungspool für den Kurs {courseName}. Hier stehen euch die Inhalte aus allen Übungs-Quizzes kombiniert zur Verfügung. Für gezielte Wiederholungen werden bis zu 25 Fragensets gemäss unserer Spaced-Repetition-Logik ausgewählt. Eure bisherigen Antworten können die Reihenfolge beeinflussen.',
     },
     joinCourse: {
       title: 'Kurs "{name}" beitreten',
@@ -1164,12 +1816,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       delete: 'Löschen',
       deleteConfirm:
         'Diese Karte löschen? Dies kann nicht rückgängig gemacht werden.',
-      lecturerElements: 'Elemente der Dozierenden',
-      ownElements:
-        '{count, plural, =0 {Eigene Elemente} one {Eigene Elemente · # fällig} other {Eigene Elemente · # fällig}}',
       practiceDescription:
         'Üben Sie Ihre eigenen Karten mit derselben Navigation und demselben Fortschritt wie in einem Übungs-Quiz.',
-      homeLink: 'Meine persönlichen Karten',
       repetitionLink:
         '{count, plural, =0 {Meine persönlichen Karten} one {Meine persönlichen Karten · # fällig} other {Meine persönlichen Karten · # fällig}}',
     },
@@ -1308,6 +1956,33 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       createProfileFailed:
         'Leider konnte Ihr Konto nicht erstellt oder verknüpft werden. Bitte überprüfen Sie Ihre Eingaben und versuchen Sie es erneut.',
       editProfileSuccess: 'Ihr Profil wurde erfolgreich aktualisiert.',
+      dataUseTitle: 'Forschung und Learning Analytics',
+      dataUseDescription:
+        'Diese Einstellungen gelten für Dein gesamtes KlickerUZH-Konto. Du kannst sie jederzeit ändern.',
+      dataUseLoadFailed:
+        'Deine Einstellungen zur Datennutzung konnten nicht geladen werden. Bitte versuche es erneut.',
+      researchConsentTitle: 'Forschung',
+      researchConsentDescription:
+        'Deine Nutzungs- und Lerndaten dürfen ohne direkte Identifikatoren für Forschungs- und Lehrprojekte der UZH verwendet werden. Du kannst jederzeit in den Einstellungen widersprechen. Deine Daten werden dann aus künftigen Forschungsexporten ausgeschlossen.',
+      researchConsentSaved: 'Deine Forschungseinstellung wurde gespeichert.',
+      researchConsentFailed:
+        'Deine Forschungseinstellung konnte nicht gespeichert werden. Bitte lade die Seite neu, bevor Du es erneut versuchst.',
+      dataUseConflict:
+        'Diese Seite ist nicht mehr aktuell. Lade sie neu, bevor Du es erneut versuchst.',
+      learningAnalyticsConsentTitle: 'Learning Analytics',
+      learningAnalyticsConsentDescription:
+        'Erhalte persönliche Einblicke in Dein Lernen. Nur Du siehst Deine persönlichen Einblicke; Dozierende sehen de-identifizierte Gruppenberichte. Die Teilnahme ist freiwillig und jederzeit änderbar; Kurszugang und Punkte bleiben unverändert. Learning Analytics erfasst Daten nur, wenn es für Dein Konto und den Kurs aktiv ist. Beim Ausschalten werden die betreffenden Learning-Analytics-Daten automatisch gelöscht.',
+      learningAnalyticsConsentSaved:
+        'Deine Learning-Analytics-Einstellung wurde gespeichert.',
+      learningAnalyticsConsentFailed:
+        'Deine Learning-Analytics-Einstellung konnte nicht gespeichert werden. Bitte lade die Seite neu, bevor Du es erneut versuchst.',
+      learningAnalyticsWithdrawalTitle:
+        'Teilnahme an Learning Analytics beenden?',
+      learningAnalyticsWithdrawalConfirmation:
+        'Learning Analytics ausschalten? Deine persönlichen LA-Daten und Einblicke werden automatisch gelöscht. Deine Antworten und Punkte für den Kursbetrieb bleiben erhalten.',
+      dataUseCanonicalDataNotice:
+        'Diese Einstellungen löschen weder Dein Konto noch Kursteilnahmen, Eingaben oder Antworten.',
+      dataUsePrivacyPolicy: 'Datenschutzerklärung lesen.',
       achievements: 'Errungenschaften',
       myProfile: 'Mein Profil',
       createProfile: 'Profil erstellen',
@@ -1514,7 +2189,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Das Diagramm zeigt die aggregierte Verteilung der Gesamtpunktzahlen aktiver Teilnehmender. Dein Punktebereich ist hervorgehoben.',
       histogramUserRange: 'Dein Punktebereich: {range}.',
       notEnoughDataForComparison:
-        'Es ist kein Peer-Vergleich verfügbar. Er wird nur bei mindestens 10 aktiven Teilnehmenden und einem verfügbaren Punktebereich grösser als null ausgegeben.',
+        'Dieser Bericht enthält keinen Peer-Vergleich. Er ist in Berichten nach Kursende enthalten, bei mindestens 10 aktiven Teilnehmenden und einem verfügbaren Punktebereich grösser als null. Berichte während des Kurses enthalten nur deine Punkte.',
       exportReportButton: 'Performance-Bericht exportieren',
       exportReportExplanation:
         'Stelle einen Bericht aus dem aktuellen Assessment-Datensatz aus. Sobald er bereit ist, kannst du ihn im Browser ansehen oder über den Druckdialog des Browsers als einseitige A4-PDF speichern. Der Bericht enthält einen Link zur Prüfung seines aktuellen Status und seiner Angaben.',
@@ -1540,7 +2215,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       exportReportPrintError:
         'Der Bericht konnte nicht zum Drucken geöffnet werden. Erlaube Pop-ups für diese Seite und versuche es erneut.',
       privacyAndTransparencyNotice:
-        'Ein Peer-Vergleich wird erst ab 10 aktiven Teilnehmenden ausgegeben. Zehn initiale Punktebereiche werden zusammengeführt, bis jeder angezeigte Bereich mindestens 3 Teilnehmende repräsentiert. Der Bericht enthält keine einzelnen Peer-Punktzahlen oder Identifikatoren.',
+        'Ein Peer-Vergleich ist nur in Berichten nach Kursende enthalten, und nur ab 10 aktiven Teilnehmenden. Zehn initiale Punktebereiche werden zusammengeführt, bis jeder angezeigte Bereich mindestens 3 Teilnehmende repräsentiert. Der Bericht enthält keine einzelnen Peer-Punktzahlen oder Identifikatoren.',
       courseNameLabel: 'Kurs',
       studentNameLabel: 'Name der studierenden Person',
       studentEmailAddressLabel: 'E-Mail-Adresse',
@@ -1613,7 +2288,29 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     searchResultCount:
       '{count, plural, =0 {Keine Wissensdatenbanken} one {# Wissensdatenbank} other {# Wissensdatenbanken}}',
     catalogMetrics:
-      '{resources, plural, one {# Ressource} other {# Ressourcen}} · {chatbots, plural, one {# verknüpfter Chatbot} other {# verknüpfte Chatbots}}',
+      '{resources, plural, one {# Ressource} other {# Ressourcen}} und {chatbots, plural, one {# verknüpfter Chatbot} other {# verknüpfte Chatbots}}',
+    catalogDomain: 'Fachgebiet: {domain}. Sprache: {language}.',
+    materialsReadinessNone: 'Chatbot-Materialien: noch keine hinzugefügt',
+    materialsReadinessAvailable:
+      'Chatbot-Materialien: {available} von {total} verfügbar',
+    materialsReadinessProcessing: '{count} in Verarbeitung',
+    materialsReadinessFailed: '{count} fehlgeschlagen',
+    questionReadiness: {
+      WAITING_FOR_MATERIALS:
+        'Fragengenerierung: wartet auf die Verarbeitung der Materialien',
+      QUEUED:
+        'Fragengenerierung: wird automatisch über Nacht vorbereitet; in der Regel am nächsten Morgen bereit.',
+      PROCESSING:
+        'Fragengenerierung: wird automatisch über Nacht vorbereitet; in der Regel am nächsten Morgen bereit.',
+      READY: 'Fragengenerierung: bereit',
+      DELAYED: 'Fragengenerierung: Vorbereitung verzögert.',
+      NEEDS_ATTENTION:
+        'Fragengenerierung: Vorbereitung erfordert Aufmerksamkeit.',
+      UNAVAILABLE:
+        'Fragengenerierung: automatische Vorbereitung nicht verfügbar.',
+      NO_ELIGIBLE_MATERIALS: 'Fragengenerierung: noch kein Kursmaterial',
+      contact: 'Kontakt aufnehmen',
+    },
     loadMore: 'Weitere Wissensdatenbanken laden',
     notFound: 'Die Wissensdatenbank konnte nicht gefunden werden.',
     detailFallbackTitle: 'Wissensdatenbank',
@@ -1624,7 +2321,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       '{count, plural, =0 {Keine Upload-Reservierungen} one {# Upload-Reservierung} other {# Upload-Reservierungen}}',
     metricStorage: 'Speicherlimit',
     metricStorageBreakdown:
-      '{visible} sichtbar · {reserved} für Uploads reserviert',
+      '{visible} sichtbar und {reserved} für Uploads reserviert',
     unknownSizesReserved:
       '{count, plural, one {# ältere Ressource reserviert bis zu 25 MiB} other {# ältere Ressourcen reservieren je bis zu 25 MiB}}',
     metricPendingCleanup: 'Ausstehende Bereinigung',
@@ -1636,15 +2333,34 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     fileUploadTitle: 'Datei hochladen',
     fileUploadDescription: 'Fügen Sie Kursmaterial von Ihrem Computer hinzu.',
     fileDropPrompt: 'Datei hier ablegen oder zum Auswählen klicken',
-    fileUploadFormats: 'PDF, TXT oder MD · maximal 25 MB',
+    filesDropPrompt: 'Dateien hier ablegen oder zum Auswählen klicken',
+    fileUploadFormats: 'PDF, TXT oder MD, bis 25 MB',
     uploading: 'Wird hochgeladen…',
+    uploadingProgress: 'Datei {current} von {total} wird hochgeladen…',
     fileUploadSuccess: 'Datei wurde zur Wissensdatenbank hinzugefügt.',
+    fileUploadBatchSuccess:
+      '{count} Dateien wurden zur Wissensdatenbank hinzugefügt.',
+    fileUploadBatchPartial:
+      '{succeeded} von {total} Dateien wurden hinzugefügt. Fehlgeschlagen: {files} ({reason})',
     fileUploadError: 'Die Datei konnte nicht hochgeladen werden.',
     fileRejected: 'Wählen Sie eine unterstützte Datei mit maximal 25 MB.',
+    filesRejected:
+      'Diese Dateien wurden übersprungen: {files}. Verwenden Sie PDF-, TXT- oder MD-Dateien mit maximal 25 MB.',
+    replaceFile: 'Datei ersetzen',
+    replaceFileTitle: 'Datei ersetzen',
+    replaceAndIngest: 'Ersetzen und verarbeiten',
+    replaceFileDescription:
+      'Wählen Sie eine neue Datei für «{title}». Kategorie und Identität bleiben gleich, die Verarbeitung startet sofort, und die bisherigen KI-Inhalte bleiben verfügbar, bis die Ersetzung bereit ist. Die bisherige Quelldatei kann nicht wiederhergestellt werden.',
+    replaceFileSuccess:
+      'Ersetzung eingeplant. Die bisherige Version bleibt verfügbar, bis die neue Datei bereit ist.',
     linkTitle: 'Link hinzufügen',
     linkDescription:
       'Registrieren Sie eine Website oder Medienressource für die Verarbeitung.',
     resourceTitleLabel: 'Titel',
+    materialType: 'Materialkategorie',
+    materialTypeUnclassified: 'Nicht klassifiziert',
+    materialTypeCourseContent: 'Kursinhalt',
+    materialTypeAdministrative: 'Administrativ',
     urlLabel: 'URL',
     invalidUrl:
       'Geben Sie eine gültige URL ein, die mit http:// oder https:// beginnt.',
@@ -1658,10 +2374,12 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     searchResourcesPlaceholder: 'Titel, Dateiname oder URL suchen',
     filterType: 'Typ',
     filterStatus: 'Letzte Verarbeitung',
+    filterMaterialType: 'Kategorie',
     filterAll: 'Alle',
     typeFile: 'Datei',
     typeUrl: 'Link',
     addResource: 'Ressource hinzufügen',
+    addResourceTitleFor: 'Materialien zu {kbName} hinzufügen',
     addResourceTitle: 'Ressource hinzufügen',
     addResourceDescription:
       'Wählen Sie, wie Sie diese Ressource hinzufügen möchten.',
@@ -1679,6 +2397,28 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     selectAllPage: 'Bis zu 50 verfügbare Ressourcen auswählen',
     selectResource: '„{title}“ auswählen',
     loadMoreResources: 'Weitere Ressourcen laden',
+    importedSourcesTitle: 'Indexierte Quellen',
+    importedSourceColumn: 'Quelle',
+    importedSourcesNotice:
+      'Alles, was in dieser Wissensdatenbank indexiert ist, unabhängig davon, ob Sie es über die Anwendung hinzugefügt haben oder das Kursteam es importiert hat. App-verwaltete Ressourcen zählen zu den Ressourcen- und Speicherlimits und fliessen in Wissensgraphen ein; manuell importierte Quellen nicht.',
+    importedSourcesIncomplete:
+      'Die Liste umfasst die zuletzt durchsuchten Quellen. Ältere Quellen sind möglicherweise noch nicht erfasst.',
+    importedSourcesEmpty:
+      'In dieser Wissensdatenbank sind noch keine Quellen indexiert.',
+    importedSourcesLoadError:
+      'Die indexierten Quellen konnten nicht geladen werden.',
+    loadMoreImportedSources: 'Weitere Quellen laden',
+    importedSourcesLoadMoreError:
+      'Die weiteren Quellen konnten nicht geladen werden. Bitte erneut versuchen.',
+    importedObservedAt: 'Beobachtet am {date}',
+    importedIngestedColumn: 'Verarbeitet',
+    importedObservedColumn: 'Beobachtet',
+    importedIngestionUnknown: 'Verarbeitungszeit nicht erfasst',
+    importedSourceGeneric: 'Quelle',
+    importedSourceManagedBadge: 'App-verwaltet',
+    importedSourceImportedBadge: 'Manuell importiert',
+    importedVideoNoFileHint:
+      'Videoinhalte werden ohne Speicherung der Originaldatei indexiert.',
     noResources: 'Es wurden noch keine Ressourcen hinzugefügt.',
     emptyResourceHint:
       'Verwenden Sie oben «Ressource hinzufügen», um eine Website oder ein Dokument hinzuzufügen.',
@@ -1712,6 +2452,23 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     ingestResourceSuccess: 'Ressource wurde zur Verarbeitung eingeplant.',
     ingestResourceError:
       'Die Ressource konnte nicht zur Verarbeitung eingeplant werden.',
+    ingestAll: 'Alle verarbeiten',
+    ingestAllTitle: 'Alle Ressourcen verarbeiten',
+    ingestAllDescription:
+      '{count, plural, one {Der Server plant # Ressource ein, die in ihrer aktuellen Form noch nicht verfügbar ist. Bereits aktuelle oder laufende Verarbeitungen bleiben unverändert.} other {Der Server plant # Ressourcen ein, die in ihrer aktuellen Form noch nicht verfügbar sind. Bereits aktuelle oder laufende Verarbeitungen bleiben unverändert.}}',
+    ingestAllConfirm: 'Verarbeitung starten',
+    ingestAllNeeds: 'Verarbeitung nötig',
+    ingestAllFailed: 'Fehlgeschlagene Versuche',
+    ingestAllInProgress: 'In Verarbeitung',
+    ingestAllSummary:
+      '{needs} benötigen Verarbeitung, {failed} fehlgeschlagene Versuche und {inProgress} bereits in Verarbeitung',
+    ingestAllSuccess:
+      '{queued} Ressourcen eingeplant. {retried} fehlgeschlagene Ressourcen erneut versucht. {current} waren bereits aktuell und {inProgress} bereits in Verarbeitung. {failed} konnten nicht eingeplant werden.',
+    ingestAllError:
+      'Die Ressourcen konnten nicht zur Verarbeitung eingeplant werden.',
+    updateMaterialTypeSuccess: 'Materialkategorie aktualisiert.',
+    updateMaterialTypeError:
+      'Die Materialkategorie konnte nicht aktualisiert werden.',
     operationStatus: 'Letzte Verarbeitung',
     operationInProgress:
       'Dieser Vorgang läuft im Hintergrund. Sie können diese Seite verlassen.',
@@ -1721,6 +2478,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     notServing: 'Noch nicht verfügbar',
     servingCurrentVersion: 'Aktuelle Version {version}',
     servingPreviousVersion: 'Version {version} bleibt verfügbar',
+    servingNewerVersion: 'Version {version} (extern aktualisiert)',
     servingSince: 'Verfügbar seit {date}',
     version: 'Version {version}',
     recentAttempts: 'Letzte Versuche',
@@ -1734,13 +2492,22 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     ingestionStartError:
       'Der Verarbeitungsvorgang konnte nicht gestartet werden.',
     storageLimitError:
-      'Diese Ressource überschreitet das Speicherlimit von 500 MiB für die Wissensdatenbank.',
+      'Diese Ressource überschreitet das Speicherlimit der Wissensdatenbank.',
     resourceLimitError:
-      'Diese Wissensdatenbank hat ihr Limit von 100 Ressourcen erreicht.',
+      'Diese Wissensdatenbank hat ihr Limit von 1000 Ressourcen erreicht.',
     uploadMismatchError:
       'Die hochgeladene Datei stimmt nicht mehr mit ihrer Upload-Reservierung überein. Laden Sie sie erneut hoch.',
     ingestionFailed: 'Der Verarbeitungsvorgang ist fehlgeschlagen.',
     ingestionSuperseded: 'Der Verarbeitungsvorgang wurde ersetzt.',
+    ingestionFailureSourceVersionMismatch:
+      'Die Quelle stimmt nicht mehr mit der Version überein, die beim Hinzufügen gespeichert wurde.',
+    ingestionFailureSourceFetch: 'Die Quelle konnte nicht abgerufen werden.',
+    ingestionFailureSourceProcessing:
+      'Der Inhalt der Quelle konnte nicht verarbeitet werden.',
+    ingestionFailureSourceSizeLimit:
+      'Die Quelle überschreitet die unterstützte Grössenbegrenzung.',
+    ingestionFailureActivation:
+      'Der importierte Inhalt konnte nicht aktiviert werden.',
     inspectResource: 'Details',
     inspectorTitle: 'Ressourcendetails',
     sourceType: 'Quelltyp',
@@ -1764,6 +2531,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     noLinkedChatbots: 'Kein Chatbot verwendet diese Wissensdatenbank.',
     chatbotReplacementWarning:
       'Dieser Chatbot verwendet derzeit „{kbName}“. Durch die Verknüpfung wird diese Wissensdatenbank ersetzt.',
+    chatbotLiveChangeWarning:
+      'Dieser Chatbot ist veröffentlicht. Eine Verknüpfung hier ändert seine Materialien für Studierende sofort und ohne Prüfung.',
+    linkedChatbotLiveNote:
+      'Veröffentlicht: Das Aufheben der Verknüpfung wirkt sich sofort auf Studierende aus.',
     chatbotAttachSuccess: 'Chatbot wurde mit der Wissensdatenbank verknüpft.',
     chatbotAttachError: 'Der Chatbot konnte nicht verknüpft werden.',
     chatbotDetachSuccess: 'Die Verknüpfung des Chatbots wurde aufgehoben.',
@@ -1789,6 +2560,14 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       'Die Kostenkontrollen für Graphen sind noch nicht konfiguriert. Der Aufbau bleibt deaktiviert.',
     graphEnableError:
       'Die Einstellung des Wissensgraphen konnte nicht aktualisiert werden.',
+    graphImportedContentLabel:
+      'Importierte Aufzeichnungen und Dokumente einbeziehen',
+    graphImportedContentDescription:
+      'Der nächste von Ihnen gestartete Aufbau liest auch Vorlesungsaufzeichnungen und Dokumente, die für diese Wissensdatenbank importiert wurden. Importierte Webseiten bleiben ausgeschlossen.',
+    graphImportedContentTooLarge:
+      'Die importierten Inhalte sind zu umfangreich für einen Graphaufbau. Schalten Sie importierte Inhalte aus oder wenden Sie sich an den Support.',
+    graphImportedContentUnavailable:
+      'Die importierten Inhalte konnten nicht gelesen werden, deshalb wurde kein Aufbau gestartet. Versuchen Sie es später erneut oder schalten Sie importierte Inhalte aus.',
     graphBillingLabel: 'Abrechnungsmodus',
     graphBillingSemesterQuota: 'Semesterkontingent',
     graphBillingProvider: 'Durch Anbieter abgerechnet',
@@ -1815,12 +2594,45 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     graphLoadError: 'Der Graphstatus konnte nicht geladen werden.',
     graphRetry: 'Erneut versuchen',
     graphBuildError: 'Der Graphaufbau konnte nicht gestartet werden.',
+    graphNoCourseContent:
+      'Keine Ressourcen sind als „Kursinhalt“ kategorisiert. Markieren Sie Ihre Kursmaterialien, bevor Sie den Graphen erstellen – Verwaltungsressourcen werden ausgeschlossen.',
+    graphQuotaInsufficient:
+      'Der ausgewählte Aufbau kostet schätzungsweise {estimate}, im Semesterkontingent sind jedoch nur noch {remaining} verfügbar. Wählen Sie wenn möglich eine günstigere Qualitätsstufe oder warten Sie auf die Zurücksetzung des Kontingents.',
     graphPreviewTitle: 'Veröffentlichter Graph',
     graphGenerateElements: 'Klicker-Elemente generieren',
     graphElementGenerationUnavailable:
       'Dieser veröffentlichte Graph enthält noch kein Paket zur Elementgenerierung. Erstellen Sie ihn neu, um Klicker-Elemente zu generieren.',
     graphPreviewUnavailable:
       'Erstellen und veröffentlichen Sie einen Graphen, bevor Sie die Dozierendenansicht öffnen.',
+    graphDomainLabel: 'Domäne',
+    graphDomainSelectPlaceholder: 'Domäne wählen',
+    graphFocusTopicLabel: 'Schwerpunktthema (optional)',
+    graphFocusTopicPlaceholder: 'z. B. Investitionsrechnung',
+    graphFocusTopicNote:
+      'Steuert, welches Material die Extraktion betont. Das Schwerpunktthema ist keine Quelle: es kann keine Fakten hinzufügen, und das übrige Material behält seine Abdeckung.',
+    graphDomainFinance: 'Finanzwirtschaft',
+    graphDomainEconomics: 'Volkswirtschaftslehre',
+    graphDomainBusiness: 'Betriebswirtschaftslehre',
+    graphDomainMathematics: 'Mathematik',
+    graphDomainInformatics: 'Informatik',
+    graphDomainGeneralAcademic: 'Allgemein / Gemischt',
+    graphDomainCategoriesLabel: 'Erzeugte Kategorien',
+    graphDomainLanguageSelectPlaceholder: 'Sprache wählen',
+    graphDomainVersionUnknown: 'unbekannt',
+    graphDomainPublished:
+      'Ausgelieferter Graph: {domain} (Version {version}, {language})',
+    graphDomainLanguageGerman: 'Deutsch',
+    graphDomainLanguageEnglish: 'Englisch',
+    domainSettingsTitle: 'Fachgebiet und Sprache',
+    domainSettingsDescription:
+      'Wird für jede Aufbereitung eines Wissensgraphen dieser Wissensbasis verwendet. Bereits bestehende Graphen behalten das Fachgebiet und die Sprache, mit denen sie erstellt wurden.',
+    domainSubjectLabel: 'Fachgebiet',
+    domainLanguageLabel: 'Inhaltssprache',
+    domainSettingsNotSet: 'Nicht festgelegt',
+    domainSettingsSaveError:
+      'Fachgebiet und Sprache konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+    domainLanguageUnsupported:
+      '{domain} ist nicht in {language} verfügbar. Wählen Sie ein anderes Fachgebiet oder eine andere Sprache.',
     ingestionDisabledError:
       'Das Hinzufügen neuer Inhalte zu Wissensdatenbanken ist vorübergehend deaktiviert.',
   },
@@ -1829,17 +2641,37 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       open: 'Assistent',
       title: 'KlickerUZH Assistant',
       subtitle: 'KI-Assistent für Ihre Kurse und Ihren Fragepool',
-      openInNewTab: 'Assistent in einem neuen Tab öffnen',
+      openInNewTab:
+        'Neue Unterhaltung in einem neuen Tab ohne Kontext dieser Seite starten',
+      openFreshConversation: 'Separate Unterhaltung starten',
       loading: 'Assistent wird geladen…',
+      retrying: 'Assistent wird neu geladen…',
+      retry: 'Assistent neu laden',
+      delayedTitle: 'Der Assistent benötigt länger als erwartet',
+      delayedDescription:
+        'Sie können weiter warten, den eingebetteten Assistenten neu laden oder eine separate Unterhaltung ohne Kontext dieser Seite starten.',
+      failedTitle: 'Der Assistent konnte nicht geladen werden',
+      failedDescription:
+        'Laden Sie den eingebetteten Assistenten neu oder starten Sie eine separate Unterhaltung ohne Kontext dieser Seite.',
       resize: 'Grösse des Assistenten ändern',
       resizeHint:
         'Ziehen Sie, um die Grösse zu ändern. Die Pfeiltasten ändern die Grösse ebenfalls.',
+      panelSize: 'Grösse des Assistentenfensters',
+      panelSizeCustom: 'Benutzerdefiniert',
+      panelSizeDefault: 'Standard',
+      panelSizeWide: 'Breit',
+      panelSizeMax: 'Maximal',
       elementCreatedToast: 'Entwurf "{name}" zum Fragepool hinzugefügt',
     },
     ai: {
       unavailableTitle: 'KI-Funktionen nicht verfügbar',
       unavailableDescription:
         'Die KI-Funktionen befinden sich in der Beta-Phase und sind für Ihr Konto noch nicht verfügbar. Bitte wenden Sie sich für den Zugang an Ihre Administratorin oder Ihren Administrator.',
+      temporarilyUnavailableTitle:
+        'KI-Funktionen vorübergehend nicht verfügbar',
+      temporarilyUnavailableDescription:
+        'KI-Funktionen sind vorübergehend nicht verfügbar. Bitte versuchen Sie es gleich noch einmal.',
+      retry: 'Erneut versuchen',
     },
     general: {
       qrCode: 'QR Code',
@@ -1868,6 +2700,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       status: 'Status',
       searchPlaceholder: 'Suchen...',
       sortBy: 'Sortieren nach..',
+      sortOrderAscending: 'Aufsteigend sortieren',
+      sortOrderDescending: 'Absteigend sortieren',
       catalystRequired:
         'Catalyst-Zugriff erforderlich. Mehr Informationen unter <link></link>.',
       elementPreview: 'Elementvorschau: {element}',
@@ -1891,6 +2725,38 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       nextPage: 'Nächste',
     },
     admin: {
+      chatbotRejectionReason: 'Grund für die Ablehnung',
+      chatbotRejectConsequence:
+        'Der Besitzer sieht diesen Grund und kann den Chatbot überarbeiten und erneut zur Freigabe einreichen.',
+      chatbotReject: 'Antrag ablehnen',
+      chatbotRejected:
+        '«{name}» wurde abgelehnt. Der Besitzer kann ihn überarbeiten und erneut einreichen.',
+      chatbotRejectionError:
+        'Die Ablehnung konnte nicht bestätigt werden. Aktualisieren Sie die Liste und prüfen Sie den aktuellen Status vor einem erneuten Versuch.',
+      chatbotAllTools: 'Alle Werkzeuge',
+      chatbotDefaultReasoning: 'Alle vom Modell unterstützten Reasoning-Stufen',
+      adminOnly: 'Diese Seite ist nur für Administratoren verfügbar.',
+      chatbotApprovals: 'Chatbot-Freigaben',
+      chatbotApprovalsDescription:
+        'Prüfen Sie ausstehende Veröffentlichungsanträge. Öffnen Sie einen Chatbot, um seine Konfiguration vor der Freigabe für Teilnehmende zu prüfen.',
+      chatbotOwner: 'Besitzer',
+      chatbotAccountApproval: 'Veröffentlichungsberechtigung des Kontos',
+      chatbotAccountApproved: 'Freigegeben',
+      chatbotAccountNotApproved: 'Nicht freigegeben',
+      chatbotConnectedTools: 'Verbundene Werkzeuge',
+      chatbotNoConnectedTools: 'Keine verbundenen Werkzeuge.',
+      chatbotRefresh: 'Anträge aktualisieren',
+      chatbotQueueEmpty: 'Keine Chatbots warten auf eine Freigabe.',
+      chatbotQueueError:
+        'Veröffentlichungsanträge konnten nicht geladen werden. Aktualisieren Sie die Liste, um es erneut zu versuchen.',
+      chatbotOwnerBlocked:
+        'Der Besitzer ist derzeit nicht zur Veröffentlichung von Chatbots berechtigt. Das Konto muss zuerst freigegeben werden.',
+      chatbotApproveConsequence:
+        'Die Freigabe veröffentlicht diesen Chatbot sofort für Teilnehmende seines Kurses. Die Nutzungsbudgets des Kontos bleiben unverändert.',
+      chatbotApprove: 'Freigeben und veröffentlichen',
+      chatbotPublished: '«{name}» wurde veröffentlicht.',
+      chatbotApprovalError:
+        'Die Veröffentlichung konnte nicht bestätigt werden. Die Antragsliste wurde aktualisiert; prüfen Sie den aktuellen Status vor einem erneuten Versuch.',
       pageName: 'Admin-Panel',
       privatePreviewAvailability: 'Verfügbarkeit: Private Features',
       privatePreviewDescription:
@@ -2270,6 +3136,32 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     settings: {
       advancedModelUsage: 'Nutzung des fortgeschrittenen Modells',
       baseModelUsage: 'Nutzung des Basismodells',
+      betaFeaturesDescription:
+        'Zu den Beta-Features gehört die Erstellung von Chatbots. Ihre Beta-Einstellung ist standardmässig aktiviert und kann hier ausgeschaltet werden. Die Verfügbarkeit einzelner Features und die Freigabe der KI-Nutzung werden separat verwaltet. Beta-Features können instabil sein, sich ohne Vorankündigung ändern oder für wichtige Arbeiten ungeeignet sein.',
+      betaFeaturesSignupClosed:
+        'Neue Beta-Anmeldungen sind derzeit geschlossen. Informationen zu Beta-Features finden Sie weiterhin hier.',
+      betaFeaturesEnrollmentRestricted:
+        'Mit diesem Konto oder dieser Anmeldung kann die Beta-Anmeldung nicht geändert werden. Neue Anmeldungen erfordern Catalyst und vollen Kontozugriff.',
+      betaFeaturesConvergedOff: 'Der Beta-Zugang ist nicht mehr aktiv.',
+      betaFeaturesConvergedOn: 'Der Beta-Zugang ist jetzt aktiv.',
+      betaFeaturesEnrollment: 'Beta-Anmeldung',
+      betaFeaturesEnrollmentTooltip:
+        'Mit dieser optionalen Einstellung steuern Sie, ob Ihr Konto für die Beta-Kohorte angemeldet ist.',
+      betaFeaturesError:
+        'Ihre Beta-Anmeldung konnte nicht gespeichert werden. Der aktuelle Anmeldestatus wurde nicht geändert. Bitte versuchen Sie es erneut.',
+      betaFeaturesRefreshFailure:
+        'Ihre Beta-Einstellung wurde gespeichert, aber die angezeigten Einstellungen konnten nicht aktualisiert werden. Laden Sie die Seite neu, um den aktuellen Stand zu sehen.',
+      betaFeaturesRefreshing:
+        'Ihre Beta-Einstellung wurde gespeichert. Die angezeigten Einstellungen werden aktualisiert.',
+      betaFeaturesSaved:
+        'Ihre Beta-Einstellung wurde gespeichert. Verfügbare Features hängen weiterhin von der Einführung und erforderlichen Freigaben ab.',
+      betaFeaturesPending:
+        'Ihre Beta-Anmeldung wird gespeichert. Der aktuelle Status bleibt unverändert, bis der Speichervorgang abgeschlossen ist.',
+      betaFeaturesTitle: 'Beta-Features',
+      chatbotBetaAccessRequired:
+        'Die Erstellung von Chatbots ist ein Beta-Feature. Sie erfordert AI-Beta-Zugang, Catalyst, vollen Kontozugriff und die Freigabe der KI-Funktionen durch eine Administratorin oder einen Administrator. Die Beta-Anmeldung finden Sie in Ihren Kontoeinstellungen.',
+      betaFeaturesUnavailable:
+        'Ihre Beta-Einstellung kann derzeit nicht angezeigt oder geändert werden. Es wurde keine Einstellung angenommen.',
       chatAccountUsageDescription:
         'Prüfen Sie die geschätzte Nutzung des aktuellen Monats für jede Nutzungsklasse.',
       chatAccountUsageBoundaryDescription:
@@ -2277,10 +3169,23 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatAccountUsageTitle: 'Chatbot-Nutzung',
       chatAccountUsageUnauthorized:
         'Die Chatbot-Nutzung ist für dieses Konto nicht freigeschaltet.',
+      chatAccountUsageSubscriptionLabel: 'Tarif',
+      chatAccountUsageTierBase: 'Basismodelle',
+      chatAccountUsageTierAdvanced: 'Basis- und fortgeschrittene Modelle',
+      chatAccountUsageClassUnavailable:
+        'Diese Nutzungsklasse ist für Ihr Konto nicht freigeschaltet.',
+      chatAccountUsageAdvancedCostCenter:
+        'Fortgeschrittene Modelle erfordern das fortgeschrittene AI-Abonnement und eine Kostenstelle, auf die die AI-Nutzung verrechnet werden kann.',
+      chatAccountUsageRefreshing: 'Nutzung wird aktualisiert ...',
+      chatAccountUsageStale:
+        'Die aktuelle Nutzung konnte nicht geladen werden. Die unten angezeigten Werte sind möglicherweise veraltet.',
+      chatAccountUsageUnavailable:
+        'Die aktuelle Nutzung konnte nicht geladen werden. Versuchen Sie es erneut, um die aktuellen Werte anzuzeigen.',
+      chatAccountUsageRetry: 'Erneut versuchen',
       usageBudget: 'Budget',
       usageBudgetEmpty: 'Für diese Nutzungsklasse ist kein Budget festgelegt.',
       usageBudgetExhausted: 'Das monatliche Budget ist ausgeschöpft.',
-      usageCredits: 'Credits',
+      usageCredits: 'USD',
       usageRemaining: 'Verbleibend',
       usageResetDate: 'Zurücksetzung',
       usageUsed: 'Verwendet',
@@ -2327,11 +3232,6 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       emailUpdates: 'Projekt-Updates per E-Mail',
       emailUpdatesTooltip:
         'Diese Einstellung beeinflusst die E-Mails, die Sie in Verbindung mit KlickerUZH erhalten. E-Mails zu wichtigen Releases werden immer an Ihre Edu-ID E-Mail-Adresse gesendet (ca. 2x pro Jahr), häufigere Projekt-Updates (z.B. zu Beta-Tests oder Umfragen) können hier aktiviert oder deaktiviert werden.',
-      betaFeatures: 'Beta-Funktionen',
-      betaFeaturesTooltip:
-        'Erhalten Sie frühzeitigen Zugriff auf KlickerUZH-Funktionen, die sich noch im Test befinden. Beta-Funktionen können sich kurzfristig ändern oder zurückgezogen werden und eignen sich nicht für benotete Prüfungen. Sie können diese Einstellung jederzeit wieder deaktivieren.',
-      betaFeaturesError:
-        'Die Beta-Einstellung konnte nicht gespeichert werden. Bitte versuchen Sie es in einem Moment erneut.',
       changePassword: 'Passwort ändern',
       changeDelegatedLoginPassword: 'Passwort des delegierten Logins ändern',
       changeDelegatedLoginPasswordMessage:
@@ -2349,7 +3249,26 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       tokenExpired:
         'Ihr Token ist leider abgelaufen, bitte generieren Sie einen neuen.',
     },
+    generationStatus: {
+      title: 'Generierung im Hintergrund',
+      description:
+        'Sie können weiterarbeiten, während diese Vorgänge im Hintergrund ausgeführt werden.',
+      starting: 'Wird gestartet…',
+      graphQueued: 'Wissensgraph ist eingereiht',
+      graphProcessing: 'Wissensgraph wird generiert',
+      elementProgress:
+        '{generated} von {requested, plural, one {# Element} other {# Elementen}} generiert',
+      succeeded: '{label} ist bereit.',
+      incomplete:
+        '{label} wurde mit weniger Elementen als angefordert abgeschlossen.',
+      reviewRequired: '{label} wartet auf Ihre Entscheidung.',
+      failed: 'Die Generierung im Hintergrund ist fehlgeschlagen.',
+      open: 'Ergebnis öffnen',
+      review: 'Ergebnis prüfen',
+    },
     elementGeneration: {
+      rolloutUnavailable:
+        'Die Generierung von Elementen ist für Ihr Konto noch nicht freigeschaltet. Sie wird schrittweise eingeführt.',
       eyebrow: 'KI-unterstützte Erstellung',
       title: 'Elemente generieren',
       description:
@@ -2363,33 +3282,87 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       configure: {
         sourceTitle: 'Wissensquelle',
         sourceHelp:
-          'Wählen Sie eine Wissensbasis mit einem veröffentlichten Graphen. Die Generierung bleibt für die Nachvollziehbarkeit mit diesem Graph-Build verknüpft.',
+          'Wählen Sie eine Wissensbasis. Die Generierung bleibt für die Nachvollziehbarkeit mit dem vorbereiteten Material verknüpft, das sie verwendet.',
         sourceCount: '{count, plural, one {# Quelle} other {# Quellen}}',
-        indexedAt: 'Veröffentlicht {date}',
-        staleGraph: 'Aktualisierung verfügbar',
+        indexedAt: 'Vorbereitet {date}',
+        staleGraph: 'Neueste Änderungen noch nicht enthalten',
         staleGraphHelp:
-          'Dieser veröffentlichte Graph kann weiterhin verwendet werden, aber die Wissensbasis enthält neuere Änderungen. Erstellen Sie ihn zuerst neu, wenn diese Änderungen einbezogen werden sollen.',
+          'Diese Wissensbasis enthält neuere Änderungen, die noch vorbereitet werden. Jetzt generierte Fragen verwenden das zuvor vorbereitete Material.',
+        basisLanguage: 'Fragen auf {language}',
+        settingsChangedHelp:
+          'Das Fachgebiet oder die Sprache dieser Wissensbasis wurde geändert. Neue Fragen warten auf eine Vorbereitung, die den neuen Einstellungen entspricht. Bestehende Fragen bleiben unverändert.',
+        contactSupport: 'Kontakt: {email}',
+        preparation: {
+          WAITING_FOR_MATERIALS: 'Wartet auf die Verarbeitung der Materialien',
+          QUEUED: 'Wird automatisch vorbereitet',
+          PROCESSING: 'Wird automatisch vorbereitet',
+          READY: 'Bereit',
+          DELAYED: 'Vorbereitung verzögert',
+          NEEDS_ATTENTION: 'Vorbereitung erfordert Aufmerksamkeit',
+          UNAVAILABLE: 'Automatische Vorbereitung nicht verfügbar',
+          NO_ELIGIBLE_MATERIALS: 'Noch kein Kursmaterial',
+        },
+        preparationHelp: {
+          WAITING_FOR_MATERIALS:
+            'Die hochgeladenen Materialien werden noch verarbeitet. Die Vorbereitung der Fragengenerierung beginnt danach automatisch.',
+          QUEUED:
+            'Die Fragengenerierung wird automatisch über Nacht vorbereitet; in der Regel am nächsten Morgen bereit.',
+          PROCESSING:
+            'Die Fragengenerierung wird automatisch über Nacht vorbereitet; in der Regel am nächsten Morgen bereit.',
+          READY: 'Bereit für die Fragengenerierung.',
+          DELAYED:
+            'Die Vorbereitung dauert länger als erwartet. Kontaktieren Sie uns, damit wir es prüfen können.',
+          NEEDS_ATTENTION:
+            'Die Vorbereitung konnte nicht automatisch abgeschlossen werden. Prüfen Sie die Materialien dieser Wissensbasis oder kontaktieren Sie uns.',
+          UNAVAILABLE:
+            'Die automatische Vorbereitung ist für diese Wissensbasis nicht aktiviert. Kontaktieren Sie uns, um die Fragengenerierung zu aktivieren.',
+          NO_ELIGIBLE_MATERIALS:
+            'Fügen Sie dieser Wissensbasis Kursmaterial hinzu. Administrative Dokumente werden für die Fragengenerierung nicht verwendet.',
+        },
         sourceDetails: 'Enthaltene Quellen',
+        completeSource: 'Die vollständige Quelle wird verwendet.',
         pageFrom: 'Von Seite',
         pageTo: 'Bis Seite',
         elementTypeTitle: 'Klicker-Elementtyp',
         elementTypeHelp:
           'Alle Typen werden als Klicker-Elemente generiert. Wählen Sie das Format passend zum Lernziel.',
         bloomTitle: 'Blooms Taxonomie',
-        bloomHelp: 'Wählen Sie die abzudeckenden kognitiven Stufen.',
+        bloomHelp:
+          'Wählen Sie eine oder mehrere kognitive Stufen. Die Schritte reichen vom Erinnern bis zum begründeten Bewerten. Höhere Stufen benötigen detaillierteres Quellenmaterial, daher kann eine Stufe bei dünnem Material weiterhin fehlschlagen.',
+        bloomLevel: 'Stufe {level}',
+        bloomSelected: 'Ausgewählt',
+        bloomSelect: 'Stufe auswählen',
         settingsTitle: 'Einstellungen der Generierung',
         elementCount: 'Anzahl Elemente',
         language: 'Sprache',
-        difficulty: 'Schwierigkeitsverteilung',
+        difficulty: 'Schwierigkeitsstufe',
+        difficultyHelp:
+          'Wählen Sie den Denkaufwand für alle generierten Elemente. Die Schwierigkeit entsteht durch die Aufgabe, nicht durch verwirrende Formulierungen.',
+        focusTopic: 'Fokusthema',
+        focusTopicHelp:
+          'Optional. Begrenzt diesen Durchlauf auf ein Thema, während der Wissensgraph vollständig bleibt.',
+        focusTopicPlaceholder: 'z. B. Portfolio-Diversifikation',
         objectives: 'Lernziele',
         objectivesHelp: 'Optionale Vorgaben für die generierten Elemente.',
+        objectiveHint: 'Formulieren Sie beobachtbare, konkrete Lernziele.',
+        objectiveFormula:
+          'Hilfreiches Muster: Handlungsverb + Lerngegenstand + Situation oder Bedingung.',
+        objectiveExampleOne:
+          'Erklären, warum Diversifikation das idiosynkratische Risiko reduziert.',
+        objectiveExampleTwo:
+          'Die Kapitalwertregel anwenden, um zwei Investitionsprojekte zu vergleichen.',
+        objectivePlaceholder:
+          'Z. B. Analysieren, wie ein Zinsanstieg Anleihenkurse beeinflusst.',
         addObjective: 'Lernziel hinzufügen',
         remove: 'Entfernen',
         start: 'Elemente generieren',
         starting: 'Wird gestartet…',
-        noSources: 'Kein veröffentlichter Wissensgraph verfügbar',
+        sourceNotReady: 'Noch nicht bereit für die Fragengenerierung',
+        requestedSourceMissing:
+          'Die angeforderte Wissensbasis ist nicht verfügbar. Wählen Sie unten eine Ihrer Wissensbasen.',
+        noSources: 'Keine Wissensbasis verfügbar',
         noSourcesHelp:
-          'Erstellen Sie eine Wissensbasis und veröffentlichen Sie ihren Wissensgraphen, bevor Sie Elemente generieren.',
+          'Erstellen Sie eine Wissensbasis und fügen Sie Kursmaterial hinzu, bevor Sie Elemente generieren.',
       },
       elementTypes: {
         SC: {
@@ -2422,7 +3395,36 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         analyze: 'Analysieren',
         evaluate: 'Bewerten',
       },
+      bloomExamples: {
+        remember: 'Nennen · definieren · wiedergeben',
+        understand: 'Erklären · zusammenfassen · einordnen',
+        apply: 'Berechnen · demonstrieren · anwenden',
+        analyze: 'Vergleichen · unterscheiden · verknüpfen',
+        evaluate: 'Beurteilen · begründen · empfehlen',
+      },
       difficulty: {
+        D1: {
+          label: 'Sehr leicht',
+          description: 'Direktes Erinnern oder Wiedererkennen.',
+        },
+        D2: {
+          label: 'Leicht',
+          description: 'Eine routinemässige Anwendung oder Interpretation.',
+        },
+        D3: {
+          label: 'Mittel',
+          description: 'Zwei verknüpfte Schritte oder eine relevante Auswahl.',
+        },
+        D4: {
+          label: 'Schwierig',
+          description:
+            'Mehrere abhängige Schritte oder eine Mehrkonzeptanalyse.',
+        },
+        D5: {
+          label: 'Sehr schwierig',
+          description:
+            'Nicht routinemässige Synthese oder Bewertung unter Bedingungen.',
+        },
         EASY: 'Leicht',
         MIXED: 'Gemischt',
         HARD: 'Schwer',
@@ -2458,13 +3460,42 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         FAILED: 'Fehlgeschlagen',
         REJECTED: 'Abgelehnt',
       },
+      failureClasses: {
+        user_input:
+          'Dieses Element konnte nicht im ausgewählten Material verankert werden. Passen Sie den Quellenbereich oder das Lernziel an und generieren Sie erneut.',
+        self_repairable:
+          'Der Workflow hat dieses Element mit alternativem Material erneut versucht, aber die nutzbare Evidenz ohne Verankerung ausgeschöpft.',
+        system:
+          'Der Generierungsdienst konnte dieses Element nicht verarbeiten; die Ursache liegt nicht bei Ihrer Eingabe. Starten Sie die Generierung erneut und wenden Sie sich bei anhaltenden Problemen an den Support.',
+      },
+      failureClassLabels: {
+        user_input: 'Quellenmaterial',
+        self_repairable: 'Keine alternative Evidenz',
+        system: 'Systemfehler',
+      },
+      reasons: {
+        NO_SUPPORTING_DOCUMENTS:
+          'Die ausgewählten Quellen enthalten keine passenden Dokumente für dieses Element.',
+        TOPIC_NOT_IN_MATERIAL:
+          'Das gewünschte Thema kommt im ausgewählten Material nicht vor.',
+        LEVEL_NOT_GROUNDABLE:
+          'Das ausgewählte Material trägt die gewünschte kognitive Stufe für dieses Element nicht.',
+        NO_DISTINCT_EVIDENCE:
+          'Mehrere Elemente würden auf dieselbe Evidenz zurückgreifen; dieses Element wurde deshalb weggelassen.',
+        GROUNDING_EXHAUSTED:
+          'Der Workflow hat die nutzbare Evidenz ausgeschöpft, ohne ein verankertes Element zu erzeugen.',
+        SYSTEM_FAILURE:
+          'Der Generierungsdienst hat für dieses Element einen internen Fehler gemeldet.',
+      },
       build: {
         title: 'Generierung: {type}',
         stage: 'Aktuelle Phase: {stage}',
         generatedCount: '{generated} von {requested} generiert',
         generated: 'Generiert',
         unresolved: 'Ungelöst',
-        warnings: 'Warnungen',
+        warnings: 'Ablaufwarnungen',
+        warningsHelp:
+          'Vom Generierungsablauf gemeldet, unabhängig von den Qualitätshinweisen einzelner Elemente.',
         retries: 'Wiederholungen',
         processing: 'Die Elemente werden vorbereitet',
         processingHelp:
@@ -2478,6 +3509,20 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           'Ich verstehe, dass das Ergebnis weniger Elemente als angefordert enthält.',
         rejected: 'Diese Generierung wurde bei der Prüfung abgelehnt.',
         noDrafts: 'Die Generierung wurde ohne prüfbare Elemente abgeschlossen.',
+        legacyFailure:
+          'Dieser Lauf ist fehlgeschlagen, bevor der Workflow Begründungen pro Element geliefert hat.',
+        failureReasonsTitle:
+          '{count, plural, one {# Element fehlt in dieser Generierung} other {# Elemente fehlen in dieser Generierung}}',
+        failureReasonsHelp:
+          'Der Workflow hat begründet, warum diese Elemente nicht generiert werden konnten. Die gelieferten Elemente sind davon nicht betroffen und bleiben in Prüfung.',
+        failureModule: 'Modul',
+        failureObjective: 'Lernziel',
+        failureLevel: 'Bloom-Stufe',
+        failureEvidence: 'Benötigte Evidenz',
+        failureSuggestions: 'Im Material behandelte Themen',
+        failureRetryGuidance:
+          'Das deutet auf ein systemseitiges Problem hin. Starten Sie die Generierung erneut; bei wiederholtem Auftreten wenden Sie sich an den Support.',
+        failureDiagnostics: 'Technische Diagnose',
       },
       gate: {
         eyebrow: 'Prüfschritt',
@@ -2491,6 +3536,12 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         elementNumber: 'Element {number}',
         objectives: 'Lernziele',
         noObjectives: 'Keine expliziten Lernziele.',
+        generatedDefaultObjective: 'Generierter Standardwert',
+        slotEvidence: 'Evidenz pro Element',
+        noSlotEvidence: 'Keine Evidenz aufgelöst',
+        concentrationTitle: 'Konzentrierte Evidenz',
+        concentrationNotice:
+          '{count, plural, one {# Element} other {# Elemente}} in diesem Modul nutzen dieselben Evidenz-Entitäten: {entities}.',
         difficulty: 'Schwierigkeit {difficulty}',
         warnings: '{count, plural, one {# Warnung} other {# Warnungen}}',
         acknowledgeWarnings: 'Ich habe diese Warnungen geprüft und bestätigt.',
@@ -2500,6 +3551,84 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       },
       review: {
         title: 'Generierte Elemente prüfen',
+        editTitle: 'Generiertes Element prüfen',
+        countSummary:
+          '{all} insgesamt · {open} zu prüfen · {attention, plural, one {# benötigt Aufmerksamkeit} other {# benötigen Aufmerksamkeit}} · {kept} behalten · {discarded} verworfen',
+        filterLabel: 'Generierte Elemente filtern',
+        filters: {
+          all: 'Alle ({count})',
+          open: 'Zu prüfen ({count})',
+          attention: 'Aufmerksamkeit nötig ({count})',
+          kept: 'Behalten ({count})',
+          discarded: 'Verworfen ({count})',
+        },
+        columns: {
+          element: 'Element',
+          type: 'Typ',
+          source: 'Ursprüngliche Quelle',
+          learningDesign: 'Lerndesign',
+          status: 'Status',
+          updated: 'Aktualisiert',
+          actions: 'Aktionen',
+        },
+        bloomLevel: 'Bloom: {level}',
+        difficultyLevel: 'Schwierigkeit: {level}',
+        qualityAttention: 'Qualitätsprüfung empfohlen',
+        qualityReasons: {
+          difficultyReviewRequired:
+            'Die geschätzte Schwierigkeit sollte vor der Verwendung geprüft werden.',
+          difficultyValidationFailed:
+            'Die Schwierigkeitsprüfung war für dieses Element nicht erfolgreich.',
+          manualReviewRequired:
+            'Dieses Element wurde zur manuellen Prüfung markiert.',
+          other: 'Weitere Qualitätsprüfungen haben dieses Element markiert.',
+          acceptedUnsaved:
+            'Angenommen, aber noch nicht in Ihrer Bibliothek gespeichert.',
+        },
+        notApplicable: 'Nicht anwendbar',
+        sourceUnavailable: 'Quelle nicht verfügbar',
+        sourcesTitle: 'Quellen',
+        sourceTypes: {
+          URL: 'Webseite',
+          BLOB: 'Dokument',
+        },
+        sourcePage: 'Seite {page}',
+        sourcePages: 'Seiten {from}–{to}',
+        open: 'Öffnen',
+        openSaved: 'Gespeichertes Element öffnen',
+        restore: 'Wiederherstellen',
+        keep: 'Element behalten',
+        discard: 'Verwerfen',
+        discardChangesTitle: 'Ungespeicherte Änderungen verwerfen?',
+        discardChangesMessage:
+          'Ihre Änderungen an diesem generierten Element wurden noch nicht behalten.',
+        discardChangesConfirm: 'Änderungen verwerfen',
+        emptyFilter: 'Keine generierten Elemente entsprechen diesem Filter.',
+        states: {
+          OPEN: 'Zu prüfen',
+          ATTENTION: 'Aufmerksamkeit nötig',
+          ACCEPTED: 'Behalten',
+          REJECTED: 'Verworfen',
+          REVISION_REQUESTED: 'Überarbeitung angefragt',
+        },
+        revision: {
+          request: 'Überarbeitung anfragen',
+          noteLabel: 'Was soll sich ändern? (optional)',
+          noteHint: '{count} von {max} Zeichen',
+          evidencePurged:
+            'Das Quellenmaterial für dieses Element ist nicht mehr verfügbar. Die Überarbeitung nutzt nur den gespeicherten Fragenentwurf.',
+          submit: 'Überarbeitung anfragen',
+          cancel: 'Abbrechen',
+          running: 'Überarbeitung läuft…',
+          failed: 'Die Überarbeitung ist fehlgeschlagen.',
+          retry: 'Überarbeitung wiederholen',
+          completed: 'Überarbeitung bereit. Siehe den überarbeiteten Entwurf.',
+          history: 'Frühere Anfragen ({count})',
+          revisionOf: 'Überarbeitung von «{name}»',
+          earlierDraft: 'einem früheren Entwurf',
+          noteShown: 'Hinweis: {note}',
+        },
+        recoverLegacy: 'Angenommene Elemente wiederherstellen',
         summary:
           '{total} insgesamt · {accepted} angenommen · {open} noch offen',
         elementNumber: 'Element {number}',
@@ -2532,6 +3661,26 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           'Das Element konnte nicht aktualisiert werden. Versuchen Sie es erneut.',
         saveElementsError:
           'Die angenommenen Elemente konnten nicht gespeichert werden. Versuchen Sie es erneut.',
+        tagSelection: {
+          missingHint:
+            'Ein ausgewählter Tag ist nicht mehr verfügbar. Entferne ihn oder wähle vor dem Speichern einen anderen Tag.',
+          removeMissing: 'Nicht verfügbaren Tag {id} entfernen',
+          title: 'Tags',
+          existingLabel: 'Passende Tags',
+          existingHint:
+            'Ein bereits vorhandener Name wählt den bestehenden Tag aus, statt einen neuen zu erstellen.',
+          newLabel: 'Vorgeschlagene neue Tags',
+          newHint: 'Neue Tags werden erst beim Behalten des Elements erstellt.',
+          manualLabel: 'Alle Tags',
+          placeholder: 'Tags auswählen oder eingeben',
+          saveDraft: 'Entwurf speichern',
+          unsaved: 'Ungespeicherte Änderungen',
+          saved: 'Entwurf gespeichert.',
+          saveError:
+            'Der Entwurf konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+          conflict:
+            'Dieser Entwurf wurde anderswo geändert. Laden Sie neu, bevor Sie speichern.',
+        },
       },
       decisions: {
         OPEN: 'Offen',
@@ -2554,19 +3703,39 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
           'Die Generierung konnte nicht aktualisiert werden. Versuchen Sie es erneut.',
         withCode:
           'Der Vorgang ist fehlgeschlagen ({code}). Versuchen Sie es erneut.',
+        basisChanged:
+          'Das vorbereitete Material dieser Wissensbasis hat sich geändert. Prüfen Sie die aktualisierte Quelle und starten Sie erneut.',
       },
     },
     questionPool: {
       createLiveQuiz: 'Live Quiz erstellen',
+      createLiveQuizDescription:
+        'Interagieren Sie während einer Veranstaltung direkt mit Ihren Teilnehmenden.',
       createMicrolearning: 'Microlearning erstellen',
+      createMicrolearningDescription:
+        'Planen Sie kurze Lernaktivitäten über einen festgelegten Zeitraum.',
       createPracticeQuiz: 'Übungs-Quiz erstellen',
+      createPracticeQuizDescription:
+        'Lassen Sie Teilnehmende selbstständig im eigenen Tempo üben.',
       createGroupTask: 'Gruppenaktivität erstellen',
-      createElement: 'Element Erstellen',
+      createGroupTaskDescription:
+        'Lassen Sie Gruppen gemeinsam an einer Aufgabe arbeiten.',
+      createElementaryLabel: 'Elemente',
+      createActivitiesLabel: 'Aktivitäten',
+      createElement: 'Element erstellen',
+      emptyStateTitle: 'Erstellen Sie Ihr erstes Element',
+      emptyStateDescription:
+        'Elemente sind wiederverwendbare Fragen und Inhalte für Ihre Aktivitäten. Erstellen Sie eines, um loszulegen.',
+      clearSearch: 'Suche löschen',
+      elementsLoadError: 'Die Elemente konnten nicht geladen werden.',
+      retry: 'Erneut versuchen',
       resetFilters: 'Filter zurücksetzen',
       showArchived: 'Archiv anzeigen',
       hideArchived: 'Archiv verstecken',
+      moreActions: 'Weitere Aktionen für {name}',
       elementTypes: 'Elementtypen',
       elementStatus: 'Status',
+      filterApplied: 'Filter aktiv',
       tags: 'Tags',
       selectOrType: 'Auswählen oder Eingeben...',
       untagged: 'Ohne Tags',
@@ -2632,12 +3801,12 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       batchOperationsElements: 'Elemente - Batch-Operationen',
       batchOperationsApplying: 'Batch-Operationen werden angewendet…',
       selectedElementsDescription:
-        'Sie haben die folgenden Elemente ausgewählt. Alle Elemente, welche von den gewählten Aktionen betroffen sind, sind markiert. Fokussieren Sie das Symbol für nicht betroffene Elemente mit der Tastatur oder Maus, um weitere Informationen zu erhalten. Bitte beachten Sie: Einige Aktionen können nur einzeln durchgeführt werden oder erfordern bestimmte Zugriffsrechte (siehe Tooltip). Überprüfen Sie die ausgewählten Aktionen sorgfältig, bevor Sie diese anwenden.',
+        'Prüfen Sie die ausgewählten Elemente unten. Wählen Sie anschliessend die anzuwendenden Aktionen.',
       batchElementName: 'Element',
-      batchElementPermission: 'Ihre Berechtigung',
-      batchUpdateStatus: 'Eignung für Elementänderungen',
+      batchElementPermission: 'Berechtigung',
+      batchUpdateStatus: 'Änderungen',
       batchUpdateStatusInactive: 'Keine Elementänderung konfiguriert',
-      batchSharingStatus: 'Eignung für Elementfreigaben',
+      batchSharingStatus: 'Freigabe',
       actionApplies: 'Aktion wird angewendet',
       batchSharingApplies: 'Freigabe wird angewendet',
       modifyStatus: 'Status ändern',
@@ -2699,8 +3868,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       updateActivitiesBatchInfo:
         'Wählen Sie hier, ob die Änderungen, die an den ausgewählten Elementen vorgenommen werden, auch auf alle Aktivitäten im Entwurf- und Planungsstatus angewendet werden sollen. Optional können Sie auch Aktivitätsvorlagen mit diesem Element in das Update einbeziehen.',
       activityUpdates: 'Aktivitäts-Updates',
-      draftScheduledActivities: 'Entwurfs- und geplante Aktivitäten',
-      templateUpdates: 'Aktivitätsvorlagen-Updates',
+      batchUpdateInstancesConsequence:
+        'Änderungen auch auf entworfene und geplante Aktivitäten anwenden',
+      batchUpdateTemplateInstancesConsequence:
+        'Aktivitätsvorlagen ebenfalls aktualisieren',
       batchOperationSuccess:
         'Ihre Batch-Operation wurde erfolgreich durchgeführt.',
       batchOperationPartialSuccess:
@@ -2745,6 +3916,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       modifyElement: 'Element bearbeiten',
       useElementInActivities: 'Element in Aktivitäten verwenden',
       elementType: 'Elementtyp',
+      elementTypeImmutableNotice:
+        'Der Elementtyp kann nach der Erstellung nicht mehr geändert werden. Sie können das Element duplizieren, um einen anderen Typ zu erstellen.',
       selectQuestionType: 'Elementtyp auswählen',
       selectQuestionStatus: 'Status auswählen',
       questionStatus: 'Status',
@@ -2929,6 +4102,21 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     },
     activityWizard: {
       activityName: 'Bitte geben Sie einen Namen für Ihre Aktivität ein.',
+      confirmCancelTitle: 'Änderungen bei der Aktivitätserstellung verwerfen?',
+      confirmCancelBody:
+        'Sie haben Daten eingegeben, die noch nicht gespeichert sind. Beim Verwerfen werden die in diesem Wizard eingegebenen Daten endgültig entfernt.',
+      confirmCancelEditTitle: 'Änderungen an dieser Aktivität verwerfen?',
+      confirmCancelEditBody:
+        'Sie haben Änderungen eingegeben, die noch nicht gespeichert sind. Beim Verwerfen werden die an dieser Aktivität vorgenommenen Änderungen endgültig entfernt.',
+      confirmCancelDiscard: 'Verwerfen',
+      confirmCancelKeepEditing: 'Weiter bearbeiten',
+      continueToDescription: 'Weiter zur Beschreibung',
+      continueToSettings: 'Weiter zu den Einstellungen',
+      continueToQuestions: 'Weiter zu den Fragen',
+      temporaryStorageCreation:
+        'Der Erstellungsprozess der Aktivität wurde ohne Speichern abgebrochen. Möchten Sie das letzte automatische Daten-Backup wiederherstellen oder diese Informationen verwerfen?',
+      temporaryStorageEditing:
+        'Der Bearbeitungsprozess der Aktivität wurde ohne Speichern abgebrochen. Möchten Sie das letzte automatische Daten-Backup wiederherstellen oder diese Informationen verwerfen?',
       activityDisplayName:
         'Bitte geben Sie einen Anzeigenamen für Ihre Aktivität ein.',
       considerFormErrors: 'Bitte beachten Sie die Fehlermeldungen im Formular',
@@ -2962,12 +4150,17 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       timeLimitTooltip: 'Zeit-Limit für Block {blockIx} in Sekunden',
       newBlock: 'Neuer Block',
       newStack: 'Neuer Stack',
-      newBlockSelected: '1 Block mit {count} Elementen hinzufügen',
-      newStackSelected: '1 Stack mit {count} Elementen hinzufügen',
+      newBlockSelected:
+        '{count, plural, one {1 Block mit # Element hinzufügen} other {1 Block mit # Elementen hinzufügen}}',
+      newStackSelected:
+        '{count, plural, one {1 Stack mit # Element hinzufügen} other {1 Stack mit # Elementen hinzufügen}}',
       pasteSelection: '{count} Fragen hinzufügen',
-      pasteSelectionElements: '{count} Elemente hinzufügen',
-      pasteSingleElementsBlock: '{count} Blöcke mit 1 Element anfügen',
-      pasteSingleElementsStack: '{count} Stacks mit 1 Element hinzufügen',
+      pasteSelectionElements:
+        '{count, plural, one {# Element hinzufügen} other {# Elemente hinzufügen}}',
+      pasteSingleElementsBlock:
+        '{count, plural, one {# Block mit 1 Element hinzufügen} other {# Blöcke mit jeweils 1 Element hinzufügen}}',
+      pasteSingleElementsStack:
+        '{count, plural, one {# Stack mit 1 Element hinzufügen} other {# Stacks mit jeweils 1 Element hinzufügen}}',
       pinProtected: 'PIN-Schutz',
       pinProtectedTooltip:
         'Bei aktiviertem Schutz durch einen PIN-Code generiert das System automatisch eine PIN, welche durch die Studierenden beim Beitritt zum Quiz eingegeben werden muss.',
@@ -3419,7 +4612,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       NRMinLessThanMax: 'Das Minimum muss kleiner als das Maximum sein.',
       NROneValueRequired:
         'Bei einem Lösungsbereich muss mindestens ein Wert angegeben werden.',
-      NRPrecision: 'Die Anzahl Nachkommastellen muss mindestens 0 sein.',
+      NRPrecision:
+        'Die Anzahl Nachkommastellen muss eine ganze Zahl von 0 bis 100 sein.',
       chooseSolutionType:
         'Bitte wählen Sie einen Lösungstyp für Ihre numerische Frage aus oder deaktivieren Sie die Musterlösung.',
       solutionRangeRequired:
@@ -3960,6 +5154,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Nur Kurse mit einem Enddatum in der Vergangenheit können archiviert werden.',
       noDeletionAssessment:
         'Kurse im Assessment-Modus können nicht gelöscht werden.',
+      courseDeletionActiveLiveQuiz:
+        'Dieser Kurs kann nicht gelöscht werden, solange er ein veröffentlichtes Live-Quiz enthält. Bitte beenden oder depublizieren Sie das Live-Quiz zuerst.',
       archiveCourse: 'Kurs archivieren',
       unarchiveCourse: 'Kurs wiederherstellen',
       confirmCourseArchive:
@@ -4015,10 +5211,20 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       joinCourse: 'Kurs beitreten',
       viewCourse: 'Kurs einsehen',
       viewActivities: 'Aktivitäten einsehen',
+      openLibrary: 'Bibliothek öffnen',
+      noNotificationEmail: 'Nicht angegeben',
       executeActivities: 'Aktivitäten ausführen',
       modifyCourseSettings: 'Kurseinstellungen ändern',
       modifyContainedActivities: 'Aktivitäten im Kurs bearbeiten',
       manageParticipantGroups: 'Teilnehmergruppen verwalten',
+      leaderboardSummary:
+        'Vergleichen Sie die Punkte der Teilnehmenden im gewählten Zeitraum.',
+      leaderboardInclusionHelp: 'Wer erscheint in der Rangliste?',
+      leaderboardInclusion:
+        'Teilnehmende ohne Punkte werden in der Rangliste für den gesamten Kurs und in rollierenden Ranglisten aufgeführt.',
+      leaderboardExportHelp: 'Hinweise zum CSV-Export',
+      leaderboardExportDescription:
+        'Der CSV-Export enthält zusätzlich zu den Benutzernamen die E-Mail-Adressen der Teilnehmenden.',
       deleteCourse: 'Kurs löschen',
       removeCourse: 'Kurs entfernen',
       confirmCourseRemoval:
@@ -4084,7 +5290,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       copyAccessLink: 'Zugriffslink kopieren',
       copyLTIAccessLink: 'LTI Link kopieren',
       liveQuizList: 'Live Quiz Liste',
-      practiceQuizList: 'Übungs-Quiz Liste',
+      practiceQuizList: 'Übungspool & Übungs-Quizzes',
       microLearningList: 'Microlearning Liste',
       linkAccessCopied:
         'Der Link für den Zugriff wurde in die Zwischenablage kopiert.',
@@ -4095,7 +5301,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       linkLTILeaderboardLabel: 'Leaderboard',
       linkLTIDocsLabel: 'Dokumentation',
       linkLTILiveQuizzesLabel: 'Live Quizzes',
-      linkLTIPracticeQuizzesLabel: 'Übungs-Quizzes',
+      linkLTIPracticeQuizzesLabel: 'Übungspool & Übungs-Quizzes',
       linkLTIMicroLearningsLabel: 'Microlearnings',
       linkLTIAccountManagement: 'Account Management',
       editMicrolearning: 'Microlearning bearbeiten',
@@ -4356,42 +5562,484 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Dieser Chatbot wurde nicht gefunden oder Ihnen fehlt der Zugriff.',
       availableChatbots: 'Verfügbare Chatbots',
       noChatbots: 'Es wurden noch keine Chatbots erstellt.',
+      createChatbot: 'Chatbot erstellen',
+      createChatbotAndContinue: 'Entwurf erstellen und fortfahren',
+      createChatbotShort: 'Neu',
+      createChatbotDescription:
+        'Erstellen Sie einen kursgebundenen Chatbot-Entwurf und konfigurieren Sie ihn, bevor Sie die Veröffentlichung beantragen.',
+      chatbotMobileSelector: 'Aktueller Chatbot',
+      chatbotWorkspaceOverview: 'Übersicht',
+      chatbotDraftStepMaterialsDescription:
+        'Wählen Sie die Wissensdatenbank, aus der der Chatbot antwortet. Sie wird sofort verbunden, sobald Sie sie auswählen.',
+      chatbotDraftStepStudentsDescription:
+        'Studierende lesen diesen Text, bevor sie den Chat starten. Wir haben einen Vorschlag für Sie vorbereitet.',
+      chatbotSectionStatusDefault: 'Standard',
+      chatbotSectionStatusSuggested: 'Vorschlag',
+      chatbotSectionStatusSaved: 'Gespeichert',
+      chatbotSectionStatusWarning: 'Bitte prüfen',
+      chatbotSectionStatusInvalid: 'Unvollständig',
+      chatbotSectionStatusUnsaved: 'Nicht gespeichert',
+      chatbotSectionStatusNotSubmitted: 'Noch nicht eingereicht',
+      chatbotSectionSave: 'Speichern',
+      chatbotSectionSaving: 'Wird gespeichert …',
+      chatbotSectionDiscard: 'Änderungen verwerfen',
+      chatbotSectionMaterials: 'Materialien',
+      chatbotSectionStudents: 'Information für Studierende',
+      chatbotSectionModes: 'Lernmodi und Rahmung',
+      chatbotSectionModel: 'Modell',
+      chatbotSectionUsage: 'Nutzungslimits',
+      chatbotSectionGraph: 'Wissensgraph',
+      chatbotSectionGroupOptional:
+        'Optional. Die Standardwerte passen für die meisten Kurse.',
+      chatbotSectionGroupAdvanced: 'Erweitert',
+      chatbotPausedNotice:
+        'Das Team hat diesen Chatbot pausiert. Bis er wieder aktiv ist, lassen sich die Einstellungen nicht ändern.',
+      chatbotSectionAppliesImmediately: 'Gilt sofort',
+      chatbotSectionAppliesAfterReview: 'Gilt nach der Prüfung',
+      chatbotSectionRequestPending: 'Veröffentlichungsanfrage',
+      chatbotSectionSubmitChanges: 'Änderungen zur Prüfung einreichen',
+      chatbotUnsubmittedSections:
+        'Gespeichert, aber noch nicht eingereicht: {sections}.',
+      chatbotUsageNoneYet: 'Noch keine',
+      chatbotUsageCreditsValue: 'USD {current} von USD {total}',
+      chatbotUsageStudentInformationValue:
+        '{accepted} akzeptiert, {declined} abgelehnt, {pending} noch offen',
+      chatbotLiveCreditPolicy:
+        'Studierende erhalten derzeit Folgendes: {policy}',
+      chatbotSectionRequest: 'Veröffentlichung beantragen',
+      chatbotSummaryMaterialsNone:
+        'Es ist keine Wissensdatenbank verbunden. Antworten nutzen allgemeines Modellwissen.',
+      chatbotSummaryMaterialsConnected: 'Nutzt die Wissensdatenbank {name}.',
+      chatbotSummaryMaterialsReadiness:
+        '{total, plural, =0 {Sie enthält noch keine Ressourcen.} one {{ready} von 1 Ressource ist bereit{failed, plural, =0 {} other {, # fehlgeschlagen}}.} other {{ready} von # Ressourcen {ready, plural, one {ist} other {sind}} bereit{failed, plural, =0 {} other {, # fehlgeschlagen}}.}}',
+      chatbotNoKnowledgeBaseOption:
+        'Keine Wissensdatenbank. Antworten nutzen allgemeines Modellwissen.',
+      chatbotSummaryStudents:
+        'Studierende sehen „{title}“, bevor sie beginnen.',
+      chatbotSummaryStudentsSuggested: 'Das ist der vorgeschlagene Text.',
+      chatbotSummaryStudentsNotSaved:
+        'Der vorgeschlagene Text ist bereit, aber noch nicht gespeichert.',
+      chatbotSummaryStudentsInvalid: 'Der Titel oder die Einleitung fehlt.',
+      chatbotStudentsPreview: 'Vorschau',
+      chatbotStudentsPreviewTitle: 'Was Studierende sehen',
+      chatbotSummaryModesOn:
+        '{modes} {count, plural, one {ist} other {sind}} aktiv.',
+      chatbotSummaryModesNone: 'Kein Lernmodus ist aktiv.',
+      chatbotSummaryModesExtras:
+        '{framing, select, set {Es gibt eine Rahmung} other {Es gibt keine Rahmung}} und {custom, plural, =0 {keine eigenen Modi} one {einen eigenen Modus} other {# eigene Modi}}.',
+      chatbotSummaryModelFixed: 'Studierende nutzen {model}.',
+      chatbotSummaryModelFixedReasoning:
+        'Studierende nutzen {model} mit dem Reasoning-Level {effort}.',
+      chatbotSummaryModelNoChoice: 'Sie können das Modell nicht wechseln.',
+      chatbotSummaryModelChoice:
+        '{count, plural, one {Studierende nutzen {models}.} other {Studierende wählen zwischen {models}.}}',
+      chatbotSummaryUsageInitial:
+        'Alle Studierenden starten mit USD {initial}.',
+      chatbotSummaryUsageRefill:
+        '{period, select, NONE {Das Budget wird nicht aufgestockt.} DAILY {Jeden Tag kommen USD {amount} dazu, bis höchstens USD {max}.} WEEKLY {Jede Woche kommen USD {amount} dazu, bis höchstens USD {max}.} BIWEEKLY {Alle zwei Wochen kommen USD {amount} dazu, bis höchstens USD {max}.} MONTHLY {Jeden Monat kommen USD {amount} dazu, bis höchstens USD {max}.} other {Das Budget wird bis höchstens USD {max} aufgestockt.}}',
+      chatbotSummaryGraph:
+        'Die Konzeptkarte ist für Studierende {visible, select, yes {sichtbar} other {ausgeblendet}}.',
+      chatbotSummaryGraphRetrieval:
+        'Die Graphsuche ist {enabled, select, yes {aktiv} other {aus}}.',
+      chatbotEditDetails: 'Details bearbeiten',
+      chatbotEditDetailsTitle: 'Chatbot-Details',
+      chatbotChangesRequested: 'Änderungen angefordert',
+      chatbotDraftVisibility:
+        '{courses}. Studierende sehen diesen Chatbot noch nicht.',
+      chatbotLiveVisibility:
+        '{courses}. Studierende können diesen Chatbot nutzen.',
+      chatbotLiveVisibilityNoCourse:
+        'Studierende können diesen Chatbot nutzen.',
+      chatbotPausedVisibility:
+        '{courses}. Studierende können diesen Chatbot nicht nutzen, solange er pausiert ist.',
+      chatbotPausedVisibilityNoCourse:
+        'Studierende können diesen Chatbot nicht nutzen, solange er pausiert ist.',
+      chatbotOpenForCourse: 'Chatbot in {course} öffnen',
+      chatbotDraftVisibilityNoCourse:
+        'Studierende sehen diesen Chatbot noch nicht.',
+      chatbotPublicationBlockersTitle: 'Bevor Sie den Antrag senden:',
+      chatbotPublicationBlockerUnsaved:
+        'Speichern oder verwerfen Sie die Änderungen im Bereich {section}.',
+      chatbotPublicationBlockerInvalid:
+        'Vervollständigen Sie den Bereich {section}.',
+      chatbotWorkspaceBehavior: 'Verhalten',
+      chatbotWorkspaceDisclaimer: 'Disclaimer',
+      chatbotWorkspaceOverviewDescription:
+        'Prüfen Sie den Chatbot-Status und verwenden Sie die Bereiche, um die Einrichtung zu bearbeiten oder Betriebsinformationen einzusehen.',
+      chatbotWorkspaceBehaviorDescription:
+        'Wählen Sie die Lernmodi und die Rahmung für diesen Chatbot.',
+      chatbotWorkspaceDisclaimerDescription:
+        'Bearbeiten Sie die Einleitung für Teilnehmende und prüfen Sie die festen institutionellen Abschnitte.',
+      chatbotKnowledgeBaseSelectPlaceholder: 'Wissensdatenbank auswählen',
+      chatbotKnowledgeBaseConnect: 'Verknüpfen',
+      chatbotKnowledgeBaseReplace: 'Ersetzen',
+      chatbotKnowledgeBaseDisconnect: 'Verknüpfung aufheben',
+      chatbotKnowledgeBaseReplacementWarning:
+        'Dieser Chatbot verwendet derzeit „{kbName}“. Wenn Sie eine andere Wissensdatenbank verknüpfen, wird diese ersetzt.',
+      chatbotKnowledgeBaseLiveChangeNote:
+        'Dieser Chatbot ist veröffentlicht. Das Verknüpfen, Ersetzen oder Aufheben einer Wissensdatenbank wirkt sich sofort für Teilnehmende aus und ist nicht Teil der Entwurfsänderungen, die auf Prüfung warten.',
+      chatbotKnowledgeBaseListError:
+        'Ihre Wissensdatenbanken konnten nicht geladen werden.',
+      chatbotKnowledgeBaseConnectSuccess:
+        'Die Wissensdatenbank wurde verknüpft.',
+      chatbotKnowledgeBaseConnectError:
+        'Die Wissensdatenbank konnte nicht verknüpft werden.',
+      chatbotKnowledgeBaseDisconnectSuccess:
+        'Die Verknüpfung der Wissensdatenbank wurde aufgehoben.',
+      chatbotKnowledgeBaseDisconnectError:
+        'Die Verknüpfung der Wissensdatenbank konnte nicht aufgehoben werden.',
+      chatbotKnowledgeBaseCreatedNotConnected:
+        'Die Wissensdatenbank „{kbName}“ wurde erstellt, konnte aber nicht mit diesem Chatbot verknüpft werden. Versuchen Sie die Verknüpfung erneut, um sie hier zu verwenden.',
+      chatbotKnowledgeBaseCardReusable:
+        'Eine Wissensdatenbank ist eine wiederverwendbare Sammlung von Materialien. Auch andere Chatbots können sie nutzen.',
+      chatbotKnowledgeBaseCardOpen: 'Wissensdatenbank öffnen',
+      chatbotKnowledgeBaseCardResources: 'Ressourcen',
+      chatbotKnowledgeBaseCardReady: 'Bereit',
+      chatbotKnowledgeBaseCardProcessing: 'In Verarbeitung',
+      chatbotKnowledgeBaseCardFailed: 'Fehlgeschlagen',
+      chatbotKnowledgeBaseCardLastChanged: 'Zuletzt geändert am {date}.',
+      chatbotKnowledgeBaseCardEmpty:
+        'Diese Wissensdatenbank enthält noch keine Materialien.',
+      chatbotKnowledgeBaseCardRecent: 'Zuletzt hinzugefügt',
+      chatbotKnowledgeBaseAddFiles: 'Dateien hinzufügen',
+      chatbotKnowledgeBaseBanner:
+        'Sie bereiten Materialien für den Chatbot {name} vor.',
+      backToChatbotSetup: 'Zurück zur Chatbot-Einrichtung',
+      chatbotKnowledgeBaseRetryConnection: 'Verknüpfung erneut versuchen',
+      chatbotKnowledgeBaseCreateChatbot:
+        'Chatbot mit dieser Wissensdatenbank erstellen',
+      chatbotKnowledgeBaseChatbotCreatedNotConnected:
+        'Der Chatbot wurde erstellt, die Wissensdatenbank konnte aber nicht verknüpft werden. Verknüpfen Sie sie im Bereich „Materialien“ des Chatbots.',
+      chatbotTechnicalDetails: 'Technische Details',
+      chatbotTechnicalId: 'ID',
+      chatbotTechnicalAvatar: 'Avatar',
+      chatbotSetupTitle: 'Chatbot einrichten',
+      chatbotSetupDescription:
+        'Bearbeiten und speichern Sie die folgenden Bereiche, bevor Sie die Veröffentlichung beantragen.',
+      chatbotSetupBasics: 'Grundangaben',
+      chatbotSetupBasicsDescription: 'Name, Kurs und Beschreibung',
+      chatbotSetupModes: 'Lernmodi',
+      chatbotSetupModesDescription:
+        'Wählen Sie die verfügbaren Standardmodi für Teilnehmende',
+      chatbotSetupModesTitle: 'Lernmodi',
+      chatbotSetupModesDescriptionLong:
+        'Wählen Sie die Lernmodi für die Teilnehmenden aus. Sie können auch ausschliesslich eigene Modi anbieten.',
+      chatbotModeWritingCoach: 'Schreibcoach',
+      chatbotModeWritingCoachDescription:
+        'Gibt konkretes Schreibfeedback und Strategien zur Überarbeitung. Die Teilnehmenden schreiben jede Überarbeitung selbst.',
+      chatbotModeTutor: 'Tutor',
+      chatbotModeTutorDescription:
+        'Führt Studierende mit Fragen, Hinweisen und Rückmeldungen.',
+      chatbotModeExplainer: 'Erklärer',
+      chatbotModeExplainerDescription:
+        'Erklärt Kurskonzepte direkt mit Definitionen und passenden Beispielen.',
+      chatbotModeQuizzer: 'Quizzer',
+      chatbotModeQuizzerDescription:
+        'Übt nacheinander klausurähnliche Fragen aus dem Kurs mit formativen Rückmeldungen.',
+      chatbotModeInvariant:
+        'Aktivieren Sie vor der Veröffentlichung mindestens einen Standardmodus oder fügen Sie einen eigenen Modus hinzu.',
+      chatbotModeQuizzerCapabilityNote:
+        'Mit einer Wissensdatenbank übt der Quizzer anhand der Kursmaterialien. Ohne Wissensdatenbank können Studierende ein Kursthema oder einen Text zum Üben angeben.',
+      chatbotModeEnabled: 'Aktiviert',
+      chatbotModeDisabled: 'Deaktiviert',
+      chatbotCustomModesTitle: 'Eigene Modi',
+      chatbotCustomModesDescription:
+        'Fügen Sie bis zu {count} eigene Modi mit eigenem Namen, eigener Beschreibung und eigenem Persona-Text hinzu. Eigene Modi werden zusammen mit der Chatbot-Revision geprüft.',
+      chatbotCustomModesEmpty:
+        'Es gibt noch keine eigenen Modi. Fügen Sie einen hinzu, um Studierenden einen weiteren Modus anzubieten.',
+      chatbotCustomModesNone: 'Es sind keine eigenen Modi konfiguriert.',
+      chatbotCustomModesCount: '{count} von {max} eigenen Modi verwendet',
+      chatbotCustomMode: 'Eigener Modus {number}',
+      chatbotCustomModeName: 'Name des Modus',
+      chatbotCustomModeNameRequired: 'Jeder eigene Modus benötigt einen Namen.',
+      chatbotCustomModeDescription: 'Kurzbeschreibung',
+      chatbotCustomModePersonaText: 'Persona und Anweisungen',
+      chatbotCustomModePersonaPlaceholder:
+        'Beschreiben Sie, wie dieser Modus auf Teilnehmende antworten soll.',
+      chatbotCustomModeWelcomeMessage: 'Begrüssungstext',
+      chatbotCustomModeWelcomePlaceholder:
+        'Wird in einem leeren Chat für diesen Modus angezeigt. Leer lassen für die Standardbegrüssung.',
+      chatbotCustomModeStarterPrompts: 'Startervorschläge',
+      chatbotCustomModeStarterPromptsDescription:
+        'Wird in einem leeren Chat für diesen Modus als Vorschläge angezeigt. Höchstens {count} Starter; Teilnehmende entscheiden, ob sie sie senden.',
+      chatbotCustomModeStarterPrompt: 'Starter {number}',
+      chatbotCustomModeStarterPromptAdd: 'Starter hinzufügen',
+      chatbotCustomModeShowReasoning:
+        'Denkprozess des Modells für Studierende anzeigen',
+      chatbotCustomModeShowReasoningDescription:
+        'Standardmässig aus. Die Zusammenfassung des Denkprozesses kann Persona und Anweisungen dieses Modus wiedergeben, zum Beispiel die verborgenen Fakten eines Rollenspiels. In der Eigentümer-Vorschau ist sie immer sichtbar.',
+      chatbotCustomModeReasoningShown:
+        'Denkprozess des Modells für Teilnehmende sichtbar',
+      chatbotCustomModeReasoningHidden:
+        'Denkprozess des Modells für Teilnehmende verborgen',
+      chatbotCustomModeReplyLanguage: 'Antwortsprache',
+      chatbotCustomModeReplyLanguageDescription:
+        'Standardmässig folgen die Antworten der Sprache, in der Teilnehmende schreiben. Legen Sie eine Sprache fest für Rollenspiele, die in einer Sprache bleiben müssen.',
+      chatbotCustomModeReplyLanguageFollow: 'Sprache der Teilnehmenden folgen',
+      chatbotCustomModeReplyLanguageEn: 'Immer Englisch',
+      chatbotCustomModeReplyLanguageDe: 'Immer Deutsch',
+      chatbotCustomModeMeetingClock: 'Gesprächsuhr',
+      chatbotCustomModeMeetingClockDescription:
+        'Standardmässig aus. Teilt dem Modell mit, wie viele Minuten seit der ersten Nachricht der Teilnehmenden vergangen sind, für zeitlich begrenzte Rollenspiele. Dauer und Phasen des Gesprächs gehören in die Persona.',
+      chatbotCustomModeMeetingClockOff: 'Aus',
+      chatbotCustomModeMeetingClockElapsed: 'Vergangene Minuten',
+      chatbotCustomModeMeetingClockElapsedAndTime:
+        'Vergangene Minuten und Uhrzeit',
+      chatbotCustomModeAdd: 'Eigenen Modus hinzufügen',
+      chatbotCustomModeRemove: 'Entfernen',
+      chatbotCustomModesLimit:
+        'Es werden höchstens {count} eigene Modi unterstützt.',
+      chatbotCustomModesDuplicate:
+        'Jeder eigene Modus benötigt einen eindeutigen Namen.',
+      chatbotCustomModesReadonly:
+        'Eigene Modi können in diesem Chatbot-Status nicht bearbeitet werden.',
+      chatbotCustomModesSave: 'Eigene Modi speichern',
+      chatbotCustomModesSaving: 'Wird gespeichert…',
+      chatbotCustomModesSaveSuccess: 'Eigene Modi gespeichert.',
+      chatbotCustomModesSaveError:
+        'Die eigenen Modi konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotFraming: 'Rahmung des Chatbots',
+      chatbotFramingDescription:
+        'Beschreiben Sie den Kurs, die Zielgruppe, Vorkenntnisse, typische Aufgaben und Lernschwerpunkte. Dieser Kontext steuert Antworten in den Standard-Lernmodi einschliesslich des Schreibcoachs. Bei veröffentlichten Chatbots werden gespeicherte Änderungen nach der Freigabe wirksam.',
+      chatbotFramingExamples: 'Kontextbeispiele',
+      chatbotFramingScientific: 'Wissenschaftliches Schreiben',
+      chatbotFramingScientificExample:
+        'Dieser Chatbot unterstützt einen Biologie-Laborkurs auf Bachelorstufe. Die Studierenden schreiben kurze Versuchsberichte und interpretieren Abbildungen. Sie kennen die Grundlagen der Genetik und lernen wissenschaftliches Argumentieren. Achten Sie auf die Verbindung von Aussagen und Ergebnissen, die Trennung von Beobachtung und Interpretation sowie den Umgang mit Unsicherheit. Erklären Sie unbekannte Begriffe kurz. Geben Sie direktes, ermutigendes Feedback. Bewahren Sie den individuellen Schreibstil und beurteilen Sie nur den vorgelegten Ausschnitt.',
+      chatbotFramingInformal: 'Weniger formelles Schreiben',
+      chatbotFramingInformalExample:
+        'Dieser Chatbot unterstützt einen projektbasierten Kommunikationskurs. Die Studierenden schreiben kurze Updates und Reflexionen für Mitstudierende und Projektpartner. Achten Sie auf einen klaren Zweck, konkrete Beispiele, einen logischen Aufbau und gegebenenfalls einen erkennbaren nächsten Schritt. Ein natürlicher Gesprächston passt zu diesen Aufgaben; wissenschaftliche Fachsprache und Quellenangaben sind meist nicht nötig. Geben Sie praktische, ermutigende Rückmeldungen.',
+      chatbotFramingPlaceholder:
+        'Zum Beispiel: Organische Chemie im ersten Jahr für Medizinstudierende.',
+      chatbotFramingTooLong:
+        'Die Rahmung des Chatbots darf beim Bearbeiten höchstens {count} Zeichen enthalten.',
+      chatbotModesSave: 'Lernmodi speichern',
+      chatbotModesSaving: 'Wird gespeichert…',
+      chatbotModesSaveSuccess: 'Lernmodi gespeichert.',
+      chatbotModesSaveError:
+        'Die Lernmodi konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotModesReadonly:
+        'Die Lernmodi können in diesem Chatbot-Status nicht bearbeitet werden.',
+      chatbotSetupDisclaimer: 'Disclaimer',
+      chatbotSetupDisclaimerDescription: 'Einleitung für Teilnehmende',
+      chatbotSetupReview: 'Prüfen und einreichen',
+      chatbotSetupReviewDescription:
+        'Gespeicherte Angaben prüfen und Veröffentlichung beantragen',
+      chatbotSetupBasicsTitle: 'Grundangaben des Chatbots',
+      chatbotSetupBasicsDescriptionLong:
+        'Geben Sie dem Chatbot einen klaren Namen und eine Beschreibung. Speichern Sie diesen Bereich, wenn Sie fertig sind. Der verknüpfte Kurs ist nach der Erstellung festgelegt.',
+      chatbotSetupSave: 'Änderungen speichern',
+      chatbotSetupSaving: 'Wird gespeichert ...',
+      chatbotSetupDisclaimerTitle: 'Disclaimer für Teilnehmende',
+      chatbotSetupDisclaimerDescriptionLong:
+        'Erklären Sie, was Teilnehmende vor der Nutzung dieses Chatbots wissen sollten. Speichern Sie diesen Bereich, um die Vorschau für Teilnehmende zu aktualisieren. Die Vorschau enthält den festen Plattformtext.',
+      chatbotCreditPolicyDescription:
+        'Credits sind US-Dollar. Jede Antwort wird dem Budget der Studierenden mit ihren Modellkosten in US-Dollar belastet. Das Startbudget gilt bei der ersten Nutzung, und wiederkehrende Aufstockungen erhöhen es bis zum maximalen Guthaben.',
+      chatbotCreditAmountRequired:
+        'Bitte geben Sie einen Betrag in US-Dollar ein.',
+      chatbotCreditAmountInvalid:
+        'Bitte geben Sie eine nicht negative ganze Zahl in US-Dollar bis 2 147 483 647 ein.',
+      chatbotCreditResetPeriodRequired:
+        'Bitte wählen Sie ein Zurücksetzungsintervall.',
+      chatbotCreditResetAmountInvalid:
+        'Bitte geben Sie bei aktivierten Aufstockungen eine positive ganze Zahl in US-Dollar ein.',
+      chatbotCreditInitialAboveMaximum:
+        'Das Startbudget darf das maximale Guthaben nicht überschreiten.',
+      chatbotCreditResetAboveMaximum:
+        'Der Aufstockungsbetrag darf das maximale Guthaben nicht überschreiten.',
+      chatbotCreditPolicySaveSuccess:
+        'Die Credit-Einstellungen für Teilnehmende wurden gespeichert.',
+      chatbotCreditPolicySaveError:
+        'Die Credit-Einstellungen für Teilnehmende konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotSetupReviewTitle: 'Prüfen und einreichen',
+      chatbotSetupReviewDescriptionLong:
+        'Prüfen Sie die gespeicherte Einrichtung und geben Sie die Informationen für die Prüfung Ihres Veröffentlichungsantrags an. Für Änderungen können Sie die anderen Bereiche öffnen.',
+      chatbotSetupEdit: 'Bearbeiten',
+      chatbotSetupPublicationNote:
+        'Die Veröffentlichungsangaben werden mit dem Antrag eingereicht und können bis zum Einreichen bearbeitet werden.',
+      chatbotDiscardChangesConfirmation:
+        'Möchten Sie Ihre ungespeicherten Chatbot-Änderungen verwerfen?',
+      chatbotNavigationPending:
+        'Bitte warten Sie, bis die aktuelle Chatbot-Änderung gespeichert wurde.',
+      chatbotPreviewUnsavedConfirmation:
+        'Diese Vorschau öffnet die zuletzt gespeicherte Live-Konfiguration des Chatbots. Möchten Sie trotz ungespeicherter Änderungen fortfahren?',
+      chatbotRevisionDraftOnly:
+        'Dieser Chatbot ist ein Entwurf und für Teilnehmende noch nicht sichtbar.',
+      chatbotRevisionLiveOnly:
+        'Die Live-Konfiguration ist für Teilnehmende aktiv. Speichern Sie eine Revision, um Änderungen zur Prüfung vorzubereiten.',
+      chatbotRevisionSaved:
+        'Die gespeicherte Revision {version} ist zur Prüfung bereit.',
+      chatbotRevisionPending:
+        'Die Revision {version} wird geprüft. Ihre Felder sind bis zum Abschluss gesperrt.',
+      chatbotRevisionRejected:
+        'Die Revision {version} wurde abgelehnt. Aktualisieren Sie die gespeicherte Revision und reichen Sie sie erneut ein.',
+      chatbotRevisionReviewComment: 'Rückmeldung zur Prüfung:',
+      chatbotRevisionReload: 'Revision neu laden',
+      chatbotRevisionReloading: 'Revision wird neu geladen…',
+      chatbotRevisionConflict:
+        'Diese Revision wurde inzwischen geändert. Laden Sie die gespeicherte Revision neu und wenden Sie Ihre ungespeicherten Änderungen erneut an.',
+      chatbotRevisionRequiresSaved:
+        'Speichern Sie die Revision, bevor Sie sie zur Prüfung einreichen.',
+      chatbotRevisionWithdraw: 'Revision zurückziehen',
+      chatbotRevisionWithdrawn:
+        'Die Revision wurde zurückgezogen. Sie können sie weiter bearbeiten.',
+      chatbotRevisionWithdrawError:
+        'Die Revision konnte nicht zurückgezogen werden. Laden Sie sie neu und versuchen Sie es erneut.',
+      chatbotName: 'Name',
+      chatbotDescription: 'Beschreibung',
+      chatbotCourse: 'Kurs',
+      chatbotCourseRequired: 'Bitte wählen Sie einen Kurs aus.',
+      chatbotNoOwnedCourses:
+        'Sie müssen mindestens einen Kurs besitzen, bevor Sie einen Chatbot erstellen können.',
+      chatbotNameRequired: 'Bitte geben Sie einen Chatbot-Namen ein.',
+      chatbotCreateError:
+        'Der Chatbot konnte nicht erstellt werden. Bitte versuchen Sie es erneut.',
+      chatbotErrorNotEditable:
+        'Dieser Chatbot kann nicht mehr bearbeitet werden.',
+      chatbotErrorEditConflict:
+        'Dieser Chatbot wurde inzwischen geändert. Bitte laden Sie ihn neu und versuchen Sie es erneut.',
+      chatbotErrorDisclaimerConflict:
+        'Der Disclaimer wurde inzwischen geändert. Bitte laden Sie ihn neu und versuchen Sie es erneut.',
+      chatbotErrorBadUserInput:
+        'Bitte prüfen Sie die Chatbot-Angaben und versuchen Sie es erneut.',
+      chatbotErrorForbidden:
+        'Sie haben keine Berechtigung, diesen Chatbot zu ändern.',
+      chatbotPublication: 'Veröffentlichungsantrag',
+      chatbotPublicationDescription:
+        'Geben Sie die Informationen an, die das Team für die Prüfung dieses Chatbots vor der Veröffentlichung benötigt.',
+      chatbotPublicationSavedNotVisible:
+        'Gespeicherte Änderungen sind für Studierende erst sichtbar, wenn die Veröffentlichung freigegeben ist.',
+      chatbotPublicationPublishedStaysLive:
+        'Die veröffentlichte Version bleibt für Studierende aktiv, während Änderungen gespeichert, geprüft, abgelehnt oder zurückgezogen werden.',
+      chatbotPublicationUseCase: 'Einsatzbereich',
+      chatbotPublicationUseCaseRequired:
+        'Bitte beschreiben Sie den vorgesehenen Einsatzbereich.',
+      chatbotPublicationUseCaseTooLong:
+        'Der Einsatzbereich darf höchstens 2 000 Zeichen enthalten.',
+      chatbotPublicationUseCaseInvalid:
+        'Der Einsatzbereich muss zwischen 1 und 2 000 Zeichen lang sein.',
+      chatbotPublicationExpectedStudentCount: 'Erwartete Anzahl Studierender',
+      chatbotPublicationExpectedStudentCountRequired:
+        'Bitte geben Sie die erwartete Anzahl Studierender ein.',
+      chatbotPublicationExpectedStudentCountInvalid:
+        'Bitte geben Sie eine positive ganze Zahl für die erwartete Anzahl Studierender ein.',
+      requestChatbotPublication: 'Veröffentlichung beantragen',
+      resubmitChatbotPublication: 'Erneut zur Prüfung einreichen',
+      chatbotPublicationSubmitted:
+        'Der Veröffentlichungsantrag wurde zur Prüfung eingereicht.',
+      chatbotPublicationRequestError:
+        'Der Veröffentlichungsantrag konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.',
+      chatbotPublicationDisclaimerRequired:
+        'Speichern Sie vor dem Veröffentlichungsantrag einen vollständigen Disclaimer.',
+      chatbotPublicationUnsavedSetup:
+        'Speichern oder verwerfen Sie die ungespeicherten Änderungen auf dieser Seite, auch in geöffneten erweiterten Einstellungen, oder warten Sie, bis sie gespeichert sind, bevor Sie die Veröffentlichung beantragen.',
+      chatbotPublicationAuthorizationChecking:
+        'Es wird geprüft, ob dieses Konto eine Veröffentlichung beantragen kann ...',
+      chatbotPublicationAuthorizationUnavailable:
+        'Die Freigabe des Kontos für Veröffentlichungen konnte nicht geprüft werden. Bitte versuchen Sie es später erneut.',
+      chatbotPublicationUnauthorized:
+        'Dieses Konto ist nicht für die Veröffentlichung von Chatbots freigeschaltet.',
+      chatbotPublicationPending:
+        'Dieser Chatbot wartet auf die Prüfung des Veröffentlichungsantrags. Die Veröffentlichungsangaben sind bis zum Abschluss der Prüfung gesperrt.',
+      chatbotPublicationPaused:
+        'Die Veröffentlichung dieses Chatbots ist pausiert. Die Veröffentlichungsangaben sind während der Pause gesperrt.',
+      chatbotPublicationReadonly:
+        'Die Veröffentlichungsangaben können in diesem Status nicht bearbeitet werden.',
+      chatbotPublicationPublished:
+        'Dieser Chatbot ist veröffentlicht. Die Veröffentlichungsangaben können nur gelesen werden.',
+      chatbotPublicationPublishedAt: 'Veröffentlicht am {date}.',
+      chatbotPublicationReviewComment: 'Rückmeldung zur Prüfung:',
       chatbotDetails: 'Chatbot-Details',
+      chatbotMetadata: 'Chatbot-Metadaten',
+      chatbotCourseReadonly:
+        'Der Kurs kann nach der Erstellung nicht geändert werden.',
+      saveChatbotMetadata: 'Metadaten speichern',
+      chatbotMetadataSaveSuccess: 'Chatbot-Metadaten gespeichert.',
+      chatbotMetadataSaveError:
+        'Die Chatbot-Metadaten konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotMetadataReadonly:
+        'Die Metadaten können während der Prüfung oder im pausierten Zustand nicht bearbeitet werden.',
+      chatbotDisclaimerAuthoring: 'Disclaimer bearbeiten',
+      chatbotDisclaimerReadonly:
+        'Der Disclaimer kann während der Prüfung oder im pausierten Zustand nicht bearbeitet werden.',
+      chatbotDisclaimerTitle: 'Titel',
+      chatbotDisclaimerTitleRequired: 'Geben Sie einen Titel ein.',
+      chatbotDisclaimerTitleTooLong:
+        'Der Disclaimer-Titel darf höchstens 160 Zeichen enthalten.',
+      chatbotDisclaimerIntro: 'Einleitung',
+      chatbotDisclaimerIntroRequired: 'Geben Sie eine Einleitung ein.',
+      chatbotDisclaimerIntroTooLong:
+        'Die Disclaimer-Einleitung darf höchstens 10 000 Zeichen enthalten.',
+      chatbotDisclaimerIntroEditorPlaceholder:
+        'Erklären Sie, was Studierende wissen sollten, bevor sie diesen Chatbot nutzen.',
+      chatbotDisclaimerSuggestedTitle: 'Über diesen Chatbot',
+      chatbotDisclaimerSuggestedIntro:
+        'Dieser Chatbot dient als Lernhilfe für den verknüpften Kurs. Nutzen Sie seine Antworten zur Unterstützung Ihres Lernens und prüfen Sie wichtige Informationen anhand Ihrer Kursmaterialien.',
+      chatbotDisclaimerSuggestedDescription:
+        'Das aktuelle Feld ist leer. Sie können eine allgemeine vorgeschlagene Einleitung einfügen und vor dem Speichern bearbeiten.',
+      chatbotDisclaimerUseSuggestedText: 'Vorgeschlagenen Text verwenden',
+      chatbotDisclaimerSuggestedUnsaved:
+        'Dieser vorgeschlagene Text ist noch nicht gespeichert. Speichern Sie ihn, damit Studierende ihn sehen.',
+      saveChatbotDisclaimer: 'Disclaimer speichern',
+      chatbotDisclaimerSaveSuccess: 'Chatbot-Disclaimer gespeichert.',
+      chatbotDisclaimerSaveError:
+        'Der Chatbot-Disclaimer konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotDisclaimerPreview: 'Vorschau des Teilnehmer-Disclaimers',
+      chatbotDisclaimerPreviewDescription:
+        'Diese Vorschau enthält den Plattformtext, den Teilnehmende sehen werden.',
+      chatbotDisclaimerTitlePlaceholder: 'Titel Ihres Disclaimers',
+      chatbotDisclaimerIntroPlaceholder:
+        'Fügen Sie hier eine Einleitung für die Teilnehmenden hinzu.',
+      chatbotModelSettingsReadonly:
+        'Die Modelleinstellungen können während der Prüfung oder im pausierten Zustand nicht bearbeitet werden.',
       overview: 'Überblick',
       chatbotId: 'Chatbot-ID',
       avatarUrl: 'Avatar-URL',
       avatarNone: 'Kein Avatar',
-      linkedCourses: 'Verknüpfte Kurse',
       linkedCoursesList: 'Verknüpft mit: {courses}',
       noLinkedCourses: 'Noch keine Kurse verknüpft.',
+      chatbotListKnowledgeBase: 'Materialien: {kbName}',
+      chatbotListNoKnowledgeBase: 'Noch keine Materialien verknüpft.',
       chatbotStatusDraft: 'Entwurf',
       chatbotStatusPendingApproval: 'Ausstehende Freigabe',
       chatbotStatusPublished: 'Veröffentlicht',
       chatbotStatusPaused: 'Pausiert',
       chatbotStatusRejected: 'Abgelehnt',
       chatbotStatusUnknown: 'Unbekannter Status',
-      chatbotNotLive:
-        'Der Teilnehmenden-Zugriff ist in diesem Status nicht verfügbar.',
       credits: 'Credits',
-      creditInitialCredits: 'Start-Credits',
-      creditResetPeriod: 'Zurücksetzungsintervall',
-      creditResetAmount: 'Zurücksetzungsmenge',
-      creditMaxCredits: 'Maximale Credits',
-      modelSelection: 'Modellauswahl',
+      creditInitialCredits: 'Startbudget pro Studierende (USD)',
+      creditResetPeriod: 'Aufstockungsintervall',
+      creditResetAmount: 'Aufstockungsbetrag (USD)',
+      creditMaxCredits: 'Maximales Guthaben pro Studierende (USD)',
+      modelSelection: 'Studierende wählen das Modell',
       modelSelectionEnabled: 'Aktiviert',
       modelSelectionDisabled: 'Deaktiviert',
       modelSelectionEnabledDescription:
-        'Teilnehmende können zwischen den erlaubten Modellen wählen.',
+        'Ein: Studierende wählen eines der Modelle, die Sie auswählen.',
       modelSelectionDisabledDescription:
-        'Die Modellauswahl erfolgt automatisch basierend auf der Credit-Verfügbarkeit.',
+        'Aus: Der Chatbot nutzt immer das Modell, das Sie wählen.',
+      modelSelectionFixedDescription: 'Studierende nutzen dieses Modell.',
+      answerPreferences: 'Antwortformat und Ton durch Studierende',
+      answerPreferencesEnabledDescription:
+        'Ein: Studierende können für neue Antworten Stichpunkte und einen freundlichen oder direkten Ton wählen.',
+      answerPreferencesDisabledDescription:
+        'Aus: Alle Studierenden erhalten dasselbe Antwortformat und denselben Ton.',
+      interactiveExplanations: 'Interaktive Erklärungen',
+      interactiveExplanationsEnabledDescription:
+        'Ein: Im Tutor- und im Erklärmodus kann der Chatbot interaktive, von KI erzeugte Erklärungen in einzelnen Schritten anzeigen.',
+      interactiveExplanationsDisabledDescription:
+        'Aus: Der Chatbot antwortet nur mit Text und zeigt keine interaktiven Erklärungen.',
+      modelSelectionParticipantDescription:
+        'Studierende können zwischen diesen Modellen wählen. Wählen Sie mindestens eines.',
+      selectedModel: 'Ausgewähltes Modell',
       allowedModels: 'Erlaubte Modelle',
+      modelUnavailableHint:
+        'Fortgeschrittene Modelle erfordern das fortgeschrittene AI-Abonnement mit einer Kostenstelle.',
+      modelUnavailableSelected:
+        'Ihr Konto kann dieses fortgeschrittene Modell nicht nutzen, deshalb können Studierende damit nicht chatten. Wählen Sie ein anderes Modell.',
       allowedModelsAll: 'Alle',
-      chatbotModelSettings: 'Modell- und Reasoning-Einstellungen',
       reasoningEffortsByModel: 'Reasoning-Level pro Modell',
+      reasoningEffort: 'Reasoning-Level',
       singleReasoningEffortFixed: 'Vom Modell vorgegeben: {effort}',
-      chatbotModelSettingsSave: 'Modelleinstellungen speichern',
-      chatbotModelSettingsSaving: 'Speichern...',
-      chatbotModelSettingsSaveSuccess: 'Modelleinstellungen gespeichert.',
       chatbotModelSettingsSaveError:
         'Die Chatbot-Modelleinstellungen konnten nicht gespeichert werden. Bitte erneut versuchen.',
       creditResetPeriodDaily: 'Täglich',
@@ -4399,36 +6047,39 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       creditResetPeriodBiweekly: 'Alle zwei Wochen',
       creditResetPeriodMonthly: 'Monatlich',
       creditResetPeriodNone: 'Keine Zurücksetzung',
-      usageSummary: 'Nutzungsübersicht',
-      usageThreads: 'Threads',
+      usageThreads: 'Unterhaltungen',
       usageMessages: 'Nachrichten',
-      usageParticipants: 'Teilnehmende',
+      usageParticipants: 'Studierende',
       usageLastActivity: 'Letzte Aktivität',
-      usageTotalCredits: 'Gesamt-Credits',
-      usageCurrentCredits: 'Aktuelle Credits',
-      usageTotalResets: 'Anzahl Zurücksetzungen',
+      usageCurrentCredits: 'Verbleibendes Budget aller Studierenden',
       usageLastReset: 'Letzte Zurücksetzung',
       disclaimer: 'Disclaimer',
       noDisclaimer: 'Kein Disclaimer zugewiesen.',
       disclaimerName: 'Name',
       disclaimerTitle: 'Titel',
-      disclaimerAccepted: 'Akzeptiert',
       disclaimerDeclined: 'Abgelehnt',
-      disclaimerPending: 'Ausstehend',
-      mcpConfigurations: 'MCP-Konfigurationen',
       knowledgeBase: 'Wissensdatenbank',
-      noEnabledKnowledgeBase:
-        'Es ist keine Wissensdatenbank verknüpft. Dieser Chatbot kann Kursmaterial nicht durchsuchen.',
-      noMcpConfigurations: 'Keine MCP-Konfigurationen.',
-      mcpServerActive: 'Server aktiv',
-      mcpServerInactive: 'Server inaktiv',
-      mcpChatMode: 'Chat-Modus',
-      mcpStatus: 'Status',
-      mcpStatusEnabled: 'Aktiviert',
-      mcpStatusDisabled: 'Deaktiviert',
-      mcpPriority: 'Priorität',
-      mcpAllowedTools: 'Erlaubte Tools',
-      openChatbot: 'Chatbot öffnen',
+      knowledgeGraphPolicy: 'Wissensgraph',
+      knowledgeGraphPolicyDescription:
+        'Legen Sie fest, ob Studierende die Konzeptkarte sehen und ob die Dokumentsuche den Graphen nutzt. Beides gilt nach der Prüfung.',
+      knowledgeGraphVisible: 'Konzeptkarte für Studierende anzeigen',
+      knowledgeGraphVisibleEnabledDescription:
+        'Ein: Studierende können die Konzeptkarte für diesen Chatbot öffnen.',
+      knowledgeGraphVisibleDisabledDescription:
+        'Aus: Die Konzeptkarte bleibt für Studierende verborgen.',
+      knowledgeGraphRetrieval:
+        'Graphverbindungen für die Dokumentsuche verwenden',
+      knowledgeGraphRetrievalEnabledDescription:
+        'Ein: Die Dokumentsuche kann verwandte Konzepte aus dem veröffentlichten Graphen als zusätzliche Suchhinweise verwenden. Antworten belegen weiterhin ausschliesslich Dokumentstellen.',
+      knowledgeGraphRetrievalDisabledDescription:
+        'Aus: Die Dokumentsuche verwendet nur die Frage, ohne Hinweise aus dem Graphen.',
+      openOwnerPreview: 'Eigentümer-Vorschau öffnen',
+      aiSettingsModeLabel: 'Detailgrad der Einstellungen',
+      aiSettingsModeSimple: 'Einfache Einstellungen',
+      aiSettingsModeAdvanced: 'Erweiterte Einstellungen',
+      chatbotOwnerPreviewLive: 'Live-Konfiguration',
+      chatbotOwnerPreviewLiveDescription:
+        'Die Eigentümer-Vorschau verwendet die aktuelle Live-Konfiguration. Gespeicherte Revisionen werden erst nach der Freigabe angewendet.',
       responseExamples: 'Antwortbeispiele',
       responseExamplesDescription:
         'Überprüfen Sie Antwortbeispiele, bevor Sie sie aktivieren.',
@@ -5177,6 +6828,20 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       listLiveQuizzesNoCourse: 'Liste aller Live Quizzes ohne Kurs',
       loadingLiveQuizzesFailed:
         'Beim Laden Ihrer Live Quizzes ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.',
+      appName: 'KlickerUZH Steuerung',
+      running: 'Läuft',
+      stopQuiz: 'Beenden',
+      stopSheetQuiz: '<b>{name}</b> wird beendet.',
+      stopSheetActiveBlock:
+        'Block {number} läuft und wird zuerst geschlossen; seine Antworten werden gespeichert.',
+      stopSheetNotStarted:
+        '{count, plural, one {# Block wurde} other {# Blöcke wurden}} noch nicht gestartet und {count, plural, one {entfällt} other {entfallen}}.',
+      quizStopped: '{name} wurde beendet.',
+      chooseCourse: 'Kurs wählen',
+      archived: 'Archiviert',
+      noCourse: 'Ohne Kurs',
+      liveQuizCount:
+        '{count, plural, one {# Live-Quiz} other {# Live-Quizzes}}',
     },
     course: {
       courseOverview: 'Kursübersicht',
@@ -5190,12 +6855,24 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       noPlannedLiveQuizzes: 'Keine geplanten Live Quizzes',
       liveQuizStartFailed:
         'Leider konnte Ihr Live Quiz aufgrund eines Fehlers nicht gestartet werden. Bitte versuchen Sie es später erneut.',
-      pptEmbedding: 'PPT-Einbettung Evaluation',
       startLiveQuiz: 'Quiz starten',
       confirmStartLiveQuiz:
         'Sind Sie sich sicher, dass sie das folgende Live Quiz starten möchten?',
       explanationStartLiveQuiz:
         'Bitte beachten Sie, dass ein gestartetes Live Quiz grundsätzlich öffentlich zugänglich ist. Laufende Live Quizzes können über die KlickerUZH Management-App abgebrochen oder gestoppt werden.',
+      liveQuizzes: 'Live-Quizzes',
+      statusRunning: 'Läuft',
+      statusScheduled: 'Geplant',
+      statusScheduledAt: 'Geplant · {date}',
+      statusReady: 'Bereit zum Start',
+      controlQuiz: 'Steuern',
+      noLiveQuizzes: 'Keine Live-Quizzes.',
+      assessmentBadge: 'Prüfung',
+      startSheetTitle: 'Live-Quiz starten',
+      startSheetBody:
+        '<b>{name}</b> starten? Teilnehmende können danach beitreten.',
+      assessmentStartHint:
+        '<b>Prüfungsmodus:</b> keine Punkte und keine Rangliste. Ergebnisse werden nicht auf die Leinwand projiziert.',
     },
     liveQuiz: {
       liveQuizControl: 'Live Quiz-Steuerung',
@@ -5213,6 +6890,131 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       endQuiz: 'Quiz beenden',
       hintLastBlock:
         'Der aktuell laufende Block is der letzte dieses Live Quizzes. Nach Schliessen dieses Blockes kann das Live Quiz beendet werden.',
+      blockRunning: 'Block {number} von {total} · läuft',
+      upNext: 'Als Nächstes · Block {number} von {total}',
+      allBlocksDone: 'Alle Blöcke abgeschlossen',
+      allBlocksDoneHint:
+        'Beenden Sie das Quiz, um die Schlussauswertung freizugeben.',
+      remaining: 'verbleibend',
+      timeUp: 'Zeit abgelaufen',
+      noTimeLimit: 'ohne Zeitlimit',
+      answers: 'Antworten',
+      submissions: 'Abgaben',
+      startBlockN: 'Block {number} starten',
+      closeBlockN: 'Block {number} schliessen',
+      blockProgress: '{done} von {total} Blöcken abgeschlossen',
+      endSheetTitle: 'Live-Quiz beenden?',
+      endSheetBody:
+        'Teilnehmende sehen danach die Schlussauswertung. Das Quiz kann nicht erneut gestartet werden.',
+      endConfirm: 'Beenden',
+      ended: 'Quiz beendet',
+      endedSummary: '{name} · {blocks, plural, one {# Block} other {# Blöcke}}',
+      backToCourse: 'Zurück zum Kurs',
+      actionFailed:
+        'Die Aktion ist fehlgeschlagen. Bitte versuchen Sie es erneut.',
+      audienceFeedbackTitle: 'Publikumsfeedback',
+      audienceFeedbackOpen: 'Details zum Publikumsfeedback öffnen',
+      audienceFeedbackWindow: 'Letzte 10 Min.',
+      audienceFeedbackCount:
+        '{count, plural, one {# Rückmeldung} other {# Rückmeldungen}}',
+      audienceFeedbackNoResponses: 'Keine Rückmeldungen',
+      audienceFeedbackLoading: 'Publikumsfeedback wird geladen…',
+      audienceFeedbackLoadError:
+        'Publikumsfeedback konnte nicht geladen werden.',
+      audienceFeedbackRefreshError:
+        'Aktualisierung fehlgeschlagen. Das zuletzt verfügbare Publikumsfeedback wird angezeigt.',
+      audienceFeedbackOff: 'Aus',
+      audienceFeedbackSpeed: 'Tempo',
+      audienceFeedbackDifficulty: 'Schwierigkeit',
+      audienceFeedbackSpeedLow: 'langsam',
+      audienceFeedbackSpeedCenter: 'passend',
+      audienceFeedbackSpeedHigh: 'schnell',
+      audienceFeedbackDifficultyLow: 'einfach',
+      audienceFeedbackDifficultyCenter: 'machbar',
+      audienceFeedbackDifficultyHigh: 'schwierig',
+      audienceFeedbackMeterLabel: '{dimension}: {value}, Skala von -2 bis 2',
+      audienceFeedbackSheetHint:
+        'Durchschnittliche Rückmeldungen der letzten 10 Minuten. Die Skala reicht von -2 bis 2.',
+      audienceFeedbackToggle: 'Konfusions-Feedback erfassen',
+      audienceFeedbackToggleOnHint:
+        'Teilnehmende können Tempo und Schwierigkeit bewerten.',
+      audienceFeedbackToggleOffHint:
+        'Teilnehmende können Tempo und Schwierigkeit nicht bewerten.',
+      liveEvaluation: 'Live-Auswertung',
+      resultBlockN: 'Ergebnis Block {number}',
+      noAnswersYet: 'Noch keine Antworten.',
+      questionN: 'Frage {number}',
+      submissionsPerQuestion: 'Abgaben je Frage',
+      evaluationInManage:
+        'Die Auswertung für diesen Fragetyp finden Sie in der Management-App.',
+      screen: 'Leinwand',
+      screenSynced: 'synchronisiert',
+      screenSaving: 'wird gespeichert…',
+      screenHint:
+        'Änderungen erscheinen innert weniger Sekunden auf der Leinwand und in PowerPoint.',
+      screenDisplay: 'Darstellung',
+      screenShowSolution: 'Lösung anzeigen',
+      screenSolutionAfterClose: 'Verfügbar, sobald der Block geschlossen ist.',
+      screenShowPercentages: 'Prozent statt Anzahl',
+      screenLocked:
+        'Prüfungsmodus: keine Punkte, keine Rangliste, nichts wird auf die Leinwand projiziert.',
+      tabControl: 'Steuerung',
+      tabQA: 'Q&A',
+      qaPendingCount:
+        '{count, plural, one {# Frage zu prüfen} other {# Fragen zu prüfen}}',
+      qaEnabled: 'Live Q&A',
+      qaEnabledHint: 'Teilnehmende können Fragen stellen.',
+      qaDisabledHint: 'Q&A ist für dieses Quiz ausgeschaltet.',
+      qaModeration: 'Moderation',
+      qaModerationOnHint: 'Fragen erscheinen erst nach Ihrer Freigabe.',
+      qaModerationOffHint: 'Fragen erscheinen sofort für alle.',
+      qaModerationOffTitle: 'Moderation ausschalten?',
+      qaModerationOffBody:
+        '{count, plural, one {Eine Frage, die noch zu prüfen ist, wird} other {# Fragen, die noch zu prüfen sind, werden}} sofort für alle sichtbar.',
+      qaModerationOffConfirm: 'Ausschalten',
+      qaFilterPending: 'Zu prüfen',
+      qaFilterOpen: 'Offen',
+      qaFilterAnswered: 'Beantwortet',
+      qaEmpty: 'Keine Fragen in dieser Liste.',
+      qaVotes: '{count, plural, one {# Stimme} other {# Stimmen}}',
+      qaJustNow: 'gerade eben',
+      qaMinutesAgo: 'vor {minutes} Min',
+      qaHoursAgo: 'vor {hours} Std',
+      qaPinned: 'angeheftet',
+      qaNew: 'neu',
+      qaAnswer: 'Antwort:',
+      qaAnswerPlaceholder: 'Antwort für alle Teilnehmenden',
+      qaSend: 'Senden',
+      qaPublish: 'Freigeben',
+      qaReject: 'Ablehnen',
+      qaRespond: 'Antworten',
+      qaResolve: 'Erledigt',
+      qaPin: 'Anheften',
+      qaUnpin: 'Lösen',
+      qaHide: 'Ausblenden',
+      qaReopen: 'Wieder öffnen',
+      qaDeleteTitle: 'Frage entfernen?',
+      qaDeleteBody:
+        'Die Frage wird endgültig gelöscht und verschwindet für alle Teilnehmenden.',
+      qaDeleteConfirm: 'Entfernen',
+      tabStats: 'Statistik',
+      statsBlocks: 'Blöcke',
+      statsBlocksSub: 'gestartet',
+      statsVotes: 'Stimmen',
+      statsSubmissions: 'Abgaben',
+      statsVotesSub: 'über alle Fragen',
+      statsAvgParticipants: 'Teilnehmende',
+      statsAvgParticipantsSub: 'Ø pro Block',
+      statsQuestions: 'Q&A-Fragen',
+      statsQuestionsSub: '{count} unbeantwortet',
+      statsQuestionsOff: 'Q&A ausgeschaltet',
+      statsPerBlock: 'Teilnehmende je Block',
+      statsBlockN: 'Block {number}',
+      statsRunning: 'läuft',
+      statsClosed: 'geschlossen',
+      statsScheduled: 'geplant',
+      statsBlockDetail:
+        '{participants, plural, one {# Person} other {# Personen}} · {votes, plural, one {# Stimme} other {# Stimmen}} · {questions, plural, one {# Frage} other {# Fragen}}',
     },
     activity: {
       title: '{type} Aktivitäten',

@@ -1,10 +1,46 @@
+import {
+  CHAT_BASE_MODEL_ID,
+  getChatModelBasePolicyIssues,
+} from '@klicker-uzh/util'
 import { describe, expect, test } from 'vitest'
+import type { ChatModelConfig } from '@/src/lib/server/chatModelRegistry'
 import {
   buildManageAssistantSystemPrompt,
   getManageAssistantOpenAIProviderOptions,
   selectManageAssistantModel,
 } from '@/src/services/manageAssistantRuntime'
 import type { ManageElementCreateProposal } from '@/src/services/manageProposals'
+
+function model(
+  overrides: Pick<ChatModelConfig, 'id' | 'fallback' | 'usageClass'>
+): ChatModelConfig {
+  return {
+    deploymentId: `${overrides.id}-deployment`,
+    name: overrides.id,
+    description: '',
+    supportsReasoning: false,
+    usesResponsesApi: false,
+    supportsImageAttachments: false,
+    supportedReasoningEfforts: [],
+    maxOutputTokens: 4096,
+    cost: { input: 0, output: 0 },
+    ...overrides,
+  }
+}
+
+// A non-fallback entry may lead the registry ahead of the BASE fallback. The
+// two orderings below disagree on position so the resolution cannot pass by
+// ordering alone.
+const stgOrdering: ChatModelConfig[] = [
+  model({ id: 'auto', fallback: false, usageClass: 'ADVANCED' }),
+  model({ id: CHAT_BASE_MODEL_ID, fallback: true, usageClass: 'BASE' }),
+  model({ id: 'gpt-4.1', fallback: false, usageClass: 'ADVANCED' }),
+]
+const prdOrdering: ChatModelConfig[] = [
+  model({ id: 'gpt-4.1', fallback: false, usageClass: 'ADVANCED' }),
+  model({ id: CHAT_BASE_MODEL_ID, fallback: true, usageClass: 'BASE' }),
+  model({ id: 'auto', fallback: false, usageClass: 'ADVANCED' }),
+]
 
 const SAMPLE_CONTEXT = {
   version: 1 as const,
@@ -32,7 +68,7 @@ describe('Manage assistant runtime helpers', () => {
     expect(prompt).toContain('signed proposal card')
     expect(prompt).toContain('use the signed proposal tool')
     expect(prompt).toContain(
-      'draft-only question, answer-choice, feedback, and signed proposal tools'
+      'signed proposal tool is available for supported draft creation'
     )
     expect(prompt).toContain(
       'omit status and type filters unless the lecturer explicitly asks'
@@ -47,25 +83,33 @@ describe('Manage assistant runtime helpers', () => {
     expect(prompt).not.toContain('secret')
   })
 
-  test('hardens the prompt so persistence intents always call the signed proposal tool', () => {
+  test('steers supported persistence intents to the signed proposal tool', () => {
     const prompt = buildManageAssistantSystemPrompt(SAMPLE_CONTEXT)
 
-    // Persistence intent -> mandatory tool call, naming the exact tool.
-    expect(prompt).toContain('is a persistence intent')
+    // Supported persistence intent -> direct tool call, naming the exact tool.
     expect(prompt).toContain(
-      'create, make, save, store, persist, or add a question'
+      'a request for a question draft is also a persistence intent'
     )
     expect(prompt).toContain('klicker_lecturer_element_create_draft_proposal')
-    expect(prompt).toContain('always use the signed proposal tool')
+    expect(prompt).toContain('use the signed proposal tool to handle it')
+    expect(prompt).toContain(
+      'Do not build the draft with the scaffolding tools first'
+    )
 
     // Never print proposal/question JSON as message text.
     expect(prompt).toContain(
       'never print a proposal or question as JSON in the chat message text'
     )
 
-    // Draft-only scaffolding tools are brainstorming-only, prose output.
+    // Unsupported or unavailable proposal flows keep the draft in prose.
     expect(prompt).toContain(
-      'Draft-only scaffolding tools are for brainstorming and non-persisted previews only'
+      'If the signed proposal tool is unavailable or the requested question type is not supported by it'
+    )
+    expect(prompt).toContain('cannot save it as a draft proposal')
+
+    // Draft-only scaffolding tools are proposal helpers / no-save previews.
+    expect(prompt).toContain(
+      'Draft-only scaffolding tools are intermediate helpers'
     )
     expect(prompt).toContain('never as JSON')
 
@@ -100,7 +144,10 @@ describe('Manage assistant runtime helpers', () => {
       'Lecturer MCP read tools are available for authorized course and question-pool lookups'
     )
     expect(toolsAvailablePrompt).toContain(
-      'draft-only question, answer-choice, feedback, and signed proposal tools are available for content scaffolding'
+      'signed proposal tool is available for supported draft creation'
+    )
+    expect(toolsAvailablePrompt).toContain(
+      'Use any advertised draft-only question, answer-choice, or feedback scaffolding tools only when helpful'
     )
     expect(toolsAvailablePrompt).not.toContain(
       'Lecturer MCP tools are currently unavailable'
@@ -130,8 +177,14 @@ describe('Manage assistant runtime helpers', () => {
     )
     expect(readOnlyPrompt).toContain('read-only Manage access')
     expect(readOnlyPrompt).toContain('Do not attempt to call them')
+    expect(readOnlyPrompt).toContain(
+      'You can still draft in prose as a no-save preview'
+    )
+    expect(readOnlyPrompt).toContain(
+      'If the signed proposal tool is unavailable or the requested question type is not supported by it'
+    )
     expect(readOnlyPrompt).not.toContain(
-      'draft-only question, answer-choice, feedback, and signed proposal tools are available for content scaffolding'
+      'signed proposal tool is available for supported draft creation'
     )
     expect(readOnlyPrompt).not.toContain(
       'Lecturer MCP tools are currently unavailable'
@@ -252,7 +305,7 @@ describe('Manage assistant runtime helpers', () => {
 
     // Draft-availability wording is unaffected by the new sentinel param.
     expect(draftPrompt).toContain(
-      'draft-only question, answer-choice, feedback, and signed proposal tools are available for content scaffolding'
+      'signed proposal tool is available for supported draft creation'
     )
     expect(draftPrompt).toContain(`KLICKER_TOOL_DATA ${sentinel}`)
 
@@ -262,56 +315,35 @@ describe('Manage assistant runtime helpers', () => {
     expect(readOnlyPrompt).toContain(`KLICKER_TOOL_DATA ${sentinel}`)
   })
 
-  test('selects the first primary model and falls back when needed', () => {
-    expect(
-      selectManageAssistantModel([
-        {
-          id: 'fallback',
-          deploymentId: 'fallback-deployment',
-          name: 'Fallback',
-          description: '',
-          fallback: true,
-          supportsReasoning: false,
-          usesResponsesApi: false,
-          supportsImageAttachments: false,
-          supportedReasoningEfforts: [],
-          maxOutputTokens: 2048,
-          usageClass: 'BASE',
-          cost: { input: 0, output: 0 },
-        },
-        {
-          id: 'primary',
-          deploymentId: 'primary-deployment',
-          name: 'Primary',
-          description: '',
-          fallback: false,
-          supportsReasoning: false,
-          usesResponsesApi: false,
-          supportsImageAttachments: false,
-          supportedReasoningEfforts: [],
-          maxOutputTokens: 2048,
-          usageClass: 'ADVANCED',
-          cost: { input: 0, output: 0 },
-        },
-      ]).deploymentId
-    ).toBe('primary-deployment')
+  test('resolves the base-class entry in both the stg and prd registry orderings', () => {
+    for (const registry of [stgOrdering, prdOrdering]) {
+      // The registry's own base-class policy holds for both orderings.
+      expect(getChatModelBasePolicyIssues(registry)).toEqual([])
 
+      const resolved = selectManageAssistantModel(registry)
+
+      expect(resolved.id).toBe(CHAT_BASE_MODEL_ID)
+      expect(resolved.usageClass).toBe('BASE')
+      expect(resolved.fallback).toBe(true)
+      // The old first-non-fallback rule would have returned "auto" or "gpt-4.1".
+      expect(resolved.id).not.toBe(
+        registry.find((candidate) => !candidate.fallback)?.id
+      )
+    }
+  })
+
+  test('base-class resolution does not depend on registry order', () => {
+    const forward = selectManageAssistantModel(stgOrdering)
+    const reversed = selectManageAssistantModel([...stgOrdering].reverse())
+
+    expect(forward.id).toBe(CHAT_BASE_MODEL_ID)
+    expect(reversed.deploymentId).toBe(forward.deploymentId)
+  })
+
+  test('falls back to the first entry when no base-class entry exists', () => {
     expect(
       selectManageAssistantModel([
-        {
-          id: 'fallback',
-          deploymentId: 'fallback-deployment',
-          name: 'Fallback',
-          description: '',
-          fallback: true,
-          supportsReasoning: false,
-          usesResponsesApi: false,
-          supportsImageAttachments: false,
-          supportedReasoningEfforts: [],
-          maxOutputTokens: 2048,
-          usageClass: 'BASE',
-          cost: { input: 0, output: 0 },
-        },
+        model({ id: 'fallback', fallback: true, usageClass: 'BASE' }),
       ]).deploymentId
     ).toBe('fallback-deployment')
   })

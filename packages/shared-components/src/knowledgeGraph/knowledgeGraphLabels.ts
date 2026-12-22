@@ -1,3 +1,8 @@
+import type {
+  KnowledgeGraphRelationStatus,
+  KnowledgeGraphRelationType,
+} from '@klicker-uzh/types'
+
 export type KnowledgeGraphDetailsLabels = {
   detailsFallback: string
   ariaLabel: string
@@ -11,9 +16,21 @@ export type KnowledgeGraphDetailsLabels = {
   sources: string
   loadingConnections: string
   expandConnections: string
+  allConnectionsShown: string
+  aiGeneratedNote: string
+  quiz: string
+  inferredRelation: string
+  unsourcedRelation: string
   from: string
   to: string
+  concepts: string
+  evidence: string
+  relationTypes: Record<KnowledgeGraphRelationType, string>
+  relationStatuses: Record<KnowledgeGraphRelationStatus, string>
+  pages: (pages: number[]) => string
   properties: string
+  ask: string
+  missingEndpoint: string
 }
 
 export type KnowledgeGraphViewerLabels = {
@@ -24,6 +41,11 @@ export type KnowledgeGraphViewerLabels = {
   searching: string
   search: string
   truncatedNotice: string
+  viewLimitNotice: string
+  suggestionsAriaLabel: string
+  noSuggestions: string
+  suggestionsUnavailable: string
+  backToOverview: string
   retry: string
   canvasAriaLabel: string
   zoomInAriaLabel: string
@@ -34,15 +56,22 @@ export type KnowledgeGraphViewerLabels = {
   resetLayout: string
   legendAriaLabel: string
   conceptTypes: string
+  inferredRelationLegend: string
   shapeCircle: string
   shapeDiamond: string
   shapeRoundedSquare: string
   shapeHexagon: string
+  shapeTriangle: string
+  shapePentagon: string
+  shapeStar: string
+  shapeOctagon: string
   loading: string
+  searchFirstPrompt: string
   unavailableTitle: string
   notReadyTitle: string
   checkAgain: string
   searchResults: string
+  showAsList: string
   loadedConcepts: (count: number) => string
   noConceptsLoaded: string
   loadedRelationships: (count: number) => string
@@ -50,7 +79,8 @@ export type KnowledgeGraphViewerLabels = {
   selectRelationshipAriaLabel: (
     source: string,
     target: string,
-    label: string
+    label: string,
+    symmetric: boolean
   ) => string
   searchUnavailable: string
   connectionsUnavailable: string
@@ -78,7 +108,13 @@ export const DEFAULT_KNOWLEDGE_GRAPH_LABELS: KnowledgeGraphViewerLabels = {
   searching: 'Searching…',
   search: 'Search',
   truncatedNotice:
-    'This bounded view shows the most connected concepts. Search to explore the complete graph.',
+    'This view shows only part of the knowledge graph. Search for a concept to focus on it.',
+  viewLimitNotice:
+    'This view is limited to a selection of concepts. Search for a concept to focus on it.',
+  suggestionsAriaLabel: 'Concept suggestions',
+  noSuggestions: 'No matching concepts.',
+  suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
+  backToOverview: 'Back to overview',
   retry: 'Retry',
   canvasAriaLabel:
     'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',
@@ -90,21 +126,30 @@ export const DEFAULT_KNOWLEDGE_GRAPH_LABELS: KnowledgeGraphViewerLabels = {
   resetLayout: 'Reset layout',
   legendAriaLabel: 'Concept type legend',
   conceptTypes: 'Concept types',
+  inferredRelationLegend: 'Dashed: inferred or without a source',
   shapeCircle: 'circle',
   shapeDiamond: 'diamond',
   shapeRoundedSquare: 'rounded square',
   shapeHexagon: 'hexagon',
+  shapeTriangle: 'triangle',
+  shapePentagon: 'pentagon',
+  shapeStar: 'star',
+  shapeOctagon: 'octagon',
   loading: 'Loading knowledge graph…',
+  searchFirstPrompt: 'Search for a concept to explore the knowledge graph.',
   unavailableTitle: 'Knowledge graph unavailable',
   notReadyTitle: 'Knowledge graph not ready',
   checkAgain: 'Check again',
   searchResults: 'Search results',
+  showAsList: 'Show as list',
   loadedConcepts: (count) => `Loaded concepts (${count})`,
   noConceptsLoaded: 'No concepts loaded.',
   loadedRelationships: (count) => `Loaded relationships (${count})`,
   noRelationshipsLoaded: 'No relationships loaded.',
-  selectRelationshipAriaLabel: (source, target, label) =>
-    `Select relationship ${source} to ${target}: ${label}`,
+  selectRelationshipAriaLabel: (source, target, label, symmetric) =>
+    symmetric
+      ? `Select relationship between ${source} and ${target}: ${label}`
+      : `Select relationship ${source} to ${target}: ${label}`,
   searchUnavailable: 'Search is temporarily unavailable. Try again.',
   connectionsUnavailable: 'Connections are temporarily unavailable. Try again.',
   graphUnavailable: 'The knowledge graph is temporarily unavailable.',
@@ -128,9 +173,42 @@ export const DEFAULT_KNOWLEDGE_GRAPH_LABELS: KnowledgeGraphViewerLabels = {
     sources: 'Sources',
     loadingConnections: 'Loading connections…',
     expandConnections: 'Expand connections',
+    allConnectionsShown: 'All connections shown',
+    aiGeneratedNote: 'AI-generated from course materials. Check the sources.',
+    quiz: 'Quiz me on this',
+    inferredRelation:
+      'Inferred: this relationship is drawn from the course materials but not stated in them directly.',
+    unsourcedRelation:
+      'No supporting source is recorded for this relationship.',
     from: 'From',
     to: 'To',
+    concepts: 'Concepts',
+    evidence: 'Evidence',
+    relationTypes: {
+      prerequisite_of: 'Prerequisite of',
+      part_of: 'Part of',
+      example_of: 'Example of',
+      applies_to: 'Applies to',
+      is_a: 'Is a',
+      has_formula: 'Has formula',
+      has_variable: 'Has variable',
+      decision_rule: 'Decision rule for',
+      advantage_of: 'Advantage of',
+      disadvantage_of: 'Disadvantage of',
+      contrasts_with: 'Contrasts with',
+      synonym_of: 'Synonym of',
+      related: 'Related',
+    },
+    relationStatuses: {
+      source: 'Stated in the source',
+      inferred: 'Inferred',
+      extracted: 'Co-occurs in the source',
+    },
+    pages: (pages) =>
+      `${pages.length === 1 ? 'Page' : 'Pages'} ${pages.join(', ')}`,
     properties: 'Properties',
+    ask: 'Ask about this',
+    missingEndpoint: 'Unknown concept',
   },
 }
 

@@ -3,9 +3,10 @@ import {
   ElementGenerationBloomLevel,
   ElementGenerationCapabilitiesDocument,
   ElementGenerationDifficultyPreset,
-  ElementGenerationLanguage,
+  ElementGenerationPreparationPendingReason,
+  ElementGenerationPreparationState,
   type ElementGenerationSourceScopeInput,
-  ElementGenerationSourcesDocument,
+  ElementGenerationSourcesWithLanguageDocument,
   GeneratableElementType,
   StartElementGenerationDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -13,6 +14,7 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { Button, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { GENERATION_STARTED_EVENT } from '../../generation/GenerationStatusProvider'
 import {
   ELEMENT_TYPE_ORDER,
   elementGenerationErrorCode,
@@ -24,20 +26,89 @@ type SourceScopeValue = ElementGenerationSourceScopeInput & {
   pageToText: string
 }
 
-const DEFAULT_BLOOM_LEVELS = [
-  ElementGenerationBloomLevel.Understand,
-  ElementGenerationBloomLevel.Apply,
-]
+// Klicker cannot tell before dispatch whether the selected material can ground a
+// higher cognitive level: the worker raises its evidence bar per level and only
+// then finds out whether a script anchor exists. The form therefore opens without
+// pre-selecting Apply, so the default request is one thin material can satisfy.
+const DEFAULT_BLOOM_LEVELS = [ElementGenerationBloomLevel.Understand]
+const DIFFICULTY_LEVELS = [
+  ElementGenerationDifficultyPreset.D1,
+  ElementGenerationDifficultyPreset.D2,
+  ElementGenerationDifficultyPreset.D3,
+  ElementGenerationDifficultyPreset.D4,
+  ElementGenerationDifficultyPreset.D5,
+] as const
+const BLOOM_LEVEL_STYLES = {
+  [ElementGenerationBloomLevel.Remember]: {
+    badge: 'bg-sky-100 text-sky-900',
+    selected: 'border-sky-500 bg-sky-50 text-sky-950',
+    stripe: 'bg-sky-500',
+  },
+  [ElementGenerationBloomLevel.Understand]: {
+    badge: 'bg-cyan-100 text-cyan-900',
+    selected: 'border-cyan-600 bg-cyan-50 text-cyan-950',
+    stripe: 'bg-cyan-600',
+  },
+  [ElementGenerationBloomLevel.Apply]: {
+    badge: 'bg-emerald-100 text-emerald-900',
+    selected: 'border-emerald-600 bg-emerald-50 text-emerald-950',
+    stripe: 'bg-emerald-600',
+  },
+  [ElementGenerationBloomLevel.Analyze]: {
+    badge: 'bg-amber-100 text-amber-950',
+    selected: 'border-amber-500 bg-amber-50 text-amber-950',
+    stripe: 'bg-amber-500',
+  },
+  [ElementGenerationBloomLevel.Evaluate]: {
+    badge: 'bg-orange-100 text-orange-950',
+    selected: 'border-orange-600 bg-orange-50 text-orange-950',
+    stripe: 'bg-orange-600',
+  },
+} as const
 
-function scopeValues(
+// States in which the listed preparation can still change without lecturer
+// action, so the sources are refreshed while the page is visible.
+const PREPARATION_IN_PROGRESS = new Set<ElementGenerationPreparationState>([
+  ElementGenerationPreparationState.WaitingForMaterials,
+  ElementGenerationPreparationState.Queued,
+  ElementGenerationPreparationState.Processing,
+  ElementGenerationPreparationState.Delayed,
+])
+const PREPARATION_POLL_INTERVAL_MS = 60_000
+// States whose remedy is outside the lecturer's control.
+const PREPARATION_CONTACT_STATES = new Set<ElementGenerationPreparationState>([
+  ElementGenerationPreparationState.Delayed,
+  ElementGenerationPreparationState.NeedsAttention,
+  ElementGenerationPreparationState.Unavailable,
+])
+const SUPPORT_EMAIL = 'klicker@df.uzh.ch'
+
+// A ready KB without a usable basis cannot be fixed by waiting.
+function effectivePreparationState(source: {
+  preparationState: ElementGenerationPreparationState
+  basis?: object | null
+}) {
+  return source.preparationState === ElementGenerationPreparationState.Ready &&
+    !source.basis
+    ? ElementGenerationPreparationState.NeedsAttention
+    : source.preparationState
+}
+
+// Aligns the scopes with the listed basis sources, keeping the choices made
+// for sources that are still part of the basis.
+function reconcileScopes(
+  current: SourceScopeValue[],
   sources: Array<{ resourceId: string }>
 ): SourceScopeValue[] {
-  return sources.map(({ resourceId }) => ({
-    resourceId,
-    selected: true,
-    pageFromText: '',
-    pageToText: '',
-  }))
+  return sources.map(
+    ({ resourceId }) =>
+      current.find((scope) => scope.resourceId === resourceId) ?? {
+        resourceId,
+        selected: true,
+        pageFromText: '',
+        pageToText: '',
+      }
+  )
 }
 
 function optionalPage(value: string) {
@@ -56,19 +127,18 @@ export default function ElementGenerationConfigure({
   const t = useTranslations('manage.elementGeneration')
   const format = useFormatter()
   const capabilitiesQuery = useQuery(ElementGenerationCapabilitiesDocument)
-  const sourcesQuery = useQuery(ElementGenerationSourcesDocument)
+  const sourcesQuery = useQuery(ElementGenerationSourcesWithLanguageDocument, {
+    skipPollAttempt: () => document.visibilityState === 'hidden',
+  })
   const [startGeneration] = useMutation(StartElementGenerationDocument)
-  const [graphBuildId, setGraphBuildId] = useState('')
+  const [selectedKbId, setSelectedKbId] = useState<string>()
   const [elementType, setElementType] = useState<GeneratableElementType>(
     GeneratableElementType.Sc
-  )
-  const [language, setLanguage] = useState<ElementGenerationLanguage>(
-    ElementGenerationLanguage.De
   )
   const [elementCount, setElementCount] = useState(6)
   const [difficulty, setDifficulty] =
     useState<ElementGenerationDifficultyPreset>(
-      ElementGenerationDifficultyPreset.Mixed
+      ElementGenerationDifficultyPreset.D3
     )
   const [bloomLevels, setBloomLevels] =
     useState<ElementGenerationBloomLevel[]>(DEFAULT_BLOOM_LEVELS)
@@ -76,6 +146,7 @@ export default function ElementGenerationConfigure({
   const [objectives, setObjectives] = useState<
     Array<{ id: string; text: string }>
   >([])
+  const [focusTopic, setFocusTopic] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [validationError, setValidationError] = useState<string>()
   const [submissionError, setSubmissionError] = useState<string>()
@@ -95,21 +166,60 @@ export default function ElementGenerationConfigure({
       ),
     [capabilities]
   )
-  const selectedSource = sources.find(
-    (source) => source.graphBuildId === graphBuildId
-  )
+  const selectedSource = sources.find((source) => source.kbId === selectedKbId)
+  const basis = selectedSource?.basis
+  const language = basis?.language
+  // A requested or selected KB that is not listed is missing or no longer the
+  // actor's; another KB is never selected in its place.
+  const expectedKbId = selectedKbId ?? preselectedKbId
+  const requestedSourceMissing =
+    expectedKbId !== undefined &&
+    !sources.some((source) => source.kbId === expectedKbId)
+  const selectedPreparationState = selectedSource
+    ? effectivePreparationState(selectedSource)
+    : undefined
   const selectedCapability = capabilities?.typeCapabilities.find(
     (capability) => capability.elementType === elementType
   )
 
   useEffect(() => {
-    if (graphBuildId || sources.length === 0) return
+    if (selectedKbId !== undefined) return
+    // An explicitly requested KB is selected only when it is listed. Without a
+    // request, default to the first KB that can generate now, else the first.
     const source =
-      sources.find((candidate) => candidate.kbId === preselectedKbId) ??
-      sources[0]
-    setGraphBuildId(source.graphBuildId)
-    setSourceScopes(scopeValues(source.sources))
-  }, [graphBuildId, preselectedKbId, sources])
+      preselectedKbId !== undefined
+        ? sources.find((candidate) => candidate.kbId === preselectedKbId)
+        : (sources.find((candidate) => candidate.basis) ?? sources[0])
+    if (!source) return
+    setSelectedKbId(source.kbId)
+  }, [preselectedKbId, selectedKbId, sources])
+
+  // A refreshed or newly prepared basis updates the scopes in place. Without a
+  // listed basis the scopes are kept; nothing can be submitted until one exists.
+  useEffect(() => {
+    if (!basis) return
+    setSourceScopes((current) => reconcileScopes(current, basis.sources))
+  }, [basis])
+
+  // Preparation runs without the lecturer, so refresh while it can still
+  // change and when the lecturer returns to the page. A finished preparation
+  // only updates the form; generation still starts on submission.
+  const preparationInProgress = sources.some((source) =>
+    PREPARATION_IN_PROGRESS.has(source.preparationState)
+  )
+  const { refetch: refetchSources, startPolling, stopPolling } = sourcesQuery
+  useEffect(() => {
+    if (!preparationInProgress) return
+    startPolling(PREPARATION_POLL_INTERVAL_MS)
+    function refreshOnReturn() {
+      if (document.visibilityState === 'visible') void refetchSources()
+    }
+    document.addEventListener('visibilitychange', refreshOnReturn)
+    return () => {
+      stopPolling()
+      document.removeEventListener('visibilitychange', refreshOnReturn)
+    }
+  }, [preparationInProgress, refetchSources, startPolling, stopPolling])
 
   useEffect(() => {
     if (supportedTypes.length > 0 && !supportedTypes.includes(elementType)) {
@@ -125,7 +235,12 @@ export default function ElementGenerationConfigure({
     )
   }
 
-  if (capabilitiesQuery.error || sourcesQuery.error || !capabilities) {
+  // A failed background refresh keeps the last listed sources on screen.
+  if (
+    capabilitiesQuery.error ||
+    (sourcesQuery.error && !sourcesQuery.data) ||
+    !capabilities
+  ) {
     return (
       <UserNotification
         type="error"
@@ -158,19 +273,16 @@ export default function ElementGenerationConfigure({
     )
   }
 
-  function selectSource(nextGraphBuildId: string) {
-    const source = sources.find(
-      (candidate) => candidate.graphBuildId === nextGraphBuildId
-    )
+  function selectSource(nextKbId: string) {
+    const source = sources.find((candidate) => candidate.kbId === nextKbId)
     if (!source) return
-    setGraphBuildId(nextGraphBuildId)
-    setSourceScopes(scopeValues(source.sources))
+    setSelectedKbId(nextKbId)
   }
 
-  function updateScope(index: number, update: Partial<SourceScopeValue>) {
+  function updateScope(resourceId: string, update: Partial<SourceScopeValue>) {
     setSourceScopes((current) =>
-      current.map((scope, scopeIndex) =>
-        scopeIndex === index ? { ...scope, ...update } : scope
+      current.map((scope) =>
+        scope.resourceId === resourceId ? { ...scope, ...update } : scope
       )
     )
   }
@@ -180,8 +292,12 @@ export default function ElementGenerationConfigure({
     setValidationError(undefined)
     setSubmissionError(undefined)
 
-    if (!graphBuildId || !selectedCapability) {
+    if (!selectedSource || !selectedCapability) {
       setValidationError(t('validation.sourceRequired'))
+      return
+    }
+    if (!basis || !language || !capabilities?.languages.includes(language)) {
+      setValidationError(t('configure.sourceNotReady'))
       return
     }
     if (
@@ -223,7 +339,9 @@ export default function ElementGenerationConfigure({
     }
 
     const input = {
-      graphBuildId,
+      kbId: selectedSource.kbId,
+      graphBuildId: basis.graphBuildId,
+      basisFingerprint: basis.fingerprint,
       elementType,
       language,
       elementCount,
@@ -239,6 +357,9 @@ export default function ElementGenerationConfigure({
               pageTo: optionalPage(scope.pageToText),
             })),
           }
+        : {}),
+      ...(selectedCapability.supportsFocusTopic && focusTopic.trim()
+        ? { focusTopic: focusTopic.trim() }
         : {}),
       objectives: objectives
         .map(({ text }) => text.trim())
@@ -260,14 +381,46 @@ export default function ElementGenerationConfigure({
           input: { ...input, idempotencyKey: idempotencyRef.current.key },
         },
       })
-      const buildId = result.data?.startElementGeneration.id
-      if (!buildId) throw new Error('Element generation did not return a build')
+      const build = result.data?.startElementGeneration
+      if (!build?.id)
+        throw new Error('Element generation did not return a build')
+      const buildId = build.id
+      window.dispatchEvent(
+        new CustomEvent(GENERATION_STARTED_EVENT, {
+          detail: {
+            kind: 'element',
+            id: buildId,
+            label: t(`elementTypes.${elementType}.label`),
+            startedAt: new Date(build.createdAt).getTime(),
+          },
+        })
+      )
       await onStarted(buildId)
     } catch (error) {
       const code = elementGenerationErrorCode(error)
+      if (code === 'KB_GRAPH_BASIS_CHANGED') {
+        setSubmissionError(t('errors.basisChanged'))
+        // Show the refreshed basis for review; nothing is started with it
+        // until the lecturer submits again. A KB that is no longer listed is
+        // reported as unavailable.
+        try {
+          await refetchSources()
+        } catch {
+          // Keep the current scopes rather than clearing them without a
+          // refreshed basis to show in their place.
+          setSubmissionError(t('errors.load'))
+        }
+        return
+      }
       setSubmissionError(
         code ? t('errors.withCode', { code }) : t('errors.start')
       )
+      // A rejected configuration can mean this form's capabilities are stale,
+      // because the rollout may have moved since the page was opened. Refresh
+      // them so the next attempt offers only what the deployment admits now.
+      if (code === 'CONFIGURATION_INVALID') {
+        void capabilitiesQuery.refetch()
+      }
     } finally {
       setSubmitting(false)
     }
@@ -284,12 +437,21 @@ export default function ElementGenerationConfigure({
             <p className="mt-1 text-sm text-slate-600">
               {t('configure.sourceHelp')}
             </p>
+            {requestedSourceMissing ? (
+              <UserNotification
+                type="warning"
+                message={t('configure.requestedSourceMissing')}
+                className={{ root: 'mt-4' }}
+                data={{ cy: 'element-generation-requested-source-missing' }}
+              />
+            ) : null}
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {sources.map((source) => {
-                const checked = graphBuildId === source.graphBuildId
+                const checked = selectedKbId === source.kbId
+                const preparationState = effectivePreparationState(source)
                 return (
                   <label
-                    key={source.graphBuildId}
+                    key={source.kbId}
                     className={`cursor-pointer rounded-lg border-2 p-4 transition-colors ${
                       checked
                         ? 'border-primary-100 bg-primary-20'
@@ -299,9 +461,9 @@ export default function ElementGenerationConfigure({
                     <span className="flex items-start gap-3">
                       <input
                         type="radio"
-                        name="graphBuildId"
+                        name="kbId"
                         checked={checked}
-                        onChange={() => selectSource(source.graphBuildId)}
+                        onChange={() => selectSource(source.kbId)}
                         className="accent-primary-100 mt-1 h-4 w-4"
                         data-cy={`element-generation-source-${source.kbId}`}
                       />
@@ -309,21 +471,43 @@ export default function ElementGenerationConfigure({
                         <span className="block break-words font-semibold text-slate-900">
                           {source.kbName}
                         </span>
-                        <span className="mt-1 block text-xs text-slate-600">
-                          {t('configure.sourceCount', {
-                            count: source.sourceCount,
-                          })}
-                        </span>
-                        <span className="mt-1 block text-xs text-slate-500">
-                          {t('configure.indexedAt', {
-                            date: format.dateTime(new Date(source.indexedAt), {
-                              dateStyle: 'medium',
-                            }),
-                          })}
-                        </span>
-                        {source.isStale ? (
-                          <span className="mt-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                            {t('configure.staleGraph')}
+                        {source.basis ? (
+                          <>
+                            <span className="mt-1 block text-xs text-slate-600">
+                              {t('configure.sourceCount', {
+                                count: source.basis.sourceCount,
+                              })}
+                            </span>
+                            <span className="mt-1 block text-xs text-slate-500">
+                              {t('configure.indexedAt', {
+                                date: format.dateTime(
+                                  new Date(source.basis.indexedAt),
+                                  { dateStyle: 'medium' }
+                                ),
+                              })}
+                            </span>
+                            <span className="mt-1 block text-xs text-slate-500">
+                              {t('configure.basisLanguage', {
+                                language: t(
+                                  `language.${source.basis.language}`
+                                ),
+                              })}
+                            </span>
+                            {source.basis.recentChangesExcluded ? (
+                              <span className="mt-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                                {t('configure.staleGraph')}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {preparationState !==
+                        ElementGenerationPreparationState.Ready ? (
+                          <span
+                            className="mt-1 block text-xs text-slate-600"
+                            data-cy={`element-generation-preparation-${source.kbId}`}
+                            data-state={preparationState}
+                          >
+                            {t(`configure.preparation.${preparationState}`)}
                           </span>
                         ) : null}
                       </span>
@@ -333,14 +517,53 @@ export default function ElementGenerationConfigure({
               })}
             </div>
 
-            {selectedSource && selectedCapability?.supportsSourceScopes ? (
+            {/* While a usable basis exists, the stale-graph notice explains
+                that generation uses the previously prepared material; only
+                states that need support are explained here as well. */}
+            {selectedPreparationState &&
+            selectedPreparationState !==
+              ElementGenerationPreparationState.Ready &&
+            (!basis ||
+              PREPARATION_CONTACT_STATES.has(selectedPreparationState)) ? (
+              <div
+                className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700"
+                data-cy="element-generation-preparation-detail"
+                data-state={selectedPreparationState}
+              >
+                <p>
+                  {t(`configure.preparationHelp.${selectedPreparationState}`)}
+                </p>
+                {selectedSource?.preparationPendingReason ===
+                ElementGenerationPreparationPendingReason.SettingsChanged ? (
+                  <p
+                    className="mt-2"
+                    data-cy="element-generation-settings-changed"
+                  >
+                    {t('configure.settingsChangedHelp')}
+                  </p>
+                ) : null}
+                {PREPARATION_CONTACT_STATES.has(selectedPreparationState) ? (
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}`}
+                    className="text-primary-100 mt-2 inline-block font-medium underline"
+                    data-cy="element-generation-preparation-contact"
+                  >
+                    {t('configure.contactSupport', { email: SUPPORT_EMAIL })}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+
+            {basis && selectedCapability?.supportsSourceScopes ? (
               <fieldset className="mt-5 border-t border-slate-200 pt-5">
                 <legend className="font-semibold text-slate-900">
                   {t('configure.sourceDetails')}
                 </legend>
                 <div className="mt-3 space-y-3">
-                  {selectedSource.sources.map((source, index) => {
-                    const scope = sourceScopes[index]
+                  {basis.sources.map((source, index) => {
+                    const scope = sourceScopes.find(
+                      (candidate) => candidate.resourceId === source.resourceId
+                    )
                     if (!scope) return null
                     return (
                       <div
@@ -353,7 +576,7 @@ export default function ElementGenerationConfigure({
                             type="checkbox"
                             checked={scope.selected}
                             onChange={(event) =>
-                              updateScope(index, {
+                              updateScope(source.resourceId, {
                                 selected: event.target.checked,
                               })
                             }
@@ -382,7 +605,7 @@ export default function ElementGenerationConfigure({
                                 max={source.pageCount}
                                 value={scope.pageFromText}
                                 onChange={(event) =>
-                                  updateScope(index, {
+                                  updateScope(source.resourceId, {
                                     pageFromText: event.target.value,
                                   })
                                 }
@@ -398,7 +621,7 @@ export default function ElementGenerationConfigure({
                                 max={source.pageCount}
                                 value={scope.pageToText}
                                 onChange={(event) =>
-                                  updateScope(index, {
+                                  updateScope(source.resourceId, {
                                     pageToText: event.target.value,
                                   })
                                 }
@@ -407,6 +630,10 @@ export default function ElementGenerationConfigure({
                               />
                             </label>
                           </div>
+                        ) : scope.selected ? (
+                          <p className="ml-7 mt-2 text-xs text-slate-500">
+                            {t('configure.completeSource')}
+                          </p>
                         ) : null}
                       </div>
                     )
@@ -466,18 +693,23 @@ export default function ElementGenerationConfigure({
               <p className="mt-1 text-sm text-slate-600">
                 {t('configure.bloomHelp')}
               </p>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                {capabilities.bloomLevels.map((level) => {
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {capabilities.bloomLevels.map((level, index) => {
                   const checked = bloomLevels.includes(level)
+                  const styles = BLOOM_LEVEL_STYLES[level]
                   return (
                     <label
                       key={level}
-                      className={`cursor-pointer rounded-lg border-2 px-3 py-4 text-center text-sm font-semibold ${
+                      className={`focus-within:ring-primary-80 relative min-h-40 cursor-pointer overflow-hidden rounded-xl border-2 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-within:ring-2 focus-within:ring-offset-2 ${
                         checked
-                          ? 'border-orange-500 bg-orange-50 text-orange-900'
-                          : 'border-slate-200 text-slate-700'
+                          ? styles.selected
+                          : 'border-slate-200 bg-white text-slate-700'
                       }`}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={`absolute inset-x-0 top-0 h-1.5 ${styles.stripe}`}
+                      />
                       <input
                         type="checkbox"
                         checked={checked}
@@ -491,7 +723,27 @@ export default function ElementGenerationConfigure({
                         className="sr-only"
                         data-cy={`element-generation-bloom-${level}`}
                       />
-                      {t(`bloom.${level}`)}
+                      <span className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${styles.badge}`}
+                        >
+                          {index + 1}
+                        </span>
+                        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          {t('configure.bloomLevel', { level: index + 1 })}
+                        </span>
+                      </span>
+                      <span className="mt-4 block text-base font-bold">
+                        {t(`bloom.${level}`)}
+                      </span>
+                      <span className="mt-1 block text-xs font-normal leading-relaxed text-slate-600">
+                        {t(`bloomExamples.${level}`)}
+                      </span>
+                      <span className="mt-3 block text-xs font-semibold">
+                        {checked
+                          ? t('configure.bloomSelected')
+                          : t('configure.bloomSelect')}
+                      </span>
                     </label>
                   )
                 })}
@@ -521,18 +773,18 @@ export default function ElementGenerationConfigure({
               <label className="text-sm font-semibold text-slate-700">
                 {t('configure.language')}
                 <select
-                  value={language}
-                  onChange={(event) =>
-                    setLanguage(event.target.value as ElementGenerationLanguage)
-                  }
+                  value={language ?? ''}
+                  disabled
                   className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-normal"
                   data-cy="element-generation-language"
                 >
-                  {capabilities.languages.map((value) => (
-                    <option key={value} value={value}>
-                      {t(`language.${value}`)}
-                    </option>
-                  ))}
+                  {capabilities.languages
+                    .filter((value) => value === language)
+                    .map((value) => (
+                      <option key={value} value={value}>
+                        {t(`language.${value}`)}
+                      </option>
+                    ))}
                 </select>
               </label>
               {selectedCapability?.supportsDifficulty ? (
@@ -540,31 +792,54 @@ export default function ElementGenerationConfigure({
                   <legend className="text-sm font-semibold text-slate-700">
                     {t('configure.difficulty')}
                   </legend>
-                  <div className="mt-2 grid max-w-xl grid-cols-3 gap-2">
-                    {Object.values(ElementGenerationDifficultyPreset).map(
-                      (value) => (
-                        <label
-                          key={value}
-                          className={`cursor-pointer rounded-md border px-3 py-2 text-center text-sm font-medium ${
-                            difficulty === value
-                              ? 'border-primary-100 bg-primary-20 text-primary-100'
-                              : 'border-slate-300 text-slate-700'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="difficulty"
-                            checked={difficulty === value}
-                            onChange={() => setDifficulty(value)}
-                            className="sr-only"
-                            data-cy={`element-generation-difficulty-${value.toLowerCase()}`}
-                          />
-                          {t(`difficulty.${value}`)}
-                        </label>
-                      )
-                    )}
+                  <p className="mt-1 text-xs text-slate-500">
+                    {t('configure.difficultyHelp')}
+                  </p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                    {DIFFICULTY_LEVELS.map((value, index) => (
+                      <label
+                        key={value}
+                        className={`focus-within:ring-primary-80 cursor-pointer rounded-lg border-2 px-3 py-3 text-left text-sm transition focus-within:ring-2 focus-within:ring-offset-2 ${
+                          difficulty === value
+                            ? 'border-primary-100 bg-primary-20 text-primary-100 shadow-sm'
+                            : 'border-slate-300 text-slate-700 hover:border-slate-400'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="difficulty"
+                          checked={difficulty === value}
+                          onChange={() => setDifficulty(value)}
+                          className="sr-only"
+                          data-cy={`element-generation-difficulty-${value.toLowerCase()}`}
+                        />
+                        <span className="block font-bold">
+                          D{index + 1} · {t(`difficulty.${value}.label`)}
+                        </span>
+                        <span className="mt-1 block text-xs font-normal leading-snug text-slate-600">
+                          {t(`difficulty.${value}.description`)}
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 </fieldset>
+              ) : null}
+              {selectedCapability?.supportsFocusTopic ? (
+                <label className="text-sm font-semibold text-slate-700 md:col-span-2">
+                  {t('configure.focusTopic')}
+                  <input
+                    type="text"
+                    value={focusTopic}
+                    maxLength={300}
+                    placeholder={t('configure.focusTopicPlaceholder')}
+                    onChange={(event) => setFocusTopic(event.target.value)}
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 font-normal"
+                    data-cy="element-generation-focus-topic"
+                  />
+                  <span className="mt-1 block text-xs font-normal text-slate-500">
+                    {t('configure.focusTopicHelp')}
+                  </span>
+                </label>
               ) : null}
             </div>
 
@@ -591,12 +866,23 @@ export default function ElementGenerationConfigure({
                   <Button.Label>{t('configure.addObjective')}</Button.Label>
                 </Button>
               </div>
+              <div className="mt-3 rounded-lg border border-cyan-200 bg-cyan-50 p-3 text-sm text-cyan-950">
+                <p className="font-semibold">{t('configure.objectiveHint')}</p>
+                <p className="mt-1 text-xs leading-relaxed">
+                  {t('configure.objectiveFormula')}
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                  <li>{t('configure.objectiveExampleOne')}</li>
+                  <li>{t('configure.objectiveExampleTwo')}</li>
+                </ul>
+              </div>
               <div className="mt-3 space-y-2">
                 {objectives.map((objective, index) => (
                   <div key={objective.id} className="flex gap-2">
                     <input
                       type="text"
                       value={objective.text}
+                      placeholder={t('configure.objectivePlaceholder')}
                       onChange={(event) =>
                         setObjectives((current) =>
                           current.map((item) =>
@@ -646,7 +932,7 @@ export default function ElementGenerationConfigure({
               <dd className="font-medium text-slate-900">{elementCount}</dd>
             </div>
           </dl>
-          {selectedSource?.isStale ? (
+          {basis?.recentChangesExcluded ? (
             <p className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               {t('configure.staleGraphHelp')}
             </p>

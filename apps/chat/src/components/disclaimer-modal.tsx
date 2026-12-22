@@ -22,6 +22,8 @@ interface DisclaimerModalProps {
   onDecline: () => void
   stacked?: boolean
   errorMessage?: string | null
+  // Assessment chats store conversations with the student's identity.
+  assessment?: boolean
 }
 
 export const DisclaimerModal = ({
@@ -31,10 +33,11 @@ export const DisclaimerModal = ({
   onDecline,
   stacked = false,
   errorMessage,
+  assessment = false,
 }: DisclaimerModalProps) => {
   const t = useTranslations()
   const [isLoading, setIsLoading] = useState(false)
-  const acceptButtonRef = useRef<HTMLButtonElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
 
   // Published to the composer via `chat-ui-context` (see comment there) so
   // it can suppress its own autofocus and hand focus back once the gate
@@ -44,12 +47,11 @@ export const DisclaimerModal = ({
     return () => setDisclaimerGateOpen(false)
   }, [isOpen])
 
-  // The design-system `Modal` (@uzh-bf/design-system Modal.tsx) hardcodes
-  // `onOpenAutoFocus={(e) => e.preventDefault()}` with no prop to override
-  // it, so Radix never moves focus into the dialog on its own — do it here
-  // instead, once the Accept button is actually in the DOM.
+  // The design-system Modal prevents default open autofocus, so focus must
+  // be placed explicitly. Focus the beginning of the long dialog so keyboard users start with its
+  // content and opening the gate does not scroll directly to the actions.
   useEffect(() => {
-    if (isOpen) acceptButtonRef.current?.focus()
+    if (isOpen) contentRef.current?.focus({ preventScroll: true })
   }, [isOpen])
 
   const handleAccept = async () => {
@@ -115,7 +117,12 @@ export const DisclaimerModal = ({
       hideCloseButton
       escapeDisabled
     >
-      <div data-cy="chat-disclaimer-content" className="space-y-6">
+      <div
+        ref={contentRef}
+        tabIndex={-1}
+        data-cy="chat-disclaimer-content"
+        className="space-y-6 outline-none"
+      >
         <div
           className={
             stacked
@@ -143,7 +150,11 @@ export const DisclaimerModal = ({
               {t('chat.disclaimer.studentResponsibilityTitle')}
             </h3>
             <p className="text-sm">
-              {t('chat.disclaimer.studentResponsibilityText')}
+              {t(
+                assessment
+                  ? 'chat.disclaimer.studentResponsibilityTextAssessment'
+                  : 'chat.disclaimer.studentResponsibilityText'
+              )}
             </p>
           </div>
 
@@ -152,7 +163,11 @@ export const DisclaimerModal = ({
               {t('chat.disclaimer.dataProtectionTitle')}
             </h3>
             <p className="mb-4 text-sm">
-              {t('chat.disclaimer.dataProtectionText')}
+              {t(
+                assessment
+                  ? 'chat.disclaimer.dataProtectionTextAssessment'
+                  : 'chat.disclaimer.dataProtectionText'
+              )}
             </p>
             <p className="text-sm">{t('chat.disclaimer.consentText')}</p>
           </div>
@@ -196,10 +211,17 @@ export const DisclaimerModal = ({
             {t('chat.disclaimer.decline')}
           </Button>
           <Button
-            ref={acceptButtonRef}
+            primary
             data-cy="chat-disclaimer-accept"
             onClick={handleAccept}
             disabled={isLoading}
+            // `primary` selects the design-system `default` variant, whose own
+            // `bg-primary-100` resolves to nothing because Chat's theme has no
+            // primary-100 token. The explicit classes below supply the colour.
+            // The prop is still required: without it the button falls back to
+            // the `outline` variant, whose `dark:bg-input/30` survives
+            // tailwind-merge (different modifier) and hides the button for
+            // anyone whose browser prefers a dark colour scheme.
             className={{
               root: 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground disabled:hover:bg-primary border-transparent font-semibold',
             }}

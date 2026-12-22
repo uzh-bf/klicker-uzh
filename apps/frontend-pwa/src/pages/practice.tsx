@@ -1,7 +1,7 @@
 import { useQuery } from '@apollo/client'
-import { faBookOpenReader, faRepeat } from '@fortawesome/free-solid-svg-icons'
-import { GetPracticeQuizListWithPersonalElementsDocument } from '@klicker-uzh/graphql/dist/ops'
-import { H1, H2, UserNotification } from '@uzh-bf/design-system'
+import { faBookOpenReader } from '@fortawesome/free-solid-svg-icons'
+import { GetPracticeCoursesDocument } from '@klicker-uzh/graphql/dist/ops'
+import { H1, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import Layout from '../components/Layout'
@@ -10,7 +10,7 @@ import { resetPracticeQuizLocalStorage } from '../components/practiceQuiz/Practi
 
 function Practice() {
   const t = useTranslations()
-  const { data } = useQuery(GetPracticeQuizListWithPersonalElementsDocument)
+  const { data } = useQuery(GetPracticeCoursesDocument)
 
   return (
     <Layout
@@ -21,33 +21,26 @@ function Practice() {
         <H1 className={{ root: 'text-xl' }}>
           {t('shared.generic.practiceTitle')}
         </H1>
-        {data?.getPracticeQuizList?.map((course) => (
-          <div key={course.id} className="flex flex-col gap-2">
-            <H2 className={{ root: 'text-lg' }}>{course.displayName}</H2>
+        {data?.getPracticeCourses?.map((course) => {
+          return (
             <LinkButton
+              key={course.id}
               href={`/course/${course.id}/practice`}
-              data={{ cy: `lecturer-elements-course-${course.id}` }}
+              data={{ cy: 'practice-quiz' }}
               icon={faBookOpenReader}
               onClick={() => {
+                // check the localstorage and delete all elements, which contain practiceQuiz.id
                 resetPracticeQuizLocalStorage(course.id)
               }}
+              legacyBehavior
             >
-              {t('pwa.personalElements.lecturerElements')}
+              {course.displayName}
             </LinkButton>
-            <LinkButton
-              href={`/course/${course.id}/personal`}
-              data={{ cy: `own-elements-course-${course.id}` }}
-              icon={faRepeat}
-            >
-              {t('pwa.personalElements.ownElements', {
-                count: course.personalDueCount ?? 0,
-              })}
-            </LinkButton>
-          </div>
-        ))}
+          )
+        })}
 
-        {(!data?.getPracticeQuizList ||
-          data.getPracticeQuizList.length === 0) && (
+        {(!data?.getPracticeCourses ||
+          data.getPracticeCourses.length === 0) && (
           <UserNotification
             type="info"
             message={t('pwa.practiceQuiz.noRepetition')}

@@ -1,10 +1,10 @@
-import { prisma } from '@klicker-uzh/prisma'
-import { CreditResetPeriod } from '@klicker-uzh/prisma/client'
-import { getCurrentPeriodStart, isPeriodExpired } from '../utils/creditPeriods'
+import type { Prisma } from '@klicker-uzh/prisma/client'
 import {
   atomicDecrementCredits,
+  atomicGetUserCredits,
   atomicInitializeCredits,
-  atomicResetCreditsIfNeeded,
+  atomicPreviewUserCredits,
+  decrementCreditsWithPolicyInTransaction,
 } from '../utils/transactions'
 
 export interface UserCredits {
@@ -24,30 +24,7 @@ export class CreditsService {
     participantId: string,
     chatbotId: string
   ): Promise<UserCredits> {
-    const chatbot = await prisma.chatbot.findUnique({
-      where: { id: chatbotId },
-      select: {
-        creditInitialCredits: true,
-        creditResetPeriod: true,
-        creditResetAmount: true,
-        creditMaxCredits: true,
-      },
-    })
-
-    const initialCredits = chatbot?.creditInitialCredits ?? 1
-    const maxCredits = chatbot?.creditMaxCredits ?? 1
-    const resetPeriod = chatbot?.creditResetPeriod ?? CreditResetPeriod.WEEKLY
-
-    // Get current period start for proper alignment
-    const currentPeriodStart = getCurrentPeriodStart(resetPeriod)
-
-    return await atomicInitializeCredits(
-      participantId,
-      chatbotId,
-      initialCredits,
-      maxCredits,
-      currentPeriodStart
-    )
+    return await atomicInitializeCredits(participantId, chatbotId)
   }
 
   /**
@@ -58,61 +35,7 @@ export class CreditsService {
     participantId: string,
     chatbotId: string
   ): Promise<UserCredits> {
-    const credits = await prisma.chatUsageCredits.findUnique({
-      where: {
-        participantId_chatbotId: {
-          participantId,
-          chatbotId,
-        },
-      },
-    })
-
-    // Initialize with chatbot's default settings if no credits exist
-    if (!credits) {
-      return await this.initializeCredits(participantId, chatbotId)
-    }
-
-    // Get chatbot settings for reset configuration
-    const chatbot = await prisma.chatbot.findUnique({
-      where: { id: chatbotId },
-      select: {
-        creditResetPeriod: true,
-        creditResetAmount: true,
-        creditMaxCredits: true,
-      },
-    })
-
-    if (!chatbot || chatbot.creditResetPeriod === CreditResetPeriod.NONE) {
-      return {
-        current: credits.current.toNumber(),
-        total: credits.total.toNumber(),
-      }
-    }
-
-    const resetPeriod = chatbot.creditResetPeriod
-    const currentPeriodStart = getCurrentPeriodStart(resetPeriod)
-    const periodStartedAt = credits.periodStartedAt || credits.createdAt
-
-    // Check if reset is needed using fixed period calculation
-    if (isPeriodExpired(periodStartedAt, resetPeriod)) {
-      const result = await atomicResetCreditsIfNeeded(
-        participantId,
-        chatbotId,
-        currentPeriodStart,
-        chatbot.creditResetAmount,
-        chatbot.creditMaxCredits
-      )
-
-      return {
-        current: result.current,
-        total: result.total,
-      }
-    }
-
-    return {
-      current: credits.current.toNumber(),
-      total: credits.total.toNumber(),
-    }
+    return await atomicGetUserCredits(participantId, chatbotId)
   }
 
   /**
@@ -123,54 +46,7 @@ export class CreditsService {
     participantId: string,
     chatbotId: string
   ): Promise<UserCredits> {
-    const credits = await prisma.chatUsageCredits.findUnique({
-      where: {
-        participantId_chatbotId: {
-          participantId,
-          chatbotId,
-        },
-      },
-    })
-
-    const chatbot = await prisma.chatbot.findUnique({
-      where: { id: chatbotId },
-      select: {
-        creditInitialCredits: true,
-        creditResetPeriod: true,
-        creditResetAmount: true,
-        creditMaxCredits: true,
-      },
-    })
-
-    if (!credits) {
-      return {
-        current: chatbot?.creditInitialCredits ?? 1,
-        total: chatbot?.creditMaxCredits ?? 1,
-      }
-    }
-
-    if (!chatbot || chatbot.creditResetPeriod === CreditResetPeriod.NONE) {
-      return {
-        current: credits.current.toNumber(),
-        total: credits.total.toNumber(),
-      }
-    }
-
-    const periodStartedAt = credits.periodStartedAt || credits.createdAt
-    if (isPeriodExpired(periodStartedAt, chatbot.creditResetPeriod)) {
-      return {
-        current: Math.min(
-          credits.current.toNumber() + chatbot.creditResetAmount,
-          chatbot.creditMaxCredits
-        ),
-        total: chatbot.creditMaxCredits,
-      }
-    }
-
-    return {
-      current: credits.current.toNumber(),
-      total: credits.total.toNumber(),
-    }
+    return await atomicPreviewUserCredits(participantId, chatbotId)
   }
 
   /**
@@ -182,10 +58,27 @@ export class CreditsService {
     chatbotId: string,
     amount: number
   ): Promise<UserCredits> {
-    // First ensure credits exist and are up to date
-    await this.getUserCredits(participantId, chatbotId)
-
-    // Then atomically decrement
     return await atomicDecrementCredits(participantId, chatbotId, amount)
+  }
+
+  /**
+   * Decrements participant credits within a caller-owned transaction.
+   *
+   * Chat finalization uses this boundary so the participant debit, persisted
+   * assistant answer, and owner usage charge either all commit or all roll
+   * back together.
+   */
+  static async decrementCreditsInTransaction(
+    tx: Prisma.TransactionClient,
+    participantId: string,
+    chatbotId: string,
+    amount: number
+  ): Promise<UserCredits> {
+    return decrementCreditsWithPolicyInTransaction(
+      tx,
+      participantId,
+      chatbotId,
+      amount
+    )
   }
 }

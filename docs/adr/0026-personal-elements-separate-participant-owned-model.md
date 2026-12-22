@@ -24,7 +24,7 @@ Participant-owned content lives in its own `PersonalElement` table with its
 own spaced-repetition fields, keyed by participant and course, and is never
 written to `Element`, `ElementInstance`, `ElementStack`, `PracticeQuiz`, or
 `QuestionResponse`. It reuses the element content shape, the shared
-`Flashcard` component, and the `updateSpacedRepetition` function, but runs in
+`Flashcard` component, and the shared spaced-repetition scheduler, but runs in
 its own practice surface ("My cards") with its own respond mutation.
 Personal content therefore cannot reach another student's practice path or any
 lecturer analytics by construction ("gate before pool"). A later

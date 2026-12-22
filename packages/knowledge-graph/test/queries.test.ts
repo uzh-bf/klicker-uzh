@@ -12,7 +12,9 @@ describe('fixed knowledge graph queries', () => {
     const nodes = getOverviewNodesQuery()
     const edges = getEdgesForNodeIdsQuery(['1', '2'], 'overview')
 
-    expect(nodes.cypher).toContain('LIMIT 251')
+    expect(nodes.cypher).toContain('LIMIT 51')
+    expect(nodes.cypher).toContain('ORDER BY degree DESC')
+    expect(nodes.cypher).toContain('WHERE degree > 0')
     expect(edges.cypher).toContain('LIMIT 501')
     expect(edges.params).toEqual({ nodeIds: ['1', '2'] })
   })
@@ -37,17 +39,19 @@ describe('fixed knowledge graph queries', () => {
   })
 
   it('keeps decimal neighborhood IDs parameterized and bounded', () => {
-    const query = getNeighborhoodNodesQuery('12345678901234567890')
+    const query = getNeighborhoodNodesQuery('9223372036854775807')
 
     expect(query.cypher).toContain('LIMIT 101')
-    expect(query.cypher).not.toContain('12345678901234567890')
-    expect(query.params).toEqual({ nodeId: '12345678901234567890' })
+    expect(query.cypher).not.toContain('9223372036854775807')
+    expect(query.params).toEqual({ nodeId: '9223372036854775807' })
 
     const edges = getEdgesForNodeIdsQuery(['1', '2'], 'neighbors')
     expect(edges.cypher).toContain('LIMIT 201')
   })
 
   it.each([
+    '9223372036854775808',
+    '99999999999999999999',
     '-1',
     '1.2',
     '1 OR 1=1',

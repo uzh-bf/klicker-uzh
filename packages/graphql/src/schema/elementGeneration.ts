@@ -1,20 +1,31 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import type {
+  ElementGenerationSlotFailure,
   FlashcardGenerationConfiguration,
   GeneratedFlashcard,
   GeneratedFlashcardEditable,
   GeneratedQuestionCitation,
   GeneratedQuestionEditable,
   GeneratedQuestionOriginal,
+  GeneratedQuestionTagSelection,
+  GeneratedQuestionTagSelectionInput,
   QuestionGenerationConfiguration,
   QuestionGenerationDesignSummary,
   QuestionGenerationPlanSummary,
 } from '@klicker-uzh/types'
+import { z } from 'zod'
 import builder from '../builder.js'
+import type { ContextWithUser } from '../lib/context.js'
 import type {
   GeneratedElementEditableInput as GeneratedElementEditableInputValue,
   StartElementGenerationInput,
 } from '../services/elementGeneration.js'
+import type {
+  KBGraphPreparationPendingReason,
+  KBQuestionPreparationState,
+} from '../services/knowledge.js'
+import { getKBQuestionGenerationSource } from '../services/questionGenerationGraph.js'
+import { KBRef, KBResourceType } from './knowledge.js'
 
 export type GeneratableElementType = 'SC' | 'MC' | 'KPRIM' | 'FLASHCARD'
 type ElementGenerationLanguageValue = 'de' | 'en'
@@ -24,7 +35,15 @@ type ElementGenerationBloomLevelValue =
   | 'apply'
   | 'analyze'
   | 'evaluate'
-type ElementGenerationDifficultyPresetValue = 'EASY' | 'MIXED' | 'HARD'
+type ElementGenerationDifficultyPresetValue =
+  | 'D1'
+  | 'D2'
+  | 'D3'
+  | 'D4'
+  | 'D5'
+  | 'EASY'
+  | 'MIXED'
+  | 'HARD'
 type GeneratedElementCardTypeValue = 'definition' | 'formula' | 'calculation'
 
 export const GeneratableElementType = builder.enumType(
@@ -41,9 +60,19 @@ export const ElementGenerationBloomLevel = builder.enumType(
     values: ['remember', 'understand', 'apply', 'analyze', 'evaluate'] as const,
   }
 )
+export const ElementGenerationObjectiveSource = builder.enumType(
+  'ElementGenerationObjectiveSource',
+  { values: ['provided', 'neutral'] as const }
+)
+export const ElementGenerationFailureClass = builder.enumType(
+  'ElementGenerationFailureClass',
+  { values: ['user_input', 'self_repairable', 'system'] as const }
+)
 export const ElementGenerationDifficultyPreset = builder.enumType(
   'ElementGenerationDifficultyPreset',
-  { values: ['EASY', 'MIXED', 'HARD'] as const }
+  {
+    values: ['D1', 'D2', 'D3', 'D4', 'D5', 'EASY', 'MIXED', 'HARD'] as const,
+  }
 )
 export const GeneratedElementCardType = builder.enumType(
   'GeneratedElementCardType',
@@ -72,8 +101,10 @@ type ElementGenerationTypeCapability = {
   supportsSourceScopes: boolean
   supportsDifficulty: boolean
   supportsBloomLevels: boolean
+  supportsFocusTopic: boolean
   supportsRetry: boolean
   supportsIncompletePublication: boolean
+  supportsIndividualRegeneration: boolean
 }
 const ElementGenerationTypeCapabilityRef =
   builder.objectRef<ElementGenerationTypeCapability>(
@@ -91,9 +122,13 @@ ElementGenerationTypeCapabilityRef.implement({
     supportsSourceScopes: t.exposeBoolean('supportsSourceScopes'),
     supportsDifficulty: t.exposeBoolean('supportsDifficulty'),
     supportsBloomLevels: t.exposeBoolean('supportsBloomLevels'),
+    supportsFocusTopic: t.exposeBoolean('supportsFocusTopic'),
     supportsRetry: t.exposeBoolean('supportsRetry'),
     supportsIncompletePublication: t.exposeBoolean(
       'supportsIncompletePublication'
+    ),
+    supportsIndividualRegeneration: t.exposeBoolean(
+      'supportsIndividualRegeneration'
     ),
   }),
 })
@@ -148,28 +183,130 @@ ElementGenerationSourceScopeRef.implement({
   }),
 })
 
-export type ElementGenerationSourceView = {
+export const ElementGenerationPreparationState = builder.enumType(
+  'ElementGenerationPreparationState',
+  {
+    values: [
+      'WAITING_FOR_MATERIALS',
+      'QUEUED',
+      'PROCESSING',
+      'READY',
+      'DELAYED',
+      'NEEDS_ATTENTION',
+      'UNAVAILABLE',
+      'NO_ELIGIBLE_MATERIALS',
+    ] as const,
+  }
+)
+export const ElementGenerationPreparationPendingReason = builder.enumType(
+  'ElementGenerationPreparationPendingReason',
+  {
+    values: [
+      'NO_PUBLISHED_GRAPH',
+      'SETTINGS_CHANGED',
+      'SOURCES_CHANGED',
+    ] as const,
+  }
+)
+
+type ElementGenerationSourceBasisView = {
   graphBuildId: string
-  kbId: string
-  kbName: string
+  fingerprint: string
+  language: ElementGenerationLanguageValue
   indexedAt: Date
-  isStale: boolean
+  recentChangesExcluded: boolean
   sourceCount: number
   sources: ElementGenerationSourceScopeView[]
+}
+const ElementGenerationSourceBasisRef =
+  builder.objectRef<ElementGenerationSourceBasisView>(
+    'ElementGenerationSourceBasis'
+  )
+ElementGenerationSourceBasisRef.implement({
+  fields: (t) => ({
+    graphBuildId: t.exposeID('graphBuildId'),
+    fingerprint: t.exposeString('fingerprint'),
+    language: t.expose('language', { type: ElementGenerationLanguage }),
+    indexedAt: t.expose('indexedAt', { type: 'Date' }),
+    recentChangesExcluded: t.exposeBoolean('recentChangesExcluded'),
+    sourceCount: t.exposeInt('sourceCount'),
+    sources: t.expose('sources', { type: [ElementGenerationSourceScopeRef] }),
+  }),
+})
+
+export type ElementGenerationSourceView = {
+  kbId: string
+  kbName: string
+  preparationState: KBQuestionPreparationState
+  preparationPendingReason: KBGraphPreparationPendingReason | null
+  basis: ElementGenerationSourceBasisView | null
 }
 export const ElementGenerationSourceRef =
   builder.objectRef<ElementGenerationSourceView>('ElementGenerationSource')
 ElementGenerationSourceRef.implement({
   fields: (t) => ({
-    graphBuildId: t.exposeID('graphBuildId'),
     kbId: t.exposeID('kbId'),
     kbName: t.exposeString('kbName'),
-    indexedAt: t.expose('indexedAt', { type: 'Date' }),
-    isStale: t.exposeBoolean('isStale'),
-    sourceCount: t.exposeInt('sourceCount'),
-    sources: t.expose('sources', { type: [ElementGenerationSourceScopeRef] }),
+    preparationState: t.expose('preparationState', {
+      type: ElementGenerationPreparationState,
+    }),
+    preparationPendingReason: t.expose('preparationPendingReason', {
+      type: ElementGenerationPreparationPendingReason,
+      nullable: true,
+    }),
+    basis: t.expose('basis', {
+      type: ElementGenerationSourceBasisRef,
+      nullable: true,
+    }),
   }),
 })
+
+type KBQuestionPreparationView = {
+  state: KBQuestionPreparationState
+  pendingReason: KBGraphPreparationPendingReason | null
+  hasBasis: boolean
+  basisIndexedAt: Date | null
+}
+const KBQuestionPreparationRef = builder.objectRef<KBQuestionPreparationView>(
+  'KBQuestionPreparation'
+)
+KBQuestionPreparationRef.implement({
+  fields: (t) => ({
+    state: t.expose('state', { type: ElementGenerationPreparationState }),
+    pendingReason: t.expose('pendingReason', {
+      type: ElementGenerationPreparationPendingReason,
+      nullable: true,
+    }),
+    hasBasis: t.exposeBoolean('hasBasis'),
+    basisIndexedAt: t.expose('basisIndexedAt', {
+      type: 'Date',
+      nullable: true,
+    }),
+  }),
+})
+// Null without question-generation preview access or when its load fails,
+// so a KB listing never fails because of it.
+builder.objectField(KBRef, 'questionPreparation', (t) =>
+  t.field({
+    type: KBQuestionPreparationRef,
+    nullable: true,
+    resolve: async (kb, _args, ctx) => {
+      if (!ctx.user) return null
+      const source = await getKBQuestionGenerationSource(
+        ctx as ContextWithUser,
+        kb.id
+      )
+      return source
+        ? {
+            state: source.preparationState,
+            pendingReason: source.preparationPendingReason,
+            hasBasis: source.basis !== null,
+            basisIndexedAt: source.basis?.indexedAt ?? null,
+          }
+        : null
+    },
+  })
+)
 
 type ElementGenerationConfigurationSourceScopeView = {
   resourceId: string
@@ -192,6 +329,7 @@ type ElementGenerationObjectiveView = {
   id: string
   text: string
   bloomLevel: ElementGenerationBloomLevelValue | null
+  objectiveSource?: 'provided' | 'neutral' | null
 }
 const ElementGenerationObjectiveRef =
   builder.objectRef<ElementGenerationObjectiveView>(
@@ -203,6 +341,10 @@ ElementGenerationObjectiveRef.implement({
     text: t.exposeString('text'),
     bloomLevel: t.expose('bloomLevel', {
       type: ElementGenerationBloomLevel,
+      nullable: true,
+    }),
+    objectiveSource: t.expose('objectiveSource', {
+      type: ElementGenerationObjectiveSource,
       nullable: true,
     }),
   }),
@@ -342,6 +484,14 @@ type ElementGenerationDesignSummaryView = {
     elementCount: number
   }>
   sources: ElementGenerationReviewSourceView[]
+  slots: Array<{
+    sourceElementId: string
+    moduleId: string
+    objectiveId: string | null
+    bloomLevel: ElementGenerationBloomLevelValue | null
+    targetDifficulty: number | null
+    evidenceEntityIds: string[]
+  }>
   warnings: ElementGenerationWarningView[]
 }
 const ElementGenerationDesignModuleRef = builder.objectRef<
@@ -358,6 +508,22 @@ const ElementGenerationDesignSummaryRef =
   builder.objectRef<ElementGenerationDesignSummaryView>(
     'ElementGenerationDesignSummary'
   )
+const ElementGenerationDesignSlotRef = builder.objectRef<
+  ElementGenerationDesignSummaryView['slots'][number]
+>('ElementGenerationDesignSlot')
+ElementGenerationDesignSlotRef.implement({
+  fields: (t) => ({
+    sourceElementId: t.exposeID('sourceElementId'),
+    moduleId: t.exposeID('moduleId'),
+    objectiveId: t.exposeID('objectiveId', { nullable: true }),
+    bloomLevel: t.expose('bloomLevel', {
+      type: ElementGenerationBloomLevel,
+      nullable: true,
+    }),
+    targetDifficulty: t.exposeInt('targetDifficulty', { nullable: true }),
+    evidenceEntityIds: t.exposeStringList('evidenceEntityIds'),
+  }),
+})
 ElementGenerationDesignSummaryRef.implement({
   fields: (t) => ({
     title: t.exposeString('title'),
@@ -369,17 +535,27 @@ ElementGenerationDesignSummaryRef.implement({
     sources: t.expose('sources', {
       type: [ElementGenerationReviewSourceRef],
     }),
+    slots: t.expose('slots', { type: [ElementGenerationDesignSlotRef] }),
     warnings: t.expose('warnings', { type: [ElementGenerationWarningRef] }),
   }),
 })
 
-function designSummaryView(
+export function designSummaryView(
   build: DB.ElementGenerationBuild
 ): ElementGenerationDesignSummaryView | null {
   if (!build.designSummary || build.elementType === DB.ElementType.FLASHCARD) {
     return null
   }
   const summary = build.designSummary as QuestionGenerationDesignSummary
+  // designSummary is a schema-less Json column written by whichever server
+  // version was live at parse time, and the design-review transition does not
+  // re-parse it. A build still in design review across a deploy therefore
+  // serves a summary from before the slot evidence surface existed, so the
+  // persisted shape is read with the field absent rather than trusting the
+  // always-populated type the current parser produces.
+  const persisted = summary as {
+    slots?: QuestionGenerationDesignSummary['slots']
+  }
   return {
     title: summary.title,
     elementCount: summary.questionCount,
@@ -389,6 +565,14 @@ function designSummaryView(
       elementCount: questionCount,
     })),
     sources: summary.sources,
+    slots: (persisted.slots ?? []).map((slot) => ({
+      sourceElementId: slot.sourceQuestionId,
+      moduleId: slot.moduleId,
+      objectiveId: slot.objectiveId,
+      bloomLevel: slot.bloomLevel,
+      targetDifficulty: slot.targetDifficulty,
+      evidenceEntityIds: slot.evidenceEntityIds ?? [],
+    })),
     warnings: summary.warnings,
   }
 }
@@ -453,6 +637,24 @@ function planSummaryView(
   }
 }
 
+// A partial run persists its per-slot attention cards on the build summary so
+// they survive without the result manifest. The query fills the view field
+// from the manifest when it can; this fallback keeps the cards visible for a
+// settled build that is no longer re-synchronized.
+function slotFailuresView(
+  build: ElementGenerationBuildView
+): ElementGenerationSlotFailure[] {
+  if (build.slotFailures && build.slotFailures.length > 0) {
+    return build.slotFailures
+  }
+  const summary = build.planSummary as
+    | (QuestionGenerationPlanSummary & {
+        slotFailures?: ElementGenerationSlotFailure[]
+      })
+    | null
+  return summary?.slotFailures ?? []
+}
+
 type GeneratedElementChoiceView = GeneratedQuestionEditable['choices'][number]
 const GeneratedElementChoiceRef = builder.objectRef<GeneratedElementChoiceView>(
   'GeneratedElementChoice'
@@ -467,6 +669,17 @@ GeneratedElementChoiceRef.implement({
   }),
 })
 
+const GeneratedElementTagSelectionRef =
+  builder.objectRef<GeneratedQuestionTagSelection>(
+    'GeneratedElementTagSelection'
+  )
+GeneratedElementTagSelectionRef.implement({
+  fields: (t) => ({
+    existingTagIds: t.exposeIntList('existingTagIds'),
+    newTagNames: t.exposeStringList('newTagNames'),
+  }),
+})
+
 type GeneratedElementEditableView = {
   name: string
   prompt: string
@@ -475,6 +688,7 @@ type GeneratedElementEditableView = {
   choices: GeneratedElementChoiceView[]
   cardType: GeneratedElementCardTypeValue | null
   tags: string[]
+  tagSelection: GeneratedQuestionTagSelection | null
 }
 const GeneratedElementEditableRef =
   builder.objectRef<GeneratedElementEditableView>('GeneratedElementEditable')
@@ -490,6 +704,11 @@ GeneratedElementEditableRef.implement({
       nullable: true,
     }),
     tags: t.exposeStringList('tags'),
+    tagSelection: t.field({
+      type: GeneratedElementTagSelectionRef,
+      nullable: true,
+      resolve: (view) => view.tagSelection,
+    }),
   }),
 })
 
@@ -511,6 +730,7 @@ function editableView(
       choices: [],
       cardType: card.cardType,
       tags: card.tags,
+      tagSelection: null,
     }
   }
   const question = value as GeneratedQuestionEditable
@@ -521,8 +741,16 @@ function editableView(
     explanation: question.explanation,
     choices: question.choices,
     cardType: null,
-    tags: [],
+    tags: question.tags ?? [],
+    tagSelection: question.tagSelection ?? null,
   }
+}
+
+// Advisory labels produced by generation; they are matched against the owner's
+// tags by the reviewing client and never populate the draft automatically.
+function draftSuggestedTags(draft: DB.GeneratedElementDraft): string[] {
+  if (draft.elementType === DB.ElementType.FLASHCARD) return []
+  return (draft.original as GeneratedQuestionOriginal).suggestedTags ?? []
 }
 
 const GeneratedElementCitationRef =
@@ -551,6 +779,21 @@ ElementGenerationReviewRef.implement({
   }),
 })
 
+// A child build that fulfils one revision request for a draft.
+export const ElementRevisionBuildRef =
+  builder.objectRef<DB.ElementGenerationBuild>('ElementRevisionBuild')
+ElementRevisionBuildRef.implement({
+  fields: (t) => ({
+    id: t.exposeID('id'),
+    status: t.expose('status', { type: ElementGenerationBuildStatus }),
+    note: t.exposeString('revisionNote', { nullable: true }),
+    errorCode: t.exposeString('errorCode', { nullable: true }),
+    errorMessage: t.exposeString('errorMessage', { nullable: true }),
+    errorRetryable: t.exposeBoolean('errorRetryable', { nullable: true }),
+    createdAt: t.expose('createdAt', { type: 'Date' }),
+  }),
+})
+
 export const GeneratedElementDraftRef =
   builder.objectRef<DB.GeneratedElementDraft>('GeneratedElementDraft')
 GeneratedElementDraftRef.implement({
@@ -560,6 +803,36 @@ GeneratedElementDraftRef.implement({
     order: t.exposeInt('order'),
     duplicationIndex: t.exposeInt('duplicationIndex'),
     parentDraftId: t.exposeID('parentDraftId', { nullable: true }),
+    revisionOfDraftId: t.exposeID('revisionOfDraftId', { nullable: true }),
+    // The note of the request that produced this draft.
+    revisionNote: t.string({
+      nullable: true,
+      resolve: async (draft, _args, ctx) => {
+        if (!draft.revisionBuildId) return null
+        const child = await ctx.prisma.elementGenerationBuild.findUnique({
+          where: { id: draft.revisionBuildId },
+          select: { revisionNote: true },
+        })
+        return child?.revisionNote ?? null
+      },
+    }),
+    revisionBuilds: t.field({
+      type: [ElementRevisionBuildRef],
+      resolve: (draft, _args, ctx) =>
+        ctx.prisma.elementGenerationBuild.findMany({
+          where: { revisionOfDraftId: draft.id },
+          orderBy: { createdAt: 'desc' },
+        }),
+    }),
+    evidencePurged: t.boolean({
+      resolve: async (draft, _args, ctx) => {
+        const build = await ctx.prisma.elementGenerationBuild.findUnique({
+          where: { id: draft.buildId },
+          select: { evidencePurgedAt: true },
+        })
+        return build?.evidencePurgedAt != null
+      },
+    }),
     elementType: t.field({
       type: GeneratableElementType,
       resolve: (draft) => draft.elementType as GeneratableElementType,
@@ -571,6 +844,10 @@ GeneratedElementDraftRef.implement({
     current: t.field({
       type: GeneratedElementEditableRef,
       resolve: (draft) => editableView(draft.elementType, draft.current),
+    }),
+    suggestedTags: t.field({
+      type: ['String'],
+      resolve: (draft) => draftSuggestedTags(draft),
     }),
     revision: t.exposeInt('revision'),
     decision: t.expose('decision', { type: GeneratedElementDecision }),
@@ -597,9 +874,64 @@ GeneratedElementDraftRef.implement({
   }),
 })
 
+type ElementGenerationBuildSourceView = {
+  resourceId: string
+  title: string
+  type: DB.KBResourceType
+  sourceUrl: string | null
+}
+const ElementGenerationBuildSourceRef =
+  builder.objectRef<ElementGenerationBuildSourceView>(
+    'ElementGenerationBuildSource'
+  )
+ElementGenerationBuildSourceRef.implement({
+  fields: (t) => ({
+    resourceId: t.exposeID('resourceId'),
+    title: t.exposeString('title'),
+    type: t.expose('type', { type: KBResourceType }),
+    sourceUrl: t.exposeString('sourceUrl', { nullable: true }),
+  }),
+})
+
+// The reason code stays an open string; the failure class selects how the
+// reviewing client renders the slot, so an unknown code from a newer worker
+// release still reaches the client with its structured fields.
+const ElementGenerationSlotFailureRef =
+  builder.objectRef<ElementGenerationSlotFailure>(
+    'ElementGenerationSlotFailure'
+  )
+ElementGenerationSlotFailureRef.implement({
+  fields: (t) => ({
+    slotId: t.exposeID('slotId'),
+    moduleId: t.exposeString('moduleId', { nullable: true }),
+    objective: t.exposeString('objective', { nullable: true }),
+    objectiveSource: t.expose('objectiveSource', {
+      type: ElementGenerationObjectiveSource,
+      nullable: true,
+    }),
+    requestedLevel: t.expose('requestedLevel', {
+      type: ElementGenerationBloomLevel,
+      nullable: true,
+    }),
+    evidenceTarget: t.exposeString('evidenceTarget', { nullable: true }),
+    reasonCode: t.exposeString('reasonCode'),
+    failureClass: t.expose('failureClass', {
+      type: ElementGenerationFailureClass,
+    }),
+    detail: t.exposeString('detail', { nullable: true }),
+    suggestions: t.exposeStringList('suggestions'),
+  }),
+})
+
 export type ElementGenerationBuildView = DB.ElementGenerationBuild & {
   reviews?: DB.ElementGenerationReview[]
   drafts: DB.GeneratedElementDraft[]
+  sourceGraphBuild: { sources: ElementGenerationBuildSourceView[] }
+  // Structured per-slot failure reasons are read back from the result manifest
+  // when the build query serves a failed build. Builds loaded for the other
+  // resolvers, and manifests written before the failure surface existed, keep
+  // the empty default instead of an absent field.
+  slotFailures?: ElementGenerationSlotFailure[]
 }
 export const ElementGenerationBuildRef =
   builder.objectRef<ElementGenerationBuildView>('ElementGenerationBuild')
@@ -638,6 +970,10 @@ ElementGenerationBuildRef.implement({
     errorCode: t.exposeString('errorCode', { nullable: true }),
     errorMessage: t.exposeString('errorMessage', { nullable: true }),
     errorRetryable: t.exposeBoolean('errorRetryable', { nullable: true }),
+    slotFailures: t.field({
+      type: [ElementGenerationSlotFailureRef],
+      resolve: slotFailuresView,
+    }),
     startedAt: t.expose('startedAt', { type: 'Date', nullable: true }),
     completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),
     incompletePublishedAt: t.expose('incompletePublishedAt', {
@@ -651,6 +987,10 @@ ElementGenerationBuildRef.implement({
       resolve: (build) => build.reviews ?? [],
     }),
     drafts: t.expose('drafts', { type: [GeneratedElementDraftRef] }),
+    sources: t.field({
+      type: [ElementGenerationBuildSourceRef],
+      resolve: (build) => build.sourceGraphBuild.sources,
+    }),
   }),
 })
 
@@ -674,7 +1014,10 @@ const ElementGenerationSourceScopeInputRef = builder
   .inputRef<SourceScopeInput>('ElementGenerationSourceScopeInput')
   .implement({
     fields: (t) => ({
-      resourceId: t.id({ required: true, validate: { uuid: true } }),
+      resourceId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
       pageFrom: t.int({ required: false, validate: { min: 1 } }),
       pageTo: t.int({ required: false, validate: { min: 1 } }),
     }),
@@ -702,7 +1045,18 @@ export const StartElementGenerationInputRef = builder
   .inputRef<StartElementGenerationInput>('StartElementGenerationInput')
   .implement({
     fields: (t) => ({
-      graphBuildId: t.id({ required: true, validate: { uuid: true } }),
+      kbId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
+      graphBuildId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
+      basisFingerprint: t.string({
+        required: true,
+        validate: { minLength: 1, maxLength: 128 },
+      }),
       elementType: t.field({ type: GeneratableElementType, required: true }),
       language: t.field({ type: ElementGenerationLanguage, required: true }),
       elementCount: t.int({
@@ -727,6 +1081,10 @@ export const StartElementGenerationInputRef = builder
         required: false,
         validate: { maxLength: 5 },
       }),
+      focusTopic: t.string({
+        required: false,
+        validate: { maxLength: 300 },
+      }),
       idempotencyKey: t.string({
         required: true,
         validate: { minLength: 1, maxLength: 200 },
@@ -744,7 +1102,10 @@ export const ReviewElementGenerationInputRef = builder
   .inputRef<ReviewElementGenerationInput>('ReviewElementGenerationInput')
   .implement({
     fields: (t) => ({
-      buildId: t.id({ required: true, validate: { uuid: true } }),
+      buildId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
       gate: t.field({ type: ElementGenerationReviewGate, required: true }),
       decision: t.field({
         type: ElementGenerationReviewDecision,
@@ -781,6 +1142,23 @@ const GeneratedElementChoiceInputRef = builder
     }),
   })
 
+export const GeneratedElementTagSelectionInputRef = builder
+  .inputRef<GeneratedQuestionTagSelectionInput>(
+    'GeneratedElementTagSelectionInput'
+  )
+  .implement({
+    fields: (t) => ({
+      existingTagIds: t.intList({
+        required: false,
+        validate: { maxLength: 100 },
+      }),
+      newTagNames: t.stringList({
+        required: false,
+        validate: { maxLength: 100 },
+      }),
+    }),
+  })
+
 const GeneratedElementEditableInputRef = builder
   .inputRef<GeneratedElementEditableInputValue>('GeneratedElementEditableInput')
   .implement({
@@ -811,6 +1189,10 @@ const GeneratedElementEditableInputRef = builder
         required: false,
         validate: { maxLength: 20 },
       }),
+      tagSelection: t.field({
+        type: GeneratedElementTagSelectionInputRef,
+        required: false,
+      }),
     }),
   })
 
@@ -825,7 +1207,10 @@ export const UpdateGeneratedElementDraftInputRef = builder
   )
   .implement({
     fields: (t) => ({
-      draftId: t.id({ required: true, validate: { uuid: true } }),
+      draftId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
       expectedRevision: t.int({ required: true, validate: { min: 0 } }),
       current: t.field({
         type: GeneratedElementEditableInputRef,
@@ -839,13 +1224,17 @@ export const GeneratedElementDraftInputRef = builder
   .inputRef<GeneratedElementDraftInput>('GeneratedElementDraftInput')
   .implement({
     fields: (t) => ({
-      draftId: t.id({ required: true, validate: { uuid: true } }),
+      draftId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
     }),
   })
 
 export type SetGeneratedElementDecisionInput = {
   draftId: string
   decision: DB.GeneratedElementDecision
+  note?: string | null
 }
 export const SetGeneratedElementDecisionInputRef = builder
   .inputRef<SetGeneratedElementDecisionInput>(
@@ -853,8 +1242,15 @@ export const SetGeneratedElementDecisionInputRef = builder
   )
   .implement({
     fields: (t) => ({
-      draftId: t.id({ required: true, validate: { uuid: true } }),
+      draftId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
       decision: t.field({ type: GeneratedElementDecision, required: true }),
+      note: t.string({
+        required: false,
+        validate: { schema: z.string().max(1000) },
+      }),
     }),
   })
 
@@ -863,7 +1259,10 @@ export const ElementGenerationBuildInputRef = builder
   .inputRef<ElementGenerationBuildInput>('ElementGenerationBuildInput')
   .implement({
     fields: (t) => ({
-      buildId: t.id({ required: true, validate: { uuid: true } }),
+      buildId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
     }),
   })
 
@@ -877,7 +1276,10 @@ export const PublishIncompleteElementGenerationInputRef = builder
   )
   .implement({
     fields: (t) => ({
-      buildId: t.id({ required: true, validate: { uuid: true } }),
+      buildId: t.id({
+        required: true,
+        validate: { schema: z.string().guid() },
+      }),
       warningsAcknowledged: t.boolean({ required: true }),
     }),
   })

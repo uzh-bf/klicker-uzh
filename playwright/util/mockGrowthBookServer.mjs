@@ -40,6 +40,14 @@ const server = createServer((request, response) => {
               },
             ],
           },
+          'chatbot-response-examples': {
+            defaultValue: false,
+            rules: [{ condition: { id: enabledUserId }, force: true }],
+          },
+          'question-generation': {
+            defaultValue: false,
+            rules: [{ condition: { id: enabledUserId }, force: true }],
+          },
         },
       })
     )
