@@ -104,6 +104,8 @@ function maintenancePrisma({
         .mockResolvedValueOnce(pendingUpsertRetries)
         .mockResolvedValueOnce(deletedResources),
       findUnique: vi.fn().mockResolvedValue(currentResource),
+      findFirst: vi.fn().mockResolvedValue(currentResource),
+      aggregate: vi.fn().mockResolvedValue({ _sum: { sizeBytes: 1024 } }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -112,6 +114,7 @@ function maintenancePrisma({
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     kBUploadTicket: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { sizeBytes: 0 } }),
       count: vi.fn().mockResolvedValue(expiredTicketCount),
       findMany: vi.fn().mockResolvedValue(expiredTickets),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -126,7 +129,11 @@ function maintenancePrisma({
       findMany: graphBuildFindMany,
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    elementGenerationBuild: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn().mockResolvedValue([{ id: KB_ID }]),
   }
   prisma.$transaction.mockImplementation(async (callback) => callback(prisma))
   return prisma
@@ -444,6 +451,14 @@ describe('KB retention maintenance', () => {
     })
 
     expect(deleteBlob).toHaveBeenCalledWith(OWNER_ID, resource.blobName)
+    expect(prisma.kBResource.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          replacementTickets: { none: {} },
+        }),
+      })
+    )
     expect(prisma.kBResource.deleteMany).toHaveBeenCalledWith({
       where: {
         id: RESOURCE_ID,
@@ -459,6 +474,7 @@ describe('KB retention maintenance', () => {
             status: KBIngestionStatus.SUCCEEDED,
           },
         },
+        replacementTickets: { none: {} },
       },
     })
     expect(deleteBlob.mock.invocationCallOrder[0]).toBeLessThan(
@@ -592,6 +608,56 @@ describe('KB retention maintenance', () => {
     )
   })
 
+  it('names the failing build when graph cleanup cannot complete', async () => {
+    const prisma = maintenancePrisma({
+      retainedGraphBuilds: [
+        {
+          id: BUILD_ID,
+          kbId: KB_ID,
+          status: KBGraphBuildStatus.SUCCEEDED,
+          graphName: GRAPH_NAME,
+          graphmlBlobName: GRAPHML_BLOB_NAME,
+          kb: {
+            ownerId: OWNER_ID,
+            activeGraphBuildId: null,
+            publishedGraphBuildId: null,
+          },
+        },
+      ],
+    })
+    const error = vi.fn().mockResolvedValue(undefined)
+    const deleteGraph = vi
+      .fn()
+      .mockRejectedValue(new Error('graph database unavailable'))
+
+    await maintainKBResources({
+      prisma: prisma as never,
+      client: client(),
+      now: () => NOW,
+      logger: { error },
+      deleteBlob: vi.fn().mockResolvedValue(undefined),
+      deleteGraph,
+    })
+
+    // The claim is released for a later sweep, and the entry names the row that
+    // failed instead of repeating the same anonymous message every pass.
+    expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: BUILD_ID,
+          kbId: KB_ID,
+          cleanedAt: null,
+          cleanupStartedAt: NOW,
+        }),
+        data: { cleanupStartedAt: null },
+      })
+    )
+
+    const logged = String(error.mock.calls[0]?.[0])
+    expect(logged).toContain(BUILD_ID)
+    expect(logged).toContain(KB_ID)
+  })
+
   it('purges the pinned artifact of a build that never produced an export', async () => {
     const prisma = maintenancePrisma({
       retainedGraphBuilds: [
@@ -642,6 +708,7 @@ describe('KB retention maintenance', () => {
           graphBundleSha256: null,
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
+          sources: [{ blobName: 'graph-sources/recording.md' }],
           elementGenerationBuilds: [],
           cleanedAt: NOW,
           kb: { ownerId: OWNER_ID },
@@ -677,6 +744,10 @@ describe('KB retention maintenance', () => {
       })
     )
     expect(deleteBlob).toHaveBeenCalledWith(OWNER_ID, GRAPHML_BLOB_NAME)
+    expect(deleteBlob).toHaveBeenCalledWith(
+      OWNER_ID,
+      'graph-sources/recording.md'
+    )
     expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith({
       where: {
         id: BUILD_ID,
@@ -713,6 +784,7 @@ describe('KB retention maintenance', () => {
           },
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [
             {
               id: generationBuildId,
@@ -720,6 +792,28 @@ describe('KB retention maintenance', () => {
               inputArtifactPrefix: `question-builds/${generationBuildId}`,
               outputArtifactContainer: 'question-results',
               outputArtifactPrefix: `element-results/${generationBuildId}`,
+              evidencePurgedAt: null,
+              designSummary: {
+                slots: [
+                  {
+                    sourceQuestionId: 'slot-1',
+                    specification: {
+                      question_id: 'slot-1',
+                      design_slot_id: 'design-1',
+                      learning_objective: 'synthetic objective',
+                      evidence: [{ id: 'chunk-1', text: 'synthetic text' }],
+                      assertions: [
+                        {
+                          id: 'a-1',
+                          version: 1,
+                          statement: 'synthetic claim',
+                          rationale: 'synthetic reason',
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
             },
           ],
           kb: { ownerId: OWNER_ID },
@@ -742,6 +836,28 @@ describe('KB retention maintenance', () => {
       ['question-inputs', `question-builds/${generationBuildId}`],
       ['question-results', `element-results/${generationBuildId}`],
     ])
+    expect(prisma.elementGenerationBuild.updateMany).toHaveBeenCalledWith({
+      where: { id: generationBuildId, evidencePurgedAt: null },
+      data: {
+        evidencePurgedAt: NOW,
+        designSummary: {
+          slots: [
+            {
+              sourceQuestionId: 'slot-1',
+              specification: {
+                question_id: 'slot-1',
+                design_slot_id: 'design-1',
+                learning_objective: 'synthetic objective',
+                evidence: [],
+                assertions: [
+                  { id: 'a-1', version: 1, statement: null, rationale: null },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    })
     expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith({
       where: {
         id: BUILD_ID,
@@ -768,6 +884,7 @@ describe('KB retention maintenance', () => {
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [],
           kb: { ownerId: OWNER_ID },
         },

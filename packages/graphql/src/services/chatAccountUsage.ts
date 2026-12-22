@@ -4,13 +4,16 @@ import {
   getDefaultChatAccountUsage,
   getZurichMonthReset,
   getZurichMonthStart,
+  isChatUsageClassEntitled,
   parseChatUsageCredits,
 } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import type { ContextWithUser } from '../lib/context.js'
+import { isFeatureFlagEnabled } from '../lib/featureFlags.js'
 
 export interface ChatAccountUsageLane {
   usageClass: DB.ChatUsageClass
+  entitled: boolean
   budgetCredits: number
   usedCredits: number
   remainingCredits: number
@@ -19,6 +22,8 @@ export interface ChatAccountUsageLane {
 
 export interface ChatAccountUsageOverview {
   authorized: boolean
+  subscriptionTier: DB.AiSubscriptionTier
+  advancedModelConfigurationEntitled: boolean
   baseModelUsage: ChatAccountUsageLane
   advancedModelUsage: ChatAccountUsageLane
 }
@@ -71,6 +76,7 @@ function resolveBudgetOwnerId(
 
 function projectLane(
   usageClass: DB.ChatUsageClass,
+  entitled: boolean,
   usage: Pick<DB.ChatAccountUsage, 'budgetCredits' | 'usedCredits'> | null,
   resetAt: Date
 ): ChatAccountUsageLane {
@@ -78,6 +84,7 @@ function projectLane(
     const defaults = getDefaultChatAccountUsage()
     return {
       usageClass,
+      entitled,
       ...defaults,
       remainingCredits: 0,
       resetAt,
@@ -87,6 +94,7 @@ function projectLane(
   const remaining = usage.budgetCredits.minus(usage.usedCredits)
   return {
     usageClass,
+    entitled,
     budgetCredits: usage.budgetCredits.toNumber(),
     usedCredits: usage.usedCredits.toNumber(),
     remainingCredits: remaining.isPositive() ? remaining.toNumber() : 0,
@@ -96,11 +104,15 @@ function projectLane(
 
 function projectOverview({
   authorized,
+  subscriptionTier,
+  aiChatbotCostCenter,
   baseModelUsage,
   advancedModelUsage,
   resetAt,
 }: {
   authorized: boolean
+  subscriptionTier: DB.AiSubscriptionTier
+  aiChatbotCostCenter: string | null
   baseModelUsage: Pick<
     DB.ChatAccountUsage,
     'budgetCredits' | 'usedCredits'
@@ -111,15 +123,33 @@ function projectOverview({
   > | null
   resetAt: Date
 }): ChatAccountUsageOverview {
+  const entitledFor = (usageClass: DB.ChatUsageClass) =>
+    isChatUsageClassEntitled({
+      usageClass,
+      aiFeaturesEnabled: authorized,
+      aiSubscriptionTier: subscriptionTier,
+      aiChatbotCostCenter,
+    })
+
   return {
     authorized,
+    subscriptionTier,
+    // Draft model selection can precede AI approval.
+    advancedModelConfigurationEntitled: isChatUsageClassEntitled({
+      usageClass: DB.ChatUsageClass.ADVANCED,
+      aiFeaturesEnabled: true,
+      aiSubscriptionTier: subscriptionTier,
+      aiChatbotCostCenter,
+    }),
     baseModelUsage: projectLane(
       DB.ChatUsageClass.BASE,
+      entitledFor(DB.ChatUsageClass.BASE),
       baseModelUsage,
       resetAt
     ),
     advancedModelUsage: projectLane(
       DB.ChatUsageClass.ADVANCED,
+      entitledFor(DB.ChatUsageClass.ADVANCED),
       advancedModelUsage,
       resetAt
     ),
@@ -131,11 +161,20 @@ export async function getChatAccountUsage(
   ctx: ContextWithUser
 ): Promise<ChatAccountUsageOverview | null> {
   const ownerId = resolveTargetOwnerId(args.ownerId, ctx)
+  // Visibility gate: callers keep their authorization errors, but the usage
+  // read stays hidden until the AI beta evaluates true for the caller.
+  if (!(await isFeatureFlagEnabled(ctx, 'ai-beta'))) {
+    return null
+  }
   const now = args.now ?? new Date()
   const monthStart = getZurichMonthStart(now)
   const owner = await ctx.prisma.user.findUnique({
     where: { id: ownerId },
-    select: { aiChatbotPublishingEnabled: true },
+    select: {
+      aiFeaturesEnabled: true,
+      aiChatbotCostCenter: true,
+      aiSubscriptionTier: true,
+    },
   })
   if (!owner) return null
 
@@ -153,7 +192,9 @@ export async function getChatAccountUsage(
   ])
 
   return projectOverview({
-    authorized: owner.aiChatbotPublishingEnabled,
+    authorized: owner.aiFeaturesEnabled,
+    subscriptionTier: owner.aiSubscriptionTier,
+    aiChatbotCostCenter: owner.aiChatbotCostCenter,
     baseModelUsage,
     advancedModelUsage,
     resetAt: getZurichMonthReset(now),
@@ -182,10 +223,14 @@ export async function setChatAccountUsageBudgets(
   return ctx.prisma.$transaction(async (tx) => {
     const owner = await tx.user.findUnique({
       where: { id: ownerId },
-      select: { aiChatbotPublishingEnabled: true },
+      select: {
+        aiFeaturesEnabled: true,
+        aiChatbotCostCenter: true,
+        aiSubscriptionTier: true,
+      },
     })
     if (!owner) return null
-    if (!owner.aiChatbotPublishingEnabled) {
+    if (!owner.aiFeaturesEnabled) {
       throw new GraphQLError('Chat account usage is not authorized', {
         extensions: { code: 'CHAT_ACCOUNT_USAGE_DISABLED' },
       })
@@ -226,6 +271,8 @@ export async function setChatAccountUsageBudgets(
 
     return projectOverview({
       authorized: true,
+      subscriptionTier: owner.aiSubscriptionTier,
+      aiChatbotCostCenter: owner.aiChatbotCostCenter,
       baseModelUsage,
       advancedModelUsage,
       resetAt,

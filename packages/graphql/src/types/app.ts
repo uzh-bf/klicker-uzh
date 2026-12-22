@@ -3,6 +3,8 @@ import type {
   ActivityLogModificationDetails,
   AssessmentReportSnapshot,
   AvatarSettings,
+  ChatbotAuthoringRevision,
+  ChatbotCustomModeConfig,
   ElementData,
   ElementInstanceOptions,
   ElementInstanceResults,
@@ -22,6 +24,7 @@ import type {
   QuestionGenerationQuestionProvenance,
   SingleQuestionResponse,
   SingleQuestionResponseLiveQuiz,
+  StoredChatbotStandardModeConfig,
 } from '@klicker-uzh/types'
 
 type KBGraphMeteredCost = {
@@ -70,6 +73,7 @@ declare global {
     type PrismaGroupActivityResults = GroupActivityResults
     type PrismaActivityLogModificationDetails = ActivityLogModificationDetails
     type PrismaAssessmentReportSnapshot = AssessmentReportSnapshot
+    type PrismaChatbotStandardModeConfig = StoredChatbotStandardModeConfig
     type PrismaKBGraphMeteredCost = KBGraphMeteredCost
     type PrismaElementGenerationArtifactRef = QuestionGenerationArtifactRef
     type PrismaElementGenerationConfiguration =
@@ -95,6 +99,8 @@ declare global {
       page?: number
       metadata?: Record<string, string | number | boolean | null>
     }>
+    type PrismaChatbotCustomModeConfig = ChatbotCustomModeConfig
+    type PrismaChatbotAuthoringRevision = ChatbotAuthoringRevision
   }
 }
 // #endregion

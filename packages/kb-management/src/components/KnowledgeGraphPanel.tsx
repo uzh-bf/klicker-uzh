@@ -1,35 +1,44 @@
 'use client'
 
-import {
-  ApolloError,
-  useApolloClient,
-  useMutation,
-  useQuery,
-} from '@apollo/client'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client'
 import type {
-  GetKbKnowledgeGraphNeighborsQuery,
-  GetKbKnowledgeGraphOverviewQuery,
+  GetKbKnowledgeGraphNeighborsWithRelationsQuery,
+  GetKbKnowledgeGraphOverviewWithRelationsQuery,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
-  GetKbKnowledgeGraphConfigDocument,
-  GetKbKnowledgeGraphNeighborsDocument,
-  GetKbKnowledgeGraphOverviewDocument,
+  GetKbKnowledgeGraphDomainConfigDocument,
+  GetKbKnowledgeGraphNeighborsWithRelationsDocument,
+  GetKbKnowledgeGraphOverviewWithRelationsDocument,
   KbGraphBuildStatus,
   KbGraphCostStatus,
   KbGraphQualityTier,
-  RebuildKbKnowledgeGraphDocument,
-  SearchKbKnowledgeGraphDocument,
+  RebuildKbKnowledgeGraphWithDomainDocument,
+  SearchKbKnowledgeGraphWithRelationsDocument,
   SetKbKnowledgeGraphEnabledDocument,
+  SetKbKnowledgeGraphImportedContentDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import type { KnowledgeGraphDataSource } from '@klicker-uzh/shared-components/src/knowledgeGraph/knowledgeGraphState'
 import { KnowledgeGraphUnavailableError } from '@klicker-uzh/shared-components/src/knowledgeGraph/knowledgeGraphState'
-import type { KnowledgeGraphResponse } from '@klicker-uzh/types'
+import type {
+  KnowledgeGraphRelationStatus,
+  KnowledgeGraphRelationType,
+  KnowledgeGraphResponse,
+  KnowledgeGraphSourceReference,
+} from '@klicker-uzh/types'
 import { Badge, Button, SelectField, Switch } from '@uzh-bf/design-system'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
 import { useFormatter, useTranslations } from 'next-intl'
 // biome-ignore lint/correctness/noUnusedImports: this package uses the classic JSX transform.
 import React, { useEffect, useMemo, useState } from 'react'
+import {
+  DEFAULT_DOMAIN_GENERATION_LANGUAGE,
+  DEFAULT_DOMAIN_POLICY_ID,
+  DEFAULT_DOMAIN_POLICY_VERSION,
+  isSameKbDomain,
+  kbDomainLabelForId,
+  useKbDomainLabels,
+} from '../kbDomainSettings'
 
 const KnowledgeGraphViewer = dynamic(
   () =>
@@ -40,8 +49,19 @@ const KnowledgeGraphViewer = dynamic(
 )
 
 type GraphResponse =
-  | GetKbKnowledgeGraphOverviewQuery['getKbKnowledgeGraphOverview']
-  | GetKbKnowledgeGraphNeighborsQuery['getKbKnowledgeGraphNeighbors']
+  | GetKbKnowledgeGraphOverviewWithRelationsQuery['getKbKnowledgeGraphOverview']
+  | GetKbKnowledgeGraphNeighborsWithRelationsQuery['getKbKnowledgeGraphNeighbors']
+
+function toSourceReference(
+  source: GraphResponse['nodes'][number]['sourceReferences'][number]
+): KnowledgeGraphSourceReference {
+  return {
+    resourceId: source.resourceId,
+    title: source.title,
+    ...(source.reference == null ? {} : { reference: source.reference }),
+    ...(source.pages == null ? {} : { pages: source.pages }),
+  }
+}
 
 function toKnowledgeGraphResponse(
   response: GraphResponse
@@ -59,11 +79,7 @@ function toKnowledgeGraphResponse(
       ...(node.summary == null ? {} : { summary: node.summary }),
       ...(node.content == null ? {} : { content: node.content }),
       degree: node.degree,
-      sourceReferences: node.sourceReferences.map((source) => ({
-        resourceId: source.resourceId,
-        title: source.title,
-        ...(source.reference == null ? {} : { reference: source.reference }),
-      })),
+      sourceReferences: node.sourceReferences.map(toSourceReference),
     })),
     edges: response.edges.map((edge) => ({
       id: edge.id,
@@ -71,18 +87,51 @@ function toKnowledgeGraphResponse(
       target: edge.target,
       type: edge.type,
       label: edge.label,
+      relationType: edge.relationType as KnowledgeGraphRelationType,
+      relationStatus: edge.relationStatus as KnowledgeGraphRelationStatus,
+      sourceReferences: edge.sourceReferences.map(toSourceReference),
       properties: edge.properties as Record<string, string | number | boolean>,
     })),
   }
 }
 
+type GraphErrorDetails = {
+  code?: string
+  remainingMinorUnits?: number
+}
+
+function getGraphErrorDetails(error: unknown): GraphErrorDetails | null {
+  if (!error || typeof error !== 'object') return null
+
+  const extensions = (error as { extensions?: Record<string, unknown> })
+    .extensions
+  if (extensions) {
+    const code =
+      typeof extensions.code === 'string' ? extensions.code : undefined
+    const remainingMinorUnits =
+      typeof extensions.remainingMinorUnits === 'number'
+        ? extensions.remainingMinorUnits
+        : undefined
+    if (code || remainingMinorUnits !== undefined) {
+      return { code, remainingMinorUnits }
+    }
+  }
+
+  for (const key of ['graphQLErrors', 'errors'] as const) {
+    const nestedErrors = (error as Record<string, unknown>)[key]
+    if (!Array.isArray(nestedErrors)) continue
+
+    for (const nestedError of nestedErrors) {
+      const details = getGraphErrorDetails(nestedError)
+      if (details?.code) return details
+    }
+  }
+
+  return null
+}
+
 function normalizeGraphError(error: unknown): never {
-  if (
-    error instanceof ApolloError &&
-    error.graphQLErrors.some((graphQLError) =>
-      String(graphQLError.extensions?.code ?? '').startsWith('KB_GRAPH_')
-    )
-  ) {
+  if (getGraphErrorDetails(error)?.code?.startsWith('KB_GRAPH_')) {
     throw new KnowledgeGraphUnavailableError()
   }
 
@@ -152,7 +201,13 @@ function formatMinorUnits(
   })
 }
 
-function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
+function KnowledgeGraphPreview({
+  kbId,
+  servedBuildId,
+}: {
+  kbId: string
+  servedBuildId: string | null
+}) {
   const t = useTranslations()
   const apolloClient = useApolloClient()
   const dataSource = useMemo<KnowledgeGraphDataSource>(
@@ -160,7 +215,7 @@ function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
       overview: async () => {
         try {
           const { data } = await apolloClient.query({
-            query: GetKbKnowledgeGraphOverviewDocument,
+            query: GetKbKnowledgeGraphOverviewWithRelationsDocument,
             variables: { kbId },
             fetchPolicy: 'network-only',
           })
@@ -172,7 +227,7 @@ function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
       search: async (query) => {
         try {
           const { data } = await apolloClient.query({
-            query: SearchKbKnowledgeGraphDocument,
+            query: SearchKbKnowledgeGraphWithRelationsDocument,
             variables: { kbId, query },
             fetchPolicy: 'network-only',
           })
@@ -184,7 +239,7 @@ function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
       neighbors: async (nodeId) => {
         try {
           const { data } = await apolloClient.query({
-            query: GetKbKnowledgeGraphNeighborsDocument,
+            query: GetKbKnowledgeGraphNeighborsWithRelationsDocument,
             variables: { kbId, nodeId },
             fetchPolicy: 'network-only',
           })
@@ -194,7 +249,11 @@ function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
         }
       },
     }),
-    [apolloClient, kbId]
+    // The viewer reloads its graph when the data source identity changes, so the
+    // served build has to participate: otherwise a rebuild that publishes a new
+    // graph leaves the previous graph, legend and concept count on screen until
+    // the page is reloaded.
+    [apolloClient, kbId, servedBuildId]
   )
 
   return (
@@ -210,6 +269,11 @@ function KnowledgeGraphPreview({ kbId }: { kbId: string }) {
 
 function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
   const t = useTranslations()
+  const {
+    labelForKey: translateDomainLabelKey,
+    languageLabel: translateDomainLanguage,
+    versionLabel: formatDomainVersion,
+  } = useKbDomainLabels()
   const format = useFormatter()
   const router = useRouter()
   const [selectedTier, setSelectedTier] = useState<KbGraphQualityTier>(
@@ -218,7 +282,7 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
   const [operationError, setOperationError] = useState<string | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const { data, loading, error, refetch, startPolling, stopPolling } = useQuery(
-    GetKbKnowledgeGraphConfigDocument,
+    GetKbKnowledgeGraphDomainConfigDocument,
     {
       variables: { kbId },
       fetchPolicy: 'network-only',
@@ -226,12 +290,30 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
     }
   )
   const [rebuildGraph, { loading: isRebuilding }] = useMutation(
-    RebuildKbKnowledgeGraphDocument
+    RebuildKbKnowledgeGraphWithDomainDocument
   )
   const [setGraphEnabled, { loading: isTogglingEnabled }] = useMutation(
     SetKbKnowledgeGraphEnabledDocument
   )
+  const [setImportedContent, { loading: isTogglingImportedContent }] =
+    useMutation(SetKbKnowledgeGraphImportedContentDocument)
   const config = data?.getKbKnowledgeGraphConfig
+  const domainConfig = data?.getKbKnowledgeGraphDomainConfig
+
+  useEffect(() => {
+    if (router.asPath.endsWith('#knowledge-graph')) {
+      setDetailsOpen(true)
+    }
+  }, [router.asPath])
+  // A plain anchor on the same page changes only the hash, without a router
+  // navigation, so it is followed separately.
+  useEffect(() => {
+    const openFromHash = () => {
+      if (window.location.hash === '#knowledge-graph') setDetailsOpen(true)
+    }
+    window.addEventListener('hashchange', openFromHash)
+    return () => window.removeEventListener('hashchange', openFromHash)
+  }, [])
   const formattedBillingLabel =
     config?.billingLabel === 'SEMESTER_QUOTA'
       ? t('kb.graphBillingSemesterQuota')
@@ -251,7 +333,69 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
     selectedEstimate,
     config?.quotaCurrency
   )
+  const formattedRemainingQuota = formatMinorUnits(
+    format,
+    config?.remainingSemesterQuotaMinorUnits,
+    config?.quotaCurrency
+  )
+  const insufficientQuota =
+    selectedEstimate != null &&
+    config?.remainingSemesterQuotaMinorUnits != null &&
+    selectedEstimate > config.remainingSemesterQuotaMinorUnits
 
+  const domainOptions = domainConfig?.options ?? []
+  // The panel reports what a build ran with, never what the next one will use:
+  // the subject area and language live on the knowledge base and are edited in
+  // its settings, so nothing here is a control the lecturer can change.
+  const buildDomain =
+    config?.domainPolicyId != null
+      ? {
+          id: config.domainPolicyId,
+          version: config.domainPolicyVersion ?? null,
+          language: config.domainPolicyLanguage ?? null,
+        }
+      : null
+  // The categories a build recorded describe that build. A retired pair must
+  // not borrow another catalog entry's categories, so they are read from the
+  // build itself rather than looked up again.
+  const domainCategoryNames = (config?.domainCategories ?? []).map(
+    (category) => category.name
+  )
+
+  const domainLabelForId = (id: string) =>
+    kbDomainLabelForId(id, domainOptions, translateDomainLabelKey)
+
+  // A failed or superseded attempt must not relabel the graph that is actually
+  // served, so the published build's own domain is reported separately. A
+  // legacy published build records no triple, and by contract that served graph
+  // was generated with the default Finance v1 in German; applying that default
+  // only here leaves the stored null values meaning "no explicit domain".
+  const reportedDomain = buildDomain ?? {
+    id: null,
+    version: null,
+    language: null,
+  }
+  const publishedDomain = {
+    id:
+      config?.publishedDomainPolicyId ??
+      (hasPublishedGraph ? DEFAULT_DOMAIN_POLICY_ID : null),
+    version:
+      config?.publishedDomainPolicyVersion ??
+      (hasPublishedGraph ? DEFAULT_DOMAIN_POLICY_VERSION : null),
+    language:
+      config?.publishedDomainPolicyLanguage ??
+      (hasPublishedGraph ? DEFAULT_DOMAIN_GENERATION_LANGUAGE : null),
+  }
+  // Both sides take the effective legacy default, so two legacy builds that
+  // serve the same domain are not reported as different.
+  const showPublishedDomain =
+    hasPublishedGraph &&
+    publishedDomain.id != null &&
+    !isSameKbDomain(publishedDomain, reportedDomain)
+  const publishedDomainLabel =
+    publishedDomain.id != null
+      ? (domainLabelForId(publishedDomain.id) ?? publishedDomain.id)
+      : null
   useEffect(() => {
     if (config?.qualityTier != null && !isActive) {
       setSelectedTier(config.qualityTier)
@@ -304,21 +448,71 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
         : null,
     ]
       .filter((value): value is string => Boolean(value))
-      .join(' · ')
+      .join(', ')
   }
 
   const handleRebuild = async () => {
-    if (isRebuilding || isActive || !config?.isEnabled) return
+    if (isRebuilding || isActive || !config?.isEnabled || insufficientQuota) {
+      return
+    }
 
     setOperationError(null)
     try {
-      await rebuildGraph({
-        variables: { kbId, qualityTier: selectedTier },
+      const result = await rebuildGraph({
+        variables: {
+          kbId,
+          qualityTier: selectedTier,
+        },
       })
+      const buildId = result.data?.rebuildKbKnowledgeGraphWithDomain.buildId
+      if (buildId) {
+        window.dispatchEvent(
+          new CustomEvent('klicker:generation-started', {
+            detail: {
+              kind: 'graph',
+              id: buildId,
+              kbId,
+              label: t('kb.graphTitle'),
+              startedAt: Date.now(),
+            },
+          })
+        )
+      }
       await refetch()
-    } catch {
+    } catch (error) {
       console.error('Failed to rebuild KB knowledge graph', { kbId })
-      setOperationError(t('kb.graphBuildError'))
+      const details = getGraphErrorDetails(error)
+      if (details?.code === 'KB_GRAPH_QUOTA_EXCEEDED') {
+        setOperationError(
+          t('kb.graphQuotaInsufficient', {
+            estimate: formattedSelectedEstimate,
+            remaining: formatMinorUnits(
+              format,
+              details.remainingMinorUnits ??
+                config.remainingSemesterQuotaMinorUnits,
+              config.quotaCurrency
+            ),
+          })
+        )
+        try {
+          await refetch()
+        } catch {
+          console.warn('Failed to refresh KB graph quota after rejection', {
+            kbId,
+          })
+        }
+      } else if (details?.code === 'KB_GRAPH_NO_COURSE_CONTENT') {
+        setOperationError(t('kb.graphNoCourseContent'))
+      } else if (details?.code === 'KB_GRAPH_IMPORTED_CONTENT_TOO_LARGE') {
+        setOperationError(t('kb.graphImportedContentTooLarge'))
+      } else if (
+        details?.code === 'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE' ||
+        details?.code === 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE'
+      ) {
+        setOperationError(t('kb.graphImportedContentUnavailable'))
+      } else {
+        setOperationError(t('kb.graphBuildError'))
+      }
     }
   }
 
@@ -337,8 +531,21 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
     }
   }
 
+  const handleImportedContentChange = async (included: boolean) => {
+    setOperationError(null)
+    try {
+      await setImportedContent({ variables: { kbId, included } })
+      await refetch()
+    } catch {
+      console.error('Failed to update KB graph imported content', { kbId })
+      setOperationError(t('kb.graphEnableError'))
+    }
+  }
+
   return (
     <details
+      id="knowledge-graph"
+      open={detailsOpen}
       className="mt-4"
       data-cy="kb-graph-settings"
       onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
@@ -384,7 +591,10 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
               <Switch
                 size="sm"
                 label={t('kb.graphEnableLabel')}
-                className={{ label: 'min-w-0 whitespace-normal' }}
+                className={{
+                  element: 'shrink-0',
+                  label: 'min-w-0 whitespace-normal',
+                }}
                 checked={config.isEnabled}
                 onCheckedChange={(enabled) => void handleEnabledChange(enabled)}
                 disabled={isTogglingEnabled}
@@ -395,6 +605,24 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                   ? t('kb.graphEnabledDescription')
                   : t('kb.graphDisabledDescription')}
               </p>
+              <Switch
+                size="sm"
+                label={t('kb.graphImportedContentLabel')}
+                className={{
+                  root: 'mt-3',
+                  element: 'shrink-0',
+                  label: 'min-w-0 whitespace-normal',
+                }}
+                checked={config.includesImportedContent}
+                onCheckedChange={(included) =>
+                  void handleImportedContentChange(included)
+                }
+                disabled={isTogglingImportedContent}
+                data={{ cy: 'kb-knowledge-graph-imported-content' }}
+              />
+              <p className="mt-2 text-xs text-slate-500">
+                {t('kb.graphImportedContentDescription')}
+              </p>
               {!config.costConfigurationReady ? (
                 <p
                   className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
@@ -403,14 +631,34 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                   {t('kb.graphCostUnavailable')}
                 </p>
               ) : null}
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <div
+                className={`grid gap-3 sm:items-end ${
+                  buildDomain != null
+                    ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'
+                    : 'sm:grid-cols-[minmax(0,1fr)_auto]'
+                }`}
+              >
+                {buildDomain != null ? (
+                  <div
+                    className="space-y-1"
+                    data-cy="kb-knowledge-graph-domain"
+                  >
+                    <span className="text-sm font-medium text-slate-900">
+                      {t('kb.graphDomainLabel')}
+                    </span>
+                    <p className="text-sm text-slate-600">
+                      {domainLabelForId(buildDomain.id) ?? buildDomain.id}
+                    </p>
+                  </div>
+                ) : null}
                 <SelectField
                   label={t('kb.graphQualityTierLabel')}
                   items={tierItems}
                   value={selectedTier}
-                  onChange={(value) =>
+                  onChange={(value) => {
+                    setOperationError(null)
                     setSelectedTier(value as KbGraphQualityTier)
-                  }
+                  }}
                   disabled={
                     isActive ||
                     isRebuilding ||
@@ -418,6 +666,10 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                     !config.costConfigurationReady
                   }
                   data={{ cy: 'kb-knowledge-graph-quality-tier' }}
+                  className={{
+                    root: 'w-full',
+                    select: { trigger: 'w-full' },
+                  }}
                 />
                 <Button
                   primary
@@ -425,7 +677,9 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                   disabled={
                     isActive ||
                     !config.isEnabled ||
-                    !config.costConfigurationReady
+                    !config.costConfigurationReady ||
+                    insufficientQuota ||
+                    isTogglingImportedContent
                   }
                   onClick={() => void handleRebuild()}
                   data={{ cy: 'kb-knowledge-graph-rebuild' }}
@@ -437,9 +691,59 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                   </Button.Label>
                 </Button>
               </div>
+              {config?.focusTopic != null ? (
+                <div
+                  className="mt-3 space-y-1"
+                  data-cy="kb-knowledge-graph-focus-topic"
+                >
+                  <span className="text-sm font-medium text-slate-900">
+                    {t('kb.graphFocusTopicLabel')}
+                  </span>
+                  <p className="text-sm text-slate-600">{config.focusTopic}</p>
+                </div>
+              ) : null}
               <p className="mt-3 text-xs text-slate-500">
                 {t('kb.graphBuildCost', { amount: formattedSelectedEstimate })}
               </p>
+              {domainCategoryNames.length > 0 ? (
+                <div
+                  className="mt-3 flex flex-wrap items-center gap-2"
+                  data-cy="kb-knowledge-graph-domain-categories"
+                >
+                  <span className="text-xs font-semibold text-slate-600">
+                    {t('kb.graphDomainCategoriesLabel')}:
+                  </span>
+                  {domainCategoryNames.map((name) => (
+                    <Badge key={name} variant="outline">
+                      {name}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+              {showPublishedDomain && publishedDomainLabel != null ? (
+                <p
+                  className="mt-2 text-xs text-slate-500"
+                  data-cy="kb-knowledge-graph-published-domain"
+                >
+                  {t('kb.graphDomainPublished', {
+                    domain: publishedDomainLabel,
+                    version: formatDomainVersion(publishedDomain.version),
+                    language: translateDomainLanguage(publishedDomain.language),
+                  })}
+                </p>
+              ) : null}
+              {insufficientQuota ? (
+                <p
+                  className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+                  role="status"
+                  data-cy="kb-knowledge-graph-quota-insufficient"
+                >
+                  {t('kb.graphQuotaInsufficient', {
+                    estimate: formattedSelectedEstimate,
+                    remaining: formattedRemainingQuota,
+                  })}
+                </p>
+              ) : null}
               <div
                 className="mt-3 grid gap-2 border-t border-slate-200 pt-3 text-sm text-slate-700 sm:grid-cols-2"
                 data-cy="kb-knowledge-graph-cost"
@@ -578,7 +882,10 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                   </p>
                 ) : null}
                 {hasPublishedGraph ? (
-                  <KnowledgeGraphPreview kbId={kbId} />
+                  <KnowledgeGraphPreview
+                    kbId={kbId}
+                    servedBuildId={config.publishedBuildId ?? null}
+                  />
                 ) : (
                   <div
                     className="rounded-lg border border-dashed border-slate-400 bg-slate-50 p-6 text-center text-sm text-slate-600"

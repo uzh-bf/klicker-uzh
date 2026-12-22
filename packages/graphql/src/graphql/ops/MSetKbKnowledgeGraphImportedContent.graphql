@@ -1,0 +1,6 @@
+mutation SetKbKnowledgeGraphImportedContent($kbId: ID!, $included: Boolean!) {
+  setKbKnowledgeGraphImportedContent(kbId: $kbId, included: $included) {
+    kbId
+    includesImportedContent
+  }
+}

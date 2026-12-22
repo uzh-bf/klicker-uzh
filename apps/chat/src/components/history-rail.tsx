@@ -24,7 +24,10 @@ import {
   type HistoryRailTickRange,
   toHistoryRailPlainText,
 } from '@/src/lib/history-rail'
+import { twMerge } from 'tailwind-merge'
+import { useChatUi } from './chat-ui-context'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
+import { toolbarIconButtonClassName } from './ui/toolbar-icon-button'
 
 type HistoryRailProps = {
   entries: readonly HistoryRailEntry[]
@@ -336,7 +339,7 @@ const HistoryDialog: FC<{
         <button
           type="button"
           aria-label={t('chat.historyRail.closeHistory')}
-          className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-11 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={toolbarIconButtonClassName}
           onClick={onClose}
         >
           <XIcon className="size-4" aria-hidden />
@@ -415,6 +418,7 @@ const HistoryDialog: FC<{
 
 export const HistoryRail: FC<HistoryRailProps> = ({ entries }) => {
   const t = useTranslations()
+  const { headerless } = useChatUi()
   const railRef = useRef<HTMLElement>(null)
   const mobileNavRef = useRef<HTMLElement>(null)
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null)
@@ -648,11 +652,11 @@ export const HistoryRail: FC<HistoryRailProps> = ({ entries }) => {
       0,
       viewport.scrollTop + targetRect.top - viewportRect.top - mobileTopGutter
     )
-    // The thread viewport sets CSS scroll-smooth, which makes a programmatic
-    // scroll animate and could outlive the short navigation lock, letting the
-    // scroll spy overwrite the selected turn mid-jump. Override the viewport's
-    // scroll-behavior just for this instant reposition, then restore it so
-    // ordinary scrolling keeps its smooth feel.
+    // A programmatic scroll could animate (for example through an inherited or
+    // future scroll-behavior) and outlive the short navigation lock, letting
+    // the scroll spy overwrite the selected turn mid-jump. Force an instant
+    // reposition, then restore the previous value so any author-set
+    // scroll-behavior is preserved.
     const previousScrollBehavior = viewport.style.scrollBehavior
     viewport.style.scrollBehavior = 'auto'
     viewport.scrollTo({ top: targetTop })
@@ -692,7 +696,12 @@ export const HistoryRail: FC<HistoryRailProps> = ({ entries }) => {
         aria-label={t('chat.historyRail.label')}
         data-cy="chat-history-rail"
         ref={railRef}
-        className="absolute inset-y-3 left-1 z-20 hidden w-8 overflow-visible md:block"
+        // Without a header bar the controls float in the top corners, so the
+        // rail starts below them.
+        className={twMerge(
+          'absolute inset-y-3 left-1 z-20 hidden w-8 overflow-visible md:block',
+          headerless && 'top-14'
+        )}
       >
         {/* Nested inside the labeled `aside` above; left unlabeled so this
             navigation landmark doesn't duplicate its parent's accessible

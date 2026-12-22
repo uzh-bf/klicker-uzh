@@ -1,12 +1,19 @@
+import { createHash, randomUUID } from 'node:crypto'
 import * as DB from '@klicker-uzh/prisma/client'
 import type {
   GeneratedQuestionEditable,
-  GeneratedQuestionOriginal,
-  GeneratedQuestionWithProvenance,
-  QuestionGenerationArtifactRef,
+  GeneratedQuestionTagSelection,
+  QuestionGenerationConfiguration,
+  QuestionGenerationDesignSummary,
   QuestionGenerationItemType,
+  QuestionGenerationPlanSummary,
 } from '@klicker-uzh/types'
 import type { ContextWithUser } from '../lib/context.js'
+import { createElementRevisionBuildInTransaction } from './elementGenerationAccounting.js'
+import {
+  canonicalElementGenerationJson,
+  elementTypeSupportsRevision,
+} from './elementGenerationProvider.js'
 import { questionGenerationServiceError } from './questionGenerationErrors.js'
 import { assertQuestionGenerationPreviewAccess } from './questionGenerationGraph.js'
 
@@ -16,20 +23,44 @@ const MAX_OPTION_LENGTH = 10_000
 const MAX_OPTION_COUNT = 10
 const MC_OPTION_COUNT = 5
 const KPRIM_OPTION_COUNT = 4
+const MAX_TAG_COUNT = 20
+const MAX_TAG_LENGTH = 200
+
+// A partial question run settles as INCOMPLETE with only the grounded drafts,
+// and those drafts stay fully reviewable; a strict run settles as COMPLETED.
+// This mirrors the flashcard incomplete-publication flow.
+const REVIEWABLE_BUILD_STATUSES: DB.ElementGenerationBuildStatus[] = [
+  DB.ElementGenerationBuildStatus.COMPLETED,
+  DB.ElementGenerationBuildStatus.INCOMPLETE,
+]
+
+// A revision request is fulfilled by a child build; its draft stays frozen
+// until that build reaches one of these states.
+const FINISHED_BUILD_STATUSES: DB.ElementGenerationBuildStatus[] = [
+  DB.ElementGenerationBuildStatus.COMPLETED,
+  DB.ElementGenerationBuildStatus.INCOMPLETE,
+  DB.ElementGenerationBuildStatus.REJECTED,
+  DB.ElementGenerationBuildStatus.FAILED,
+]
+
+const MAX_REVISION_NOTE_LENGTH = 1000
 
 export type UpdateGeneratedQuestionDraftInput = {
   draftId: string
   expectedRevision: number
   current: GeneratedQuestionEditableInputValue
+  // Omitted preserves the stored selection; an explicit selection replaces it.
+  tagSelection?: GeneratedQuestionTagSelection
 }
 
 export type GeneratedQuestionEditableInputValue = Omit<
   GeneratedQuestionEditable,
-  'itemType' | 'context' | 'explanation' | 'choices'
+  'itemType' | 'context' | 'explanation' | 'choices' | 'tags' | 'tagSelection'
 > & {
   itemType?: QuestionGenerationItemType | null
   context?: string | null
   explanation?: string | null
+  tags?: string[] | null
   choices: Array<
     Omit<GeneratedQuestionEditable['choices'][number], 'feedback'> & {
       feedback?: string | null
@@ -37,7 +68,24 @@ export type GeneratedQuestionEditableInputValue = Omit<
   >
 }
 
-export type GeneratedQuestionDecisionInput = 'OPEN' | 'ACCEPTED' | 'REJECTED'
+function normalizeTags(value: string[] | null | undefined): string[] {
+  const tags = [...new Set((value ?? []).map((tag) => tag.trim()))].filter(
+    (tag) => tag.length > 0
+  )
+  if (
+    tags.length > MAX_TAG_COUNT ||
+    tags.some((tag) => tag.length > MAX_TAG_LENGTH)
+  ) {
+    return draftError('Generated question tags are invalid')
+  }
+  return tags
+}
+
+export type GeneratedQuestionDecisionInput =
+  | 'OPEN'
+  | 'ACCEPTED'
+  | 'REJECTED'
+  | 'REVISION_REQUESTED'
 
 function draftError(message: string): never {
   throw questionGenerationServiceError('DRAFT_INVALID', message)
@@ -103,6 +151,7 @@ export function normalizeGeneratedQuestionEditable(
       MAX_OPTION_LENGTH
     ),
   }))
+  const tags = normalizeTags(value.tags)
   if (
     choices.some((choice) => typeof choice.correct !== 'boolean') ||
     (itemType === 'SC' &&
@@ -136,119 +185,9 @@ export function normalizeGeneratedQuestionEditable(
       'Draft explanation',
       MAX_STEM_LENGTH
     ),
+    tags,
     choices,
   }
-}
-
-function editableFromOriginal(
-  original: GeneratedQuestionOriginal
-): GeneratedQuestionEditable {
-  return {
-    itemType: original.itemType ?? 'SC',
-    name: original.name,
-    stem: original.stem,
-    context: original.context,
-    explanation: original.explanation,
-    choices: original.choices.map((choice) => ({ ...choice })),
-  }
-}
-
-export async function persistInitialGeneratedQuestionDrafts(
-  input: {
-    buildId: string
-    leaseOwner: string
-    questions: GeneratedQuestionWithProvenance[]
-    resultManifestArtifact: QuestionGenerationArtifactRef
-    finalBankArtifact: QuestionGenerationArtifactRef
-    questionProvenanceIndexArtifact: QuestionGenerationArtifactRef | null
-  },
-  ctx: ContextWithUser
-) {
-  await ctx.prisma.$transaction(async (transaction) => {
-    const build = await transaction.elementGenerationBuild.findFirst({
-      where: {
-        id: input.buildId,
-        elementType: {
-          in: [DB.ElementType.SC, DB.ElementType.MC, DB.ElementType.KPRIM],
-        },
-        status: DB.ElementGenerationBuildStatus.FINALIZING,
-        syncLeaseOwner: input.leaseOwner,
-      },
-      select: { elementType: true },
-    })
-    if (!build) {
-      throw questionGenerationServiceError(
-        'CONCURRENT_MODIFICATION',
-        'Question-generation build completion lost its lease'
-      )
-    }
-    if (
-      input.questions.some(
-        (question) => question.itemType !== build.elementType
-      )
-    ) {
-      return draftError(
-        'Generated question types do not match the requested element type'
-      )
-    }
-
-    await transaction.generatedElementDraft.createMany({
-      data: input.questions.map((question, order) => {
-        const { provenance, ...original } = question
-        return {
-          buildId: input.buildId,
-          sourceElementId: original.sourceQuestionId,
-          order,
-          duplicationIndex: 0,
-          elementType: original.itemType,
-          original,
-          current: editableFromOriginal(original),
-          bloomLevel: original.bloomLevel,
-          targetDifficulty: original.targetDifficulty,
-          predictedDifficulty: original.predictedDifficulty,
-          qualityFlags: original.qualityFlags,
-          citations: original.citations,
-          provenance: provenance ?? DB.Prisma.DbNull,
-        }
-      }),
-      skipDuplicates: true,
-    })
-    const draftCount = await transaction.generatedElementDraft.count({
-      where: {
-        buildId: input.buildId,
-        duplicationIndex: 0,
-      },
-    })
-    if (draftCount !== input.questions.length) {
-      return draftError('Generated draft count does not match the final bank')
-    }
-
-    const completed = await transaction.elementGenerationBuild.updateMany({
-      where: {
-        id: input.buildId,
-        elementType: build.elementType,
-        status: DB.ElementGenerationBuildStatus.FINALIZING,
-        syncLeaseOwner: input.leaseOwner,
-      },
-      data: {
-        resultManifestArtifact: input.resultManifestArtifact,
-        finalBankArtifact: input.finalBankArtifact,
-        provenanceIndexArtifact:
-          input.questionProvenanceIndexArtifact ?? DB.Prisma.DbNull,
-        generatedElementCount: input.questions.length,
-        status: DB.ElementGenerationBuildStatus.COMPLETED,
-        stage: 'completed',
-        completedAt: new Date(),
-        lastSynchronizedAt: new Date(),
-      },
-    })
-    if (completed.count !== 1) {
-      throw questionGenerationServiceError(
-        'CONCURRENT_MODIFICATION',
-        'Question-generation build completion lost its lease'
-      )
-    }
-  })
 }
 
 async function findOwnedDraft(draftId: string, ctx: ContextWithUser) {
@@ -274,7 +213,7 @@ async function findOwnedDraft(draftId: string, ctx: ContextWithUser) {
 function assertDraftCanChange(
   draft: Awaited<ReturnType<typeof findOwnedDraft>>
 ) {
-  if (draft.build.status !== DB.ElementGenerationBuildStatus.COMPLETED) {
+  if (!REVIEWABLE_BUILD_STATUSES.includes(draft.build.status)) {
     throw questionGenerationServiceError(
       'INVALID_STAGE',
       'Generated question drafts can only change after build completion'
@@ -295,6 +234,77 @@ async function lockQuestionGenerationBuild(
     WHERE "id" = ${buildId}::uuid
     FOR UPDATE
   `
+}
+
+export async function assertNoUnfinishedRevision(
+  transaction: DB.Prisma.TransactionClient,
+  draftId: string
+) {
+  const unfinished = await transaction.elementGenerationBuild.count({
+    where: {
+      revisionOfDraftId: draftId,
+      status: { notIn: FINISHED_BUILD_STATUSES },
+    },
+  })
+  if (unfinished > 0) {
+    throw questionGenerationServiceError(
+      'INVALID_STAGE',
+      'This draft has a revision in progress'
+    )
+  }
+}
+
+// Accepting any draft of a revision chain rejects the chain's other unsaved
+// drafts. The chain is every draft reachable through `revisionOfDraftId`
+// links in either direction; manual duplicates are not linked that way. A
+// chain with an unfinished revision build refuses the accept, because the
+// build would otherwise deliver a draft for an already rejected one. The
+// caller holds the parent build's row lock.
+export async function rejectOtherRevisionChainDrafts(
+  transaction: DB.Prisma.TransactionClient,
+  draftId: string
+) {
+  const chain = new Set<string>([draftId])
+  let frontier = [draftId]
+  while (frontier.length > 0) {
+    const linked = await transaction.generatedElementDraft.findMany({
+      where: {
+        OR: [{ id: { in: frontier } }, { revisionOfDraftId: { in: frontier } }],
+      },
+      select: { id: true, revisionOfDraftId: true },
+    })
+    frontier = []
+    for (const draft of linked) {
+      for (const id of [draft.id, draft.revisionOfDraftId]) {
+        if (id !== null && !chain.has(id)) {
+          chain.add(id)
+          frontier.push(id)
+        }
+      }
+    }
+  }
+  const unfinished = await transaction.elementGenerationBuild.count({
+    where: {
+      revisionOfDraftId: { in: [...chain] },
+      status: { notIn: FINISHED_BUILD_STATUSES },
+    },
+  })
+  if (unfinished > 0) {
+    throw questionGenerationServiceError(
+      'INVALID_STAGE',
+      'A draft of this revision chain has a revision in progress'
+    )
+  }
+  chain.delete(draftId)
+  if (chain.size === 0) return
+  await transaction.generatedElementDraft.updateMany({
+    where: {
+      id: { in: [...chain] },
+      savedElementId: null,
+      decision: { not: DB.GeneratedElementDecision.REJECTED },
+    },
+    data: { decision: DB.GeneratedElementDecision.REJECTED },
+  })
 }
 
 export async function updateGeneratedQuestionDraft(
@@ -323,11 +333,16 @@ export async function updateGeneratedQuestionDraft(
       )
     }
     assertDraftCanChange(draft)
+    await assertNoUnfinishedRevision(transaction, draft.id)
     const storedCurrent = draft.current as GeneratedQuestionEditable
     const current = normalizeGeneratedQuestionEditable(
       input.current,
       storedCurrent.itemType ?? 'SC'
     )
+    const tagSelection = input.tagSelection ?? storedCurrent.tagSelection
+    const nextCurrent: GeneratedQuestionEditable = tagSelection
+      ? { ...current, tagSelection }
+      : current
 
     const updated = await transaction.generatedElementDraft.updateMany({
       where: {
@@ -335,7 +350,7 @@ export async function updateGeneratedQuestionDraft(
         revision: input.expectedRevision,
         savedElementId: null,
       },
-      data: { current, revision: { increment: 1 } },
+      data: { current: nextCurrent, revision: { increment: 1 } },
     })
     if (updated.count !== 1) {
       throw questionGenerationServiceError(
@@ -366,7 +381,7 @@ export async function duplicateGeneratedQuestionDraft(
         build: {
           is: {
             ownerId: ctx.user.sub,
-            status: DB.ElementGenerationBuildStatus.COMPLETED,
+            status: { in: REVIEWABLE_BUILD_STATUSES },
           },
         },
       },
@@ -402,44 +417,193 @@ export async function duplicateGeneratedQuestionDraft(
   })
 }
 
+function normalizeRevisionNote(value: string | null | undefined) {
+  const note = value?.trim() ?? ''
+  if (note.length > MAX_REVISION_NOTE_LENGTH) {
+    return draftError('The revision note is too long')
+  }
+  return note || null
+}
+
+// A one-slot configuration derived from the parent build: the slot keeps the
+// parent's sources, objectives and language and asks for the draft's level.
+function revisionConfiguration(
+  parent: QuestionGenerationConfiguration,
+  targetDifficulty: number | null
+): QuestionGenerationConfiguration {
+  const level =
+    targetDifficulty !== null && targetDifficulty >= 1 && targetDifficulty <= 5
+      ? targetDifficulty
+      : 3
+  return {
+    ...parent,
+    questionCount: 1,
+    difficultyPreset:
+      `D${level}` as QuestionGenerationConfiguration['difficultyPreset'],
+    difficultyCounts: { d1: 0, d2: 0, d3: 0, d4: 0, d5: 0, [`d${level}`]: 1 },
+  }
+}
+
+function revisionSlotSummaries(
+  parent: Pick<DB.ElementGenerationBuild, 'designSummary' | 'planSummary'>,
+  slotId: string
+) {
+  const design = parent.designSummary as QuestionGenerationDesignSummary | null
+  const plan = parent.planSummary as QuestionGenerationPlanSummary | null
+  // A draft carries its question id; the design slot is found through the
+  // stored slot specification, whose question id names that draft's question.
+  const slot = design?.slots.find((entry) =>
+    entry.specification
+      ? entry.specification.question_id === slotId
+      : entry.sourceQuestionId === slotId
+  )
+  const question = plan?.questions.find(
+    (entry) => entry.sourceQuestionId === slotId
+  )
+  return {
+    ...(design && slot
+      ? {
+          designSummary: {
+            ...design,
+            questionCount: 1,
+            modules: design.modules.filter(
+              (entry) => entry.moduleId === slot.moduleId
+            ),
+            slots: [slot],
+          },
+        }
+      : {}),
+    ...(plan && question
+      ? {
+          planSummary: {
+            questionCount: 1,
+            questions: [question],
+            warnings: [],
+          },
+        }
+      : {}),
+  }
+}
+
 export async function setGeneratedQuestionDecision(
-  input: { draftId: string; decision: GeneratedQuestionDecisionInput },
+  input: {
+    draftId: string
+    decision: GeneratedQuestionDecisionInput
+    note?: string | null
+  },
   ctx: ContextWithUser
 ) {
   await assertQuestionGenerationPreviewAccess(ctx)
   if (!Object.values(DB.GeneratedElementDecision).includes(input.decision)) {
     return draftError('Generated question decision is invalid')
   }
+  const isRevision =
+    input.decision === DB.GeneratedElementDecision.REVISION_REQUESTED
+  const note = normalizeRevisionNote(input.note)
+  if (note !== null && !isRevision) {
+    return draftError('A note is only accepted with a revision request')
+  }
   const draft = await findOwnedDraft(input.draftId, ctx)
+  if (isRevision && !elementTypeSupportsRevision(draft.elementType)) {
+    return draftError('Revision requests are not available yet')
+  }
   if (draft.savedElementId !== null && draft.decision !== input.decision) {
     return draftError('A saved generated question decision is immutable')
   }
-  if (draft.build.status !== DB.ElementGenerationBuildStatus.COMPLETED) {
+  if (!REVIEWABLE_BUILD_STATUSES.includes(draft.build.status)) {
     throw questionGenerationServiceError(
       'INVALID_STAGE',
       'Generated question decisions require a completed build'
     )
   }
-  if (draft.decision === input.decision) return draft
+  if (draft.decision === input.decision && !isRevision) return draft
 
-  const updated = await ctx.prisma.generatedElementDraft.updateMany({
-    where: {
-      id: draft.id,
-      savedElementId: null,
-      build: {
-        is: { status: DB.ElementGenerationBuildStatus.COMPLETED },
-      },
-    },
-    data: { decision: input.decision },
-  })
-  if (updated.count !== 1) {
-    throw questionGenerationServiceError(
-      'CONCURRENT_MODIFICATION',
-      'Generated question draft was saved by another request'
-    )
-  }
-  return ctx.prisma.generatedElementDraft.findUniqueOrThrow({
-    where: { id: draft.id },
-    include: { build: { select: { status: true } } },
+  return ctx.prisma.$transaction(async (transaction) => {
+    await lockQuestionGenerationBuild(transaction, draft.buildId)
+    const current = await transaction.generatedElementDraft.findFirst({
+      where: { id: draft.id, build: { is: { ownerId: ctx.user.sub } } },
+      include: { build: true },
+    })
+    if (
+      !current ||
+      current.savedElementId !== null ||
+      !REVIEWABLE_BUILD_STATUSES.includes(current.build.status)
+    ) {
+      throw questionGenerationServiceError(
+        'CONCURRENT_MODIFICATION',
+        'Generated question draft was saved by another request'
+      )
+    }
+    await assertNoUnfinishedRevision(transaction, current.id)
+    if (current.decision === input.decision && !isRevision) return current
+
+    if (isRevision) {
+      const runtime = ctx.elementGenerationRuntime
+      if (!runtime) {
+        throw questionGenerationServiceError(
+          'QUESTION_GENERATION_UNAVAILABLE',
+          'Question generation is not configured'
+        )
+      }
+      const attempt = await transaction.elementGenerationBuild.count({
+        where: { revisionOfDraftId: current.id },
+      })
+      const configuration = revisionConfiguration(
+        current.build.configuration as QuestionGenerationConfiguration,
+        current.targetDifficulty
+      )
+      const buildId = randomUUID()
+      const idempotencyKey = `revision:${current.id}:${current.revision}:${attempt}`
+      await createElementRevisionBuildInTransaction(transaction, {
+        ownerId: ctx.user.sub,
+        idempotencyKey,
+        parentRequestedElementCount: current.build.requestedElementCount,
+        data: {
+          id: buildId,
+          ownerId: ctx.user.sub,
+          sourceGraphBuildId: current.build.sourceGraphBuildId,
+          elementType: current.build.elementType,
+          idempotencyKey,
+          configurationHash: createHash('sha256')
+            .update(
+              JSON.stringify(canonicalElementGenerationJson(configuration))
+            )
+            .digest('hex'),
+          configuration,
+          requestedElementCount: 1,
+          parentBuildId: current.buildId,
+          revisionOfDraftId: current.id,
+          revisionNote: note,
+          // The child carries its own one-slot design and plan so that its
+          // result is verified against the slot it reworks, even after the
+          // old draft or the parent's summaries change.
+          ...revisionSlotSummaries(current.build, current.sourceElementId),
+          revisionDraftSnapshot:
+            current.current as DB.GeneratedElementDraft['current'],
+          inputArtifactContainer: runtime.questionInputContainer,
+          inputArtifactPrefix: `question-builds/${buildId}`,
+          outputArtifactContainer: runtime.questionOutputContainer,
+          outputArtifactPrefix: `${runtime.questionOutputPrefix}/${buildId}`,
+        },
+      })
+    }
+
+    const updated = await transaction.generatedElementDraft.updateMany({
+      where: { id: current.id, savedElementId: null },
+      data: { decision: input.decision },
+    })
+    if (updated.count !== 1) {
+      throw questionGenerationServiceError(
+        'CONCURRENT_MODIFICATION',
+        'Generated question draft was saved by another request'
+      )
+    }
+    if (input.decision === DB.GeneratedElementDecision.ACCEPTED) {
+      await rejectOtherRevisionChainDrafts(transaction, current.id)
+    }
+    return transaction.generatedElementDraft.findUniqueOrThrow({
+      where: { id: current.id },
+      include: { build: { select: { status: true } } },
+    })
   })
 }

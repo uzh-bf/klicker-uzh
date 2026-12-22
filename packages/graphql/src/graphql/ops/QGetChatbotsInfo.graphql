@@ -5,7 +5,13 @@ query GetChatbotsInfo {
     description
     avatar
     status
+    publicationUseCase
+    expectedStudentCount
+    reviewComment
+    publishedAt
     modelSelection
+    answerPreferencesEnabled
+    interactiveExplanationsEnabled
     allowedModelIds
     allowedReasoningEffortsByModel {
       modelId
@@ -33,19 +39,10 @@ query GetChatbotsInfo {
       id
       name
       title
+      introText
       acceptedCount
       declinedCount
       pendingCount
-    }
-    mcpConfigurations {
-      serverId
-      serverName
-      serverDescription
-      serverIsActive
-      chatMode
-      isEnabled
-      priority
-      allowedToolsCount
     }
     enabledKnowledgeBase {
       id

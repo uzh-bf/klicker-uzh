@@ -3,7 +3,7 @@ import { config } from '@fortawesome/fontawesome-svg-core'
 import '@fortawesome/fontawesome-svg-core/styles.css'
 import { getMessageFallback, onError, routing } from '@klicker-uzh/i18n'
 import { sourceSansPro } from '@klicker-uzh/shared-components/src/font'
-import { init } from '@socialgouv/matomo-next'
+import { init, push } from '@socialgouv/matomo-next'
 import { Toaster } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
@@ -15,9 +15,12 @@ import { useEffect } from 'react'
 import { DndProvider } from 'react-dnd'
 import { HTML5Backend } from 'react-dnd-html5-backend'
 import LearningAnalyticsRouteGuard from '~/components/featureFlags/LearningAnalyticsRouteGuard'
+import { MANAGE_ASSISTANT_APP_CONTENT_ID } from '../components/assistant/manageAssistantConfig'
 import { ManageAssistantWidget } from '../components/assistant/ManageAssistantWidget'
 import { CourseDuplicationProvider } from '../components/courses/CourseDuplicationStatusProvider'
 import ManageFeatureFlagProvider from '../components/featureFlags/ManageFeatureFlagProvider'
+import { GenerationStatusProvider } from '../components/generation/GenerationStatusProvider'
+import 'katex/dist/katex.min.css'
 import '../globals.css'
 import { useApollo } from '../lib/apollo'
 import { isPublicLiveQuizEvaluationRoute } from '../lib/isPublicLiveQuizEvaluationRoute'
@@ -39,7 +42,14 @@ function App({ Component, pageProps }: AppProps) {
 
   useEffect(() => {
     if (MATOMO_URL && MATOMO_SITE_ID) {
-      init({ url: MATOMO_URL, siteId: MATOMO_SITE_ID })
+      init({
+        url: MATOMO_URL,
+        siteId: MATOMO_SITE_ID,
+        // track the path only: the initial page view would otherwise report
+        // the full URL, including login tokens passed as query parameters
+        onInitialization: () =>
+          push(['setCustomUrl', window.location.pathname]),
+      })
     }
   }, [])
 
@@ -47,6 +57,26 @@ function App({ Component, pageProps }: AppProps) {
   const validLocale = routing.locales.includes(locale as Locale)
     ? (locale as (typeof routing.locales)[number])
     : routing.defaultLocale
+
+  const appContent = (
+    <>
+      <Toaster closeButton position="top-right" />
+      <div id={MANAGE_ASSISTANT_APP_CONTENT_ID} className="contents">
+        {pathname.startsWith('/analytics') ? (
+          <LearningAnalyticsRouteGuard>
+            <Component {...pageProps} />
+          </LearningAnalyticsRouteGuard>
+        ) : (
+          <Component {...pageProps} />
+        )}
+      </div>
+      {/* Mounted here rather than in Layout so that navigating between
+        authenticated Manage pages does not tear down the assistant
+        and reload its iframe mid-conversation. Public HMAC
+        evaluations must not issue the assistant's identity query. */}
+      {isPublicEvaluation ? null : <ManageAssistantWidget />}
+    </>
+  )
 
   return (
     <div
@@ -64,19 +94,13 @@ function App({ Component, pageProps }: AppProps) {
           >
             <DndProvider backend={HTML5Backend}>
               <CourseDuplicationProvider>
-                <Toaster closeButton position="top-right" />
-                {pathname.startsWith('/analytics') ? (
-                  <LearningAnalyticsRouteGuard>
-                    <Component {...pageProps} />
-                  </LearningAnalyticsRouteGuard>
+                {isPublicEvaluation ? (
+                  appContent
                 ) : (
-                  <Component {...pageProps} />
+                  <GenerationStatusProvider>
+                    {appContent}
+                  </GenerationStatusProvider>
                 )}
-                {/* Mounted here rather than in Layout so that navigating between
-                    authenticated Manage pages does not tear down the assistant
-                    and reload its iframe mid-conversation. Public HMAC
-                    evaluations must not issue the assistant's identity query. */}
-                {isPublicEvaluation ? null : <ManageAssistantWidget />}
               </CourseDuplicationProvider>
             </DndProvider>
           </NextIntlClientProvider>

@@ -12,6 +12,22 @@ export const FEATURE_FLAG_DEFAULTS = {
   'ai-beta': false,
   'learning-analytics': false,
   'personal-card-generation': false,
+  // Shows the owner review of curated response examples in Manage. It is
+  // hidden for every lecturer until it is rolled out. The chat runtime does not read it.
+  'chatbot-response-examples': false,
+  // Raises the persona limit for custom chat modes the lecturer writes or
+  // edits from 10,000 to 100,000 characters. Stored long personas stay
+  // readable and savable unchanged without it.
+  'chatbot-long-custom-prompts': false,
+  // Admits AI question and flashcard generation on top of the AI approval
+  // (`aiFeaturesEnabled`), so approved lecturers can use knowledge bases and
+  // chatbots without question generation. Without it, the generation entry
+  // points are hidden and every generation API call is denied.
+  'question-generation': false,
+  // Lets lecturers offer interactive step-by-step explanations in Tutor and
+  // Explainer chats per chatbot. Without it the Manage toggle is hidden, saving
+  // the setting as enabled is denied, and chat does not offer the tool.
+  'interactive-explanations': false,
 } as const satisfies Record<string, false>
 
 export type KlickerFeatureFlags = {
@@ -51,9 +67,10 @@ export type FeatureFlagAttributes = Record<
   id?: string
   chatbotId?: string
   actorType: 'user' | 'participant' | 'anonymous'
+  betaEnabled?: boolean
   role?: string
   // Whether the lecturer holds Catalyst, institutionally or individually.
-  // The beta targeting rule requires it alongside saved-group membership, so
+  // The beta targeting rule requires it alongside the beta preference, so
   // a rule can never grant a surface to an account without it.
   catalyst?: boolean
 }
@@ -84,8 +101,13 @@ export function sanitizeFeatureFlagAttributes(
   if (typeof source.id === 'string') sanitized.id = source.id
   if (typeof source.chatbotId === 'string')
     sanitized.chatbotId = source.chatbotId
+  if (typeof source.catalyst === 'boolean') {
+    sanitized.catalyst = source.catalyst
+  }
+  if (typeof source.betaEnabled === 'boolean') {
+    sanitized.betaEnabled = source.betaEnabled
+  }
   if (typeof source.role === 'string') sanitized.role = source.role
-  if (typeof source.catalyst === 'boolean') sanitized.catalyst = source.catalyst
   return sanitized
 }
 

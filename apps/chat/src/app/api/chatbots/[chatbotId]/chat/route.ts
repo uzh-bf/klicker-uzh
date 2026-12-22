@@ -1,84 +1,251 @@
-import { DEFAULT_PROMPT } from '@/src/lib/config/prompts'
-import { type ReasoningEffort } from '@/src/lib/config/reasoning'
-import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { randomUUID } from 'node:crypto'
+import { prisma } from '@klicker-uzh/prisma'
+import type { Prisma } from '@klicker-uzh/prisma/client'
+import { HANDOFF_SOURCES } from '@klicker-uzh/shared-components/src/utils/handoff'
+import type {
+  ELearningSnapshotContent,
+  KlickerChatContext,
+} from '@klicker-uzh/types'
+import { isChatUsageClassEntitled } from '@klicker-uzh/util'
 import {
+  type LangfuseSpan,
+  propagateAttributes,
+  startActiveObservation,
+} from '@langfuse/tracing'
+import {
+  consumeStream,
+  generateText,
+  isStepCount,
+  type ModelMessage,
+  streamText,
+  type ToolSet,
+  tool,
+} from 'ai'
+import { after, type NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import {
+  appendTextToModelContent,
+  buildDocumentPageSummaryRow,
+  DOCUMENT_PAGE_SUMMARY_ROW_FILTER,
+  IMAGE_ROW_FILTER,
+  MAX_DOCUMENT_PAGE_DATA_URL_LENGTH,
+} from '@/src/lib/attachments/attachmentState'
+import {
+  MAX_VISUAL_REVIEW_PAGES,
+  stripDocumentBlocks,
+} from '@/src/lib/attachments/documentText'
+import {
+  DEFAULT_ANSWER_STYLE,
+  DEFAULT_ANSWER_TONE,
+} from '@/src/lib/config/answerStyles'
+import { DEFAULT_PROMPT } from '@/src/lib/config/prompts'
+import type { ReasoningEffort } from '@/src/lib/config/reasoning'
+import {
+  answerStyleSchema,
+  answerToneSchema,
+} from '@/src/lib/server/answerStyleInstructions'
+import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { withCalculatorTool } from '@/src/lib/server/calculatorTool'
+import { getChatModel } from '@/src/lib/server/chatModelProvider'
+import {
+  type ChatModelConfig,
   getAllowedReasoningEffortsForModel,
   getAutomaticModelId,
   getChatModelRegistry,
   getModelsForChatbot,
   getParticipantFallbackModelId,
-  type ChatModelConfig,
 } from '@/src/lib/server/chatModelRegistry'
+import { buildChatTurnRequest } from '@/src/lib/server/chatTurnRequest'
+import { withModelCitationIndices } from '@/src/lib/server/citationInstructions'
+import { readCourseImagePreview } from '@/src/lib/server/courseImagePreviewStore'
+import { courseImageStoreConfigured } from '@/src/lib/server/courseImageStore'
+import {
+  canRegisterCourseImageTool,
+  withCourseImageTool,
+} from '@/src/lib/server/courseImageTools'
+import {
+  courseImageVisionEnabled,
+  createCourseImageVision,
+} from '@/src/lib/server/courseImageVision'
+import {
+  getCustomModeTurnSettings,
+  isParticipantReasoningVisible,
+  isSafeDocQueryBinding,
+  resolveEffectiveChatModeOptions,
+  resolveEffectiveMCPConfigurations,
+  resolveRequestedChatMode,
+} from '@/src/lib/server/effectiveChatModes'
+import { isChatbotInteractiveExplanationsEnabled } from '@/src/lib/server/featureFlags'
+import { trailingStepMessage } from '@/src/lib/server/feedbackEvidence'
 import { ensureImagePreviewBase64 } from '@/src/lib/server/imagePreview'
 import {
-  getParentSpanContext,
-  getTraceIdForMessage,
+  flushLangfuseTelemetry,
+  getChatTraceContext,
+  getLangfuseAiSdkIntegration,
   isAiTelemetryEnabled,
+  LANGFUSE_CHAT_TRACE_NAME,
+  registerLangfuseTelemetry,
 } from '@/src/lib/server/langfuseTracing'
-import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
+import {
+  formatMeetingClock,
+  replyLanguageReminder,
+} from '@/src/lib/server/languageInstructions'
 import {
   REQUIRED_MCP_UNAVAILABLE_CODE,
   RequiredMCPUnavailableError,
 } from '@/src/lib/server/mcpRuntimePolicy'
-import { createOpenAIFetch } from '@/src/lib/server/openaiCachePolicy'
+import { getOpenAIProviderOptions } from '@/src/lib/server/openaiProviderOptions'
 import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
-import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
 import {
   buildAbortedAssistantContent,
+  hasMeaningfulAssistantContent,
   mapAssistantStepContent,
+  withEmptyResponseError,
 } from '@/src/lib/server/persistedAssistantContent'
+import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
+import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
+import {
+  providerRefusalDeflection,
+  providerRefusalTransform,
+} from '@/src/lib/server/providerRefusal'
+import {
+  createResponseExampleSearchTool,
+  loadResponseExampleRuntimeSkill,
+  RESPONSE_EXAMPLE_SEARCH_TOOL_NAME,
+} from '@/src/lib/server/responseExampleRuntime'
+import { readServedModelId } from '@/src/lib/server/servedModel'
+import { withSseKeepaliveResponse } from '@/src/lib/server/sseKeepalive'
+import { compileSystemPrompt } from '@/src/lib/server/systemPromptCompiler'
+import {
+  collectStepToolDiagnostics,
+  hashSnippet,
+  summarizeToolDiagnostics,
+} from '@/src/lib/server/toolDiagnostics'
+import {
+  readVideoFrame,
+  videoFrameStoreConfigured,
+} from '@/src/lib/server/videoFrameStore'
+import { withVideoFrameTool } from '@/src/lib/server/videoFrameTools'
+import { isDocQueryToolName } from '@/src/lib/sources/normalizeSources'
 import {
   CHAT_TURN_ALREADY_COMPLETED_CODE,
   ChatTurnConflictError,
+  chatModelUnavailableResponse,
   claimChatTurn,
   failChatTurn,
   finalizeChatTurn,
-  isChatAccountUsageEnforcementEnabled,
   isChatAccountUsageAvailable,
+  isChatAccountUsageEnforcementEnabled,
   roundChatUsageCredits,
 } from '@/src/services/accountUsage'
 import {
   formatKlickerChatContextForPrompt,
-  sanitizeKlickerChatContext,
+  sanitizeKlickerChatContextV2,
 } from '@/src/services/chatContext'
 import { CreditsService } from '@/src/services/credits'
 import { DisclaimersService } from '@/src/services/disclaimers'
+import {
+  formatElearningEvidencePolicy,
+  formatElearningSnapshotContext,
+  matchesPersistedLearningHistory,
+  normalizePersistedLearningContext,
+  resolveElearningThreadOrigin,
+  verifyAndNormalizeElearningChatContext,
+} from '@/src/services/elearningContext'
 import {
   getAggregatedMCPTools,
   type MCPServerWithConfig,
   type MCPToolsHandle,
 } from '@/src/services/mcpClients'
-import { resolveMcpScopeSessionId } from '@/src/services/mcpScope'
+import {
+  resolveMcpScope,
+  resolveMcpScopeSessionId,
+} from '@/src/services/mcpScope'
 import {
   formatPracticeCandidatesForPrompt,
   getPracticeStackForQuiz,
+  getStudentPracticeMcpUrl,
   lookupRelevantPracticeStacks,
   STUDENT_PRACTICE_QUIZ_TOOL_NAME,
   toPracticeCandidateId,
 } from '@/src/services/studentPracticeMcp'
-import { ThreadService } from '@/src/services/threads'
-import { createOpenAI } from '@ai-sdk/openai'
-import { prisma } from '@klicker-uzh/prisma'
-import { Chatbot, type Prisma } from '@klicker-uzh/prisma/client'
-import { safeDecrypt } from '@klicker-uzh/util'
-import { startActiveObservation } from '@langfuse/tracing'
 import {
-  consumeStream,
-  generateText,
-  isStepCount,
-  streamText,
-  tool,
-  type ModelMessage,
-  type StepResult,
-  type ToolSet,
-} from 'ai'
-import { createHash, randomUUID } from 'crypto'
-import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
+  createShowExplanationTool,
+  type ExplanationWriter,
+  explanationAttemptsLeft,
+  explanationWriterReasoningEffort,
+  resolveExplanationWriterConfig,
+  shouldOfferExplanationTool,
+} from '@/src/services/explainerService'
+import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
+import {
+  createShowFeedbackTool,
+  feedbackAttemptsLeft,
+  isFeedbackToolEnabled,
+} from '@/src/services/feedbackTool'
+import { ThreadService } from '@/src/services/threads'
 
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
+
+// Exam answers run on a high-effort reasoning model and, with a whole cohort
+// writing at once, can take longer than a minute. The self-hosted server does
+// not enforce maxDuration, so the assessment turn deadline below is the bound.
+const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
+
+class MCPDiscoveryDeadlineError extends Error {
+  constructor() {
+    super('MCP discovery exceeded the turn deadline')
+    this.name = 'MCPDiscoveryDeadlineError'
+  }
+}
+
+/**
+ * Rejects with MCPDiscoveryDeadlineError once the turn deadline passes. A
+ * discovery that resolves after the deadline closes its clients, because the
+ * request no longer owns them.
+ */
+function boundMCPDiscoveryByDeadline(
+  discovery: Promise<MCPToolsHandle>,
+  deadlineMs: number
+): Promise<MCPToolsHandle> {
+  return new Promise((resolve, reject) => {
+    let expired = false
+    const timer = setTimeout(
+      () => {
+        expired = true
+        reject(new MCPDiscoveryDeadlineError())
+      },
+      Math.max(0, deadlineMs - Date.now())
+    )
+    discovery.then(
+      (handle) => {
+        clearTimeout(timer)
+        // Timers can fire late, so also check the clock before accepting.
+        if (!expired && Date.now() < deadlineMs) return resolve(handle)
+        if (!expired) {
+          expired = true
+          reject(new MCPDiscoveryDeadlineError())
+        }
+        Promise.resolve()
+          .then(() => handle.close())
+          .catch((closeError: unknown) =>
+            console.warn(
+              'Failed to close MCP tools discovered after the turn deadline',
+              closeError
+            )
+          )
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        if (!expired) reject(error)
+      }
+    )
+  })
+}
 
 type IncomingImageAttachment = {
   imageBase64: string
@@ -92,21 +259,13 @@ type ChatRouteModelMessage = {
     | Array<{ type: 'text'; text: string } | { type: 'image'; image: string }>
 }
 
-export const CHAT_MODEL_UNAVAILABLE_BASE = 'CHAT_MODEL_UNAVAILABLE_BASE'
-export const CHAT_MODEL_UNAVAILABLE_ADVANCED = 'CHAT_MODEL_UNAVAILABLE_ADVANCED'
-
-function chatModelUnavailableResponse(
-  usageClass: ChatModelConfig['usageClass']
-) {
+function inProgressTurnResponse() {
   return NextResponse.json(
     {
-      error: 'Chat model usage is unavailable',
-      code:
-        usageClass === 'BASE'
-          ? CHAT_MODEL_UNAVAILABLE_BASE
-          : CHAT_MODEL_UNAVAILABLE_ADVANCED,
+      error: 'The previous answer is still running',
+      code: 'CHAT_TURN_IN_PROGRESS',
     },
-    { status: 403 }
+    { status: 409 }
   )
 }
 
@@ -133,99 +292,10 @@ if (!process.env.OPENAI_API_KEY) {
 const CHAT_LOG_PREFIX = '[chat:dev]'
 const isDevLogging = process.env.NODE_ENV === 'development'
 const MAX_LOG_STRING_LENGTH = 500
-const HASH_DIGEST_LENGTH = 12
-
-type ModelRouting = {
-  source: 'custom' | 'default'
-  hasCustomKey: boolean
-  baseUrl: string | undefined
-}
-
-function getOpenAIModel(
-  provider: ReturnType<typeof createOpenAI>,
-  modelConfig: ChatModelConfig
-) {
-  return modelConfig.usesResponsesApi
-    ? provider.responses(modelConfig.deploymentId)
-    : provider.chat(modelConfig.deploymentId)
-}
-
-function getModel(chatbot: Chatbot, modelConfig: ChatModelConfig) {
-  // Use per-chatbot configuration if available
-  const hasCustomKey =
-    typeof chatbot.openaiApiKey === 'string' && chatbot.openaiApiKey.length > 0
-  const hasCustomBaseUrl =
-    typeof chatbot.openaiBaseUrl === 'string' &&
-    chatbot.openaiBaseUrl.length > 0
-  const hasCustomConfig = hasCustomKey || hasCustomBaseUrl
-
-  if (hasCustomConfig) {
-    let apiKey: string | undefined
-    if (hasCustomKey) {
-      try {
-        apiKey = safeDecrypt(chatbot.openaiApiKey!)
-      } catch (error) {
-        console.error('Failed to decrypt API key for chatbot:', {
-          chatbotId: chatbot.id,
-          error,
-        })
-        throw new Error(`Failed to decrypt API key for chatbot ${chatbot.id}`)
-      }
-    } else {
-      apiKey = process.env.OPENAI_API_KEY
-    }
-    const baseUrl = hasCustomBaseUrl
-      ? chatbot.openaiBaseUrl!
-      : process.env.OPENAI_BASE_URL
-
-    const routing: ModelRouting = {
-      source: 'custom',
-      hasCustomKey,
-      baseUrl,
-    }
-
-    return {
-      model: getOpenAIModel(
-        createOpenAI({
-          baseURL: baseUrl,
-          apiKey: apiKey || 'no-key',
-          fetch: createOpenAIFetch('custom'),
-        }),
-        modelConfig
-      ),
-      routing,
-    }
-  }
-
-  // Default: route through OpenAI-compatible endpoint
-  const routing: ModelRouting = {
-    source: 'default',
-    hasCustomKey: false,
-    baseUrl: process.env.OPENAI_BASE_URL,
-  }
-
-  return {
-    model: getOpenAIModel(
-      createOpenAI({
-        baseURL: process.env.OPENAI_BASE_URL,
-        apiKey: process.env.OPENAI_API_KEY || 'no-key',
-        fetch: createOpenAIFetch('default'),
-      }),
-      modelConfig
-    ),
-    routing,
-  }
-}
 
 function asObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object') return null
   return value as Record<string, unknown>
-}
-
-function getSupportedChatModes(systemPrompts: unknown): Set<string> {
-  const configuredModes = asObject(systemPrompts)
-  const modeKeys = configuredModes ? Object.keys(configuredModes) : []
-  return new Set(modeKeys.length > 0 ? modeKeys : Object.keys(DEFAULT_PROMPT))
 }
 
 function truncateString(
@@ -234,27 +304,6 @@ function truncateString(
 ): string {
   if (value.length <= maxLength) return value
   return `${value.slice(0, maxLength - 3)}...`
-}
-
-function hashSnippet(value: string): string {
-  return createHash('sha256')
-    .update(value)
-    .digest('hex')
-    .slice(0, HASH_DIGEST_LENGTH)
-}
-
-function safeSerialize(value: unknown): string | null {
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return null
-  }
-}
-
-function safeSize(value: unknown): number | null {
-  const serialized = safeSerialize(value)
-  if (serialized === null) return null
-  return Buffer.byteLength(serialized, 'utf8')
 }
 
 function toTokenCount(value: unknown): number | null {
@@ -322,60 +371,6 @@ function logChatDev(
   } else {
     console.info(message, context)
   }
-}
-
-type ToolDiagnostic = {
-  toolName: string
-  inputBytes: number | null
-  outputBytes: number | null
-  inputHash: string | null
-  outputHash: string | null
-}
-
-function collectStepToolDiagnostics(
-  step: Pick<StepResult<any>, 'content'>
-): ToolDiagnostic[] {
-  const diagnostics: ToolDiagnostic[] = []
-
-  for (const part of step.content ?? []) {
-    if (!part || typeof part !== 'object') continue
-    if (!('type' in part)) continue
-
-    const typedPart = part as {
-      type?: unknown
-      toolName?: unknown
-      input?: unknown
-      output?: unknown
-      result?: unknown
-      args?: unknown
-    }
-
-    if (
-      typedPart.type !== 'tool-call' &&
-      typedPart.type !== 'tool-result' &&
-      typedPart.type !== 'tool-error'
-    ) {
-      continue
-    }
-
-    const toolName =
-      typeof typedPart.toolName === 'string' ? typedPart.toolName : 'unknown'
-    const inputValue = typedPart.input ?? typedPart.args ?? null
-    const outputValue = typedPart.output ?? typedPart.result ?? null
-
-    const inputSerialized = safeSerialize(inputValue)
-    const outputSerialized = safeSerialize(outputValue)
-
-    diagnostics.push({
-      toolName,
-      inputBytes: safeSize(inputValue),
-      outputBytes: safeSize(outputValue),
-      inputHash: inputSerialized ? hashSnippet(inputSerialized) : null,
-      outputHash: outputSerialized ? hashSnippet(outputSerialized) : null,
-    })
-  }
-
-  return diagnostics
 }
 
 function extractSafeHeaders(headers: unknown): Record<string, unknown> | null {
@@ -620,11 +615,17 @@ export async function POST(
   const { chatbotId } = await params
   const requestId = randomUUID()
   const requestStartedAtMs = Date.now()
+  await registerLangfuseTelemetry()
   const authResult = await withChatbotAuth(req, chatbotId)
   if ('response' in authResult) {
     return authResult.response
   }
-  const { participantId, authMode, chatbot: authChatbot } = authResult
+  const {
+    participantId,
+    authMode,
+    learnerBinding,
+    chatbot: authChatbot,
+  } = authResult
 
   // check disclaimer acceptance
   try {
@@ -657,6 +658,15 @@ export async function POST(
       message: 'Must be a base64 data URL for jpeg, png, gif, or webp',
     })
 
+  // Rendered PDF pages: JPEG only, scaled to about 1,600 px in the browser,
+  // so one page stays far below the cap of a full-size image.
+  const documentPageDataUrlSchema = z
+    .string()
+    .max(MAX_DOCUMENT_PAGE_DATA_URL_LENGTH)
+    .refine((value) => value.startsWith('data:image/jpeg;base64,'), {
+      message: 'Must be a base64 data URL for jpeg',
+    })
+
   const bodySchema = z.object({
     messages: z.array(
       z.object({
@@ -667,15 +677,19 @@ export async function POST(
     ),
     threadId: z.string().min(1).nullable().optional(),
     selectedModel: z.string().min(1),
-    selectedMode: z
-      .string()
-      .optional()
-      .transform((val) => val?.toLowerCase())
-      .default('tutor'),
+    selectedMode: z.string().optional(),
     reasoningEffort: z.string().min(1).optional().default('none'),
+    answerStyle: answerStyleSchema,
+    answerTone: answerToneSchema,
     chatContext: z.unknown().optional(),
     parentId: z.string().min(1).nullable().optional(),
+    // Set only when the client branches an existing question (edit): the new
+    // message inherits the question's stored learning context instead of the
+    // page context that happens to be live now.
+    sourceMessageId: z.string().min(1).optional(),
     assistantMessageId: z.string().min(1),
+    allowRegeneration: z.boolean().optional().default(false),
+    handoffSource: z.enum(HANDOFF_SOURCES).optional(),
     images: z
       .array(
         z.union([
@@ -689,6 +703,11 @@ export async function POST(
       .max(3)
       .optional()
       .default([]),
+    documentPages: z
+      .array(documentPageDataUrlSchema)
+      .max(MAX_VISUAL_REVIEW_PAGES)
+      .optional()
+      .default([]),
   })
   let parsed: z.infer<typeof bodySchema>
   try {
@@ -697,28 +716,107 @@ export async function POST(
     console.error('Invalid request body:', { requestId, error: e })
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }
+  // Assessment turns replace the client's history with the stored one after
+  // the claim, so this binding is reassigned.
+  let { messages } = parsed
   const {
-    messages,
     threadId,
-    selectedMode,
+    selectedMode: requestedMode,
     reasoningEffort: requestedReasoningEffort,
+    answerStyle,
+    answerTone,
     parentId,
+    sourceMessageId,
     assistantMessageId,
+    allowRegeneration,
+    handoffSource,
     images,
+    documentPages,
     chatContext: rawChatContext,
   } = parsed
 
-  const sanitizedChatContext = sanitizeKlickerChatContext(rawChatContext)
-  const chatContext =
-    authChatbot && sanitizedChatContext?.courseId === authChatbot.courseId
-      ? sanitizedChatContext
-      : null
+  const assessment = isAssessmentMode()
+  // Exam rules, enforced here because the UI only hides the controls: one
+  // linear conversation, no edits or regenerated answers, no attachments. The
+  // parent of every turn is set by the server.
+  if (
+    assessment &&
+    (allowRegeneration || sourceMessageId || messages.at(-1)?.role !== 'user')
+  ) {
+    return NextResponse.json(
+      {
+        error: 'Editing and regenerating are disabled',
+        code: 'CHAT_TURN_NOT_ALLOWED',
+      },
+      { status: 409 }
+    )
+  }
+  if (assessment && (images.length > 0 || documentPages.length > 0)) {
+    return NextResponse.json(
+      { error: 'Attachments are disabled', code: 'ATTACHMENTS_DISABLED' },
+      { status: 400 }
+    )
+  }
 
-  if (sanitizedChatContext && authChatbot && !chatContext) {
+  const sanitizedChatContext = sanitizeKlickerChatContextV2(rawChatContext)
+  if (rawChatContext != null && !sanitizedChatContext) {
+    return NextResponse.json(
+      { error: 'Invalid chat context', code: 'INVALID_CHAT_CONTEXT' },
+      { status: 400 }
+    )
+  }
+  // The signed session fixes the context trust boundary. A caller cannot
+  // substitute the unsigned PWA protocol for an eLearning envelope.
+  if (learnerBinding && sanitizedChatContext?.source === 'pwa') {
+    return NextResponse.json(
+      {
+        error: 'Signed learning context required',
+        code: 'INVALID_CHAT_CONTEXT',
+      },
+      { status: 400 }
+    )
+  }
+  let chatContext: KlickerChatContext | null = null
+  let verifiedElearningContext: { snapshot: ELearningSnapshotContent } | null =
+    null
+  if (sanitizedChatContext?.source === 'elearning') {
+    // The envelope is the only evidence carrier; client labels are
+    // display-only.
+    verifiedElearningContext = await verifyAndNormalizeElearningChatContext(
+      sanitizedChatContext.envelope,
+      {
+        chatbotId,
+        klickerCourseId: authChatbot.courseId,
+        learnerBinding,
+      }
+    )
+    if (!verifiedElearningContext) {
+      return NextResponse.json(
+        { error: 'Invalid learning context', code: 'INVALID_CHAT_CONTEXT' },
+        { status: 400 }
+      )
+    }
+  } else if (
+    sanitizedChatContext &&
+    authChatbot &&
+    sanitizedChatContext.courseId === authChatbot.courseId
+  ) {
+    chatContext = sanitizedChatContext
+  }
+
+  if (
+    sanitizedChatContext &&
+    authChatbot &&
+    !chatContext &&
+    !verifiedElearningContext
+  ) {
     console.warn('Ignoring chat context for unrelated course', {
       requestId,
       chatbotId,
-      contextCourseId: sanitizedChatContext.courseId,
+      contextCourseId:
+        sanitizedChatContext.source === 'pwa'
+          ? sanitizedChatContext.courseId
+          : null,
       chatbotCourseId: authChatbot.courseId,
     })
   }
@@ -744,7 +842,7 @@ export async function POST(
     threadId,
     assistantMessageId,
     selectedModel: parsed.selectedModel,
-    selectedMode,
+    selectedMode: requestedMode,
     messageCount: messages.length,
     hasChatContext: Boolean(chatContext),
   })
@@ -754,33 +852,34 @@ export async function POST(
   let currentThreadId = threadId
   let userMessageId: string | null = null
 
-  // fetch the chatbot with its enabled MCP configurations (its stored
-  // systemPrompts feed compileSystemPrompt once the tool set is known below)
+  // Fetch every MCP configuration so an explicitly disabled Quizzer row can
+  // block inheritance from the matching Tutor server. Only effective enabled
+  // configurations reach tool setup below.
   let mcpServersWithConfigs: MCPServerWithConfig[] = []
   let chatbot = null
-  let enabledKnowledgeBaseId: string | undefined
 
   try {
     chatbot = await prisma.chatbot.findUnique({
       where: { id: chatbotId },
       include: {
-        mcpConfigurations: {
-          where: {
-            isEnabled: true,
+        owner: {
+          select: {
+            aiFeaturesEnabled: true,
+            aiSubscriptionTier: true,
+            aiChatbotCostCenter: true,
           },
+        },
+        course: {
+          select: { displayName: true },
+        },
+        mcpConfigurations: {
           include: {
             mcpServer: true,
           },
           orderBy: { priority: 'asc' },
         },
-        knowledgeBases: {
-          where: { isEnabled: true },
-          select: { kbId: true },
-          take: 1,
-        },
       },
     })
-    enabledKnowledgeBaseId = chatbot?.knowledgeBases[0]?.kbId
   } catch (error) {
     console.error('Failed to fetch chatbot configuration:', {
       requestId,
@@ -792,23 +891,63 @@ export async function POST(
     return NextResponse.json({ error: 'Chatbot not found' }, { status: 404 })
   }
 
-  if (!getSupportedChatModes(chatbot.systemPrompts).has(selectedMode)) {
+  if (!chatbot.owner.aiFeaturesEnabled) {
+    console.warn('Chat admission denied', {
+      requestId,
+      phase: 'admission.accountApproval',
+      code: 'AI_FEATURES_DISABLED',
+    })
     return NextResponse.json(
-      { error: `Unsupported chat mode: ${selectedMode}` },
+      { error: 'AI usage is not authorized', code: 'AI_FEATURES_DISABLED' },
+      { status: 403 }
+    )
+  }
+
+  const modeOptions = resolveEffectiveChatModeOptions(
+    chatbot.systemPrompts,
+    chatbot.mcpConfigurations,
+    chatbot.standardModeConfig,
+    { customModeConfig: chatbot.customModeConfig }
+  )
+  const selectedMode = resolveRequestedChatMode(modeOptions, requestedMode)
+  if (!selectedMode || !Object.hasOwn(modeOptions, selectedMode)) {
+    return NextResponse.json(
+      {
+        error: requestedMode
+          ? `Unsupported chat mode: ${requestedMode}`
+          : 'No chat mode is available',
+      },
       { status: 400 }
     )
   }
+  // The provider still produces and the server still persists the reasoning
+  // summary; this only decides whether it leaves the server for this turn.
+  const showReasoning = isParticipantReasoningVisible(
+    chatbot.customModeConfig,
+    selectedMode
+  )
 
   const modelRegistry = getChatModelRegistry()
   const allowedIds =
     chatbot.allowedModelIds.length > 0
       ? new Set(chatbot.allowedModelIds as string[])
       : null
+  const hasActiveAllowedModel =
+    allowedIds === null ||
+    modelRegistry.some((model) => allowedIds.has(model.id))
+  let automaticModelId: string | null = null
+
+  // A lecturer can turn the student choices off for this chatbot (ADR 0054).
+  // The defaults then apply, whatever a browser still sends.
+  const appliedAnswerStyle = chatbot.answerPreferencesEnabled
+    ? answerStyle
+    : DEFAULT_ANSWER_STYLE
+  const appliedAnswerTone = chatbot.answerPreferencesEnabled
+    ? answerTone
+    : DEFAULT_ANSWER_TONE
 
   if (!chatbot.modelSelection) {
-    const automaticModelId = getAutomaticModelId(
-      chatbot.allowedModelIds as string[]
-    )
+    automaticModelId = getAutomaticModelId(chatbot.allowedModelIds as string[])
     if (!automaticModelId) {
       return NextResponse.json(
         { error: 'No model is available for this chatbot' },
@@ -818,29 +957,60 @@ export async function POST(
     selectedModel = automaticModelId
   }
 
-  let selectedModelConfig = modelRegistry.find((m) => m.id === selectedModel)
-  if (!selectedModelConfig) {
+  const initialModelConfig = modelRegistry.find((m) => m.id === selectedModel)
+  if (!initialModelConfig) {
     return NextResponse.json(
       { error: `Unknown model: ${selectedModel}` },
       { status: 400 }
     )
   }
+  // Declared non-optional so closures that swap the fallback model cannot
+  // widen later uses back to `undefined`; every assignment below is checked.
+  let selectedModelConfig: ChatModelConfig = initialModelConfig
 
   // Enforce per-chatbot model allow-list
-  if (allowedIds && !allowedIds.has(selectedModelConfig.id)) {
+  // Automatic selection is authoritative when a persisted allow-list contains
+  // only retired models: getAutomaticModelId resolves that state to Luna, the
+  // unconditional base fallback, so the stale list must not reject the turn.
+  if (
+    allowedIds &&
+    !allowedIds.has(selectedModelConfig.id) &&
+    selectedModelConfig.id !== automaticModelId &&
+    (hasActiveAllowedModel ||
+      selectedModelConfig.id !== getParticipantFallbackModelId())
+  ) {
     return NextResponse.json(
       { error: `Model not available for this chatbot: ${selectedModel}` },
       { status: 400 }
     )
   }
 
+  const selectParticipantFallback = () => {
+    const fallbackModelId = getParticipantFallbackModelId()
+    const fallbackModelConfig = modelRegistry.find(
+      (modelConfig) => modelConfig.id === fallbackModelId
+    )
+    if (!fallbackModelId || !fallbackModelConfig) return false
+
+    selectedModel = fallbackModelId
+    selectedModelConfig = fallbackModelConfig
+    return true
+  }
+
   // Anonymous LTI guests stay on the chatbot's allowed fallback model. Apply
   // this after automatic and explicit selection so later credit handling
   // cannot restore an advanced model for a guest with remaining credits.
   if (authMode === 'anonymous' && !selectedModelConfig.fallback) {
-    const guestFallback = getModelsForChatbot(chatbot).find(
-      (modelConfig) => modelConfig.fallback
-    )
+    // A fixed-model allow-list such as ['auto'] names no fallback model. Guests
+    // then use the base fallback, as a participant without credits does.
+    const baseFallbackModelId = getParticipantFallbackModelId()
+    const guestFallback =
+      getModelsForChatbot(chatbot).find(
+        (modelConfig) => modelConfig.fallback
+      ) ??
+      modelRegistry.find(
+        (modelConfig) => modelConfig.id === baseFallbackModelId
+      )
     if (!guestFallback) {
       return NextResponse.json(
         { error: 'No fallback model available for guest access' },
@@ -851,10 +1021,22 @@ export async function POST(
     selectedModelConfig = guestFallback
   }
 
-  if (isChatAccountUsageEnforcementEnabled()) {
-    let accountUsageAvailable = false
+  // The exam chat keeps every turn on the exam model. Credits are still
+  // charged, but running out never switches a student to another model mid-exam;
+  // the chatbot's budget is sized before the exam instead.
+  if (!assessment && !selectedModelConfig.fallback) {
+    const creditPreview = await CreditsService.previewUserCredits(
+      participantId,
+      chatbotId
+    )
+    if (creditPreview.current <= 0 && !selectParticipantFallback()) {
+      return chatModelUnavailableResponse('BASE')
+    }
+  }
+
+  const accountUsageAvailableForSelectedModel = async () => {
     try {
-      accountUsageAvailable = await isChatAccountUsageAvailable({
+      return await isChatAccountUsageAvailable({
         ownerId: chatbot.ownerId,
         usageClass: selectedModelConfig.usageClass,
       })
@@ -863,30 +1045,94 @@ export async function POST(
         requestId,
         error,
       })
+      return false
     }
-    if (!accountUsageAvailable) {
+  }
+
+  // Class admission does not depend on the usage-enforcement switch. The
+  // account-level approval opens the cost-free class; a cost-carrying class
+  // also needs the advanced tier and an address to bill, so the turn stays
+  // closed without both even while enforcement is off. The budget check below is the part
+  // that the switch controls.
+  const classAdmittedForSelectedModel = () =>
+    isChatUsageClassEntitled({
+      usageClass: selectedModelConfig.usageClass,
+      aiFeaturesEnabled: chatbot.owner.aiFeaturesEnabled,
+      aiSubscriptionTier: chatbot.owner.aiSubscriptionTier,
+      aiChatbotCostCenter: chatbot.owner.aiChatbotCostCenter,
+    })
+
+  if (!classAdmittedForSelectedModel()) {
+    return chatModelUnavailableResponse(selectedModelConfig.usageClass)
+  }
+
+  if (isChatAccountUsageEnforcementEnabled()) {
+    if (!(await accountUsageAvailableForSelectedModel())) {
       return chatModelUnavailableResponse(selectedModelConfig.usageClass)
     }
   }
 
-  const enabledMCPConfigurations = chatbot.mcpConfigurations ?? []
-  const selectedMCPConfigurations = enabledMCPConfigurations.filter(
-    (config) => config.chatMode === selectedMode
-  )
-  const chatbotHasRequiredMCP = enabledMCPConfigurations.some(
-    (config) => asObject(config.parameters)?.required === true
-  )
-  const selectedModeHasRequiredMCP = selectedMCPConfigurations.some(
-    (config) => asObject(config.parameters)?.required === true
-  )
-  if (chatbotHasRequiredMCP && !selectedModeHasRequiredMCP) {
+  if (!assessment && !selectedModelConfig.fallback) {
+    const userCredits = await CreditsService.getUserCredits(
+      participantId,
+      chatbotId
+    )
+    if (userCredits.current <= 0) {
+      if (!selectParticipantFallback()) {
+        return chatModelUnavailableResponse('BASE')
+      }
+      if (
+        isChatAccountUsageEnforcementEnabled() &&
+        !(await accountUsageAvailableForSelectedModel())
+      ) {
+        return chatModelUnavailableResponse(selectedModelConfig.usageClass)
+      }
+    }
+  }
+
+  // Checked against the effective model, after any zero-credit fallback.
+  if (
+    documentPages.length > 0 &&
+    !selectedModelConfig.supportsImageAttachments
+  ) {
     return NextResponse.json(
       {
-        error: 'Required MCP tool unavailable',
-        code: REQUIRED_MCP_UNAVAILABLE_CODE,
+        error: 'The selected model cannot read document pages as images',
+        code: 'DOCUMENT_PAGES_NOT_SUPPORTED',
       },
-      { status: 503 }
+      { status: 400 }
     )
+  }
+
+  const enabledMCPConfigurations = (chatbot.mcpConfigurations ?? []).filter(
+    (config) => config.isEnabled !== false
+  )
+  const selectedMCPConfigurations = resolveEffectiveMCPConfigurations(
+    chatbot.mcpConfigurations ?? [],
+    selectedMode
+  )
+  const configuredQuizzerRetrieval = selectedMCPConfigurations.some(
+    isSafeDocQueryBinding
+  )
+
+  let scopedKbIds: string[] | undefined
+  try {
+    scopedKbIds = resolveMcpScope(
+      enabledMCPConfigurations,
+      selectedMode,
+      selectedMCPConfigurations
+    )
+  } catch (error) {
+    if (error instanceof RequiredMCPUnavailableError) {
+      return NextResponse.json(
+        {
+          error: 'Required MCP tool unavailable',
+          code: REQUIRED_MCP_UNAVAILABLE_CODE,
+        },
+        { status: 503 }
+      )
+    }
+    throw error
   }
 
   mcpServersWithConfigs = selectedMCPConfigurations.map((config) => ({
@@ -908,46 +1154,9 @@ export async function POST(
     },
   }))
 
-  if (!selectedModelConfig.fallback) {
-    const creditPreview = await CreditsService.previewUserCredits(
-      participantId,
-      chatbotId
-    )
-    if (
-      creditPreview.current <= 0 &&
-      !getParticipantFallbackModelId(
-        selectedModelConfig.usageClass,
-        chatbot.allowedModelIds as string[]
-      )
-    ) {
-      return chatModelUnavailableResponse(selectedModelConfig.usageClass)
-    }
-  }
-
-  if (!selectedModelConfig.fallback) {
-    const userCredits = await CreditsService.getUserCredits(
-      participantId,
-      chatbotId
-    )
-    if (userCredits.current <= 0) {
-      const fallbackModelId = getParticipantFallbackModelId(
-        selectedModelConfig.usageClass,
-        chatbot.allowedModelIds as string[]
-      )
-      if (!fallbackModelId) {
-        return chatModelUnavailableResponse(selectedModelConfig.usageClass)
-      }
-
-      selectedModel = fallbackModelId
-      selectedModelConfig = modelRegistry.find(
-        (modelConfig) => modelConfig.id === fallbackModelId
-      )!
-    }
-  }
-
-  // Resolve the participant-owned thread before acquiring the provider-work
-  // claim. The claim must exist before MCP discovery, image description, or
-  // model streaming can begin.
+  // Resolve the participant-owned thread before the provider-work boundary.
+  // Lifecycle-enabled deployments claim the assistant key here; the initial
+  // mixed-version rollout performs only the same ownership validation.
   let createdThreadId: string | null = null
   if (!currentThreadId && messages.length > 0) {
     try {
@@ -957,13 +1166,20 @@ export async function POST(
         assistantMessageId
       )
       if (!currentThreadId) {
-        const newThread = await ThreadService.createThread(
+        const { thread: newThread, created } = await ThreadService.createThread(
           participantId,
           chatbotId,
-          null
+          null,
+          undefined,
+          resolveElearningThreadOrigin({
+            learnerBinding,
+            hasVerifiedContext: Boolean(verifiedElearningContext),
+          })
         )
         currentThreadId = newThread.id
-        createdThreadId = newThread.id
+        // The exam conversation is the student's only thread and a record of
+        // the exam, so no error path discards it.
+        if (created && !isAssessmentMode()) createdThreadId = newThread.id
       }
     } catch (error) {
       console.error('Failed to resolve or create thread:', {
@@ -1000,7 +1216,7 @@ export async function POST(
     }
   }
 
-  let owningThread
+  let owningThread: { id: string; origin: string | null } | null
   try {
     owningThread = await prisma.chatThread.findFirst({
       where: {
@@ -1008,7 +1224,7 @@ export async function POST(
         participantId,
         chatbotId,
       },
-      select: { id: true },
+      select: { id: true, origin: true },
     })
   } catch (error) {
     await discardCreatedThread('thread.ownership.error')
@@ -1022,12 +1238,135 @@ export async function POST(
     )
   }
 
+  // The origin records where the conversation began. A later eLearning
+  // session must not retag an existing ordinary Klicker conversation.
+  const isElearningThread = owningThread.origin === 'elearning'
+  // Standalone history uses an ordinary account session, so the persisted
+  // origin must enforce the same boundary even without a handoff binding.
+  if (isElearningThread && chatContext) {
+    await discardCreatedThread('context.source')
+    return NextResponse.json(
+      {
+        error: 'Signed learning context required',
+        code: 'INVALID_CHAT_CONTEXT',
+      },
+      { status: 400 }
+    )
+  }
+
+  if (isElearningThread || learnerBinding) {
+    if (
+      messages.length > 500 ||
+      messages.some((message) => message.id.length > 128)
+    ) {
+      await discardCreatedThread('history.limit')
+      return NextResponse.json(
+        {
+          error: 'Conversation history exceeds the limit',
+          code: 'INVALID_CHAT_HISTORY',
+        },
+        { status: 400 }
+      )
+    }
+    try {
+      const persistedHistory = await prisma.chatMessage.findMany({
+        where: {
+          id: { in: messages.map((message) => message.id) },
+          threadId: owningThread.id,
+          lifecycleStatus: 'COMPLETED',
+        },
+        select: { id: true, role: true, content: true },
+      })
+      if (!matchesPersistedLearningHistory(messages, persistedHistory)) {
+        await discardCreatedThread('history.invalid')
+        return NextResponse.json(
+          {
+            error: 'Invalid conversation history',
+            code: 'INVALID_CHAT_HISTORY',
+          },
+          { status: 400 }
+        )
+      }
+    } catch {
+      await discardCreatedThread('history.unavailable')
+      return NextResponse.json(
+        { error: 'Unable to verify conversation history' },
+        { status: 503 }
+      )
+    }
+  }
+
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null
   if (lastMessage?.role === 'user') {
     userMessageId = lastMessage.id
   }
 
-  let turnClaim
+  // eLearning-origin threads derive their answer context from the snapshot
+  // saved with the target user message; a verified live envelope is used only
+  // for a genuinely new turn (persisted below). A stored null is a real value
+  // — the question was answered without page evidence — and must not be
+  // replaced by whatever page happens to be open now.
+  const findPersistedLearningContext = async (
+    messageId: string
+  ): Promise<
+    | { present: false }
+    | { present: true; snapshot: ELearningSnapshotContent | null }
+  > => {
+    const row = await prisma.chatMessage.findFirst({
+      where: { id: messageId, threadId: owningThread.id, role: 'user' },
+      select: { learningContext: true },
+    })
+    return row
+      ? {
+          present: true,
+          snapshot: normalizePersistedLearningContext(row.learningContext),
+        }
+      : { present: false }
+  }
+
+  let elearningSnapshot: ELearningSnapshotContent | null = null
+  let persistElearningContext: ELearningSnapshotContent | null = null
+  if (isElearningThread) {
+    // An edited question branches from an existing message and keeps that
+    // message's stored snapshot, including a stored null that recorded the
+    // original question had no page evidence. A branch source outside this
+    // thread is refused rather than silently re-anchored to the live page.
+    let inherited:
+      | { present: false }
+      | { present: true; snapshot: ELearningSnapshotContent | null }
+      | null = null
+    if (sourceMessageId && sourceMessageId !== userMessageId) {
+      inherited = await findPersistedLearningContext(sourceMessageId)
+      if (!inherited.present) {
+        await discardCreatedThread('branch.source')
+        return NextResponse.json(
+          { error: 'Source message not found' },
+          { status: 400 }
+        )
+      }
+    }
+
+    const saved = userMessageId
+      ? await findPersistedLearningContext(userMessageId)
+      : ({ present: false } as const)
+
+    if (inherited?.present) {
+      elearningSnapshot = inherited.snapshot
+      persistElearningContext = inherited.snapshot
+    } else if (saved.present) {
+      elearningSnapshot = saved.snapshot
+    } else if (verifiedElearningContext) {
+      elearningSnapshot = verifiedElearningContext.snapshot
+      persistElearningContext = verifiedElearningContext.snapshot
+    }
+  }
+
+  // Taken before the claim, so preparation and streaming share one bound.
+  const turnDeadlineSeconds = assessment
+    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    : maxDuration
+  const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
+  let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
   try {
     turnClaim = await claimChatTurn({
       ownerId: chatbot.ownerId,
@@ -1035,6 +1374,22 @@ export async function POST(
       threadId: owningThread.id,
       assistantMessageId,
       parentId: userMessageId,
+      ...(allowRegeneration ? { allowRegeneration: true } : {}),
+      ...(assessment && lastMessage?.role === 'user'
+        ? {
+            assessmentTurn: {
+              userMessage: {
+                id: lastMessage.id,
+                content: lastMessage.content,
+                chatMode: selectedMode,
+                modelId: selectedModelConfig.id,
+              },
+              // The answer stream is aborted at the turn deadline, so a turn
+              // cannot outlive it; the margin covers finalization.
+              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
+            },
+          }
+        : {}),
     })
   } catch (error) {
     if (error instanceof ChatTurnConflictError) {
@@ -1050,23 +1405,46 @@ export async function POST(
   }
   if (turnClaim.outcome === 'in_progress') {
     await discardCreatedThread('claim.in_progress')
-    return completedTurnResponse()
+    return assessment ? inProgressTurnResponse() : completedTurnResponse()
   }
   const lifecycleAttemptId = turnClaim.lifecycleAttemptId
+  if (turnClaim.history) messages = turnClaim.history
 
-  const failAssistantClaim = async (phase: string) => {
-    try {
-      await failChatTurn({
+  const failAssistantClaim = async (
+    phase: string,
+    partialText?: string,
+    servedModelId?: string | null
+  ) => {
+    const markFailed = (text?: string) =>
+      failChatTurn({
         assistantMessageId,
         threadId: owningThread.id,
         lifecycleAttemptId,
+        // The export marks a broken exam answer as incomplete and keeps the
+        // text the student already saw.
+        ...(assessment ? { keepFailedMarker: true, partialText: text } : {}),
+        ...(servedModelId ? { servedModelId } : {}),
       })
+    try {
+      await markFailed(partialText)
     } catch (error) {
       console.error('Failed to mark assistant lifecycle attempt as failed:', {
         requestId,
         phase,
         error,
       })
+      // Text the database rejects (for example U+0000 in jsonb) must not
+      // leave the attempt IN_PROGRESS: retry the marker without it.
+      if (!assessment || partialText === undefined) return
+      try {
+        await markFailed(undefined)
+      } catch (retryError) {
+        console.error('Failed to mark assistant lifecycle attempt as failed:', {
+          requestId,
+          phase: `${phase}.without_text`,
+          error: retryError,
+        })
+      }
     }
   }
 
@@ -1086,6 +1464,42 @@ export async function POST(
     await activeHandle?.close()
   }
 
+  let langfuseTrace: LangfuseSpan | null = null
+  let langfuseTraceEnded = false
+
+  const finishLangfuseTrace = (
+    status: 'success' | 'error' | 'aborted',
+    summary: Record<string, string | number | boolean | null> = {}
+  ) => {
+    if (!langfuseTrace || langfuseTraceEnded) return
+    langfuseTraceEnded = true
+    try {
+      langfuseTrace.update({
+        output: { status, ...summary },
+        ...(status === 'error'
+          ? {
+              level: 'ERROR' as const,
+              statusMessage: 'Chat generation failed',
+            }
+          : {}),
+      })
+    } catch (error) {
+      console.error('[chat] Failed to update Langfuse trace:', {
+        requestId,
+        errorType: error instanceof Error ? error.name : typeof error,
+      })
+    }
+
+    try {
+      langfuseTrace.end()
+    } catch (error) {
+      console.error('[chat] Failed to end Langfuse trace:', {
+        requestId,
+        errorType: error instanceof Error ? error.name : typeof error,
+      })
+    }
+  }
+
   try {
     // Discover MCP tools only after read-only participant authorization.
     const mcpScopeSessionId = resolveMcpScopeSessionId({
@@ -1098,18 +1512,39 @@ export async function POST(
       return NextResponse.json({ error: 'Thread not found' }, { status: 404 })
     }
 
-    let mcpTools: ToolSet
+    let mcpTools: ToolSet = {}
     try {
-      mcpToolsHandle = await getAggregatedMCPTools(mcpServersWithConfigs, {
+      const mcpDiscovery = getAggregatedMCPTools(mcpServersWithConfigs, {
         chatbotId,
         participantId,
         authMode,
-        kbId: enabledKnowledgeBaseId,
+        kbIds: scopedKbIds,
         sessionId: mcpScopeSessionId,
+        knowledgeGraphRetrievalEnabled: chatbot.knowledgeGraphRetrievalEnabled,
+        courseId: chatbot.courseId,
       })
+      // An exam turn shares one deadline across preparation and streaming;
+      // otherwise slow discovery keeps the claim IN_PROGRESS past the bound
+      // after which a resend treats it as abandoned.
+      mcpToolsHandle = await (assessment
+        ? boundMCPDiscoveryByDeadline(mcpDiscovery, turnDeadlineMs)
+        : mcpDiscovery)
       mcpTools = mcpToolsHandle.tools
     } catch (error) {
-      if (error instanceof RequiredMCPUnavailableError) {
+      if (error instanceof MCPDiscoveryDeadlineError) {
+        await failOrDiscardUnstartedClaim('mcp.deadline')
+        return NextResponse.json(
+          {
+            error: 'Required MCP tool unavailable',
+            code: REQUIRED_MCP_UNAVAILABLE_CODE,
+          },
+          { status: 503 }
+        )
+      }
+      if (!(error instanceof RequiredMCPUnavailableError)) throw error
+      // Only plain unavailability may be softened for an eLearning-origin
+      // question; a scope or isolation violation stays fail-closed here.
+      if (!isElearningThread || error.reason !== 'unavailable') {
         await failOrDiscardUnstartedClaim('mcp.discovery')
         return NextResponse.json(
           {
@@ -1119,7 +1554,50 @@ export async function POST(
           { status: 503 }
         )
       }
-      throw error
+      // An eLearning-origin question can stand on the supplied page text, so an
+      // unavailable retrieval tool degrades to page-only grounding with the
+      // limitation disclosed by the policy instead of withholding the answer.
+      await closeMcpTools()
+      console.warn(
+        'eLearning thread answering without required retrieval tools',
+        { requestId, chatbotId, selectedMode }
+      )
+    }
+
+    if (scopedKbIds?.length && videoFrameStoreConfigured()) {
+      mcpTools = withVideoFrameTool(mcpTools, scopedKbIds, readVideoFrame)
+    }
+
+    let responseExampleSummary = ''
+    let responseExampleSetDigest: string | null = null
+    let responseExampleProjectionDigest: string | null = null
+    const responseExampleTools: Record<string, any> = {}
+    try {
+      const responseExampleSkill = await loadResponseExampleRuntimeSkill({
+        prisma,
+        chatbotId,
+        chatMode: selectedMode,
+        role: 'included',
+      })
+      if (Object.hasOwn(mcpTools, RESPONSE_EXAMPLE_SEARCH_TOOL_NAME)) {
+        console.warn(
+          'Response-example skill name conflicts with an existing tool; continuing without response examples',
+          { requestId, chatbotId }
+        )
+      } else {
+        const responseExampleTool =
+          createResponseExampleSearchTool(responseExampleSkill)
+        responseExampleTools[RESPONSE_EXAMPLE_SEARCH_TOOL_NAME] =
+          responseExampleTool
+        responseExampleSummary = responseExampleSkill.summary
+        responseExampleSetDigest = responseExampleSkill.setDigest
+        responseExampleProjectionDigest = responseExampleSkill.projectionDigest
+      }
+    } catch (error) {
+      console.warn(
+        'Response-example skill loading failed; continuing without response examples',
+        { requestId, chatbotId, error }
+      )
     }
 
     let practiceCandidatePrompt = ''
@@ -1163,8 +1641,11 @@ export async function POST(
       }
     }
 
+    // Registered by mode and deployment capability, not by this turn's
+    // candidates, so the tool list at the start of the request prefix stays
+    // constant across a thread.
     const studentPracticeTools: Record<string, any> = {}
-    if (practiceCandidatePrompt) {
+    if (selectedMode === 'tutor' && getStudentPracticeMcpUrl() !== null) {
       studentPracticeTools[STUDENT_PRACTICE_QUIZ_TOOL_NAME] = tool({
         description:
           'Show a selected answer-safe practice quiz question to the student. Use only candidateId values from the current relevant practice candidate context.',
@@ -1179,7 +1660,13 @@ export async function POST(
         execute: async ({ candidateId }) => {
           const questionRef = practiceCandidateRefs.get(candidateId)
           if (!questionRef) {
-            throw new Error('Unknown practice candidate id')
+            return {
+              kind: 'student-practice-unavailable' as const,
+              reason:
+                practiceCandidateRefs.size === 0
+                  ? 'no-candidates'
+                  : 'unknown-candidate',
+            }
           }
 
           const payload = await getPracticeStackForQuiz({
@@ -1197,38 +1684,164 @@ export async function POST(
             ...payload,
           }
         },
-        toModelOutput: () => ({
+        toModelOutput: ({ output }) => ({
           type: 'text' as const,
           value:
-            'A practice quiz was shown to the student. Wait for the student answer or submission result before giving feedback.',
+            output.kind === 'student-practice-quiz'
+              ? 'A practice quiz was shown to the student. Wait for the student answer or submission result before giving feedback.'
+              : 'No practice quiz was shown: there is no matching practice candidate for this turn. Continue without a quiz.',
         }),
       })
     }
 
-    const chatTools: Record<string, any> = {
+    // Prototype: interactive explanations validated by the Catalyst explainer
+    // service. Without the service the chat continues in text.
+    const explanationTools: Record<string, any> = {}
+    // Set once the turn's model options are known, before the model runs.
+    let explanationWriter: ExplanationWriter | null = null
+    let explanationWriterCost = 0
+    let explanationWriterRate = selectedModelConfig.cost
+    if (
+      await shouldOfferExplanationTool({
+        chatMode: selectedMode,
+        chatbotSettingEnabled: chatbot.interactiveExplanationsEnabled,
+        isOwnerFlagEnabled: () =>
+          isChatbotInteractiveExplanationsEnabled(chatbot.ownerId),
+      })
+    ) {
+      try {
+        explanationTools[SHOW_EXPLANATION_TOOL_NAME] =
+          await createShowExplanationTool({
+            getWriter: () => explanationWriter,
+            onUsage: ({ inputTokens, outputTokens }) => {
+              explanationWriterCost += calcCost(
+                explanationWriterRate,
+                inputTokens,
+                outputTokens
+              )
+            },
+          })
+      } catch (error) {
+        console.warn('Explainer service unavailable; tool not offered', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    const explanationToolActive = SHOW_EXPLANATION_TOOL_NAME in explanationTools
+
+    // Prototype: structured feedback cards. Quotes are checked against the
+    // learner's own messages in this request. Exam chats never offer them.
+    const feedbackTools: Record<string, any> = {}
+    if (!assessment && isFeedbackToolEnabled(selectedMode)) {
+      feedbackTools[SHOW_FEEDBACK_TOOL_NAME] = createShowFeedbackTool({
+        learnerMessages: messages
+          .filter((message) => message.role === 'user')
+          .map((message) => message.content),
+      })
+    }
+    const feedbackToolActive = SHOW_FEEDBACK_TOOL_NAME in feedbackTools
+
+    let chatTools: Record<string, any> = {
       ...(mcpTools || {}),
+      ...responseExampleTools,
       ...studentPracticeTools,
     }
+    const imageDecisionEnabled =
+      courseImageStoreConfigured() &&
+      canRegisterCourseImageTool(chatTools, scopedKbIds ?? [])
+    const imageVisionEnabled =
+      imageDecisionEnabled &&
+      courseImageVisionEnabled(selectedModelConfig.supportsImageAttachments)
+    const courseImageVision = imageVisionEnabled
+      ? createCourseImageVision({
+          kbIds: scopedKbIds ?? [],
+          readImage: (image) =>
+            readCourseImagePreview(image, scopedKbIds ?? []),
+        })
+      : undefined
+    if (imageDecisionEnabled) {
+      chatTools = withCourseImageTool(
+        chatTools,
+        scopedKbIds ?? [],
+        (image) => readCourseImagePreview(image, scopedKbIds ?? []),
+        imageVisionEnabled,
+        courseImageVision?.hasPixelInput
+      )
+    }
     const toolNames = Object.keys(chatTools)
+    // The calculator is added after the system prompt inputs are fixed, so
+    // course grounding and citation rules still see only course tools.
+    const modelTools = {
+      ...withCalculatorTool(selectedMode, chatTools),
+      ...explanationTools,
+      ...feedbackTools,
+    }
+    const docQueryToolName = toolNames.find(isDocQueryToolName)
+    const quizzerDocQueryToolName =
+      selectedMode === 'quizzer' ? docQueryToolName : undefined
 
-    // Compile the full system prompt now that `toolNames` is known: the resolved
-    // base prompt plus the layered runtime contracts (course policy, conditional
-    // citations, then unconditional language policy — see compileSystemPrompt).
+    if (
+      selectedMode === 'quizzer' &&
+      configuredQuizzerRetrieval &&
+      !quizzerDocQueryToolName
+    ) {
+      if (!isElearningThread) {
+        await failOrDiscardUnstartedClaim('mcp.quizzer')
+        return NextResponse.json(
+          {
+            error: 'Required MCP tool unavailable',
+            code: REQUIRED_MCP_UNAVAILABLE_CODE,
+          },
+          { status: 503 }
+        )
+      }
+      console.warn(
+        'eLearning thread answering without a quizzer retrieval tool',
+        { requestId, chatbotId }
+      )
+    }
+
+    // Compile the full system prompt only after course metadata and effective
+    // tool names are known. The compiler owns the fixed authority order.
     // Assigning the finished value here (rather than a separate `instructions`
     // variable) keeps the `systemPromptLength` / `systemPromptHash` telemetry
     // below truthful to what is actually sent to the model.
     const systemPrompt = compileSystemPrompt(
       chatbot.systemPrompts,
       selectedMode,
-      toolNames
+      {
+        courseDisplayName: chatbot.course.displayName,
+        toolNames,
+        standardModeConfig: chatbot.standardModeConfig,
+        answerStyle: appliedAnswerStyle,
+        answerTone: appliedAnswerTone,
+        customModeConfig: chatbot.customModeConfig,
+        ...(isElearningThread ? { isElearningOrigin: true } : {}),
+        ...(imageVisionEnabled ? { courseImageVision: true } : {}),
+      }
     )
     const chatContextPrompt = formatKlickerChatContextForPrompt(chatContext)
-    const contextAwareSystemPrompt = chatContextPrompt
-      ? `${systemPrompt}\n\n${chatContextPrompt}`
-      : systemPrompt
-    const effectiveSystemPrompt = practiceCandidatePrompt
-      ? `${contextAwareSystemPrompt}\n\n${practiceCandidatePrompt}`
-      : contextAwareSystemPrompt
+    // The materials-only policy is bound to the conversation origin, so a turn
+    // that lost or never carried a verified snapshot still answers under it.
+    // The policy text is fixed per thread and stays in the instructions; the
+    // snapshot and the other per-turn data travel in the turn context message.
+    const elearningPolicyPrompt = isElearningThread
+      ? formatElearningEvidencePolicy()
+      : ''
+    const elearningContextPrompt = isElearningThread
+      ? formatElearningSnapshotContext(elearningSnapshot)
+      : ''
+    const stableSections = [
+      systemPrompt,
+      elearningPolicyPrompt,
+      responseExampleSummary,
+    ]
+    const turnContextSections = [
+      chatContextPrompt,
+      elearningContextPrompt,
+      practiceCandidatePrompt,
+    ]
+    const effectiveSystemPrompt = stableSections.filter(Boolean).join('\n\n')
 
     // track partial content for cancelled streams
     let partialContent = ''
@@ -1242,6 +1855,43 @@ export async function POST(
       role: msg.role,
       content: msg.content,
     }))
+    // A custom mode's locked language and meeting clock join the trailing
+    // reminder, which is rebuilt for every request and never persisted, so
+    // the instructions prefix stays stable while the clock advances. The
+    // current user message is persisted later, so a first turn starts the
+    // clock now. The participant indicator receives the same start and
+    // server time through the message metadata and reloads the start from
+    // the same completed user messages.
+    const turnSettings = getCustomModeTurnSettings(
+      chatbot.customModeConfig,
+      selectedMode
+    )
+    const turnStartedAt = new Date()
+    const meetingClockStartedAt = turnSettings.meetingClock
+      ? ((
+          await prisma.chatMessage.findFirst({
+            where: {
+              threadId: owningThread.id,
+              role: 'user',
+              lifecycleStatus: 'COMPLETED',
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { createdAt: true },
+          })
+        )?.createdAt ?? turnStartedAt)
+      : null
+    const stepReminder = trailingStepMessage(
+      selectedMode,
+      messages,
+      replyLanguageReminder(
+        turnSettings.replyLanguage ?? null,
+        formatMeetingClock(
+          turnSettings.meetingClock ?? null,
+          meetingClockStartedAt,
+          turnStartedAt
+        )
+      )
+    )
 
     const maxOutputTokens = selectedModelConfig.maxOutputTokens
 
@@ -1261,7 +1911,7 @@ export async function POST(
         ? appliedReasoningEffort
         : undefined
 
-    const { model, routing } = getModel(chatbot, selectedModelConfig)
+    const { model, routing } = getChatModel(chatbot, selectedModelConfig)
     const promptCacheRequest =
       routing.source === 'default'
         ? await buildPromptCacheRequest({
@@ -1269,26 +1919,104 @@ export async function POST(
             transport: selectedModelConfig.usesResponsesApi
               ? 'responses'
               : 'chat',
-            instructions: effectiveSystemPrompt,
-            tools: chatTools,
+            cacheScope: {
+              chatbotId,
+              mode: selectedMode,
+              threadId: owningThread.id,
+            },
+            tools: modelTools,
           })
         : null
+
+    const openAIProviderOptions = await getOpenAIProviderOptions({
+      assistantMessageId,
+      chatbotId,
+      threadId: owningThread.id,
+      routingSource: routing.source,
+    })
+
+    if (explanationToolActive) {
+      // A chatbot's own endpoint may not serve the writer model.
+      const writerConfig =
+        routing.source === 'default'
+          ? resolveExplanationWriterConfig(modelRegistry, selectedModelConfig)
+          : selectedModelConfig
+      const writerEffort = explanationWriterReasoningEffort(writerConfig)
+      explanationWriterRate = writerConfig.cost
+      explanationWriter = {
+        modelId: writerConfig.id,
+        model: getChatModel(chatbot, writerConfig).model,
+        providerOptions: {
+          openai: {
+            ...openAIProviderOptions,
+            ...(writerConfig.usesResponsesApi && {
+              store: getOpenAIResponsesStore(),
+            }),
+            ...(writerEffort && {
+              forceReasoning: true,
+              reasoningEffort: writerEffort,
+            }),
+          },
+        },
+      }
+    }
 
     const resolvedImages = await Promise.all(
       normalizedImages.map((image) => ensureImagePreviewBase64(image))
     )
 
-    // create image descriptions if images attached
+    // create image descriptions if images attached, and one visual summary
+    // of the attached PDF pages; later turns see these texts, not the images
     let imageDescriptionCost: number = 0
     const imageAttachments: {
       imageBase64: string
       imagePreviewBase64: string | null
       imageDescription: string | null
     }[] = []
+    let documentPageSummary: string | null = null
+    const hasDocumentPages =
+      documentPages.length > 0 && lastMessage?.role === 'user'
+    // Built inside a promise, so a prompt-rendering error also ends in the
+    // "no summary" path instead of failing the turn.
+    const documentPageSummaryTask = hasDocumentPages
+      ? Promise.resolve()
+          .then(() =>
+            generateText({
+              model: model,
+              // A client that cancels before the answer starts also stops this call.
+              abortSignal: req.signal,
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    ...documentPages.map((page) => ({
+                      type: 'image' as const,
+                      image: page,
+                    })),
+                    {
+                      type: 'text',
+                      text: renderPromptTemplate('document-pages-summary', {
+                        userContent: stripDocumentBlocks(
+                          lastMessage?.content ?? ''
+                        ),
+                        pageCount: documentPages.length,
+                      }),
+                    },
+                  ],
+                },
+              ],
+              maxOutputTokens: 1500,
+              telemetry: { isEnabled: false },
+            })
+          )
+          .then(
+            // settled here, so a failure while the image descriptions are still
+            // running is never an unhandled rejection
+            (result) => ({ result, error: null }),
+            (error: unknown) => ({ result: null, error })
+          )
+      : null
     if (normalizedImages.length > 0 && lastMessage?.role === 'user') {
-      const descriptionPrompt = (userContent: string | undefined) =>
-        `${userContent ? `User message context: ${userContent}\n\n` : ''}Describe this image in detail. Include all visible text, diagrams, charts, equations, labels, and notable visual elements. This description will serve as context for an ongoing conversation.`
-
       const results = await Promise.allSettled(
         resolvedImages.map(async (image) => {
           const descriptionResult = await generateText({
@@ -1300,12 +2028,15 @@ export async function POST(
                   { type: 'image', image: image.imageBase64 },
                   {
                     type: 'text',
-                    text: descriptionPrompt(lastMessage?.content),
+                    text: renderPromptTemplate('image-description', {
+                      userContent: lastMessage?.content ?? '',
+                    }),
                   },
                 ],
               },
             ],
             maxOutputTokens: 1000,
+            telemetry: { isEnabled: false },
           })
           return { image, descriptionResult }
         })
@@ -1341,23 +2072,64 @@ export async function POST(
           })
         }
       }
+    }
 
-      const lastMessageIndex = messages.length - 1
-      if (lastMessageIndex >= 0) {
-        const messageText = messages[lastMessageIndex]?.content
-
-        modelMessages[lastMessageIndex] = {
-          ...modelMessages[lastMessageIndex],
-          content: [
-            ...(messageText
-              ? [{ type: 'text' as const, text: messageText }]
-              : []),
-            ...resolvedImages.map((image) => ({
-              type: 'image' as const,
-              image: image.imageBase64,
-            })),
-          ],
+    if (documentPageSummaryTask) {
+      const { result: summaryResult, error } = await documentPageSummaryTask
+      if (summaryResult) {
+        // A blank summary (for example a filtered completion) is not stored,
+        // so it cannot replace an earlier one; its usage is still charged.
+        documentPageSummary = summaryResult.text.trim() || null
+        if (summaryResult.usage) {
+          imageDescriptionCost += calcCost(
+            selectedModelConfig.cost,
+            summaryResult.usage.inputTokens || 0,
+            summaryResult.usage.outputTokens || 0
+          )
         }
+      } else {
+        // No summary row is written, so a transient failure cannot replace a
+        // stored summary or persist a placeholder; the text stays available.
+        // A cancelled request is not a failure. The provider error is reduced
+        // to name and message: it may echo the request with the page images.
+        const aborted =
+          req.signal.aborted ||
+          (error instanceof Error && error.name === 'AbortError')
+        if (!aborted) {
+          console.error('Failed to summarize document pages:', {
+            requestId,
+            error:
+              error instanceof Error
+                ? { name: error.name, message: error.message.slice(0, 500) }
+                : 'unknown error',
+          })
+        }
+      }
+    }
+
+    const lastMessageIndex = messages.length - 1
+    if (
+      lastMessageIndex >= 0 &&
+      lastMessage?.role === 'user' &&
+      (normalizedImages.length > 0 || hasDocumentPages)
+    ) {
+      const messageText = messages[lastMessageIndex]?.content
+
+      modelMessages[lastMessageIndex] = {
+        ...modelMessages[lastMessageIndex],
+        content: [
+          ...(messageText
+            ? [{ type: 'text' as const, text: messageText }]
+            : []),
+          ...resolvedImages.map((image) => ({
+            type: 'image' as const,
+            image: image.imageBase64,
+          })),
+          ...(hasDocumentPages ? documentPages : []).map((page) => ({
+            type: 'image' as const,
+            image: page,
+          })),
+        ],
       }
     }
 
@@ -1379,11 +2151,19 @@ export async function POST(
       selectedMode,
       reasoningEffort: appliedReasoningEffort,
       allowedReasoningEfforts,
+      answerStyle: appliedAnswerStyle,
+      answerTone: appliedAnswerTone,
       maxOutputTokens: maxOutputTokens ?? null,
       toolCount: toolNames.length,
+      courseImageVisionEnabled: imageVisionEnabled,
       toolNames,
       practiceCandidateCount,
-      hasChatContext: Boolean(chatContextPrompt),
+      hasResponseExampleSkill: Boolean(
+        responseExampleTools[RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]
+      ),
+      responseExampleSetDigest,
+      responseExampleProjectionDigest,
+      hasChatContext: Boolean(chatContextPrompt || elearningContextPrompt),
       systemPromptLength: effectiveSystemPrompt.length,
       systemPromptHash: effectiveSystemPrompt
         ? hashSnippet(effectiveSystemPrompt)
@@ -1394,6 +2174,7 @@ export async function POST(
       imageAttachmentSizes: resolvedImages.map((image) =>
         Buffer.byteLength(image.imageBase64, 'utf8')
       ),
+      documentPageCount: documentPages.length,
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
@@ -1403,24 +2184,55 @@ export async function POST(
     })
 
     // inject image descriptions from prior messages into model context; fetch from DB
-    const priorMessageIds = messages
-      .filter(
-        (m) =>
-          m.role === 'user' &&
-          !(imageAttachments.length > 0 && m.id === lastMessage?.id) // skip current
-      )
-      .map((m) => m.id)
-    if (owningThread && priorMessageIds.length > 0) {
+    // The current message is skipped for whichever kind it brings anew, so a
+    // regenerated answer still gets the stored text of the other kind.
+    const hasNewAttachments =
+      imageAttachments.length > 0 || documentPageSummary != null
+    const priorUserMessageIds = (skipCurrent: boolean) =>
+      messages
+        .filter(
+          (m) => m.role === 'user' && !(skipCurrent && m.id === lastMessage?.id)
+        )
+        .map((m) => m.id)
+    const priorMessageIds = priorUserMessageIds(imageAttachments.length > 0)
+    const priorSummaryMessageIds = priorUserMessageIds(
+      documentPageSummary != null
+    )
+    if (
+      owningThread &&
+      (priorMessageIds.length > 0 || priorSummaryMessageIds.length > 0)
+    ) {
       try {
-        const priorAttachments = await prisma.chatAttachment.findMany({
-          where: {
-            messageId: { in: priorMessageIds },
-            imageDescription: { not: null },
-            message: { threadId: owningThread.id },
-          },
-          select: { messageId: true, imageDescription: true },
-          orderBy: [{ messageId: 'asc' }, { position: 'asc' }],
-        })
+        const priorWhere = {
+          imageDescription: { not: null },
+          message: { threadId: owningThread.id },
+        }
+        const [priorAttachments, priorPageSummaries] = await Promise.all([
+          prisma.chatAttachment.findMany({
+            where: {
+              ...priorWhere,
+              ...IMAGE_ROW_FILTER,
+              messageId: { in: priorMessageIds },
+            },
+            select: { messageId: true, imageDescription: true },
+            orderBy: [{ messageId: 'asc' }, { position: 'asc' }],
+          }),
+          prisma.chatAttachment.findMany({
+            where: {
+              ...priorWhere,
+              ...DOCUMENT_PAGE_SUMMARY_ROW_FILTER,
+              messageId: { in: priorSummaryMessageIds },
+            },
+            select: { messageId: true, imageDescription: true },
+            orderBy: [{ messageId: 'asc' }, { position: 'asc' }],
+          }),
+        ])
+        const pageSummariesByMsgId = new Map<string, string[]>()
+        for (const a of priorPageSummaries) {
+          const existing = pageSummariesByMsgId.get(a.messageId) ?? []
+          existing.push(a.imageDescription!)
+          pageSummariesByMsgId.set(a.messageId, existing)
+        }
         const descriptionsByMsgId = new Map<string, string[]>()
         for (const a of priorAttachments) {
           // get existing descriptions for this message, append if exist, or create new array
@@ -1444,8 +2256,22 @@ export async function POST(
                     .join('\n\n')
             modelMessages[i] = {
               ...modelMessages[i],
-              content: `${modelMessages[i].content}${suffix}`,
-            }
+              content: appendTextToModelContent(
+                modelMessages[i].content,
+                suffix.trimStart()
+              ),
+            } as (typeof modelMessages)[number]
+          }
+          for (const summary of pageSummariesByMsgId.get(messages[i].id) ??
+            []) {
+            const marker = `[Visual summary of the attached document pages: ${summary}]`
+            modelMessages[i] = {
+              ...modelMessages[i],
+              content: appendTextToModelContent(
+                modelMessages[i].content,
+                marker
+              ),
+            } as (typeof modelMessages)[number]
           }
         }
       } catch (error) {
@@ -1471,20 +2297,40 @@ export async function POST(
         }
 
         const persistAttachments = async (messageId: string) => {
-          if (imageAttachments.length === 0) return
+          if (!hasNewAttachments) return
 
-          // delete existing attachments for this message, then create new ones
+          // replace the attachment kinds this request brings anew; the page
+          // summary row keeps only text, the page images are dropped
           await prisma.$transaction([
-            prisma.chatAttachment.deleteMany({ where: { messageId } }),
-            prisma.chatAttachment.createMany({
-              data: imageAttachments.map((att, position) => ({
-                type: 'IMAGE' as const,
+            prisma.chatAttachment.deleteMany({
+              where: {
                 messageId,
-                position,
-                imageBase64: att.imageBase64 ?? null,
-                imagePreviewBase64: att.imagePreviewBase64 ?? null,
-                imageDescription: att.imageDescription ?? null,
-              })),
+                ...(documentPageSummary == null ? IMAGE_ROW_FILTER : {}),
+                ...(imageAttachments.length === 0
+                  ? DOCUMENT_PAGE_SUMMARY_ROW_FILTER
+                  : {}),
+              },
+            }),
+            prisma.chatAttachment.createMany({
+              data: [
+                ...imageAttachments.map((att, position) => ({
+                  type: 'IMAGE' as const,
+                  messageId,
+                  position,
+                  imageBase64: att.imageBase64 ?? null,
+                  imagePreviewBase64: att.imagePreviewBase64 ?? null,
+                  imageDescription: att.imageDescription ?? null,
+                })),
+                ...(documentPageSummary != null
+                  ? [
+                      buildDocumentPageSummaryRow({
+                        messageId,
+                        position: imageAttachments.length,
+                        summary: documentPageSummary,
+                      }),
+                    ]
+                  : []),
+              ],
             }),
           ])
         }
@@ -1518,6 +2364,11 @@ export async function POST(
                 role: lastMessage.role,
                 content: [{ type: 'text', text: lastMessage.content }],
                 ...metadata,
+                // New eLearning turns persist their verified snapshot with the
+                // question; retries and regeneration keep the original.
+                ...(persistElearningContext
+                  ? { learningContext: persistElearningContext }
+                  : {}),
               },
             })
 
@@ -1538,6 +2389,25 @@ export async function POST(
           phase: 'persist.userMessage',
           error,
         })
+        if (isElearningThread || assessment) {
+          // Contextual generation requires durable question persistence; a
+          // failed save returns a recoverable error without an answer. The
+          // client retry reuses the original question identity, so the claim
+          // and any open MCP handle are released first — the same cleanup the
+          // outer request failure path performs — or the retry cannot reclaim
+          // the turn.
+          await closeMcpTools()
+          await failOrDiscardUnstartedClaim('persist.userMessage')
+          return NextResponse.json(
+            {
+              error: 'Unable to persist the question context',
+              code: isElearningThread
+                ? 'ELEARNING_CONTEXT_PERSIST_FAILED'
+                : 'CHAT_QUESTION_PERSIST_FAILED',
+            },
+            { status: 503 }
+          )
+        }
       }
     } else if (currentThreadId && !owningThread && userMessageId) {
       console.warn('Skipping user message save: thread ownership mismatch', {
@@ -1577,41 +2447,51 @@ export async function POST(
     let sawAbort = false
     let sawFinish = false
     let finalEmitted = false
+    // The gateway may answer with another model than requested (a fallback,
+    // or the tier an Auto router picked); keep what it reported last.
+    let servedModelId: string | null = null
 
     const finalizeAssistantLifecycle = async ({
       content,
       reasoningContent,
       rawCreditsUsed,
       phase,
+      emptyResponse = false,
     }: {
       content: ReturnType<typeof mapAssistantStepContent>
       reasoningContent: string | null
       rawCreditsUsed: number | null
       phase: 'complete' | 'abort'
+      emptyResponse?: boolean
     }) => {
-      let finalizationOutcome: 'completed' | 'duplicate' | 'failed' = 'failed'
-      let participantCreditsUsed: number | null = null
-
       try {
-        const result = await finalizeChatTurn({
+        await finalizeChatTurn({
           ownerId: chatbot.ownerId,
           chatbotId,
+          participantId,
           usageClass: selectedModelConfig.usageClass,
           threadId: owningThread.id,
           assistantMessageId,
           lifecycleAttemptId,
           parentId: userMessageId,
+          ...(assessment ? { keepFailedMarker: true } : {}),
+          // Exam answers that hit a stream error, the turn deadline or ended
+          // without any visible answer are kept as failed, with what was
+          // generated, so the record shows them.
+          ...(assessment &&
+          (firstError ||
+            emptyResponse ||
+            (phase === 'abort' && Date.now() >= turnDeadlineMs))
+            ? { failed: true }
+            : {}),
           content: content as Prisma.InputJsonValue,
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
+          servedModelId,
           reasoningEffort: appliedReasoningEffort,
           reasoningContent,
           rawCreditsUsed,
         })
-        finalizationOutcome = result.outcome
-        if (result.outcome === 'completed') {
-          participantCreditsUsed = result.creditsUsed
-        }
       } catch (error) {
         console.error(
           'Failed to finalize assistant message and account usage:',
@@ -1621,27 +2501,13 @@ export async function POST(
             error,
           }
         )
-        await failAssistantClaim(`finalize.${phase}`)
-      }
-
-      if (
-        finalizationOutcome === 'completed' &&
-        participantCreditsUsed !== null &&
-        participantCreditsUsed > 0
-      ) {
-        try {
-          await CreditsService.decrementCredits(
-            participantId,
-            chatbotId,
-            participantCreditsUsed
-          )
-        } catch (error) {
-          console.error('Failed to deduct credits:', {
-            requestId,
-            phase: 'credits.decrement',
-            error,
-          })
-        }
+        // The student already saw the streamed text; keep it on the failed
+        // exam record.
+        await failAssistantClaim(
+          `finalize.${phase}`,
+          partialContent,
+          servedModelId
+        )
       }
     }
 
@@ -1664,20 +2530,92 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    // Langfuse v4 addresses traces by OTel trace id, so the id is derived from the
-    // assistant message id here and re-derived when a rating comes in later.
-    const traceId = isAiTelemetryEnabled
-      ? await getTraceIdForMessage(assistantMessageId)
-      : null
+    let langfuseContext: Awaited<
+      ReturnType<typeof getChatTraceContext>
+    > | null = null
+    let langfuseAiSdkIntegration: ReturnType<
+      typeof getLangfuseAiSdkIntegration
+    > | null = null
+    if (isAiTelemetryEnabled()) {
+      try {
+        const [context, integration] = await Promise.all([
+          getChatTraceContext({
+            assistantMessageId,
+            chatbotId,
+            threadId: owningThread.id,
+          }),
+          Promise.resolve(getLangfuseAiSdkIntegration()),
+        ])
+        langfuseContext = context
+        langfuseAiSdkIntegration = integration
+      } catch (error) {
+        console.error('[chat] Failed to prepare Langfuse telemetry:', {
+          requestId,
+          errorType: error instanceof Error ? error.name : typeof error,
+        })
+      }
+    }
+    const langfuseTelemetryEnabled = Boolean(
+      langfuseContext && langfuseAiSdkIntegration
+    )
+    if (langfuseTelemetryEnabled) {
+      // Next keeps `after` work alive after the streamed response closes and
+      // drains it during self-hosted graceful shutdown. At that point all AI
+      // SDK child spans and the custom root have ended, so the batch is ready.
+      try {
+        after(flushLangfuseTelemetry)
+      } catch (error) {
+        console.error('[chat] Failed to schedule a Langfuse flush:', {
+          requestId,
+          errorType: error instanceof Error ? error.name : typeof error,
+        })
+      }
+    }
+
+    const turnRequest = buildChatTurnRequest({
+      stableSections,
+      turnContextSections,
+      history: modelMessages as ModelMessage[],
+    })
+
+    // Each feedback attempt is a step; three attempts plus retrieval and the
+    // closing text need more than the usual five. An explanation call is one
+    // step, because its writer repairs drafts inside the tool. One more step
+    // is added for the text-only answer, so it never takes a tool call's slot.
+    const maxSteps = (explanationToolActive || feedbackToolActive ? 7 : 5) + 1
 
     const startStream = () => {
       providerStreamStarted = true
       return streamText({
         model,
         maxOutputTokens,
-        telemetry: { isEnabled: isAiTelemetryEnabled },
+        runtimeContext: {
+          responseExampleRole: 'included',
+          responseExampleSkillAvailable: Boolean(
+            responseExampleTools[RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]
+          ),
+          responseExampleSetDigest: responseExampleSetDigest ?? 'unavailable',
+          responseExampleProjectionDigest:
+            responseExampleProjectionDigest ?? 'unavailable',
+        },
+        telemetry: {
+          isEnabled: langfuseTelemetryEnabled,
+          recordInputs: false,
+          recordOutputs: false,
+          functionId: LANGFUSE_CHAT_TRACE_NAME,
+          ...(langfuseAiSdkIntegration
+            ? { integrations: [langfuseAiSdkIntegration] }
+            : {}),
+          includeRuntimeContext: {
+            responseExampleRole: true,
+            responseExampleSkillAvailable: true,
+            responseExampleSetDigest: false,
+            responseExampleProjectionDigest: false,
+          },
+        },
         providerOptions: {
           openai: {
+            ...openAIProviderOptions,
             ...(promptCacheRequest
               ? { promptCacheKey: promptCacheRequest.promptCacheKey }
               : {}),
@@ -1685,19 +2623,105 @@ export async function POST(
               store: getOpenAIResponsesStore(),
             }),
             ...(providerReasoningEffort && {
+              // Deployment ids like klickeruzh/azure/gpt-6-luna defeat the
+              // SDK's model-id based reasoning detection, which would drop
+              // the reasoning options.
+              forceReasoning: true,
               reasoningEffort: providerReasoningEffort,
               reasoningSummary: 'auto',
             }),
           },
         },
-        messages: modelMessages as ModelMessage[],
-        tools: promptCacheRequest?.tools ?? chatTools,
+        messages: turnRequest.messages,
+        tools: promptCacheRequest?.tools ?? modelTools,
         toolOrder: promptCacheRequest?.toolOrder,
         toolChoice: 'auto',
-        stopWhen: isStepCount(5),
-        instructions: effectiveSystemPrompt,
+        // The feedback, precision and reply-language reminders end every step, after
+        // tool output, so retrieved material cannot override them.
+        allowSystemInMessages: true,
+        prepareStep: ({
+          stepNumber,
+          steps,
+          initialMessages,
+          responseMessages,
+        }) => {
+          const prepared = {
+            // The last allowed step must write the answer. Without this, a turn
+            // that spends every step on tool calls ends with no text at all.
+            ...(stepNumber === maxSteps - 1
+              ? { toolChoice: 'none' as const }
+              : {}),
+            // Standard platform modes retrieve first, so the answer is grounded
+            // before it is written. Custom modes keep the retrieval tool offered
+            // but choose for themselves, so attaching a knowledge base never
+            // forces a retrieval call ahead of the persona's own answer.
+            ...(docQueryToolName &&
+            Object.hasOwn(DEFAULT_PROMPT, selectedMode) &&
+            stepNumber === 0
+              ? {
+                  toolChoice: {
+                    type: 'tool' as const,
+                    toolName: docQueryToolName,
+                  },
+                }
+              : {}),
+            ...((explanationToolActive && !explanationAttemptsLeft(steps)) ||
+            (feedbackToolActive && !feedbackAttemptsLeft(steps))
+              ? {
+                  activeTools: Object.keys(modelTools).filter(
+                    (name) =>
+                      !(
+                        (name === SHOW_EXPLANATION_TOOL_NAME &&
+                          !explanationAttemptsLeft(steps)) ||
+                        (name === SHOW_FEEDBACK_TOOL_NAME &&
+                          !feedbackAttemptsLeft(steps))
+                      )
+                  ),
+                }
+              : {}),
+            messages: [
+              ...initialMessages,
+              ...(docQueryToolName && stepNumber > 0
+                ? withModelCitationIndices(responseMessages, steps)
+                : responseMessages),
+              stepReminder,
+            ],
+          }
+          // Keep the off path synchronous and unchanged. Preview bytes exist
+          // only in model input, never in persisted steps or streamed tool data.
+          return courseImageVision
+            ? courseImageVision
+                .prepareMessages(prepared.messages, steps)
+                .then(({ messages }) => ({ ...prepared, messages }))
+            : prepared
+        },
+        stopWhen: isStepCount(maxSteps),
+        // A provider's canned, unbilled refusal is replaced with a neutral
+        // platform line, so no mode shows it and a persona keeps its role.
+        experimental_transform: providerRefusalTransform(
+          providerRefusalDeflection(
+            turnSettings.replyLanguage ?? null,
+            lastMessage?.role === 'user' ? lastMessage.content : null,
+            req.cookies.get('NEXT_LOCALE')?.value
+          ),
+          (finish) =>
+            console.warn('[chat] Provider refusal replaced:', {
+              requestId,
+              chatMode: selectedMode,
+              ...finish,
+            })
+        ),
+        instructions: turnRequest.instructions,
 
-        abortSignal: req.signal,
+        // The self-hosted server does not enforce maxDuration. In assessment
+        // mode the claim treats an older in-progress answer as abandoned, so
+        // the stream must stop by then and finalize as a stopped answer.
+        abortSignal: assessment
+          ? AbortSignal.any([
+              req.signal,
+              AbortSignal.timeout(Math.max(0, turnDeadlineMs - Date.now())),
+            ])
+          : req.signal,
 
         onChunk: ({ chunk }) => {
           if (!hasLoggedFirstChunk) {
@@ -1756,7 +2780,9 @@ export async function POST(
                 selectedModelConfig.cost,
                 result.usage.inputTokens || 0,
                 result.usage.outputTokens || 0
-              ) + imageDescriptionCost
+              ) +
+              imageDescriptionCost +
+              explanationWriterCost
             : null
           const { rawCreditsUsed, creditsUsed } = normalizeCredits(
             computedRawCreditsUsed,
@@ -1800,15 +2826,19 @@ export async function POST(
             hadAbort: sawAbort,
           })
 
+          servedModelId = readServedModelId(result) ?? servedModelId
+          const completedContent = mapAssistantStepContent(result.steps)
+          const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
           await finalizeAssistantLifecycle({
-            content: mapAssistantStepContent(result.steps),
+            content: withEmptyResponseError(completedContent),
             reasoningContent: finishedReasoningContent,
             rawCreditsUsed,
             phase: 'complete',
+            emptyResponse,
           })
 
           if (!firstError) {
-            emitFinalOnce('success', {
+            emitFinalOnce(emptyResponse ? 'error' : 'success', {
               elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
               usage: result.usage
                 ? {
@@ -1817,6 +2847,11 @@ export async function POST(
                     totalTokens: result.usage.totalTokens || 0,
                   }
                 : null,
+              stepsCount: result.steps?.length ?? 0,
+            })
+            finishLangfuseTrace(emptyResponse ? 'error' : 'success', {
+              responseLength: partialContent.length,
+              reasoningLength: partialReasoningContent.length,
               stepsCount: result.steps?.length ?? 0,
             })
           }
@@ -1842,13 +2877,20 @@ export async function POST(
               }
             }
 
-            if (hasUsage) {
-              rawCreditsUsed = totalCost + imageDescriptionCost
+            // Writer drafts are charged even when the turn stopped before
+            // finishing a step of its own.
+            if (hasUsage || explanationWriterCost > 0) {
+              rawCreditsUsed =
+                totalCost + imageDescriptionCost + explanationWriterCost
             }
           }
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
             normalizeCredits(rawCreditsUsed, 'abort')
 
+          if (Array.isArray(steps?.steps)) {
+            servedModelId =
+              readServedModelId(steps.steps.at(-1)) ?? servedModelId
+          }
           const abortedAssistantContent = buildAbortedAssistantContent(
             Array.isArray(steps?.steps) ? steps.steps : undefined,
             currentStepContent
@@ -1867,6 +2909,24 @@ export async function POST(
             partialTextLength: partialContent.length,
             partialReasoningLength: partialReasoningContent.length,
           })
+          // Production record of a stopped answer (the event above is
+          // dev-only): a cut-off exam answer must be traceable in the pod log.
+          // Metadata only, never answer text.
+          console.warn('[chat] Answer stream aborted:', {
+            requestId,
+            assistantMessageId,
+            assessment,
+            cause: req.signal.aborted
+              ? 'client'
+              : assessment && Date.now() >= turnDeadlineMs
+                ? 'turn_deadline'
+                : 'unknown',
+            firstChunkReceived: hasLoggedFirstChunk,
+            elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
+            elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+            partialTextLength: partialContent.length,
+          })
 
           // The marker-only result still closes an aborted lifecycle when the
           // provider reports no reliable usage.
@@ -1881,15 +2941,19 @@ export async function POST(
             elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
             stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
           })
+          finishLangfuseTrace('aborted', {
+            responseLength: partialContent.length,
+            reasoningLength: partialReasoningContent.length,
+            stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
+          })
         },
 
         onStepEnd: async (step) => {
           currentStepContent = []
+          servedModelId = readServedModelId(step) ?? servedModelId
           const diagnostics = collectStepToolDiagnostics(step)
-          const toolCallNames = Array.from(
-            new Set(diagnostics.map((diagnostic) => diagnostic.toolName))
-          )
-          const toolCallsCount = diagnostics.length
+          const { toolCallsCount, toolCallNames } =
+            summarizeToolDiagnostics(diagnostics)
           const providerReasoningTokens = extractReasoningTokens(
             asObject(step)?.providerMetadata
           )
@@ -1943,27 +3007,79 @@ export async function POST(
             elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
             classification: classification.classification,
           })
-          await failAssistantClaim('stream.error')
+          finishLangfuseTrace('error', {
+            errorClassification: classification.classification,
+          })
+          await failAssistantClaim(
+            'stream.error',
+            partialContent,
+            servedModelId
+          )
         },
       })
     }
 
-    // The wrapper span only exists to put the derived trace id on the context the
-    // AI SDK reads when it opens its own spans; it is created and closed around
-    // the synchronous streamText call, while the spans it parents keep streaming.
-    const result = traceId
-      ? startActiveObservation('chat.stream', startStream, {
-          parentSpanContext: getParentSpanContext(traceId),
+    let result: ReturnType<typeof startStream>
+    if (langfuseContext) {
+      try {
+        result = propagateAttributes(
+          {
+            traceName: LANGFUSE_CHAT_TRACE_NAME,
+            sessionId: langfuseContext.sessionId,
+            // Exam turns share the project; the tag separates them.
+            tags: assessment ? ['chat', 'assessment'] : ['chat'],
+            metadata: {
+              requestId,
+              chatbotId: langfuseContext.pseudonymousChatbotId,
+              chatMode: selectedMode,
+              modelId: selectedModelConfig.id,
+              deploymentId: selectedModelConfig.deploymentId,
+              routingSource: routing.source,
+              reasoningEffort: appliedReasoningEffort ?? 'none',
+              toolCount: String(Object.keys(modelTools).length),
+              imageAttachmentCount: String(images.length),
+              handoffSource: handoffSource ?? 'direct',
+            },
+          },
+          () =>
+            startActiveObservation(
+              LANGFUSE_CHAT_TRACE_NAME,
+              (observation) => {
+                langfuseTrace = observation
+                observation.update({
+                  input: {
+                    messageCount: messages.length,
+                    imageAttachmentCount: images.length,
+                  },
+                })
+                return startStream()
+              },
+              {
+                parentSpanContext: langfuseContext.parentSpanContext,
+                endOnExit: false,
+              }
+            )
+        )
+      } catch (error) {
+        if (providerStreamStarted) throw error
+        finishLangfuseTrace('error', { stage: 'telemetry-setup' })
+        console.error('[chat] Failed to start Langfuse trace:', {
+          requestId,
+          errorType: error instanceof Error ? error.name : typeof error,
         })
-      : startStream()
+        result = startStream()
+      }
+    } else {
+      result = startStream()
+    }
 
     logEvent('response.stream.created', {
       stage: 'response-object-created',
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    return result.toUIMessageStreamResponse({
-      sendReasoning: true,
+    const response = result.toUIMessageStreamResponse({
+      sendReasoning: showReasoning,
       consumeSseStream: consumeStream,
       onError: (error) => {
         void closeMcpTools()
@@ -1977,11 +3093,24 @@ export async function POST(
           retryable: classification.retryable,
           suggestedAction: classification.suggestedAction,
         })
-        void failAssistantClaim('response.stream.error')
+        void failAssistantClaim(
+          'response.stream.error',
+          undefined,
+          servedModelId
+        )
+        finishLangfuseTrace('error', {
+          errorClassification: classification.classification,
+        })
 
         return 'An error occurred while processing the request.'
       },
       messageMetadata: ({ part }) => {
+        if (part.type === 'start' && meetingClockStartedAt) {
+          return {
+            meetingClockStartedAt: meetingClockStartedAt.toISOString(),
+            serverNow: new Date().toISOString(),
+          }
+        }
         if (part.type !== 'finish') {
           return undefined
         }
@@ -1991,7 +3120,9 @@ export async function POST(
               selectedModelConfig.cost,
               part.totalUsage.inputTokens || 0,
               part.totalUsage.outputTokens || 0
-            ) + imageDescriptionCost
+            ) +
+            imageDescriptionCost +
+            explanationWriterCost
           : null
         const { creditsUsed } = normalizeCredits(
           computedRawCreditsUsed,
@@ -2003,13 +3134,17 @@ export async function POST(
           chatMode: selectedMode,
           modelId: selectedModelConfig.id,
           reasoningEffort: appliedReasoningEffort,
-          reasoningContent: assistantReasoningContent,
+          reasoningContent: showReasoning ? assistantReasoningContent : null,
           creditsUsed,
         }
       },
     })
+    // Assessment answers can reason silently past the ingress idle timeout;
+    // SSE comments keep the connection open without changing the message.
+    return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
     await closeMcpTools()
+    finishLangfuseTrace('error', { stage: 'request' })
     if (providerStreamStarted) await failAssistantClaim('request')
     else await failOrDiscardUnstartedClaim('request')
     throw error

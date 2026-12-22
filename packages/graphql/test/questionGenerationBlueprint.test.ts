@@ -2,7 +2,10 @@ import type {
   KBGraphSourceSnapshot,
   QuestionGenerationConfiguration,
 } from '@klicker-uzh/types'
-import { createQuestionGenerationBlueprint } from '../src/services/questionGenerationBlueprint.js'
+import {
+  BLUEPRINT_OBJECTIVE_SOURCE_ENABLED,
+  createQuestionGenerationBlueprint,
+} from '../src/services/questionGenerationBlueprint.js'
 
 const sourceSnapshot: KBGraphSourceSnapshot = [
   {
@@ -49,6 +52,7 @@ const configuration: QuestionGenerationConfiguration = {
     },
   ],
   bloomLevels: ['understand'],
+  focusTopic: null,
 }
 
 function parseBlueprint(bytes: Buffer): unknown {
@@ -56,6 +60,78 @@ function parseBlueprint(bytes: Buffer): unknown {
 }
 
 describe('question generation blueprint', () => {
+  it('withholds the objective_source marker when emission is explicitly disabled', async () => {
+    const bytes = await createQuestionGenerationBlueprint(
+      {
+        ...configuration,
+        objectives: [
+          {
+            id: 'OBJ-01',
+            text: 'Assess the selected material.',
+            bloomLevel: 'understand',
+            objectiveSource: 'neutral',
+          },
+        ],
+      },
+      sourceSnapshot,
+      { emitObjectiveSource: false }
+    )
+
+    expect(BLUEPRINT_OBJECTIVE_SOURCE_ENABLED).toBe(true)
+    const payload = parseBlueprint(bytes) as {
+      objectives: Array<Record<string, unknown>>
+    }
+    expect(payload.objectives[0]).toEqual({
+      module_id: 'M1',
+      objective_id: 'OBJ-01',
+      objective_text: 'Assess the selected material.',
+      bloom_level: 'understand',
+    })
+  })
+
+  it('emits the objective_source marker by default once the worker release is live', async () => {
+    const bytes = await createQuestionGenerationBlueprint(
+      {
+        ...configuration,
+        objectives: [
+          {
+            id: 'OBJ-01',
+            text: 'Explain malolactic fermentation.',
+            bloomLevel: 'understand',
+            objectiveSource: 'provided',
+          },
+          {
+            id: 'OBJ-02',
+            text: 'Assess the selected material.',
+            bloomLevel: 'evaluate',
+            objectiveSource: 'neutral',
+          },
+        ],
+      },
+      sourceSnapshot
+    )
+
+    const payload = parseBlueprint(bytes) as {
+      objectives: Array<Record<string, unknown>>
+    }
+    expect(payload.objectives).toEqual([
+      {
+        module_id: 'M1',
+        objective_id: 'OBJ-01',
+        objective_text: 'Explain malolactic fermentation.',
+        bloom_level: 'understand',
+        objective_source: 'provided',
+      },
+      {
+        module_id: 'M1',
+        objective_id: 'OBJ-02',
+        objective_text: 'Assess the selected material.',
+        bloom_level: 'evaluate',
+        objective_source: 'neutral',
+      },
+    ])
+  })
+
   it('emits canonical JSON v2 input for a bounded module scope', async () => {
     const bytes = await createQuestionGenerationBlueprint(
       configuration,
@@ -185,7 +261,24 @@ describe('question generation blueprint', () => {
     expect(parseBlueprint(bytes)).toMatchObject({ item_format: 'mc' })
   })
 
-  it('fails closed for unknown or unbounded selected sources', async () => {
+  it('emits the lecturer focus topic only when one is set', async () => {
+    const bytes = await createQuestionGenerationBlueprint(
+      { ...configuration, focusTopic: 'Portfolio diversification' },
+      sourceSnapshot
+    )
+
+    expect(parseBlueprint(bytes)).toMatchObject({
+      focus_topic: 'Portfolio diversification',
+    })
+
+    const unfocused = await createQuestionGenerationBlueprint(
+      configuration,
+      sourceSnapshot
+    )
+    expect(parseBlueprint(unfocused)).not.toHaveProperty('focus_topic')
+  })
+
+  it('fails closed for unknown selected sources', async () => {
     await expect(
       createQuestionGenerationBlueprint(
         {
@@ -197,12 +290,38 @@ describe('question generation blueprint', () => {
         sourceSnapshot
       )
     ).rejects.toThrow('absent from the graph snapshot')
+  })
 
-    await expect(
-      createQuestionGenerationBlueprint(configuration, [
-        sourceSnapshot[0]!,
-        { ...sourceSnapshot[1]!, pageCount: null },
-      ])
-    ).rejects.toThrow('page count')
+  it.each([
+    'SC',
+    'MC',
+    'KPRIM',
+  ] as const)('keeps an unbounded selected source for %s when page count is unknown', async (itemType) => {
+    const bytes = await createQuestionGenerationBlueprint(
+      {
+        ...configuration,
+        itemType,
+        sourceScopes: [
+          {
+            resourceId: sourceSnapshot[1]!.resourceId,
+            pageFrom: null,
+            pageTo: null,
+          },
+        ],
+      },
+      [sourceSnapshot[0]!, { ...sourceSnapshot[1]!, pageCount: null }]
+    )
+
+    expect(parseBlueprint(bytes)).toMatchObject({
+      item_format: itemType.toLocaleLowerCase('en'),
+      sources: [
+        {
+          module_id: 'M1',
+          source_file: 'fermentation-notes.pdf',
+          page_from: null,
+          page_to: null,
+        },
+      ],
+    })
   })
 })

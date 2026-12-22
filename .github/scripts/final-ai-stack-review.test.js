@@ -1,13 +1,20 @@
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 
-const { FINAL_REVIEW_MODEL } = require('./final-ai-review.js')
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
+const { invalidCleanCheckChanges } = require('./final-ai-review-fixtures')
+const {
+  FINAL_REVIEW_MODEL,
+  mergeOCRResumeResults,
+} = require('./final-ai-review.js')
 const {
   FINAL_STACK_REVIEW_MODEL,
+  FINAL_STACK_REVIEW_PROFILE,
   STACK_CLEAN_EVIDENCE_CHECK_NAME,
   STACK_REVIEW_CLEAN_STATUS_PREFIX,
   STACK_REVIEW_SCHEMA,
@@ -303,9 +310,15 @@ function stackFixture() {
 }
 
 function completeOCRResult(comments = []) {
+  const sessionId = '33333333-3333-4333-8333-333333333333'
+  const item = {
+    item_id: 'a'.repeat(64),
+    path: 'src/one.ts',
+    fingerprint: 'b'.repeat(64),
+  }
   return {
     status: 'complete',
-    llm: { model: FINAL_STACK_REVIEW_MODEL },
+    llm: { provider: 'openrouter', model: FINAL_STACK_REVIEW_MODEL },
     summary: {
       files_reviewed: 3,
       comments: comments.length,
@@ -315,9 +328,32 @@ function completeOCRResult(comments = []) {
       elapsed: '2s',
     },
     comments,
+    session_id: sessionId,
     manifest: {
       schema_version: 'ocr.run-manifest/v1',
+      run_id: sessionId,
+      operation: 'review',
       terminal_state: 'complete',
+      repository: { identity_sha256: 'c'.repeat(64) },
+      input: {
+        mode: 'range',
+        resolved_base: 'd'.repeat(40),
+        resolved_head: 'e'.repeat(40),
+        source_artifact_sha256: 'f'.repeat(64),
+      },
+      execution: {
+        provider: 'openrouter',
+        model: FINAL_STACK_REVIEW_MODEL,
+        rule_config_sha256: '1'.repeat(64),
+      },
+      coverage: {
+        selected: [item],
+        completed: [item],
+        reused: [],
+        failed: [],
+        waived: [],
+      },
+      elapsed_ms: 2_000,
     },
   }
 }
@@ -343,6 +379,260 @@ function topologyResult(comments = []) {
     comments,
     usage: { total_tokens: 50, prompt_tokens: 35, completion_tokens: 15 },
   }
+}
+
+function advisorTool() {
+  return {
+    type: 'function',
+    function: {
+      name: 'ask_review_advisor',
+      description: 'Ask one focused review question.',
+      parameters: { type: 'object' },
+    },
+  }
+}
+
+function advisorContent(answer = 'Synthetic advice.') {
+  return {
+    content: [
+      {
+        text: JSON.stringify({
+          answer,
+          assessment: 'uncertain',
+          evidence: [],
+        }),
+        type: 'text',
+      },
+    ],
+  }
+}
+
+function topologyToolCallResponse(id, finishReason = 'tool_calls') {
+  return new Response(
+    JSON.stringify({
+      model: FINAL_STACK_REVIEW_MODEL,
+      choices: [
+        {
+          finish_reason: finishReason,
+          message: {
+            content: '',
+            reasoning_content: 'synthetic native reasoning',
+            role: 'assistant',
+            tool_calls: [
+              {
+                id,
+                type: 'function',
+                function: {
+                  name: 'ask_review_advisor',
+                  arguments: JSON.stringify({
+                    context: [
+                      { path: 'src/one.ts', start_line: 1, end_line: 1 },
+                    ],
+                    question: 'Does this stack boundary preserve its contract?',
+                  }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: { total_tokens: 10, prompt_tokens: 7, completion_tokens: 3 },
+    })
+  )
+}
+
+function gitRun(repositoryPath, ...args) {
+  return execFileSync('git', args, {
+    cwd: repositoryPath,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
+}
+
+function gitCommit(repositoryPath, message) {
+  gitRun(repositoryPath, 'add', '-A')
+  gitRun(
+    repositoryPath,
+    '-c',
+    'user.name=Stack Test',
+    '-c',
+    'user.email=stack-test@example.invalid',
+    'commit',
+    '--quiet',
+    '-m',
+    message
+  )
+  return gitRun(repositoryPath, 'rev-parse', 'HEAD')
+}
+
+function githubForGitRepository(repositoryPath) {
+  return {
+    rest: {
+      git: {
+        getCommit: async ({ commit_sha }) => ({
+          data: {
+            tree: {
+              sha: gitRun(repositoryPath, 'rev-parse', `${commit_sha}^{tree}`),
+            },
+          },
+        }),
+      },
+    },
+  }
+}
+
+function makeGitStackFixture(
+  t,
+  { binary = false, emptyUpper = false, large = 0 } = {}
+) {
+  const repositoryPath = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'stack-git-evidence-')
+  )
+  t.after(() => fs.rmSync(repositoryPath, { recursive: true, force: true }))
+  gitRun(repositoryPath, 'init', '--quiet')
+  gitRun(repositoryPath, 'config', 'diff.external', 'false')
+  gitRun(repositoryPath, 'config', 'diff.test.textconv', 'false')
+  fs.writeFileSync(
+    path.join(repositoryPath, '.gitattributes'),
+    '*.txt diff=test\n'
+  )
+  fs.writeFileSync(path.join(repositoryPath, 'mode.txt'), 'mode source\n')
+  fs.writeFileSync(path.join(repositoryPath, 'deleted.txt'), 'deleted source\n')
+  fs.writeFileSync(path.join(repositoryPath, 'old-name.txt'), 'rename source\n')
+  const ultimateBase = gitCommit(repositoryPath, 'ultimate base')
+
+  fs.writeFileSync(
+    path.join(repositoryPath, 'base-advance.txt'),
+    'base advance\n'
+  )
+  const rootBase = gitCommit(repositoryPath, 'root pull-request base')
+  gitRun(repositoryPath, 'checkout', '--quiet', '--detach', ultimateBase)
+
+  fs.chmodSync(path.join(repositoryPath, 'mode.txt'), 0o755)
+  fs.unlinkSync(path.join(repositoryPath, 'deleted.txt'))
+  fs.renameSync(
+    path.join(repositoryPath, 'old-name.txt'),
+    path.join(repositoryPath, 'renamed.txt')
+  )
+  fs.writeFileSync(
+    path.join(repositoryPath, 'binary-marker.txt'),
+    'Binary files a/source and b/source differ\n'
+  )
+  if (large) {
+    fs.writeFileSync(
+      path.join(repositoryPath, 'large-one.txt'),
+      `${'x'.repeat(large)}\n`
+    )
+  }
+  const rootHead = gitCommit(repositoryPath, 'root layer')
+
+  if (!emptyUpper) {
+    fs.writeFileSync(path.join(repositoryPath, 'upper.txt'), 'upper layer\n')
+    if (binary) {
+      fs.writeFileSync(
+        path.join(repositoryPath, 'binary.dat'),
+        Buffer.from([0, 1, 2, 3])
+      )
+    }
+    if (large) {
+      fs.writeFileSync(
+        path.join(repositoryPath, 'large-two.txt'),
+        `${'y'.repeat(large)}\n`
+      )
+    }
+  }
+  const upperHead = emptyUpper
+    ? rootHead
+    : gitCommit(repositoryPath, 'upper layer')
+  const rootPull = makePull(
+    11,
+    'v3',
+    rootBase,
+    'rs/git-layer-1',
+    rootHead,
+    'Git layer one'
+  )
+  const upperPull = makePull(
+    12,
+    'rs/git-layer-1',
+    rootHead,
+    'rs/git-layer-2',
+    upperHead,
+    'Git layer two'
+  )
+  const membership = {
+    id: 'git-stack',
+    identityDigest: '1'.repeat(64),
+    members: [
+      { number: 11, pull: rootPull },
+      { number: 12, pull: upperPull },
+    ],
+    numbers: [11, 12],
+    orderDigest: '2'.repeat(64),
+    ranges: [
+      {
+        response: {
+          data: {
+            files: [],
+            merge_base_commit: { sha: ultimateBase },
+            status: 'behind',
+          },
+        },
+      },
+      { response: { data: { files: [], status: 'ahead' } } },
+    ],
+    top: upperPull,
+    valid: true,
+  }
+  const gitContext = context()
+  return {
+    gitContext,
+    github: githubForGitRepository(repositoryPath),
+    membership,
+    repositoryPath,
+    rootBase,
+    rootHead,
+    ultimateBase,
+    upperHead,
+  }
+}
+
+function syntheticDiffEvidence(manifest) {
+  const result = structuredClone(manifest)
+  for (const [index, layer] of result.layers.entries()) {
+    layer.diff = ''
+    layer.diff_base_sha =
+      index === 0 ? manifest.ultimate_base.sha : layer.base_sha
+    layer.diff_head_sha = layer.head_sha
+  }
+  return result
+}
+
+function prepareDiagnosticsReceipt(t) {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'final-stack-diagnostics-')
+  )
+  const diagnosticsPath = path.join(directory, 'diagnostics.jsonl')
+  const previousPath = process.env.OCR_ADAPTER_DIAGNOSTICS_PATH
+  process.env.OCR_ADAPTER_DIAGNOSTICS_PATH = diagnosticsPath
+  t.after(() => {
+    if (previousPath === undefined) {
+      delete process.env.OCR_ADAPTER_DIAGNOSTICS_PATH
+    } else {
+      process.env.OCR_ADAPTER_DIAGNOSTICS_PATH = previousPath
+    }
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  return diagnosticsPath
+}
+
+function readDiagnosticsReceipts(diagnosticsPath) {
+  return fs
+    .readFileSync(diagnosticsPath, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
 }
 
 test('accepts a trusted clean stack status without requiring a review body', async () => {
@@ -416,6 +706,116 @@ test('accepts a trusted clean stack status without requiring a review body', asy
   github.rest.actions = {
     getWorkflowRun: async () => ({ data: state.workflowRun }),
   }
+
+  const originalCheck = { ...state.checkRuns[0], id: 901 }
+  for (const details_url of [
+    'https://github.com/uzh-bf/klicker-uzh/actions/runs/700',
+    'https://github.com/uzh-bf/klicker-uzh/runs/901',
+  ]) {
+    state.checkRuns[0] = { ...originalCheck, details_url }
+    assert.deepEqual(
+      await getVerifiedStackCleanEvidence({
+        github,
+        context: stackContext,
+        headSha: plan.headSha,
+        evidenceDigest,
+      }),
+      cleanEvidence
+    )
+  }
+  const trustedCheck = state.checkRuns[0]
+  for (const change of invalidCleanCheckChanges(901, 700)) {
+    state.checkRuns[0] = { ...trustedCheck, ...change }
+    assert.equal(
+      await getVerifiedStackCleanEvidence({
+        github,
+        context: stackContext,
+        headSha: plan.headSha,
+        evidenceDigest,
+      }),
+      null,
+      JSON.stringify(change)
+    )
+  }
+  state.checkRuns[0] = trustedCheck
+  const trustedWorkflow = state.workflowRun
+  for (const change of [
+    { id: 901 },
+    { event: 'pull_request_target' },
+    { path: '.github/workflows/other.yml' },
+    { head_branch: 'other' },
+    { head_sha: 'e'.repeat(40) },
+    { conclusion: 'failure' },
+    { repository: { full_name: 'other/repo' } },
+  ]) {
+    state.workflowRun = { ...trustedWorkflow, ...change }
+    assert.equal(
+      await getVerifiedStackCleanEvidence({
+        github,
+        context: stackContext,
+        headSha: plan.headSha,
+        evidenceDigest,
+      }),
+      null,
+      JSON.stringify(change)
+    )
+  }
+  state.workflowRun = trustedWorkflow
+  const trustedStatus = state.statuses[0]
+  state.statuses[0] = { ...trustedStatus, target_url: trustedCheck.details_url }
+  assert.equal(
+    await getVerifiedStackCleanEvidence({
+      github,
+      context: stackContext,
+      headSha: plan.headSha,
+      evidenceDigest,
+    }),
+    null
+  )
+  state.statuses[0] = trustedStatus
+  for (const change of [
+    { workflow_url: trustedCheck.details_url },
+    { workflow_run_id: 901 },
+    { evidence_digest: 'e'.repeat(64) },
+    { policy_digest: 'e'.repeat(64) },
+    { background_digest: 'e'.repeat(64) },
+    { model: 'zai-org/GLM-5.3' },
+  ]) {
+    state.checkRuns[0] = {
+      ...trustedCheck,
+      output: {
+        text: `<!-- final-ai-stack-clean-evidence/v1 ${encodeMetadata({ ...cleanEvidence, ...change })} -->`,
+      },
+    }
+    assert.equal(
+      await getVerifiedStackCleanEvidence({
+        github,
+        context: stackContext,
+        headSha: plan.headSha,
+        evidenceDigest,
+      }),
+      null,
+      JSON.stringify(change)
+    )
+  }
+  state.checkRuns[0] = trustedCheck
+  state.statuses[0] = {
+    ...trustedStatus,
+    description: trustedStatus.description.replace(
+      STACK_REVIEW_CLEAN_STATUS_PREFIX,
+      'zai-org/GLM-5.3 stack review clean; evidence='
+    ),
+  }
+  assert.equal(
+    await getVerifiedStackCleanEvidence({
+      github,
+      context: stackContext,
+      headSha: plan.headSha,
+      evidenceDigest,
+    }),
+    null
+  )
+  state.statuses[0] = trustedStatus
 
   assert.deepEqual(
     await getVerifiedStackCleanEvidence({
@@ -491,7 +891,7 @@ test('publishes clean stack evidence as a check without a pull-request comment',
     membership,
   })
 
-  await finalizeStackReview({
+  const inputs = {
     github,
     context: stackContext,
     prNumber: 14,
@@ -513,7 +913,20 @@ test('publishes clean stack evidence as a check without a pull-request comment',
     cleanupOutcome: 'success',
     publishOutcome: 'success',
     cleanReview: 'true',
-  })
+  }
+  for (const providerUnavailable of [
+    'provider_paused',
+    'provider_payment_required',
+  ]) {
+    await finalizeStackReview({ ...inputs, providerUnavailable })
+    assert.equal(state.createdCheckRuns.length, 0)
+    assert.equal(state.createdStatuses.at(-1).state, 'failure')
+    assert.equal(
+      state.createdStatuses.at(-1).description.includes(providerUnavailable),
+      true
+    )
+  }
+  await finalizeStackReview(inputs)
 
   assert.equal(state.createdCheckRuns.length, 1)
   assert.equal(state.createdCheckRuns[0].name, STACK_CLEAN_EVIDENCE_CHECK_NAME)
@@ -612,6 +1025,27 @@ test('resolves a four-layer native stack and exact ancestry', async () => {
   assert.equal(membership.position, 3)
   assert.equal(membership.top.head.sha, 'f'.repeat(40))
   assert.match(membership.orderDigest, /^[0-9a-f]{64}$/)
+})
+
+test('resolves a native stack whose root targets a consolidation branch', async () => {
+  const { github, pulls } = stackFixture()
+  pulls[11].base.ref = 'v3-ai'
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(membership.valid, true)
+  assert.deepEqual(membership.numbers, [11, 12, 13, 14])
+
+  pulls[11].base.ref = 'feature/v3-ai'
+  const rejected = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(rejected.valid, false)
+  assert.match(rejected.reason, /stack root does not target/)
 })
 
 test('accepts a verified two-layer stack as a distinct topology', async () => {
@@ -1143,15 +1577,86 @@ test('keeps actions read permission for stack revalidation', () => {
   }
 })
 
-test('uses GLM Flash for individual and cumulative stack review jobs', () => {
+test('uses MOAT Flash for topology and individual and cumulative stack review jobs', () => {
   const workflow = fs.readFileSync(
     path.join(__dirname, '../workflows/check-ocr-final-review.yml'),
     'utf8'
   )
 
   assert.equal(FINAL_STACK_REVIEW_MODEL, FINAL_REVIEW_MODEL)
+  assert.equal(FINAL_STACK_REVIEW_MODEL, 'z-ai/glm-5.3-flash')
+  assert.equal(FINAL_STACK_REVIEW_PROFILE, 'moat-flash')
+  const stackJobEnv =
+    workflow.match(
+      /\n {2}review_stack:\n {4}env:\n([\s\S]*?)(?=\n {4}if:)/
+    )?.[1] ?? ''
+  const topology =
+    workflow.match(
+      / {6}- name: Run strict topology review\n([\s\S]*?)(?=\n {6}- name:|\n {2}finalize_stack:)/
+    )?.[0] ?? ''
+  assert.match(stackJobEnv, /OCR_ADAPTER_PROVIDER: moat-flash/)
+  assert.doesNotMatch(topology, /OCR_ADAPTER_PROVIDER:/)
+  assert.doesNotMatch(workflow, /OCR_ADAPTER_PROVIDER: moat-advisor/)
+  assert.match(workflow, /CMD_API_KEY: \$\{\{ secrets\.CMD_API_KEY \}\}/)
   assert.doesNotMatch(workflow, /anthropic\/claude-opus-4\.6/)
   assert.doesNotMatch(workflow, /OCR_LLM_MODEL/)
+})
+
+test('retains only the rejected stack publisher inputs for one day', () => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/check-ocr-final-review.yml'),
+    'utf8'
+  )
+  const stageStep = workflow.match(
+    / {6}- name: Stage rejected stack publisher inputs\n[\s\S]*?(?=\n {6}- name:)/
+  )?.[0]
+  const uploadStep = workflow.match(
+    / {6}- name: Upload rejected stack publisher inputs\n[\s\S]*?(?=\n {6}- name:|\n {2}finalize_stack:)/
+  )?.[0]
+
+  assert.ok(stageStep)
+  assert.ok(uploadStep)
+  assert.ok(
+    workflow.indexOf('Publish consolidated stack review') <
+      workflow.indexOf('Stage rejected stack publisher inputs')
+  )
+  assert.ok(
+    workflow.indexOf('Stage rejected stack publisher inputs') <
+      workflow.indexOf('Upload rejected stack publisher inputs')
+  )
+  assert.match(
+    stageStep,
+    /failure\(\)[\s\S]*steps\.code_review\.outputs\.validation_failure == 'true'[\s\S]*steps\.topology_review\.outcome == 'failure'[\s\S]*steps\.publish\.outcome == 'failure'/
+  )
+  assert.match(stageStep, /test -f "\$\{code_result\}"/)
+  assert.match(stageStep, /cp -- "\$\{code_result\}" "\$\{staging_dir\}\/"/)
+  assert.match(
+    stageStep,
+    /if \[\[ -f "\$\{topology_result\}" \]\]; then[\s\S]*cp -- "\$\{topology_result\}" "\$\{staging_dir\}\/"/
+  )
+  assert.match(stageStep, /mv -- "\$\{staging_dir\}" "\$\{artifact_dir\}"/)
+  assert.match(
+    uploadStep,
+    /failure\(\)[\s\S]*steps\.code_review\.outputs\.validation_failure == 'true'[\s\S]*steps\.topology_review\.outcome == 'failure'[\s\S]*steps\.publish\.outcome == 'failure'/
+  )
+  assert.match(
+    uploadStep,
+    /uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4/
+  )
+  assert.match(
+    uploadStep,
+    /name: final-ai-stack-publisher-failure-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/
+  )
+  assert.match(
+    uploadStep,
+    /path: \$\{\{ runner\.temp \}\}\/final-ai-stack-publisher-failure/
+  )
+  assert.match(uploadStep, /if-no-files-found: error/)
+  assert.match(uploadStep, /retention-days: 1/)
+  assert.doesNotMatch(
+    `${stageStep}\n${uploadStep}`,
+    /stderr|config|manifest|ranges|\*/i
+  )
 })
 
 test('checks trusted review code out from the default branch', () => {
@@ -1414,6 +1919,123 @@ test('preserves comment-free clean evidence across unrelated default-base advanc
     false
   )
   assert.equal(state.createdStatuses.length, 0)
+})
+
+test('preserves stack evidence across base advancement of a consolidation root', async () => {
+  const { files, github, pulls, responses, state } = stackFixture()
+  pulls[11].base.ref = 'v3-ai'
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(membership.valid, true)
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const plan = await buildStackReviewPlan({
+    github,
+    context: context(),
+    membership,
+  })
+  state.reviews = [
+    {
+      body: renderStackReview({
+        codeResult: completeOCRResult([codeFinding()]),
+        headSha: pulls[14].head.sha,
+        manifestBundle,
+        topologyResult: topologyResult(),
+        policyDigest: plan.policyDigest,
+        workflowUrl: 'https://github.com/uzh-bf/klicker-uzh/actions/runs/700',
+        workflowHeadSha: 'a'.repeat(40),
+        trustedPolicySha: 'a'.repeat(40),
+        workflowSha: 'a'.repeat(40),
+        workflowRunId: 700,
+      }),
+      commit_id: pulls[14].head.sha,
+      state: 'COMMENTED',
+      submitted_at: '2026-08-25T00:00:00Z',
+      user: { login: 'github-actions[bot]' },
+    },
+  ]
+  state.comments = []
+  state.workflowRun = {
+    id: 700,
+    path: '.github/workflows/check-ocr-final-review.yml',
+    event: 'issue_comment',
+    head_branch: 'v3',
+    head_sha: 'a'.repeat(40),
+    conclusion: 'success',
+    repository: { full_name: repository },
+  }
+  state.statuses = [
+    {
+      context: 'final-ai-stack-review',
+      state: 'success',
+      target_url: 'https://github.com/uzh-bf/klicker-uzh/actions/runs/700',
+    },
+  ]
+  github.rest.actions = {
+    getWorkflowRun: async () => ({ data: state.workflowRun }),
+  }
+  github.paginate = async (endpoint, params) =>
+    endpoint === github.rest.repos.listCommitStatusesForRef
+      ? (await endpoint(params)).data
+      : endpoint === github.rest.pulls.listReviews
+        ? state.reviews
+        : state.comments
+
+  const advancedBase = '9'.repeat(40)
+  pulls[11].base.sha = advancedBase
+  responses.set('b'.repeat(40), advancedBase)
+  files.set('b'.repeat(40), [
+    { filename: 'docs/base.md', additions: 1, deletions: 0 },
+  ])
+  files.set(advancedBase, [])
+  const eventContext = context(11)
+  eventContext.eventName = 'pull_request_target'
+  eventContext.payload.pull_request = pulls[11]
+
+  assert.equal(
+    await initializeStackReview({ github, context: eventContext }),
+    false
+  )
+  assert.equal(state.createdStatuses.length, 0)
+
+  const reviewContext = context(14)
+  reviewContext.payload.comment.user = { login: 'reviewer' }
+  const notices = []
+  assert.equal(
+    await authorizeStackReview({
+      github,
+      context: reviewContext,
+      core: {
+        notice: (message) => notices.push(message),
+        setOutput: () => {},
+      },
+    }),
+    false
+  )
+  assert.equal(
+    notices.at(-1),
+    'Stack review already succeeded for the current top head'
+  )
+
+  pulls[11].base.ref = 'feature/v3-ai'
+  assert.equal(
+    await authorizeStackReview({
+      github,
+      context: reviewContext,
+      core: {
+        notice: (message) => notices.push(message),
+        setOutput: () => {},
+      },
+    }),
+    false
+  )
+  assert.match(notices.at(-1), /stack root does not target/)
 })
 
 test('preserves current stack evidence across unrelated default-base advancement', async () => {
@@ -1790,6 +2412,27 @@ test('rejects a forked member and a one-layer stack', async () => {
   assert.equal(oneLayer.valid, false)
 })
 
+test('reviews a verified stack with a draft layer from the top PR', async () => {
+  const { github, pulls } = stackFixture()
+  pulls[13].draft = true
+  const response = await github.request()
+  response.data[0].pull_requests.find((layer) => layer.number === 13).draft =
+    true
+  github.request = async () => response
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  assert.equal(membership.valid, true, membership.reason)
+  const plan = await buildStackReviewPlan({
+    github,
+    context: context(),
+    membership,
+  })
+  assert.equal(plan.eligible, true)
+})
+
 test('fails closed on a member with missing identity fields', async () => {
   const { github, pulls } = stackFixture()
   const originalGet = github.rest.pulls.get
@@ -1806,7 +2449,7 @@ test('fails closed on a member with missing identity fields', async () => {
   })
   assert.equal(membership.valid, false)
   assert.equal(membership.identityDigest, '')
-  assert.match(membership.reason, /open and ready/)
+  assert.ok(membership.reason)
   github.rest.pulls.get = originalGet
 })
 
@@ -2350,6 +2993,147 @@ test('combines complete OCR results for per-layer attestation ranges', () => {
   assert.equal(combined.summary.total_tokens, 200)
   assert.deepEqual(combined.comments[0].stack_layer_numbers, [1])
   assert.deepEqual(combined.warnings, [])
+  assert.throws(
+    () =>
+      combineOCRResults(
+        [{ ...completeOCRResult([]), finish_reason: 'length' }],
+        [1]
+      ),
+    /incomplete finish reason/
+  )
+})
+
+test('rejects forged combined schemas as raw range inputs', () => {
+  const forgedCombined = {
+    schema_version: 'final-ai-stack-combined-ocr/v1',
+    comments: [],
+    finish_reason: 'stop',
+    llm: { model: FINAL_STACK_REVIEW_MODEL },
+    manifest: {
+      schema_version: 'ocr.run-manifest/v1',
+      terminal_state: 'complete',
+    },
+    status: 'complete',
+    summary: {
+      comments: 0,
+      coverage: 'complete',
+      elapsed: 'forged',
+      files_reviewed: 1,
+      input_tokens: 0,
+      output_tokens: 0,
+      total_tokens: 0,
+    },
+    warnings: [],
+  }
+
+  assert.throws(
+    () => combineOCRResults([forgedCombined], [1]),
+    /safe session ID/
+  )
+
+  const generated = combineOCRResults([completeOCRResult()], [1])
+  assert.equal(generated.schema_version, 'final-ai-stack-combined-ocr/v1')
+  assert.equal(generated.summary.coverage, 'complete')
+  assert.equal(generated.comments.length, 0)
+})
+
+test('combines a strictly resumed OCR layer with ordinary stack ranges', () => {
+  const parentId = '11111111-1111-4111-8111-111111111111'
+  const resumedId = '22222222-2222-4222-8222-222222222222'
+  const completed = {
+    item_id: 'a'.repeat(64),
+    path: 'src/one.ts',
+    fingerprint: 'a'.repeat(64),
+  }
+  const failed = {
+    item_id: 'b'.repeat(64),
+    path: 'src/two.ts',
+    fingerprint: 'b'.repeat(64),
+    classification: 'timeout',
+  }
+  const identity = {
+    repository: { identity_sha256: 'c'.repeat(64) },
+    input: {
+      mode: 'range',
+      resolved_base: 'd'.repeat(40),
+      resolved_head: 'e'.repeat(40),
+      source_artifact_sha256: 'f'.repeat(64),
+    },
+    execution: {
+      provider: 'openrouter',
+      model: FINAL_STACK_REVIEW_MODEL,
+      rule_config_sha256: '1'.repeat(64),
+    },
+  }
+  const parent = {
+    status: 'partial',
+    llm: { provider: 'openrouter', model: FINAL_STACK_REVIEW_MODEL },
+    summary: {
+      files_reviewed: 2,
+      comments: 0,
+      total_tokens: 60,
+      input_tokens: 45,
+      output_tokens: 15,
+      elapsed: '30m0s',
+    },
+    comments: [],
+    warnings: [],
+    session_id: parentId,
+    manifest: {
+      schema_version: 'ocr.run-manifest/v1',
+      run_id: parentId,
+      operation: 'review',
+      terminal_state: 'partial',
+      ...identity,
+      coverage: {
+        selected: [completed, failed],
+        completed: [completed],
+        reused: [],
+        failed: [failed],
+        waived: [],
+      },
+      elapsed_ms: 1_800_000,
+    },
+  }
+  const resumed = {
+    status: 'complete',
+    llm: { ...parent.llm },
+    summary: {
+      files_reviewed: 2,
+      comments: 0,
+      total_tokens: 40,
+      input_tokens: 30,
+      output_tokens: 10,
+      elapsed: '4m0s',
+    },
+    comments: [],
+    warnings: [],
+    session_id: resumedId,
+    resume: { resumed_from: parentId, reused_files: 1, rerun_files: 1 },
+    manifest: {
+      schema_version: 'ocr.run-manifest/v1',
+      run_id: resumedId,
+      parent_run_id: parentId,
+      operation: 'review',
+      terminal_state: 'complete',
+      ...identity,
+      coverage: {
+        selected: [completed, failed],
+        completed: [failed],
+        reused: [completed],
+        failed: [],
+        waived: [],
+      },
+      elapsed_ms: 240_000,
+    },
+  }
+
+  const merged = mergeOCRResumeResults(parent, resumed, 750_000)
+  const combined = combineOCRResults([completeOCRResult([]), merged], [1, 2])
+  assert.equal(combined.status, 'complete')
+  assert.equal(combined.summary.files_reviewed, 5)
+  assert.equal(combined.summary.total_tokens, 200)
+  assert.deepEqual(combined.warnings, [])
 })
 
 test('publishes incremental code findings with their exact owning repair layer', async () => {
@@ -2610,7 +3394,8 @@ test('rejects duplicate code and topology finding IDs before publication', async
 
   const topologyFinding = {
     category: 'bug',
-    content: 'The stack topology can fail after merge.',
+    content:
+      'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nThe stack topology can fail after merge.',
     end_line: 4,
     layer_numbers: [1],
     path: 'src/one.ts',
@@ -2646,7 +3431,7 @@ test('suppresses topology findings that restate an overlapping code finding', as
     membership,
   })
   const duplicateContent =
-    'The topology pass repeated the same failure on the same changed line.'
+    'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nThe topology pass repeated the same failure on the same changed line.'
   const report = renderStackReview({
     codeResult: completeOCRResult([codeFinding()]),
     headSha: membership.top.head.sha,
@@ -2710,7 +3495,7 @@ test('renders consolidated code and topology findings with one stack marker', as
           category: 'architecture',
           severity: 'medium',
           content:
-            'The shared file changes in non-adjacent layers without a compatible boundary.',
+            'Confidence: 90/100\nAutofix: manual\nMotivating line: `shared boundary`\nThe shared file changes in non-adjacent layers without a compatible boundary.',
         },
       ].map((finding) => ({ ...finding, category: 'maintainability' }))
     ),
@@ -2803,32 +3588,19 @@ test('skips the stack pull-request comment when code and topology have no findin
   assert.equal(createdReviews.length, 0)
 })
 
-test('sends strict high-reasoning topology requests and rejects invalid owners', async () => {
-  const { github } = stackFixture()
-  const membership = await resolveStackMembership({
-    github,
-    context: context(),
-    pullNumber: 14,
-  })
-  const manifestBundle = await buildStackSnapshot({
-    github,
-    context: context(),
-    membership,
-  })
-  const codeResult = completeOCRResult([codeFinding()])
-  let request
-  const response = await callTopologyModel({
-    apiKey: 'dummy-token',
-    codeResult,
-    manifestBundle,
-    rulesText: 'test rules',
-    schema: { type: 'object' },
-    fetchImpl: async (_url, options) => {
-      request = JSON.parse(options.body)
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
+test('sends frozen layer source from the merge base in full and incremental review', async (t) => {
+  for (const emptyUpper of [false, true]) {
+    const fixture = makeGitStackFixture(t, { emptyUpper })
+    const manifestBundle = await buildStackSnapshot({
+      github: fixture.github,
+      context: fixture.gitContext,
+      membership: fixture.membership,
+    })
+    const requests = []
+    const fetchImpl = async (_url, options) => {
+      requests.push(JSON.parse(options.body))
+      return new Response(
+        JSON.stringify({
           model: FINAL_STACK_REVIEW_MODEL,
           choices: [
             {
@@ -2842,15 +3614,175 @@ test('sends strict high-reasoning topology requests and rejects invalid owners',
             },
           ],
           usage: { total_tokens: 50, prompt_tokens: 35, completion_tokens: 15 },
+        })
+      )
+    }
+    const ranges = [
+      {
+        layer_number: 2,
+        base_sha: fixture.rootHead,
+        head_sha: fixture.upperHead,
+        files: [],
+      },
+    ]
+    fs.writeFileSync(
+      path.join(fixture.repositoryPath, 'upper.txt'),
+      'UNCOMMITTED_SENTINEL'
+    )
+    for (const mode of ['full', 'incremental']) {
+      await callTopologyModel({
+        apiKey: 'dummy-token',
+        repositoryPath: fixture.repositoryPath,
+        codeResult:
+          mode === 'full'
+            ? completeOCRResult()
+            : combineOCRResults([completeOCRResult()], [2]),
+        manifestBundle,
+        fetchImpl,
+        mode,
+        reviewRanges: mode === 'full' ? [] : ranges,
+        rulesText: 'test rules',
+      })
+    }
+    for (const [index, request] of requests.entries()) {
+      const evidence = JSON.parse(
+        request.messages[1].content.slice(
+          request.messages[1].content.lastIndexOf(
+            'Stack manifest and code coverage: '
+          ) + 'Stack manifest and code coverage: '.length
+        )
+      )
+      assert.deepEqual(evidence.evidence_scope, {
+        mode: index === 0 ? 'full' : 'incremental',
+        review_ranges: index === 0 ? [] : ranges,
+      })
+      const [root, upper] = evidence.manifest.layers
+      assert.equal(root.diff_base_sha, fixture.ultimateBase)
+      assert.equal(root.base_sha, fixture.rootBase)
+      assert.equal(root.diff_head_sha, fixture.rootHead)
+      assert.doesNotMatch(root.diff, /base-advance\.txt/)
+      assert.match(root.diff, /rename from old-name\.txt/)
+      assert.match(root.diff, /deleted file mode/)
+      assert.match(root.diff, /old mode 100644/)
+      assert.match(root.diff, /Binary files a\/source and b\/source differ/)
+      assert.doesNotMatch(upper.diff, /UNCOMMITTED_SENTINEL/)
+      if (emptyUpper) assert.equal(upper.diff, '')
+      else assert.match(upper.diff, /upper layer/)
+    }
+    assert.equal(
+      Object.hasOwn(manifestBundle.manifest.layers[0], 'diff'),
+      false
+    )
+  }
+})
+
+test('rejects unavailable, mismatched, binary and oversized evidence before dispatch', async (t) => {
+  for (const kind of [
+    'tree',
+    'missing',
+    'binary',
+    'git-size',
+    'request-size',
+  ]) {
+    await t.test(kind, async (t) => {
+      const fixture = makeGitStackFixture(t, {
+        binary: kind === 'binary',
+        large:
+          kind === 'git-size'
+            ? 1_100_000
+            : kind === 'request-size'
+              ? 550_000
+              : 0,
+      })
+      const bundle = await buildStackSnapshot({
+        github: fixture.github,
+        context: fixture.gitContext,
+        membership: fixture.membership,
+      })
+      if (kind === 'tree') bundle.manifest.root_base.tree_sha = '0'.repeat(40)
+      if (kind === 'missing')
+        bundle.manifest.layers[0].head_sha = '9'.repeat(40)
+      let calls = 0
+      await assert.rejects(
+        callTopologyModel({
+          apiKey: 'dummy-token',
+          repositoryPath: fixture.repositoryPath,
+          codeResult: completeOCRResult(),
+          manifestBundle: bundle,
+          fetchImpl: async () => {
+            calls += 1
+            throw new Error('must not dispatch')
+          },
         }),
-      }
+        /tree identity|Git evidence|binary source|bounded payload limit/
+      )
+      assert.equal(calls, 0)
+    })
+  }
+})
+
+test('sends strict max-reasoning topology requests and rejects invalid owners', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const codeResult = completeOCRResult([codeFinding()])
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  let request
+  let fetchCalls = 0
+  const response = await callTopologyModel({
+    apiKey: 'dummy-token',
+    readDiffEvidence: syntheticDiffEvidence,
+    codeResult,
+    manifestBundle,
+    rulesText: 'test rules',
+    fetchImpl: async (_url, options) => {
+      assert.equal(
+        _url,
+        'https://api.commandcode.ai/inference/v1/chat/completions'
+      )
+      assert.equal(options.redirect, 'error')
+      fetchCalls += 1
+      request = JSON.parse(options.body)
+      return new Response(
+        JSON.stringify({
+          model: FINAL_STACK_REVIEW_MODEL,
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  summary: { coverage: 'complete', comments: 0 },
+                  comments: [],
+                }),
+              },
+            },
+          ],
+          usage: { total_tokens: 50, prompt_tokens: 35, completion_tokens: 15 },
+        })
+      )
     },
   })
   assert.equal(response.status, 'complete')
-  assert.equal(request.provider.require_parameters, true)
-  assert.equal(request.reasoning.effort, 'high')
-  assert.equal(request.max_tokens, 4096)
+  assert.equal(Object.hasOwn(request, 'provider'), false)
+  assert.equal(request.reasoning_effort, 'max')
+  assert.equal(request.max_tokens, 65536)
   assert.equal(request.response_format.json_schema.strict, true)
+  assert.equal(
+    Object.hasOwn(
+      request.response_format.json_schema.schema.properties.comments.items
+        .properties.layer_numbers,
+      'uniqueItems'
+    ),
+    false
+  )
   assert.equal(request.messages[0].content.includes('dummy-token'), false)
   assert.doesNotMatch(request.messages[1].content, /patch_hunks|operations/)
   assert.match(
@@ -2858,6 +3790,111 @@ test('sends strict high-reasoning topology requests and rejects invalid owners',
     /The cumulative change can fail after merge\./
   )
   assert.match(request.messages[1].content, /"start_line":4/)
+  const finding = {
+    path: 'src/one.ts',
+    layer_numbers: [1, 3],
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'high',
+    content:
+      'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nSynthetic cross-layer contract failure.',
+  }
+  assert.equal(
+    validateTopologyResult(topologyResult([finding]), manifestBundle.manifest)
+      .comments.length,
+    1
+  )
+  assert.equal(
+    validateTopologyResult(
+      topologyResult([
+        {
+          ...finding,
+          severity: 'critical',
+          content:
+            'Confidence: 50/100\nAutofix: manual\nMotivating line: `stack contract`\nCritical threshold is accepted.',
+        },
+      ]),
+      manifestBundle.manifest
+    ).comments.length,
+    1
+  )
+  assert.throws(
+    () =>
+      validateTopologyResult(
+        topologyResult([
+          { ...finding, content: 'Missing the required evidence prefix.' },
+        ]),
+        manifestBundle.manifest
+      ),
+    /invalid confidence score/
+  )
+  assert.throws(
+    () =>
+      validateTopologyResult(
+        topologyResult([
+          {
+            ...finding,
+            content: finding.content.replace('90/100', '74/100'),
+          },
+        ]),
+        manifestBundle.manifest
+      ),
+    /invalid confidence score/
+  )
+  assert.throws(
+    () =>
+      validateTopologyResult(
+        topologyResult([
+          {
+            ...finding,
+            content: finding.content.replace('90/100', '101/100'),
+          },
+        ]),
+        manifestBundle.manifest
+      ),
+    /invalid confidence score/
+  )
+  const incrementalRanges = [
+    {
+      base_sha: 'b'.repeat(40),
+      files: [
+        {
+          changed_line_ranges: [{ end_line: 1, start_line: 1 }],
+          filename: 'src/one.ts',
+        },
+      ],
+      head_sha: 'c'.repeat(40),
+      layer_number: 1,
+    },
+  ]
+  assert.equal(
+    validateTopologyResult(
+      topologyResult([finding]),
+      manifestBundle.manifest,
+      'incremental',
+      incrementalRanges
+    ).comments.length,
+    1
+  )
+  assert.throws(
+    () =>
+      validateTopologyResult(
+        topologyResult([{ ...finding, start_line: 2, end_line: 2 }]),
+        manifestBundle.manifest,
+        'incremental',
+        incrementalRanges
+      ),
+    /invalid/
+  )
+  assert.throws(
+    () =>
+      validateTopologyResult(
+        topologyResult([{ ...finding, layer_numbers: [1, 3, 1] }]),
+        manifestBundle.manifest
+      ),
+    /invalid/
+  )
   assert.throws(
     () =>
       validateTopologyResult(
@@ -2869,7 +3906,8 @@ test('sends strict high-reasoning topology requests and rejects invalid owners',
             end_line: 1,
             category: 'bug',
             severity: 'high',
-            content: 'Invalid owner',
+            content:
+              'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nInvalid owner',
           },
         ]),
         manifestBundle.manifest
@@ -2895,6 +3933,788 @@ test('sends strict high-reasoning topology requests and rejects invalid owners',
       ),
     /usage/
   )
+
+  assert.equal(fetchCalls, 1)
+  const receipts = readDiagnosticsReceipts(diagnosticsPath)
+  assert.equal(receipts.length, 1)
+  assert.equal(JSON.stringify(receipts[0]).includes('dummy-token'), false)
+  assert.deepEqual(receipts[0], {
+    schema_version: 1,
+    stage: 'topology',
+    provider: FINAL_STACK_REVIEW_PROFILE,
+    model: FINAL_STACK_REVIEW_MODEL,
+    requests: 1,
+    upstream_attempts: 1,
+    responses: 1,
+    missing_usage: 0,
+    prompt_tokens: 35,
+    completion_tokens: 15,
+    cached_prompt_tokens: 0,
+    uncached_prompt_tokens: 0,
+    cache_usage_responses: 0,
+    missing_cache_usage: 1,
+    invalid_cache_usage: 0,
+    unfinished_requests: 0,
+    provider_availability: { status: 'available', reason: null },
+  })
+})
+
+test('continues topology review through the advisor and returns aggregate Flash usage', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  const requests = []
+  const consultations = []
+  let fetchCalls = 0
+  const result = await callTopologyModel({
+    advisor: {
+      consult: async (toolCall) => {
+        consultations.push(toolCall)
+        return advisorContent(
+          'The boundary is consistent with the supplied excerpts.'
+        )
+      },
+      tool: advisorTool(),
+    },
+    apiKey: 'dummy-token',
+    codeResult: completeOCRResult([codeFinding()]),
+    fetchImpl: async (_url, options) => {
+      requests.push(JSON.parse(options.body))
+      fetchCalls += 1
+      if (fetchCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            model: FINAL_STACK_REVIEW_MODEL,
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  content: '',
+                  reasoning_content: 'synthetic native reasoning',
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      id: 'call_topology_1',
+                      type: 'function',
+                      function: {
+                        name: 'ask_review_advisor',
+                        arguments: JSON.stringify({
+                          context: [
+                            {
+                              end_line: 1,
+                              path: 'src/one.ts',
+                              start_line: 1,
+                            },
+                          ],
+                          question:
+                            'Does the stack boundary preserve its contract?',
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: {
+              total_tokens: 100,
+              prompt_tokens: 60,
+              completion_tokens: 40,
+            },
+          })
+        )
+      }
+      return new Response(
+        JSON.stringify({
+          model: FINAL_STACK_REVIEW_MODEL,
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  comments: [],
+                  summary: { comments: 0, coverage: 'complete' },
+                }),
+              },
+            },
+          ],
+          usage: {
+            total_tokens: 80,
+            prompt_tokens: 50,
+            completion_tokens: 30,
+          },
+        })
+      )
+    },
+    manifestBundle,
+    readDiffEvidence: syntheticDiffEvidence,
+    rulesText: 'test rules',
+  })
+
+  assert.deepEqual(result.usage, {
+    completion_tokens: 70,
+    prompt_tokens: 110,
+    total_tokens: 180,
+  })
+  assert.equal(fetchCalls, 2)
+  assert.equal(consultations.length, 1)
+  assert.equal(consultations[0].id, 'call_topology_1')
+  assert.equal(requests[0].model, FINAL_STACK_REVIEW_MODEL)
+  assert.equal(requests[0].tools[0].function.name, 'ask_review_advisor')
+  assert.equal(requests[0].max_tokens, 65_536)
+  assert.equal(requests[1].max_tokens, 65_496)
+  assert.equal(Object.hasOwn(requests[1], 'provider'), false)
+  const assistant = requests[1].messages.find(
+    (message) => message.role === 'assistant'
+  )
+  const toolResult = requests[1].messages.find(
+    (message) => message.role === 'tool'
+  )
+  assert.equal(assistant.reasoning_content, 'synthetic native reasoning')
+  assert.equal(assistant.tool_calls[0].id, 'call_topology_1')
+  assert.equal(toolResult.tool_call_id, 'call_topology_1')
+  assert.deepEqual(readDiagnosticsReceipts(diagnosticsPath), [
+    {
+      schema_version: 1,
+      stage: 'topology',
+      provider: FINAL_STACK_REVIEW_PROFILE,
+      model: FINAL_STACK_REVIEW_MODEL,
+      provider_availability: { reason: null, status: 'available' },
+      requests: 2,
+      upstream_attempts: 2,
+      responses: 2,
+      missing_usage: 0,
+      prompt_tokens: 110,
+      completion_tokens: 70,
+      cached_prompt_tokens: 0,
+      uncached_prompt_tokens: 0,
+      cache_usage_responses: 0,
+      missing_cache_usage: 2,
+      invalid_cache_usage: 0,
+      unfinished_requests: 0,
+    },
+  ])
+})
+
+test('rejects malformed, duplicate and disallowed topology tool calls', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  const cases = [
+    [
+      [
+        {
+          id: 'call_one',
+          type: 'function',
+          function: { name: 'ask_review_advisor', arguments: '{}' },
+        },
+        {
+          id: 'call_two',
+          type: 'function',
+          function: { name: 'ask_review_advisor', arguments: '{}' },
+        },
+      ],
+      /invalid advisor tool call/,
+    ],
+    [
+      [
+        {
+          id: 'call_one',
+          type: 'function',
+          function: { name: 'read_review_context', arguments: '{}' },
+        },
+      ],
+      /invalid advisor tool call/,
+    ],
+    [
+      [
+        {
+          id: 'call_one',
+          type: 'function',
+          function: { name: 'ask_review_advisor', arguments: '{not json' },
+        },
+      ],
+      /invalid advisor tool arguments/,
+    ],
+    [
+      [
+        {
+          id: 'x'.repeat(129),
+          type: 'function',
+          function: { name: 'ask_review_advisor', arguments: '{}' },
+        },
+      ],
+      /invalid advisor tool call/,
+    ],
+  ]
+  let consultations = 0
+  for (const [toolCalls, pattern] of cases) {
+    await assert.rejects(
+      callTopologyModel({
+        advisor: {
+          consult: async () => {
+            consultations += 1
+            return advisorContent()
+          },
+          tool: advisorTool(),
+        },
+        apiKey: 'dummy-token',
+        codeResult: completeOCRResult(),
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              model: FINAL_STACK_REVIEW_MODEL,
+              choices: [
+                {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    content: '',
+                    role: 'assistant',
+                    tool_calls: toolCalls,
+                  },
+                },
+              ],
+              usage: {
+                total_tokens: 10,
+                prompt_tokens: 7,
+                completion_tokens: 3,
+              },
+            })
+          ),
+        manifestBundle,
+        readDiffEvidence: syntheticDiffEvidence,
+        rulesText: 'test rules',
+      }),
+      pattern
+    )
+  }
+  assert.equal(consultations, 0)
+  assert.equal(readDiagnosticsReceipts(diagnosticsPath).length, cases.length)
+
+  let turn = 0
+  await assert.rejects(
+    callTopologyModel({
+      advisor: {
+        consult: async () => advisorContent(),
+        tool: advisorTool(),
+      },
+      apiKey: 'dummy-token',
+      codeResult: completeOCRResult(),
+      fetchImpl: async () => {
+        turn += 1
+        return new Response(
+          JSON.stringify({
+            model: FINAL_STACK_REVIEW_MODEL,
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  content: '',
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      id: 'call_duplicate',
+                      type: 'function',
+                      function: {
+                        name: 'ask_review_advisor',
+                        arguments: JSON.stringify({
+                          context: [],
+                          question: 'Synthetic question',
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: {
+              total_tokens: 10,
+              prompt_tokens: 7,
+              completion_tokens: 3,
+            },
+          })
+        )
+      },
+      manifestBundle,
+      readDiffEvidence: syntheticDiffEvidence,
+      rulesText: 'test rules',
+    }),
+    /reused an advisor tool-call ID/
+  )
+  assert.equal(turn, 2)
+})
+
+test('applies the topology deadline while the focused advisor is pending', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let consulted = false
+  const pending = callTopologyModel({
+    advisor: {
+      consult: () => {
+        consulted = true
+        return new Promise(() => {})
+      },
+      tool: advisorTool(),
+    },
+    apiKey: 'dummy-token',
+    codeResult: completeOCRResult(),
+    fetchImpl: async () => topologyToolCallResponse('call_pending'),
+    manifestBundle,
+    readDiffEvidence: syntheticDiffEvidence,
+    rulesText: 'test rules',
+  })
+  await new Promise(setImmediate)
+  assert.equal(consulted, true)
+  t.mock.timers.tick(600_000)
+  await assert.rejects(pending, /Topology review deadline exceeded/)
+  assert.equal(readDiagnosticsReceipts(diagnosticsPath).length, 1)
+})
+
+test('fails closed on missing topology usage and enforces the turn and token bounds', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  await assert.rejects(
+    callTopologyModel({
+      apiKey: 'dummy-token',
+      codeResult: completeOCRResult(),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            model: FINAL_STACK_REVIEW_MODEL,
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify({
+                    comments: [],
+                    summary: { comments: 0, coverage: 'complete' },
+                  }),
+                },
+              },
+            ],
+          })
+        ),
+      manifestBundle,
+      readDiffEvidence: syntheticDiffEvidence,
+      rulesText: 'test rules',
+    }),
+    /incomplete usage counters/
+  )
+  const missingUsage = readDiagnosticsReceipts(diagnosticsPath)
+  assert.equal(missingUsage.length, 1)
+  assert.equal(missingUsage[0].missing_usage, 1)
+
+  let advisorCalls = 0
+  await assert.rejects(
+    callTopologyModel({
+      advisor: {
+        consult: async () => {
+          advisorCalls += 1
+          return advisorContent()
+        },
+        tool: advisorTool(),
+      },
+      apiKey: 'dummy-token',
+      codeResult: completeOCRResult(),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            model: FINAL_STACK_REVIEW_MODEL,
+            choices: [
+              {
+                finish_reason: 'tool_calls',
+                message: {
+                  content: '',
+                  role: 'assistant',
+                  tool_calls: [
+                    {
+                      id: 'call_exhausted',
+                      type: 'function',
+                      function: {
+                        name: 'ask_review_advisor',
+                        arguments: JSON.stringify({
+                          context: [],
+                          question: 'Synthetic question',
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: {
+              total_tokens: 65_537,
+              prompt_tokens: 1,
+              completion_tokens: 65_536,
+            },
+          })
+        ),
+      manifestBundle,
+      readDiffEvidence: syntheticDiffEvidence,
+      rulesText: 'test rules',
+    }),
+    /exhausted its completion token limit/
+  )
+  assert.equal(advisorCalls, 1)
+})
+
+test('topology continues past bounded advisor errors and honors the remaining shared allowance', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const rejected = [
+    'invalid_advisor_allowance',
+    'diagnostics_unavailable',
+    'invalid_tool_call',
+    'docs_unavailable',
+    'unknown_advisor_error',
+    'UNTRUSTED_ERROR',
+  ]
+  for (const error of [...RECOVERABLE_ADVISOR_ERRORS, ...rejected, null]) {
+    await t.test(error ?? 'already exhausted', async (t) => {
+      prepareDiagnosticsReceipt(t)
+      const requests = []
+      let consultations = 0
+      const pending = callTopologyModel({
+        advisor: {
+          consult: async () => {
+            consultations += 1
+            return { isError: true, content: [{ type: 'text', text: error }] }
+          },
+          remainingAttempts: () =>
+            error === null || consultations > 0 ? 0 : 1,
+          tool: advisorTool(),
+        },
+        apiKey: 'dummy-token',
+        codeResult: completeOCRResult(),
+        fetchImpl: async (_url, options) => {
+          const request = JSON.parse(options.body)
+          requests.push(request)
+          if (requests.length === 1 && error !== null)
+            return topologyToolCallResponse('error_call')
+          return new Response(
+            JSON.stringify({
+              model: FINAL_STACK_REVIEW_MODEL,
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: {
+                    content: JSON.stringify({
+                      comments: [],
+                      summary: { comments: 0, coverage: 'complete' },
+                    }),
+                  },
+                },
+              ],
+              usage: {
+                total_tokens: 10,
+                prompt_tokens: 7,
+                completion_tokens: 3,
+              },
+            })
+          )
+        },
+        manifestBundle,
+        readDiffEvidence: syntheticDiffEvidence,
+        rulesText: 'test rules',
+      })
+      if (rejected.includes(error)) {
+        await assert.rejects(pending, /invalid advice/)
+        assert.equal(requests.length, 1)
+        return
+      }
+      const result = await pending
+      assert.equal(result.status, 'complete')
+      assert.equal(result.summary.coverage, 'complete')
+      assert.equal(consultations, error === null ? 0 : 1)
+      assert.equal(Object.hasOwn(requests.at(-1), 'tools'), false)
+      if (error !== null) {
+        const toolResult = requests[1].messages.find(
+          (message) => message.role === 'tool'
+        )
+        assert.equal(toolResult.content, error)
+        assert.equal(toolResult.tool_call_id, 'error_call')
+        assert.equal(result.usage.total_tokens, 20)
+      }
+    })
+  }
+})
+
+test('forces a tool-free ninth topology turn and aggregates all Flash turns', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  const requests = []
+  let consultations = 0
+  const result = await callTopologyModel({
+    advisor: {
+      consult: async () => {
+        consultations += 1
+        return advisorContent()
+      },
+      tool: advisorTool(),
+    },
+    apiKey: 'dummy-token',
+    codeResult: completeOCRResult(),
+    fetchImpl: async (_url, options) => {
+      requests.push(JSON.parse(options.body))
+      if (requests.length < 9) {
+        return topologyToolCallResponse(`call_turn_${requests.length}`)
+      }
+      return new Response(
+        JSON.stringify({
+          model: FINAL_STACK_REVIEW_MODEL,
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: {
+                content: JSON.stringify({
+                  comments: [],
+                  summary: { comments: 0, coverage: 'complete' },
+                }),
+              },
+            },
+          ],
+          usage: { total_tokens: 10, prompt_tokens: 7, completion_tokens: 3 },
+        })
+      )
+    },
+    manifestBundle,
+    readDiffEvidence: syntheticDiffEvidence,
+    rulesText: 'test rules',
+  })
+
+  assert.equal(requests.length, 9)
+  assert.equal(consultations, 8)
+  assert.equal(Object.hasOwn(requests[8], 'tools'), false)
+  assert.equal(Object.hasOwn(requests[8], 'tool_choice'), false)
+  assert.equal(requests[8].max_tokens, 65_512)
+  assert.deepEqual(result.usage, {
+    completion_tokens: 27,
+    prompt_tokens: 63,
+    total_tokens: 90,
+  })
+  assert.deepEqual(readDiagnosticsReceipts(diagnosticsPath), [
+    {
+      schema_version: 1,
+      stage: 'topology',
+      provider: FINAL_STACK_REVIEW_PROFILE,
+      model: FINAL_STACK_REVIEW_MODEL,
+      provider_availability: { reason: null, status: 'available' },
+      requests: 9,
+      upstream_attempts: 9,
+      responses: 9,
+      missing_usage: 0,
+      prompt_tokens: 63,
+      completion_tokens: 27,
+      cached_prompt_tokens: 0,
+      uncached_prompt_tokens: 0,
+      cache_usage_responses: 0,
+      missing_cache_usage: 9,
+      invalid_cache_usage: 0,
+      unfinished_requests: 0,
+    },
+  ])
+})
+
+test('retains topology usage when caller validation rejects the answer', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const codeResult = completeOCRResult([codeFinding()])
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  const cases = [
+    ['{not valid json', /Topology model returned invalid structured output/],
+    [
+      JSON.stringify({
+        summary: { coverage: 'complete', comments: 0 },
+        comments: [],
+      }),
+      /Topology model exhausted its completion token limit/,
+      'length',
+    ],
+    [
+      JSON.stringify({
+        summary: { coverage: 'complete', comments: 1 },
+        comments: [
+          {
+            path: 'src/not-in-stack.ts',
+            layer_numbers: [1],
+            start_line: 1,
+            end_line: 1,
+            category: 'bug',
+            severity: 'high',
+            content:
+              'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nInvalid owner',
+          },
+        ],
+      }),
+      /Topology finding 1 is invalid/,
+    ],
+  ]
+  let fetchCalls = 0
+  for (const [content, errorPattern, finishReason = 'stop'] of cases) {
+    await assert.rejects(
+      callTopologyModel({
+        apiKey: 'dummy-token',
+        readDiffEvidence: syntheticDiffEvidence,
+        codeResult,
+        manifestBundle,
+        rulesText: 'test rules',
+        schema: { type: 'object' },
+        fetchImpl: async () => {
+          fetchCalls += 1
+          return new Response(
+            JSON.stringify({
+              model: FINAL_STACK_REVIEW_MODEL,
+              choices: [{ finish_reason: finishReason, message: { content } }],
+              usage: {
+                total_tokens: 50,
+                prompt_tokens: 35,
+                completion_tokens: 15,
+              },
+            })
+          )
+        },
+      }),
+      errorPattern
+    )
+  }
+  assert.equal(fetchCalls, cases.length)
+  const receipts = readDiagnosticsReceipts(diagnosticsPath)
+  assert.equal(receipts.length, cases.length)
+  for (const receipt of receipts) {
+    assert.deepEqual(receipt, {
+      schema_version: 1,
+      stage: 'topology',
+      provider: FINAL_STACK_REVIEW_PROFILE,
+      model: FINAL_STACK_REVIEW_MODEL,
+      requests: 1,
+      upstream_attempts: 1,
+      responses: 1,
+      missing_usage: 0,
+      prompt_tokens: 35,
+      completion_tokens: 15,
+      cached_prompt_tokens: 0,
+      uncached_prompt_tokens: 0,
+      cache_usage_responses: 0,
+      missing_cache_usage: 1,
+      invalid_cache_usage: 0,
+      unfinished_requests: 0,
+      provider_availability: { status: 'available', reason: null },
+    })
+  }
+})
+
+test('keeps the topology deadline and records the aborted request', async (t) => {
+  const { github } = stackFixture()
+  const membership = await resolveStackMembership({
+    github,
+    context: context(),
+    pullNumber: 14,
+  })
+  const manifestBundle = await buildStackSnapshot({
+    github,
+    context: context(),
+    membership,
+  })
+  const codeResult = completeOCRResult([codeFinding()])
+  const diagnosticsPath = prepareDiagnosticsReceipt(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let fetchCalls = 0
+  let aborted = false
+  const pending = callTopologyModel({
+    apiKey: 'dummy-token',
+    readDiffEvidence: syntheticDiffEvidence,
+    codeResult,
+    manifestBundle,
+    rulesText: 'test rules',
+    schema: { type: 'object' },
+    fetchImpl: (_url, options) => {
+      fetchCalls += 1
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          aborted = true
+          reject(new Error('synthetic abort'))
+        })
+      })
+    },
+  })
+  assert.equal(fetchCalls, 1)
+  t.mock.timers.tick(119_999)
+  await Promise.resolve()
+  assert.equal(aborted, false)
+  t.mock.timers.tick(1)
+  assert.equal(aborted, true)
+  await assert.rejects(pending, /upstream request failed/)
+  const receipts = readDiagnosticsReceipts(diagnosticsPath)
+  assert.equal(receipts.length, 1)
+  assert.equal(receipts[0].stage, 'topology')
+  assert.equal(receipts[0].upstream_attempts, 1)
+  assert.equal(receipts[0].responses, 0)
 })
 
 test('latest stack drift becomes an error even when the top SHA is unchanged', () => {
@@ -2908,6 +4728,30 @@ test('latest stack drift becomes an error even when the top SHA is unchanged', (
     publishOutcome: 'success',
   })
   assert.equal(status.state, 'error')
+  assert.equal(isStackReviewCommand('/review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack'), true)
   assert.equal(isStackReviewCommand('/final-review-stack now'), false)
+})
+
+test('provider unavailability blocks stack clean status after either model stage', () => {
+  for (const providerUnavailable of [
+    'provider_paused',
+    'provider_payment_required',
+  ]) {
+    const status = decideStackStatus({
+      reviewedHead: 'a',
+      currentHead: 'a',
+      eligible: true,
+      codeOutcome: 'success',
+      topologyOutcome: 'success',
+      cleanupOutcome: 'success',
+      publishOutcome: 'success',
+      cleanReview: 'true',
+      cleanEvidenceDigest: 'a'.repeat(64),
+      providerUnavailable,
+    })
+    assert.equal(status.state, 'failure')
+    assert.equal(status.description.includes(providerUnavailable), true)
+    assert.equal(status.description.includes('evidence='), false)
+  }
 })

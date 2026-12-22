@@ -120,6 +120,10 @@ model ChatThread {
   chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   chatbotId String  @db.Uuid
 
+  // Where the conversation began ('elearning' or 'pwa'); null for legacy
+  // rows, which render without an origin tag.
+  origin String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -132,6 +136,9 @@ model ChatMessage {
   content          Json // Array<{ type: string; text: string }>
   chatMode         String?
   modelId          String?
+  // Model the gateway reports as having answered; differs from modelId when
+  // the gateway fell back to another model. Null before it was recorded.
+  servedModelId    String?
   reasoningEffort  String?
   reasoningContent String?  @db.Text
   creditsUsed      Decimal? @db.Decimal(18, 6)
@@ -139,6 +146,11 @@ model ChatMessage {
   lifecycleAttemptId String? @db.Uuid
   // Participant feedback on an assistant answer; null until they vote.
   rating           ChatMessageRating?
+  // Normalized, verified learning-context snapshot attached to the
+  // eLearning-origin user message it was submitted with; null otherwise.
+  // Owned by the message row, so the existing lifecycle and deletion
+  // rules cover it.
+  learningContext  Json?
 
   attachments ChatAttachment[]
 
@@ -182,6 +194,15 @@ model Chatbot {
   // TODO: add JSON types
   systemPrompts Json? // { tutor: {prompt: string; description: string}; explainer: {prompt: string; description: string}; ... }
 
+  /// [PrismaChatbotStandardModeConfig]
+  standardModeConfig Json?
+
+  /// [PrismaChatbotCustomModeConfig]
+  customModeConfig Json?
+
+  /// [PrismaChatbotAuthoringRevision]
+  draftConfig Json?
+
   // Credit configuration per chatbot
   creditInitialCredits Int               @default(1)
   creditResetPeriod    CreditResetPeriod @default(WEEKLY)
@@ -189,9 +210,21 @@ model Chatbot {
   creditMaxCredits     Int               @default(1)
 
   // Model selection control
-  modelSelection                 Boolean  @default(false) // Whether users can select models (false = automatic selection)
+  modelSelection                 Boolean  @default(false) // Whether participants can select models (false = lecturer-fixed model)
   allowedModelIds                String[] @default([]) // Restrict to these registry model IDs (empty = all models)
   allowedReasoningEffortsByModel Json? // { [modelId: string]: ReasoningEffort[] } where missing key = all supported efforts
+
+  // Whether students may choose an answer format and tone (ADR 0054). When
+  // false, every student gets the default format and tone.
+  answerPreferencesEnabled Boolean @default(true)
+  // Lets the chat offer interactive step-by-step explanations in Tutor and
+  // Explainer modes. Off by default; no existing chatbot is switched on.
+  interactiveExplanationsEnabled Boolean @default(false)
+  // Independent lecturer controls for the participant concept map and for
+  // graph-assisted document search; not the KB's own graph-generation flag.
+  // The default keeps existing chatbots on the map they already had.
+  knowledgeGraphVisible          Boolean @default(false)
+  knowledgeGraphRetrievalEnabled Boolean @default(false)
 
   // OpenAI-compatible Configuration
   openaiApiKey  String? @db.Text // Encrypted API key using APP_SECRET
@@ -209,6 +242,13 @@ model Chatbot {
   expectedStudentCount Int? // lecturer's expected student count, set on a publication request
   reviewComment        String?       @db.Text // team comment on a rejected request; cleared on re-request
   publishedAt          DateTime? // when the chatbot was first approved for publication
+
+  // Revision lifecycle is orthogonal to the live chatbot status. Published
+  // bots keep serving from the live columns while a saved revision is under
+  // authoring or review.
+  revisionStatus                ChatbotStatus?
+  revisionVersion               Int          @default(0)
+  creditResetPeriodChangedAt    DateTime?
 
   // Relations
   mcpConfigurations ChatbotMCPConfig[]

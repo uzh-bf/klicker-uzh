@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
-import { prisma } from '@klicker-uzh/prisma'
+import { prisma, requireDisposableDatabase } from '@klicker-uzh/prisma'
 import {
   type AnswerCollection,
   type CatalogCollection,
@@ -19,6 +19,7 @@ import {
 } from '@klicker-uzh/prisma/client'
 import {
   type BuildKBGraphInput,
+  type CourseDeletionEvent,
   DisplayMode,
   type ElementData,
   type ElementInstanceOptions,
@@ -28,6 +29,7 @@ import {
 import {
   getInitialInstanceResults,
   MISSING_CATALOG_COLLECTION_ID,
+  PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
   processElementData,
   recomputeDerivedPermissions,
 } from '@klicker-uzh/util'
@@ -40,6 +42,7 @@ import {
   handleProcessCourseDuplication,
   handleSweepStaleCourseDuplications,
 } from '@/services/courseDuplication.js'
+import { handleProcessCourseDeletion } from '@/services/courseDeletion.js'
 import {
   handleEndExpiredGroupActivity,
   handlePublishScheduledGroupActivity,
@@ -88,6 +91,7 @@ export async function testInitialization(
   hatchet: Hatchet,
   emitter: EventEmitter
 ): Promise<TestInitializationResult> {
+  await requireDisposableDatabase(prisma)
   // upsert all users in the database
   await Promise.all(
     [userOne, userTwo, userThree, userFour, userFive, userSix].map(
@@ -333,6 +337,17 @@ export async function testInitialization(
         return { success }
       }),
     }),
+    processCourseDeletion: hatchet.task({
+      name: 'process-course-deletion',
+      fn: vi.fn(async (input: CourseDeletionEvent, executionCtx) => {
+        const success = await handleProcessCourseDeletion(
+          input,
+          hatchetCtx,
+          executionCtx
+        )
+        return { success }
+      }),
+    }),
   }
   hatchetCtx.tasks = tasks
 
@@ -347,7 +362,13 @@ export async function testInitialization(
     },
     prisma,
     featureFlags: {
-      isEnabled: vi.fn((key) => key === 'ai-beta'),
+      // The seeded owners hold the AI beta and question generation; a case
+      // that exercises a denial builds its own context from this one.
+      isEnabled: vi.fn(
+        (key) => key === 'ai-beta' || key === 'question-generation'
+      ),
+      getAiBetaDecision: vi.fn(() => 'enabled' as const),
+      refresh: vi.fn(async () => undefined),
     },
     hatchet,
     tasks,
@@ -396,6 +417,7 @@ export async function testInitialization(
 
 // function to be run at the end of a test suite / test case to ensure complete deletion of all test data
 export async function testCleanup(prisma: PrismaClient) {
+  await requireDisposableDatabase(prisma)
   // delete all catalog collections (including top-level) and other objects from the database
   await prisma.catalogCollection.deleteMany()
   await prisma.answerCollection.deleteMany()
@@ -426,20 +448,17 @@ export async function testCleanup(prisma: PrismaClient) {
 }
 
 // setup test database configuration
-// use the DATABASE_URL environment variable if available (for CI or local dev)
+// Tests require an explicit disposable database; there is no retained-data fallback.
 export function getDatabaseUrl() {
-  if (process.env.DATABASE_URL) {
-    return process.env.DATABASE_URL
-  }
-
-  // as a fallback, use default PostgreSQL connection
-  process.env.DATABASE_URL =
-    'postgresql://klicker-prod:klicker@localhost:5432/klicker-prod'
+  if (!process.env.DATABASE_URL)
+    throw new Error('DATABASE_URL is required for tests')
+  return process.env.DATABASE_URL
 }
 
 export async function initializePrisma() {
   // configure database
   getDatabaseUrl()
+  await requireDisposableDatabase(prisma)
 
   try {
     // create EventEmitter for test context
@@ -868,8 +887,10 @@ export async function seedCourse(
       name: uuidv4(),
       displayName: uuidv4(),
       description: uuidv4(),
+      // Nine digits like the pins of created courses: pin codes are unique, and
+      // four-digit draws collided with courses from earlier tests.
       pinCode: !isAssessmentEnabled
-        ? Math.floor(Math.random() * 9000 + 1000)
+        ? Math.floor(Math.random() * 900000000 + 100000000)
         : null,
       startDate: startDate ?? defaultStartDate,
       endDate: endDate ?? defaultEndDate,
@@ -1147,6 +1168,30 @@ export async function seedGroupActivity(
 
 // ! Specific test case helpers (e.g. seeding of live quiz including responses to test correction workflows)
 // #region
+// Synthetic test participants must satisfy the persisted account data-use
+// gate. A recorded refusal of both optional purposes is a valid, complete
+// state; only the metadata marks the account as already onboarded.
+const acknowledgedParticipantDataUse = {
+  researchConsent: false,
+  learningAnalyticsConsent: false,
+  researchConsentChoiceAt: new Date(),
+  researchConsentDisclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+  learningAnalyticsChoiceAt: new Date(),
+  learningAnalyticsDisclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+  dataUseAcknowledgedAt: new Date(),
+  dataUseAcknowledgedVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+  dataUseRevision: 1,
+  dataUseEvents: {
+    create: {
+      revision: 1,
+      disclosureVersion: PARTICIPANT_DATA_USE_DISCLOSURE_VERSION,
+      researchConsent: false,
+      learningAnalyticsConsent: false,
+      acknowledged: true,
+    },
+  },
+}
+
 export async function seedLiveQuizWithResponses({
   userOneCtx,
   userTwoCtx,
@@ -1331,6 +1376,7 @@ export async function seedLiveQuizWithResponses({
   // create participant 1 with a correct answer to both questions
   const participant1 = await prisma.participant.create({
     data: {
+      ...acknowledgedParticipantDataUse,
       id: '36a3b9cf-00eb-46f3-a701-b222b68d0386',
       username: 'participant1',
       password: 'participant1',
@@ -1383,6 +1429,7 @@ export async function seedLiveQuizWithResponses({
   // create participant 2 with a partially correct answer to the first question and no answer to the second one
   const participant2 = await prisma.participant.create({
     data: {
+      ...acknowledgedParticipantDataUse,
       id: 'fbdc8107-0f7e-4b9b-9dc5-9268c99dc784',
       username: 'participant2',
       password: 'participant2',
@@ -1414,6 +1461,7 @@ export async function seedLiveQuizWithResponses({
   // create participant 3 with a course participation but no answers
   const participant3 = await prisma.participant.create({
     data: {
+      ...acknowledgedParticipantDataUse,
       id: '56409db9-4bba-425d-81f6-98864ca3daed',
       username: 'participant3',
       password: 'participant3',

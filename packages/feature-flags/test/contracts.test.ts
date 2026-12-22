@@ -1,5 +1,6 @@
 import {
   FEATURE_FLAG_DEFAULTS,
+  type FeatureFlagAttributes,
   forcedFeatureFlagPayload,
   normalizeFeatureFlagEnvironment,
   sanitizeFeatureFlagAttributes,
@@ -11,7 +12,42 @@ describe('feature flag contracts', () => {
       'ai-beta': false,
       'learning-analytics': false,
       'personal-card-generation': false,
+      'chatbot-response-examples': false,
+      'chatbot-long-custom-prompts': false,
+      'question-generation': false,
+      'interactive-explanations': false,
     })
+  })
+
+  it('sanitizes betaEnabled as an optional boolean attribute', () => {
+    const enabledAttributes: FeatureFlagAttributes = {
+      actorType: 'user',
+      betaEnabled: true,
+    }
+    const disabledAttributes: FeatureFlagAttributes = {
+      actorType: 'user',
+      betaEnabled: false,
+    }
+
+    expect(
+      sanitizeFeatureFlagAttributes(enabledAttributes, 'test')
+    ).toMatchObject({
+      actorType: 'user',
+      betaEnabled: true,
+      environment: 'test',
+    })
+    expect(
+      sanitizeFeatureFlagAttributes(disabledAttributes, 'test')
+    ).toMatchObject({ betaEnabled: false })
+    expect(
+      sanitizeFeatureFlagAttributes(
+        { actorType: 'user', betaEnabled: 'true' },
+        'test'
+      )
+    ).not.toHaveProperty('betaEnabled')
+    expect(
+      sanitizeFeatureFlagAttributes({ actorType: 'user' }, 'test')
+    ).not.toHaveProperty('betaEnabled')
   })
 
   it.each([

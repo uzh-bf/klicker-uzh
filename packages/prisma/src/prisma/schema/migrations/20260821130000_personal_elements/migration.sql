@@ -17,8 +17,9 @@ CREATE TABLE "PersonalElement" (
     "sourceMessageId" UUID,
     "sourceToolCallId" TEXT,
     "candidateId" TEXT NOT NULL,
-    "eFactor" DOUBLE PRECISION NOT NULL DEFAULT 2.5,
-    "interval" INTEGER NOT NULL DEFAULT 0,
+    "fsrsStability" DOUBLE PRECISION,
+    "fsrsStabilityFast" DOUBLE PRECISION,
+    "fsrsDifficulty" DOUBLE PRECISION,
     "correctCountStreak" INTEGER NOT NULL DEFAULT 0,
     "correctCount" INTEGER NOT NULL DEFAULT 0,
     "partialCorrectCount" INTEGER NOT NULL DEFAULT 0,
@@ -72,7 +73,7 @@ CREATE UNIQUE INDEX "PersonalElement_participantId_courseId_candidateId_key" ON 
 CREATE INDEX "CardGenerationLease_leaseExpiresAt_idx" ON "CardGenerationLease"("leaseExpiresAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "CardGenerationLease_participantId_planMessageId_planToolCallId_key" ON "CardGenerationLease"("participantId", "planMessageId", "planToolCallId");
+CREATE UNIQUE INDEX "CardGenerationLease_participantId_planMessageId_planToolCal_key" ON "CardGenerationLease"("participantId", "planMessageId", "planToolCallId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "PersonalElementDiscard_participantId_courseId_candidateId_key" ON "PersonalElementDiscard"("participantId", "courseId", "candidateId");

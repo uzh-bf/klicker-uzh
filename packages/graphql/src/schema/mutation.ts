@@ -1,27 +1,33 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
+import { z } from 'zod'
 import builder from '../builder.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivitiesService from '../services/activities.js'
-import * as BetaFeaturesService from '../services/betaFeatures.js'
+import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
+import * as CourseDeletionService from '../services/courseDeletion.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
-import * as ElementService from '../services/elements.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
-import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
+import * as ElementService from '../services/elements.js'
 import * as FeedbackService from '../services/feedbacks.js'
 import * as GroupService from '../services/groups.js'
 import * as KnowledgeService from '../services/knowledge.js'
 import * as LiveQuizService from '../services/liveQuizzes.js'
 import * as MicroLearningService from '../services/microLearning.js'
 import * as NotificationService from '../services/notifications.js'
+import {
+  completeParticipantDataUse,
+  updateParticipantDataUseChoice,
+} from '../services/participantAccountDataUse.js'
 import * as ParticipantInvitationService from '../services/participantInvitations.js'
 import * as ParticipantService from '../services/participants.js'
 import * as PersonalElementService from '../services/personalElements.js'
 import * as PracticeQuizService from '../services/practiceQuizzes.js'
+import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
 import * as ResourcesService from '../services/resources.js'
 import * as ResponseExamplesService from '../services/responseExamples.js'
 import * as SharingService from '../services/sharing.js'
@@ -31,7 +37,12 @@ import * as TemplateService from '../services/templates.js'
 import { ActivityInfo } from './activities.js'
 import { ActivityType, ElementFeedback } from './analytics.js'
 import { PointCorrection, PointCorrectionType } from './assessment.js'
-import { Course, CourseDuplicationStatus } from './course.js'
+import { asChatbotAuthor } from './authScopes.js'
+import {
+  Course,
+  CourseDeletionRequestPayload,
+  CourseDuplicationStatus,
+} from './course.js'
 import {
   Element,
   ElementInstance,
@@ -43,19 +54,21 @@ import {
   Tag,
   TemplateBlockInput,
 } from './element.js'
+import { ElementStatus, ElementType } from './elementData.js'
 import {
   ElementGenerationBuildInputRef,
   ElementGenerationBuildRef,
   ElementGenerationSaveResultRef,
+  GeneratableElementType,
   GeneratedElementDraftInputRef,
   GeneratedElementDraftRef,
+  GeneratedElementTagSelectionInputRef,
   PublishIncompleteElementGenerationInputRef,
   ReviewElementGenerationInputRef,
   SetGeneratedElementDecisionInputRef,
   StartElementGenerationInputRef,
   UpdateGeneratedElementDraftInputRef,
 } from './elementGeneration.js'
-import { ElementStatus, ElementType } from './elementData.js'
 import {
   GroupActivity,
   GroupActivityClueInput,
@@ -67,9 +80,17 @@ import {
   KBGraphQualityTier,
   KBKnowledgeGraphConfigType,
 } from './kbKnowledgeGraph.js'
-import { KB, KBChatbotBinding, KBFileUpload, KBResource } from './knowledge.js'
+import {
+  KB,
+  KBChatbotBinding,
+  KBFileUpload,
+  KBIngestAllResult,
+  KBResource,
+  KBResourceMaterialType,
+} from './knowledge.js'
 import {
   ConfusionTimestep,
+  EvaluationDisplaySetting,
   Feedback,
   FeedbackResponse,
   LiveQuiz,
@@ -90,8 +111,12 @@ import {
   AvatarSettingsInput,
   GroupMessage,
   LeaveCourseParticipation,
+  LtiChatbotLogin,
   Participant,
+  ParticipantAccountDataUse,
+  ParticipantDataUse,
   ParticipantGroup,
+  ParticipantInitialDataUseInput,
   ParticipantLearningData,
   ParticipantTokenData,
   Participation,
@@ -117,9 +142,13 @@ import {
   AnswerCollectionEntry,
   ChatAccountUsageOverviewRef,
   Chatbot,
-  ChatbotReasoningConfigInput,
+  ChatbotRevisionSaveInputRef,
 } from './resource.js'
-import { ResponseExampleSet, ResponseExampleStyle } from './responseExample.js'
+import {
+  CaptureResponseExampleResult,
+  ResponseExampleSet,
+  ResponseExampleStyle,
+} from './responseExample.js'
 import {
   ActivityLogEntry,
   CatalogCollection,
@@ -133,6 +162,8 @@ import {
   UserGroupMembersInput,
 } from './sharing.js'
 import {
+  AiSubscriptionTier,
+  BetaEnrollmentCapability,
   FileUploadSAS,
   LocaleType,
   User,
@@ -154,7 +185,6 @@ export const Mutation = builder.mutationType({
     }
     const asUser = { authenticated: true, role: DB.UserRole.USER }
     const asAdmin = { authenticated: true, role: DB.UserRole.ADMIN }
-    const asUserWithCatalyst = { ...asUser, catalyst: true }
     const asUserSessionExec = {
       ...asUser,
       scope: DB.UserLoginScope.SESSION_EXEC,
@@ -360,12 +390,50 @@ export const Mutation = builder.mutationType({
           isProfilePublic: t.arg.boolean({ required: true }),
           courseId: t.arg.string({ required: false }),
           signedLtiData: t.arg.string({ required: false }),
+          dataUse: t.arg({
+            type: ParticipantInitialDataUseInput,
+            required: true,
+          }),
         },
         resolve: async (_, args, ctx) => {
           return await AccountService.createParticipantAccount(args, ctx)
         },
       }),
 
+      loginParticipantForLtiChatbot: t.field({
+        type: LtiChatbotLogin,
+        args: {
+          signedLtiData: t.arg.string({ required: true }),
+          courseId: t.arg.string({
+            required: true,
+            validate: { schema: z.string().guid() },
+          }),
+          chatbotId: t.arg.string({
+            required: true,
+            validate: { schema: z.string().guid() },
+          }),
+          participantToken: t.arg.string(),
+        },
+        resolve: (_, args, ctx) =>
+          AccountService.loginParticipantForLtiChatbot(args, ctx),
+      }),
+
+      loginParticipantForElearningChatbot: t.field({
+        type: LtiChatbotLogin,
+        args: {
+          grant: t.arg.string({ required: true }),
+          courseId: t.arg.string({
+            required: true,
+            validate: { schema: z.string().guid() },
+          }),
+          chatbotId: t.arg.string({
+            required: true,
+            validate: { schema: z.string().guid() },
+          }),
+        },
+        resolve: (_, args, ctx) =>
+          AccountService.loginParticipantForElearningChatbot(args, ctx),
+      }),
       loginParticipantWithLti: t.field({
         nullable: true,
         type: ParticipantTokenData,
@@ -439,7 +507,7 @@ export const Mutation = builder.mutationType({
         },
       }),
 
-      manualRandomGroupAssignments: t.withAuth(asUser).field({
+      manualRandomGroupAssignments: t.withAuth(asUserFullAccess).field({
         type: [ParticipantGroup],
         nullable: true,
         args: { courseId: t.arg.string({ required: true }) },
@@ -489,6 +557,44 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) => {
           return await ParticipantService.updateParticipantAvatar(args, ctx)
+        },
+      }),
+
+      completeParticipantDataUse: t.withAuth(asParticipant).field({
+        type: ParticipantAccountDataUse,
+        args: {
+          expectedRevision: t.arg.int({ required: true }),
+          disclosureVersion: t.arg.string({ required: true }),
+          researchConsent: t.arg.boolean({ required: true }),
+          learningAnalyticsConsent: t.arg.boolean({ required: true }),
+          acknowledged: t.arg.boolean({ required: true }),
+        },
+        resolve: (_, args, ctx) => completeParticipantDataUse(args, ctx),
+      }),
+
+      setResearchConsent: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantDataUse,
+        args: {
+          consent: t.arg.boolean({ required: true }),
+          expectedRevision: t.arg.int({ required: true }),
+          disclosureVersion: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await updateParticipantDataUseChoice('research', args, ctx)
+        },
+      }),
+
+      setLearningAnalyticsConsent: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantDataUse,
+        args: {
+          consent: t.arg.boolean({ required: true }),
+          expectedRevision: t.arg.int({ required: true }),
+          disclosureVersion: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await updateParticipantDataUseChoice('analytics', args, ctx)
         },
       }),
 
@@ -860,9 +966,9 @@ export const Mutation = builder.mutationType({
         ),
       }),
 
-      deleteCourse: t.withAuth(asUser).field({
+      requestCourseDeletion: t.withAuth(asUserFullAccess).field({
         nullable: true,
-        type: Course,
+        type: CourseDeletionRequestPayload,
         args: {
           id: t.arg.string({ required: true }),
           deleteDraftActivities: t.arg.boolean(),
@@ -871,7 +977,11 @@ export const Mutation = builder.mutationType({
           (args) => ({ courseId: args.id }),
           DB.PermissionLevel.ADMIN,
           async (_, args, ctx) => {
-            return await CourseService.deleteCourse(args, ctx)
+            const request = await CourseDeletionService.requestCourseDeletion(
+              args,
+              ctx
+            )
+            return { courseId: request.courseId }
           }
         ),
       }),
@@ -1083,6 +1193,25 @@ export const Mutation = builder.mutationType({
           DB.PermissionLevel.EXECUTE,
           async (_, args, ctx) => {
             return await LiveQuizService.deactivateLiveQuizBlock(args, ctx)
+          }
+        ),
+      }),
+
+      updateEvaluationDisplay: t.withAuth(asUserSessionExec).field({
+        nullable: true,
+        type: EvaluationDisplaySetting,
+        args: {
+          quizId: t.arg.string({ required: true }),
+          instanceId: t.arg.int({ required: true }),
+          chartType: t.arg.string({ required: false }),
+          showSolution: t.arg.boolean({ required: false }),
+          showPercentages: t.arg.boolean({ required: false }),
+        },
+        resolve: withPermission(
+          (args) => ({ liveQuizId: args.quizId }),
+          DB.PermissionLevel.EXECUTE,
+          async (_, args, ctx) => {
+            return await LiveQuizService.updateEvaluationDisplay(args, ctx)
           }
         ),
       }),
@@ -1646,21 +1775,90 @@ export const Mutation = builder.mutationType({
         ),
       }),
 
-      updateChatbotModelSettings: t.withAuth(asUser).field({
+      saveChatbotRevision: t.withAuth(asChatbotAuthor).field({
         nullable: true,
         type: Chatbot,
         args: {
           chatbotId: t.arg.string({ required: true }),
-          modelSelection: t.arg.boolean({ required: true }),
-          allowedModelIds: t.arg.stringList({ required: true }),
-          allowedReasoningEffortsByModel: t.arg({
-            type: [ChatbotReasoningConfigInput],
-            required: false,
+          expectedRevisionVersion: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+          input: t.arg({
+            type: ChatbotRevisionSaveInputRef,
+            required: true,
           }),
         },
-        resolve: async (_, args, ctx) => {
-          return await ChatbotsService.updateChatbotModelSettings(args, ctx)
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.saveChatbotRevision(args, ctx),
+      }),
+
+      submitChatbotRevision: t.withAuth(asChatbotAuthor).field({
+        nullable: true,
+        type: Chatbot,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          expectedRevisionVersion: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+          useCase: t.arg.string({
+            required: true,
+            validate: { minLength: 1, maxLength: 2000 },
+          }),
+          expectedStudentCount: t.arg.int({
+            required: true,
+            validate: { min: 1 },
+          }),
         },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.submitChatbotRevision(args, ctx),
+      }),
+
+      withdrawChatbotRevision: t.withAuth(asChatbotAuthor).field({
+        nullable: true,
+        type: Chatbot,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          expectedRevisionVersion: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+        },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.withdrawChatbotRevision(args, ctx),
+      }),
+
+      approveChatbotRevision: t.withAuth(asAdmin).field({
+        nullable: true,
+        type: Chatbot,
+        args: {
+          id: t.arg.string({ required: true }),
+          expectedRevisionVersion: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+        },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.approveChatbotRevision(args, ctx),
+      }),
+
+      rejectChatbotRevision: t.withAuth(asAdmin).field({
+        nullable: true,
+        type: Chatbot,
+        args: {
+          id: t.arg.string({ required: true }),
+          expectedRevisionVersion: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+          comment: t.arg.string({
+            required: true,
+            validate: { minLength: 1, regex: /\S/ },
+          }),
+        },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.rejectChatbotRevision(args, ctx),
       }),
 
       setChatAccountUsageBudgets: t.withAuth(asAdmin).field({
@@ -1679,91 +1877,21 @@ export const Mutation = builder.mutationType({
         },
       }),
 
-      createChatbot: t
-        .withAuth({ ...asUserWithCatalyst, ...asUserFullAccess })
-        .field({
-          type: Chatbot,
-          args: {
-            name: t.arg.string({
-              required: true,
-              validate: { minLength: 1 },
-            }),
-            description: t.arg.string({ required: false }),
-            avatar: t.arg.string({ required: false }),
-            courseId: t.arg.string({ required: true }),
-          },
-          resolve: async (_, args, ctx) => {
-            return await ChatbotsService.createChatbot(args, ctx)
-          },
-        }),
-
-      updateChatbot: t
-        .withAuth({ ...asUserWithCatalyst, ...asUserFullAccess })
-        .field({
-          nullable: true,
-          type: Chatbot,
-          args: {
-            id: t.arg.string({ required: true }),
-            name: t.arg.string({
-              required: false,
-              validate: { minLength: 1 },
-            }),
-            description: t.arg.string({ required: false }),
-            avatar: t.arg.string({ required: false }),
-          },
-          resolve: async (_, args, ctx) => {
-            return await ChatbotsService.updateChatbot(args, ctx)
-          },
-        }),
-
-      requestChatbotPublication: t
-        .withAuth({ ...asUserWithCatalyst, ...asUserFullAccess })
-        .field({
-          nullable: true,
-          type: Chatbot,
-          args: {
-            id: t.arg.string({ required: true }),
-            useCase: t.arg.string({
-              required: true,
-              validate: { minLength: 1, maxLength: 2000 },
-            }),
-            expectedStudentCount: t.arg.int({
-              required: true,
-              validate: { min: 1 },
-            }),
-            proposedCredits: t.arg.int({
-              required: true,
-              validate: { min: 1 },
-            }),
-          },
-          resolve: async (_, args, ctx) => {
-            return await ChatbotsService.requestChatbotPublication(args, ctx)
-          },
-        }),
-
-      approveChatbotPublication: t.withAuth(asAdmin).field({
-        nullable: true,
+      createChatbot: t.withAuth(asChatbotAuthor).field({
         type: Chatbot,
         args: {
-          id: t.arg.string({ required: true }),
-        },
-        resolve: async (_, args, ctx) => {
-          return await ChatbotsService.approveChatbotPublication(args, ctx)
-        },
-      }),
-
-      rejectChatbotPublication: t.withAuth(asAdmin).field({
-        nullable: true,
-        type: Chatbot,
-        args: {
-          id: t.arg.string({ required: true }),
-          comment: t.arg.string({
+          name: t.arg.string({
             required: true,
-            validate: { minLength: 1, regex: /\S/ },
+            validate: { minLength: 1 },
           }),
+          description: t.arg.string({ required: false }),
+          avatar: t.arg.string({ required: false }),
+          courseId: t.arg.string({ required: true }),
+          disclaimerTitle: t.arg.string({ required: false }),
+          disclaimerIntroText: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
-          return await ChatbotsService.rejectChatbotPublication(args, ctx)
+          return await ChatbotsService.createChatbot(args, ctx)
         },
       }),
 
@@ -1775,6 +1903,20 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) => {
           return await ResponseExamplesService.approveResponseExample(args, ctx)
+        },
+      }),
+
+      captureResponseExample: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CaptureResponseExampleResult,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          receipt: t.arg.string({ required: true }),
+          question: t.arg.string({ required: true }),
+          answer: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await ResponseExamplesService.captureResponseExample(args, ctx)
         },
       }),
 
@@ -1823,7 +1965,7 @@ export const Mutation = builder.mutationType({
         ),
       }),
 
-      toggleArchiveCourse: t.withAuth(asUser).field({
+      toggleArchiveCourse: t.withAuth(asUserFullAccess).field({
         nullable: true,
         type: Course,
         args: {
@@ -2089,6 +2231,14 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      setBetaEnrollment: t.withAuth(asUserFullAccess).field({
+        type: BetaEnrollmentCapability,
+        args: { enabled: t.arg.boolean({ required: true }) },
+        resolve: async (_, args, ctx) => {
+          return await BetaEnrollmentService.setBetaEnrollment(args, ctx)
+        },
+      }),
+
       grantPrivatePreviewAccess: t.withAuth(asAdmin).int({
         nullable: true,
         args: { email: t.arg.string({ required: true }) },
@@ -2103,9 +2253,28 @@ export const Mutation = builder.mutationType({
         args: {
           name: t.arg.string({ required: true }),
           description: t.arg.string({ required: false }),
+          domainPolicyId: t.arg.string({ required: false }),
+          domainPolicyVersion: t.arg.int({ required: false }),
+          domainPolicyLanguage: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.createKb(args, ctx)
+        },
+      }),
+
+      updateKb: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KB,
+        args: {
+          id: t.arg.id({ required: true }),
+          name: t.arg.string({ required: false }),
+          description: t.arg.string({ required: false }),
+          domainPolicyId: t.arg.string({ required: false }),
+          domainPolicyVersion: t.arg.int({ required: false }),
+          domainPolicyLanguage: t.arg.string({ required: false }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.updateKb(args, ctx)
         },
       }),
 
@@ -2165,9 +2334,44 @@ export const Mutation = builder.mutationType({
           originalFilename: t.arg.string({ required: true }),
           mimeType: t.arg.string({ required: true }),
           sizeBytes: t.arg.int({ required: true }),
+          materialType: t.arg({
+            type: KBResourceMaterialType,
+            required: false,
+          }),
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.confirmKbFileUpload(args, ctx)
+        },
+      }),
+
+      requestKbFileReplacement: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBFileUpload,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          resourceId: t.arg.id({ required: true }),
+          fileName: t.arg.string({ required: true }),
+          contentType: t.arg.string({ required: true }),
+          sizeBytes: t.arg.int({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.requestKbFileReplacement(args, ctx)
+        },
+      }),
+
+      confirmKbFileReplacement: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBResource,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          resourceId: t.arg.id({ required: true }),
+          blobName: t.arg.string({ required: true }),
+          originalFilename: t.arg.string({ required: true }),
+          mimeType: t.arg.string({ required: true }),
+          sizeBytes: t.arg.int({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.confirmKbFileReplacement(args, ctx)
         },
       }),
 
@@ -2178,6 +2382,10 @@ export const Mutation = builder.mutationType({
           kbId: t.arg.id({ required: true }),
           url: t.arg.string({ required: true }),
           title: t.arg.string({ required: true }),
+          materialType: t.arg({
+            type: KBResourceMaterialType,
+            required: false,
+          }),
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.createKbUrlResource(args, ctx)
@@ -2214,12 +2422,53 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      ingestAllKbResources: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBIngestAllResult,
+        args: { kbId: t.arg.id({ required: true }) },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.ingestAllKbResources(args, ctx)
+        },
+      }),
+
+      updateKbResourceMaterialType: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBResource,
+        args: {
+          id: t.arg.id({ required: true }),
+          materialType: t.arg({
+            type: KBResourceMaterialType,
+            required: true,
+          }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.updateKbResourceMaterialType(args, ctx)
+        },
+      }),
+
       rebuildKbKnowledgeGraph: t.withAuth(asUserFullAccess).field({
         nullable: false,
         type: KBKnowledgeGraphConfigType,
         args: {
           kbId: t.arg.id({ required: true }),
           qualityTier: t.arg({ type: KBGraphQualityTier, required: false }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.rebuildKbKnowledgeGraph(args, ctx)
+        },
+      }),
+
+      rebuildKbKnowledgeGraphWithDomain: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBKnowledgeGraphConfigType,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          qualityTier: t.arg({ type: KBGraphQualityTier, required: false }),
+          // The subject area and language belong to the knowledge base, so the
+          // build reads them there rather than accepting them per request. This
+          // mutation still differs from the plain rebuild by reporting the
+          // domain the resulting build runs with.
+          focusTopic: t.arg.string({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.rebuildKbKnowledgeGraph(args, ctx)
@@ -2235,6 +2484,21 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.setKbKnowledgeGraphEnabled(args, ctx)
+        },
+      }),
+
+      setKbKnowledgeGraphImportedContent: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBKnowledgeGraphConfigType,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          included: t.arg.boolean({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.setKbKnowledgeGraphImportedContent(
+            args,
+            ctx
+          )
         },
       }),
 
@@ -2323,8 +2587,61 @@ export const Mutation = builder.mutationType({
             ElementGenerationService.setGeneratedElementDecision(
               input.draftId,
               input.decision,
-              ctx
+              ctx,
+              input.note
             )
+          )
+        },
+      }),
+
+      keepGeneratedElementDraft: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: GeneratedElementDraftRef,
+        args: {
+          draftId: t.arg.id({
+            required: true,
+            validate: { schema: z.string().guid() },
+          }),
+          expectedRevision: t.arg.int({
+            required: true,
+            validate: { min: 0 },
+          }),
+          status: t.arg({ type: ElementStatus, required: true }),
+          type: t.arg({ type: GeneratableElementType, required: true }),
+          name: t.arg.string({
+            required: true,
+            validate: { minLength: 1, maxLength: 500 },
+          }),
+          content: t.arg.string({
+            required: true,
+            validate: { minLength: 1, maxLength: 20_000 },
+          }),
+          explanation: t.arg.string({
+            required: false,
+            validate: { maxLength: 20_000 },
+          }),
+          basePoints: t.arg.boolean({ required: true }),
+          pointsMultiplier: t.arg.int({
+            required: true,
+            validate: { min: 1 },
+          }),
+          tags: t.arg.stringList({
+            required: false,
+            validate: { maxLength: 20 },
+          }),
+          tagSelection: t.arg({
+            type: GeneratedElementTagSelectionInputRef,
+            required: false,
+          }),
+          choiceIds: t.arg.idList({
+            required: false,
+            validate: { maxLength: 10 },
+          }),
+          options: t.arg({ type: OptionsChoicesInput, required: false }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await elementGenerationGraphQLResult(
+            ElementGenerationService.keepGeneratedElementDraft(args, ctx)
           )
         },
       }),
@@ -2386,6 +2703,8 @@ export const Mutation = builder.mutationType({
         args: {
           email: t.arg.string({ required: true }),
           enabled: t.arg.boolean({ required: true }),
+          tier: t.arg({ type: AiSubscriptionTier }),
+          costCenter: t.arg.string(),
         },
         resolve: async (_, args, ctx) => {
           return await AccountService.setAiFeatures(args, ctx)
@@ -3155,6 +3474,11 @@ export const Mutation = builder.mutationType({
           propagation: t.arg.boolean({ required: true }),
         },
         resolve: async (_, args, ctx) => {
+          // ownership is only moved through transferObjectOwnership
+          if (args.permissionLevel === DB.PermissionLevel.OWNER) {
+            return null
+          }
+
           // >= ADMIN permissions on the object required
           const validAccess = await checkAccess(
             [
@@ -3405,6 +3729,11 @@ export const Mutation = builder.mutationType({
           propagation: t.arg.boolean({ required: true }),
         },
         resolve: async (_, args, ctx) => {
+          // ownership is only moved through transferObjectOwnership
+          if (args.permissionLevel === DB.PermissionLevel.OWNER) {
+            return false
+          }
+
           // >= ADMIN permissions on the object required
           const validAccess = await checkAccess(
             [
@@ -3775,6 +4104,11 @@ export const Mutation = builder.mutationType({
           propagation: t.arg.boolean({ required: true }),
         },
         resolve: async (_, args, ctx) => {
+          // ownership is only moved through transferObjectOwnership
+          if (args.permissionLevel === DB.PermissionLevel.OWNER) {
+            return false
+          }
+
           return await SharingService.resolveObjectSharingRequest(
             { ...args, approved: true },
             ctx
@@ -3804,19 +4138,6 @@ export const Mutation = builder.mutationType({
 
       // ----- USER WITH STANDARD ACTIVITY ACCESS -----
       // #region
-      // Not gated by a feature flag: this is the switch that puts the
-      // lecturer into the group the flags target, so gating it behind one of
-      // them would leave nobody able to opt in.
-      setBetaFeatures: t
-        .withAuth({ ...asUserWithCatalyst, ...asUserFullAccess })
-        .boolean({
-          nullable: true,
-          args: { enabled: t.arg.boolean({ required: true }) },
-          resolve: async (_, args, ctx) => {
-            return await BetaFeaturesService.setBetaFeatures(args, ctx)
-          },
-        }),
-
       createPracticeQuiz: t
         .withAuth(asUserFullAccessForStandardActivities)
         .field({

@@ -14,6 +14,7 @@ import {
   ManipulateSelectionQuestionDocument,
   UpdateElementInstancesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { ELEMENT_CREATION_AUTOSAVE_KEY } from '@lib/elementCreationRecovery'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import { useRouter } from 'next/router'
 import React, { useMemo, useState } from 'react'
@@ -41,6 +42,7 @@ export enum ElementEditMode {
 interface ElementEditModalProps {
   inputsDisabled?: boolean
   isOpen: boolean
+  preserveDraftOnDismiss?: boolean
   handleSetIsOpen: (open: boolean) => void
   triggerSuccessToast: () => void
   elementId?: number
@@ -51,6 +53,7 @@ interface ElementEditModalProps {
 function ElementEditModal({
   inputsDisabled = false,
   isOpen,
+  preserveDraftOnDismiss = false,
   handleSetIsOpen,
   triggerSuccessToast,
   elementId,
@@ -65,7 +68,7 @@ function ElementEditModal({
   const [autoSavedElement, setAutoSavedElement] =
     useLocalStorage<ElementFormTypes>(
       typeof elementId === 'undefined' || isDuplication
-        ? 'autosave-element-creation'
+        ? ELEMENT_CREATION_AUTOSAVE_KEY
         : `autosave-element-${elementId}`,
       undefined
     )
@@ -111,6 +114,10 @@ function ElementEditModal({
     question: dataQuestion?.element,
     isDuplication,
   })
+  const originalNumericalOptions =
+    dataQuestion?.element?.__typename === 'NumericalElement'
+      ? dataQuestion.element.options
+      : undefined
 
   // only update the form values on initial rendering in creation or edit mode (not in duplication mode)
   // (otherwise, saving the question will directly trigger another save)
@@ -127,12 +134,14 @@ function ElementEditModal({
       mode={mode}
       elementId={elementId}
       inputsDisabled={inputsDisabled}
+      preserveDraftOnDismiss={preserveDraftOnDismiss}
       loading={
         loadingQuestion ||
         !formikInitialValues ||
         Object.keys(formikInitialValues).length === 0
       }
       initialValues={formikInitialValues}
+      originalNumericalOptions={originalNumericalOptions}
       onClose={async () => {
         // close the modal
         handleSetIsOpen(false)
@@ -226,6 +235,7 @@ function ElementEditModal({
                 elementId,
                 isDuplication,
                 values,
+                originalOptions: originalNumericalOptions,
               })
 
               const result = await manipulateNumericalQuestion({
@@ -381,7 +391,7 @@ function ElementEditModal({
         if (autoSavedElement) {
           localStorage.removeItem(
             typeof elementId === 'undefined' || isDuplication
-              ? 'autosave-element-creation'
+              ? ELEMENT_CREATION_AUTOSAVE_KEY
               : `autosave-element-${elementId}`
           )
         }

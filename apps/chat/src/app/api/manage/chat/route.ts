@@ -1,8 +1,9 @@
 import { createOpenAI } from '@ai-sdk/openai'
 import { convertToModelMessages, isStepCount, streamText } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { getChatModelRegistry } from '@/src/lib/server/chatModelRegistry'
-import { isManageAiEnabled } from '@/src/lib/server/featureFlags'
+import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
 import {
   MANAGE_CHAT_BODY_TIMEOUT_MS,
@@ -13,6 +14,7 @@ import {
   validateManageChatRequest,
 } from '@/src/lib/server/manageChatRequest'
 import { loadLecturerMcpTools } from '@/src/services/lecturerMcp'
+import { MANAGE_ASSISTANT_CAPABILITY_HEADER } from '@/src/services/manageAssistantCapabilities'
 import {
   buildManageAssistantSystemPrompt,
   getManageAssistantOpenAIProviderOptions,
@@ -68,14 +70,26 @@ function createManageAssistantModel(deploymentId: string) {
 }
 
 export async function POST(req: NextRequest) {
+  // The proxy matcher skips this path, so the exam deployment refuses it here.
+  if (isAssessmentMode()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   const manageUser = await getAuthenticatedManageUser()
   if (!manageUser) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const userId = manageUser.sub
 
-  if (!(await isManageAiEnabled(manageUser))) {
+  const aiCapability = await getManageAssistantCapability(manageUser)
+  if (aiCapability === 'disabled') {
     return NextResponse.json({ error: 'Not available' }, { status: 403 })
+  }
+  if (aiCapability === 'temporarilyUnavailable') {
+    return NextResponse.json(
+      { error: 'Manage assistant temporarily unavailable' },
+      { status: 503, headers: { 'Retry-After': '30' } }
+    )
   }
 
   const releaseRequest = tryAcquireManageChatRequest()
@@ -155,8 +169,8 @@ export async function POST(req: NextRequest) {
     // tools, so loading them needs no second check. A load failure still
     // leaves a toolless but usable assistant rather than ending the turn.
     const noLecturerMcpTools = {
+      capabilityState: 'unavailable' as const,
       close: async () => {},
-      hasDraftScope: false,
       sentinel: createFenceSentinel(),
       tools: {},
     }
@@ -169,7 +183,6 @@ export async function POST(req: NextRequest) {
       console.warn('Failed to load lecturer MCP tools:', error)
       return noLecturerMcpTools
     })
-    const toolCount = Object.keys(lecturerMcp.tools).length
     const selectedModel = selectManageAssistantModel(getChatModelRegistry())
     const modelMessages = await convertToModelMessages(parsed.messages, {
       ignoreIncompleteToolCalls: true,
@@ -192,8 +205,8 @@ export async function POST(req: NextRequest) {
         stopWhen: isStepCount(5),
         system: buildManageAssistantSystemPrompt(
           context,
-          toolCount > 0,
-          lecturerMcp.hasDraftScope,
+          lecturerMcp.capabilityState !== 'unavailable',
+          lecturerMcp.capabilityState === 'draft-and-read',
           lecturerMcp.sentinel,
           previousProposal
         ),
@@ -207,7 +220,12 @@ export async function POST(req: NextRequest) {
         onFinish: closeTools,
       })
 
-      const response = result.toUIMessageStreamResponse({ sendReasoning: true })
+      const response = result.toUIMessageStreamResponse({
+        headers: {
+          [MANAGE_ASSISTANT_CAPABILITY_HEADER]: lecturerMcp.capabilityState,
+        },
+        sendReasoning: true,
+      })
       releaseRequestInFinally = false
       return releaseWhenResponseCompletes(
         response,

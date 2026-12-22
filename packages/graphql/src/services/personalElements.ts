@@ -5,7 +5,11 @@ import type { PrismaTransactionClient } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import { isDeepEqual } from 'remeda'
 import { z } from 'zod'
-import { updateSpacedRepetition } from './stacks.js'
+import { updateFsrsState } from '../lib/fsrs.js'
+import {
+  correctnessToFsrsRating,
+  fsrsStateFromResponse,
+} from '../lib/spacedRepetition.js'
 
 const PERSONAL_ELEMENT_LIMIT = 500
 const TRANSACTION_RETRY_LIMIT = 3
@@ -631,8 +635,9 @@ function toPersistedSources(sources: readonly PersonalElementSourceInput[]) {
 }
 
 const NEW_PERSONAL_ELEMENT_STATE = {
-  eFactor: 2.5,
-  interval: 0,
+  fsrsStability: null,
+  fsrsStabilityFast: null,
+  fsrsDifficulty: null,
   correctCountStreak: 0,
   correctCount: 0,
   partialCorrectCount: 0,
@@ -1078,13 +1083,13 @@ export async function respondToPersonalElement(
         : DB.ResponseCorrectness.WRONG
     const grade = correct ? 1 : partial ? 0.5 : 0
     const nextStreak = correct ? element.correctCountStreak + 1 : 0
-    const spacedRepetition = updateSpacedRepetition({
-      eFactor: element.eFactor,
-      interval: element.interval,
-      streak: nextStreak,
-      grade,
-    })
     const now = new Date()
+    const { state, nextDueAt } = updateFsrsState({
+      state: fsrsStateFromResponse(element),
+      lastAnsweredAt: element.lastAnsweredAt,
+      answeredAt: now,
+      rating: correctnessToFsrsRating(grade),
+    })
 
     const result = await transaction.personalElement.updateMany({
       where: {
@@ -1102,9 +1107,10 @@ export async function respondToPersonalElement(
         lastPartialCorrectAt: partial ? now : undefined,
         lastWrongAt: !correct && !partial ? now : undefined,
         lastResponseCorrectness: correctness,
-        eFactor: spacedRepetition.efactor,
-        interval: spacedRepetition.interval,
-        nextDueAt: spacedRepetition.nextDueAt,
+        fsrsStability: state.stability,
+        fsrsStabilityFast: state.stabilityFast,
+        fsrsDifficulty: state.difficulty,
+        nextDueAt,
       },
     })
     if (result.count !== 1) {

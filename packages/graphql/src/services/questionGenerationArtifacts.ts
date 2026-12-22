@@ -4,17 +4,20 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { StringDecoder } from 'node:string_decoder'
 import type {
+  ElementGenerationSlotSpecification,
   GeneratedQuestionCitation,
   GeneratedQuestionWithProvenance,
   KBGraphSourceSnapshot,
   QuestionGenerationArtifactRef,
   QuestionGenerationConfiguration,
   QuestionGenerationDesignSummary,
+  QuestionGenerationFailureClass,
   QuestionGenerationItemType,
   QuestionGenerationPlanSummary,
   QuestionGenerationProvenanceIndex,
   QuestionGenerationQuestionProvenance,
   QuestionGenerationReviewSourceSummary,
+  QuestionGenerationSlotFailure,
   QuestionGenerationWarning,
 } from '@klicker-uzh/types'
 import { SaxesParser, type SaxesTagNS } from 'saxes'
@@ -31,6 +34,8 @@ const MAX_WARNING_COUNT = 100
 const MAX_CITATION_SOURCES = 50
 const MAX_REVIEW_CITATIONS = 8
 const MAX_CHUNK_IDS = 200
+const MAX_SLOT_FAILURE_COUNT = 20
+const MAX_FAILURE_SUGGESTIONS = 20
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
 const AZURE_CONTAINER_PATTERN = /^(?!.*--)[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/
 const NODE_ID_PATTERN = /^node_[0-9a-f]{32}$/
@@ -165,7 +170,7 @@ const pinnedQuestionEvidenceSchema = z
 const questionBlueprintWorkflowV1Schema = z
   .object({
     schema_version: z.literal(1),
-    question_build_id: z.string().uuid(),
+    question_build_id: z.string().guid(),
     generation_policy: z.literal('new_only'),
     requested_questions: z.number().int().min(1).max(20),
     frozen_graph_sha256: z.string().regex(SHA256_PATTERN),
@@ -317,6 +322,41 @@ const provenanceIndexSchema = z
   })
   .strict()
 
+// The worker persists resolved_slots[].graph_resolution with its evidence
+// candidates. Only the entity ids of the primary candidate (or the fallback
+// entity_ids list) may leave the server, so this schema reads those and keeps
+// the rest of graph_resolution opaque behind .passthrough().
+const designGraphResolutionSchema = z
+  .object({
+    evidence_candidates: z
+      .array(
+        z
+          .object({
+            entity_ids: z.array(boundedText(200)).max(200).optional(),
+          })
+          .passthrough()
+      )
+      .max(50)
+      .optional(),
+    entity_ids: z.array(boundedText(200)).max(200).optional(),
+  })
+  .passthrough()
+  .optional()
+
+const designSlotSchema = z
+  .object({
+    design_slot_id: boundedText(200),
+    module_id: boundedText(100),
+    objective_id: z.string().trim().max(100),
+    origin_mode: z.string().optional(),
+    allocated_origin_mode: z.string().optional(),
+    item_format: z.enum(['single_choice', 'multiple_choice', 'kprim']),
+    difficulty_scale: z.number().int().min(1).max(5),
+    bloom_level: z.union([z.enum(BLOOM_LEVELS), z.literal('')]),
+    graph_resolution: designGraphResolutionSchema,
+  })
+  .passthrough()
+
 const designSchema = z
   .object({
     schema_version: z.literal(1),
@@ -357,29 +397,13 @@ const designSchema = z
           .object({
             module_id: boundedText(100),
             source_file: boundedText(1024),
-            page_from: z.number().int().min(1),
-            page_to: z.number().int().min(1),
+            page_from: z.number().int().min(1).nullable(),
+            page_to: z.number().int().min(1).nullable(),
           })
           .passthrough()
       )
       .max(100),
-    resolved_slots: z
-      .array(
-        z
-          .object({
-            design_slot_id: boundedText(200),
-            module_id: boundedText(100),
-            objective_id: z.string().trim().max(100),
-            origin_mode: z.string().optional(),
-            allocated_origin_mode: z.string().optional(),
-            item_format: z.enum(['single_choice', 'multiple_choice', 'kprim']),
-            difficulty_scale: z.number().int().min(1).max(5),
-            bloom_level: z.union([z.enum(BLOOM_LEVELS), z.literal('')]),
-          })
-          .passthrough()
-      )
-      .min(1)
-      .max(20),
+    resolved_slots: z.array(designSlotSchema).min(1).max(20),
     topic_overview: z
       .object({
         coverage_warnings: z.array(boundedText(1000)).max(MAX_WARNING_COUNT),
@@ -443,13 +467,68 @@ const planSchema = z
   })
   .strict()
 
+// The worker reports one structured reason per unsupported slot. Reason codes
+// are an open, append-only set, so the code stays a plain string and an
+// unknown code never rejects an artifact; the failure class carries the
+// rendering contract of the reviewing client.
+const slotFailureSchema = z
+  .object({
+    slot_id: boundedText(200),
+    module_id: boundedText(100).nullable().optional(),
+    objective: boundedText(1000).nullable().optional(),
+    objective_source: z.string().trim().max(50).nullable().optional(),
+    requested_level: z.string().trim().max(50).nullable().optional(),
+    evidence_target: boundedText(1024).nullable().optional(),
+    reason_code: boundedText(200),
+    failure_class: z.string().trim().min(1).max(50),
+    detail: boundedText(2000).nullable().optional(),
+    suggestions: z
+      .array(boundedText(500))
+      .max(MAX_FAILURE_SUGGESTIONS)
+      .optional(),
+  })
+  .passthrough()
+
+function normalizeFailureClass(value: string): QuestionGenerationFailureClass {
+  // An unknown class from a future worker release keeps the artifact valid and
+  // falls back to the system surface, which never claims a user-input cause.
+  return value === 'user_input' ||
+    value === 'self_repairable' ||
+    value === 'system'
+    ? value
+    : 'system'
+}
+
+function normalizeSlotFailure(
+  slot: z.infer<typeof slotFailureSchema>
+): QuestionGenerationSlotFailure {
+  return {
+    slotId: slot.slot_id,
+    moduleId: optionalText(slot.module_id),
+    objective: optionalText(slot.objective),
+    objectiveSource:
+      slot.objective_source === 'provided' ||
+      slot.objective_source === 'neutral'
+        ? slot.objective_source
+        : null,
+    requestedLevel:
+      BLOOM_LEVELS.find((level) => level === slot.requested_level) ?? null,
+    evidenceTarget: optionalText(slot.evidence_target),
+    reasonCode: slot.reason_code,
+    failureClass: normalizeFailureClass(slot.failure_class),
+    detail: optionalText(slot.detail),
+    suggestions: slot.suggestions ?? [],
+  }
+}
+
 const resultSchema = z
   .object({
     schema_version: z.union([z.literal(1), z.literal(2)]),
-    question_build_id: z.string().uuid(),
+    question_build_id: z.string().guid(),
     status: z.enum([
       'completed',
       'completed_with_review',
+      'completed_partial',
       'rejected',
       'failed',
     ]),
@@ -465,13 +544,65 @@ const resultSchema = z
       .optional(),
     rejected_at: z.enum(['design_review', 'plan_review']).nullable(),
     reviewed_by: boundedText(200).nullable(),
+    slot_failures: z
+      .array(slotFailureSchema)
+      .max(MAX_SLOT_FAILURE_COUNT)
+      .optional(),
+    slot_specifications: artifactRefSchema.optional(),
+  })
+  .strict()
+
+const slotSpecificationSchema = z
+  .object({
+    question_id: canonicalIdentifier(200),
+    design_slot_id: canonicalIdentifier(200),
+    module_id: z.string(),
+    module_name: z.string(),
+    objective_id: z.string().nullable(),
+    objective_source: z.string().nullable(),
+    learning_objective: z.string(),
+    topic_targets: z.array(z.unknown()),
+    item_format: z.string(),
+    bloom_level: z.string(),
+    content_type: z.string(),
+    difficulty_scale: z.number(),
+    difficulty_mechanism: z.string().nullable(),
+    planned_true_count: z.number().nullable(),
+    permitted_aids: z.unknown(),
+    evidence_target: z.string().nullable(),
+    focus_topic: z.string().nullable().optional(),
+    points: z.number().nullable().optional(),
+    question_kind: z.string(),
+    difficulty_label: z.string(),
+    graph_resolution: z.record(z.string(), z.unknown()),
+    evidence: z.array(z.record(z.string(), z.unknown())).max(500),
+    assertions: z
+      .array(
+        z
+          .object({
+            id: canonicalIdentifier(200),
+            version: z.union([z.number(), z.string()]),
+            statement: z.string().max(20_000).nullable(),
+            rationale: z.string().max(20_000).nullable(),
+          })
+          .strict()
+      )
+      .max(200),
+  })
+  .strict()
+
+const slotSpecificationsSchema = z
+  .object({
+    schema_version: z.literal(1),
+    slots: z.array(slotSpecificationSchema).max(20),
   })
   .strict()
 
 const finalQuestionSchema = z
   .object({
     id: canonicalIdentifier(200),
-    title: boundedText(500).optional(),
+    title: z.unknown().optional(),
+    suggested_tags: z.unknown().optional(),
     stem: boundedText(10_000),
     context_inline: z.string().trim().max(20_000).nullable().optional(),
     explanation: z.string().trim().max(20_000).nullable().optional(),
@@ -550,17 +681,28 @@ const finalBankSchema = z
       .passthrough(),
     questions: z.array(finalQuestionSchema).min(1).max(20),
   })
-  .strict()
+  // Newer workers add top-level report sections such as review_flags. Only
+  // metadata and questions are read, so unknown sections are dropped rather
+  // than failing the build.
+  .strip()
 
 export type QuestionGenerationResultManifest = {
   schemaVersion: 1 | 2
-  status: 'completed' | 'completed_with_review' | 'rejected' | 'failed'
+  status:
+    | 'completed'
+    | 'completed_with_review'
+    | 'completed_partial'
+    | 'rejected'
+    | 'failed'
   requestedQuestions: number | null
   generatedQuestions: number
   finalQuestions: QuestionGenerationArtifactRef | null
   questionProvenanceIndex: QuestionGenerationArtifactRef | null
   reviewRequiredQuestions: number
   reviewRequiredQuestionIds: string[]
+  slotFailures: QuestionGenerationSlotFailure[]
+  // Absent when the worker predates slot specifications.
+  slotSpecifications: QuestionGenerationArtifactRef | null
   legacyCompleted: boolean
   rejectedAt: 'design_review' | 'plan_review' | null
   reviewedBy: string | null
@@ -577,6 +719,8 @@ export type QuestionGenerationGraphLineage = {
 export type QuestionGenerationGraphEvidence = QuestionGenerationGraphLineage & {
   graphArtifact: QuestionGenerationArtifactRef
   chunksArtifact: QuestionGenerationArtifactRef
+  domainPolicyArtifact: QuestionGenerationArtifactRef
+  generationRecipeArtifact: QuestionGenerationArtifactRef
 }
 
 export type QuestionGenerationProvenanceAuthority = {
@@ -590,6 +734,25 @@ function optionalText(value: string | null | undefined): string | null {
   return normalized || null
 }
 
+// The worker records the evidence candidates grounding each planned slot. Only
+// the primary candidate's entity ids (or the older top-level entity_ids list)
+// may leave the server; the rest of graph_resolution stays opaque. Entity ids
+// are deduplicated in order so the review surface and its concentration check
+// see a stable set.
+function designSlotEvidenceEntityIds(
+  slot: z.infer<typeof designSlotSchema>
+): string[] {
+  const resolution = slot.graph_resolution
+  const candidates = resolution?.evidence_candidates ?? []
+  const raw = candidates[0]?.entity_ids ?? resolution?.entity_ids ?? []
+  const entityIds: string[] = []
+  for (const value of raw) {
+    const entityId = value.trim()
+    if (entityId && !entityIds.includes(entityId)) entityIds.push(entityId)
+  }
+  return entityIds
+}
+
 function normalizedPlainText(value: string): string {
   return value
     .normalize('NFC')
@@ -601,11 +764,44 @@ function normalizedPlainText(value: string): string {
     .trim()
 }
 
+export function normalizeGeneratedTagSuggestions(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const suggestions = new Set<string>()
+  const segmenter = new Intl.Segmenter('und', { granularity: 'grapheme' })
+  for (const candidate of value) {
+    if (typeof candidate !== 'string') continue
+    const label = normalizedPlainText(candidate)
+    if (label && Array.from(segmenter.segment(label)).length <= 60) {
+      suggestions.add(label)
+    }
+    if (suggestions.size === 5) break
+  }
+  return [...suggestions]
+}
+
+// The element tags keep the plain string-name semantics of a legacy suggestion
+// list, so this reader bounds the count but not the length of a label. The
+// advisory review channel has its own grapheme-bounded reader above.
+function normalizeSuggestedTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const tags: string[] = []
+  for (const candidate of value) {
+    if (typeof candidate !== 'string') continue
+    const tag = normalizedPlainText(candidate)
+    if (!tag || tags.includes(tag)) continue
+    tags.push(tag)
+    if (tags.length === 5) break
+  }
+  return tags
+}
+
 export function deriveGeneratedQuestionName(
-  title: string | undefined,
+  title: unknown,
   stem: string
 ): string {
-  const value = normalizedPlainText(title?.trim() || stem)
+  const value =
+    normalizedPlainText(typeof title === 'string' ? title : '') ||
+    normalizedPlainText(stem)
   if (!value) return artifactError('Generated question has no usable name')
 
   const segments = new Intl.Segmenter('und', {
@@ -1436,9 +1632,17 @@ function normalizeFinalQuestion(
     itemType,
     sourceQuestionId: question.id,
     name: deriveGeneratedQuestionName(question.title, question.stem),
+    ...(question.suggested_tags === undefined
+      ? {}
+      : {
+          suggestedTags: normalizeGeneratedTagSuggestions(
+            question.suggested_tags
+          ),
+        }),
     stem: question.stem.trim(),
     context: optionalText(question.context_inline),
     explanation: optionalText(question.explanation),
+    tags: normalizeSuggestedTags(question.suggested_tags),
     choices,
     bloomLevel: question.bloom_level,
     targetDifficulty:
@@ -1560,6 +1764,8 @@ export function parseQuestionGenerationGraphManifest(
     generationRecipeDigest: manifest.generation_recipe_digest,
     graphArtifact: toArtifactRef(graphArtifacts[0]!),
     chunksArtifact: toArtifactRef(chunkArtifacts[0]!),
+    domainPolicyArtifact: toArtifactRef(manifest.policy),
+    generationRecipeArtifact: toArtifactRef(manifest.recipe),
   }
 }
 
@@ -1700,13 +1906,13 @@ export function parseQuestionGenerationDesign(
             'Question-generation configuration references an unknown graph source'
           )
         }
-        const pageFrom = scope.pageFrom ?? 1
-        const pageTo = scope.pageTo ?? source.pageCount
-        if (pageTo === null) {
-          return artifactError(
-            'Question-generation source has no bounded registered page range'
-          )
-        }
+        const unbounded = scope.pageFrom === null && scope.pageTo === null
+        const pageFrom = unbounded
+          ? source.pageCount === null
+            ? null
+            : 1
+          : scope.pageFrom
+        const pageTo = unbounded ? source.pageCount : scope.pageTo
         return normalizeReviewSource(
           source.sourceFile,
           pageFrom,
@@ -1742,6 +1948,7 @@ export function parseQuestionGenerationDesign(
       objectiveId: optionalText(slot.objective_id),
       bloomLevel: slot.bloom_level === '' ? null : slot.bloom_level,
       targetDifficulty: slot.difficulty_scale,
+      evidenceEntityIds: designSlotEvidenceEntityIds(slot),
     })),
     warnings: design.topic_overview.coverage_warnings.map((message) =>
       warning('PIPELINE_COVERAGE_WARNING', message)
@@ -1911,11 +2118,40 @@ export function parseQuestionGenerationResult(
     requestedPresent && reviewCountPresent && reviewIdsPresent
   const reviewRequiredQuestions = result.review_required_questions ?? 0
   const reviewRequiredQuestionIds = result.review_required_question_ids ?? []
+  const slotFailures = (result.slot_failures ?? []).map(normalizeSlotFailure)
   const questionProvenanceIndex = result.question_provenance_index ?? null
   if (result.question_build_id !== expected.buildId) {
     return artifactError('Question-generation result belongs to another build')
   }
-  if (
+  if (result.status === 'completed_partial') {
+    // A partial result carries the passing subset of the final bank plus the
+    // reasons for the slots it could not produce. A run whose slots all failed
+    // reports the failed status instead, so a partial result without passing
+    // questions or without reasons is inconsistent.
+    if (
+      !currentSuccessMetadata ||
+      result.requested_questions !== expected.questionCount ||
+      result.generated_questions === 0 ||
+      result.generated_questions >= expected.questionCount ||
+      result.generated_questions + slotFailures.length !==
+        expected.questionCount ||
+      new Set(slotFailures.map((failure) => failure.slotId)).size !==
+        slotFailures.length ||
+      (expected.requiresCompleteProvenance === true &&
+        (result.schema_version !== 2 || questionProvenanceIndex === null)) ||
+      (result.schema_version === 2 && questionProvenanceIndex === null) ||
+      (result.schema_version === 1 && questionProvenanceIndex !== null) ||
+      result.final_questions === null ||
+      slotFailures.length === 0 ||
+      result.rejected_at !== null ||
+      result.reviewed_by !== null ||
+      new Set(reviewRequiredQuestionIds).size !==
+        reviewRequiredQuestionIds.length ||
+      reviewRequiredQuestions !== reviewRequiredQuestionIds.length
+    ) {
+      return artifactError('Partial question-generation result is inconsistent')
+    }
+  } else if (
     result.status === 'completed' ||
     result.status === 'completed_with_review'
   ) {
@@ -1929,6 +2165,11 @@ export function parseQuestionGenerationResult(
         (result.schema_version !== 2 || questionProvenanceIndex === null)) ||
       (result.schema_version === 2 && questionProvenanceIndex === null) ||
       (result.schema_version === 1 && questionProvenanceIndex !== null) ||
+      // Per-slot reasons describe slots a result could not supply. A status
+      // that claims the complete requested bank cannot also report missing
+      // slots, or the reviewing client would surface attention cards for a
+      // build that has nothing missing.
+      slotFailures.length !== 0 ||
       result.rejected_at !== null ||
       result.reviewed_by !== null ||
       new Set(reviewRequiredQuestionIds).size !==
@@ -1980,10 +2221,34 @@ export function parseQuestionGenerationResult(
       : null,
     reviewRequiredQuestions,
     reviewRequiredQuestionIds,
+    slotFailures,
+    slotSpecifications: result.slot_specifications
+      ? toArtifactRef(result.slot_specifications)
+      : null,
     legacyCompleted,
     rejectedAt: result.rejected_at,
     reviewedBy: result.reviewed_by,
   }
+}
+
+// A slot specification must belong to exactly one slot of the verified bank;
+// a build with a partial bank carries specifications for its delivered slots.
+export function parseQuestionGenerationSlotSpecifications(
+  bytes: Buffer,
+  expectedSlotIds: string[]
+): ElementGenerationSlotSpecification[] {
+  const parsed = slotSpecificationsSchema.safeParse(parseArtifactJson(bytes))
+  if (!parsed.success) {
+    return artifactError('Slot specifications artifact is unsupported')
+  }
+  const slotIds = parsed.data.slots.map((slot) => slot.question_id)
+  if (
+    new Set(slotIds).size !== slotIds.length ||
+    slotIds.some((slotId) => !expectedSlotIds.includes(slotId))
+  ) {
+    return artifactError('Slot specifications do not match the question bank')
+  }
+  return parsed.data.slots as ElementGenerationSlotSpecification[]
 }
 
 export function parseQuestionGenerationFinalBank(
@@ -1993,9 +2258,13 @@ export function parseQuestionGenerationFinalBank(
     questionCount: number
     sourceSnapshot: KBGraphSourceSnapshot
     expectedQuestionIds: string[]
+    expectedDesignSlotIds?: string[]
     result: QuestionGenerationResultManifest
     lineage?: QuestionGenerationGraphLineage | null
     provenanceAuthority?: QuestionGenerationProvenanceAuthority | null
+    // A revision must state the difficulty it targeted instead of inheriting
+    // the generated one.
+    requireTargetDifficulty?: boolean
   }
 ): GeneratedQuestionWithProvenance[] {
   const parsed = finalBankSchema.safeParse(parseArtifactJson(bytes))
@@ -2003,7 +2272,19 @@ export function parseQuestionGenerationFinalBank(
     return artifactError('Final question bank is unsupported')
   }
   const bank = parsed.data
+  if (
+    expected.requireTargetDifficulty &&
+    bank.questions.some(
+      (question) => question.target_difficulty_scale === undefined
+    )
+  ) {
+    return artifactError('Revised question has no target difficulty')
+  }
   const expectedItemType = expected.itemType ?? 'SC'
+  // A partial result delivers only the slots the worker could ground, so its
+  // bank is a non-empty subset of the Plan universe. A strict run still has to
+  // match the requested count exactly.
+  const partialBank = expected.result.status === 'completed_partial'
   if (
     (expected.result.schemaVersion === 2 &&
       (!expected.lineage ||
@@ -2015,18 +2296,54 @@ export function parseQuestionGenerationFinalBank(
       expectedItemType,
       expected.result.schemaVersion === 2
     ) ||
-    bank.metadata.total_questions !== expected.questionCount ||
-    bank.questions.length !== expected.questionCount ||
     new Set(bank.questions.map((question) => question.id)).size !==
       bank.questions.length ||
     new Set(expected.expectedQuestionIds).size !==
       expected.expectedQuestionIds.length ||
-    expected.expectedQuestionIds.length !== expected.questionCount ||
     bank.questions.some(
       (question) => !expected.expectedQuestionIds.includes(question.id)
-    )
+    ) ||
+    (partialBank
+      ? bank.metadata.total_questions !== bank.questions.length ||
+        bank.questions.length > expected.questionCount
+      : bank.metadata.total_questions !== expected.questionCount ||
+        bank.questions.length !== expected.questionCount ||
+        expected.expectedQuestionIds.length !== expected.questionCount)
   ) {
     return artifactError('Final question bank does not match the build')
+  }
+
+  if (partialBank) {
+    const approvedSlotIds = expected.expectedDesignSlotIds ?? []
+    const retainedSlotIds = bank.questions.map((question) =>
+      typeof question.design_slot_id === 'string'
+        ? question.design_slot_id.trim()
+        : question.design_slot_id
+    )
+    const failedSlotIds = expected.result.slotFailures.map(
+      (failure) => failure.slotId
+    )
+    const retainedSlots = new Set(retainedSlotIds)
+    const failedSlots = new Set(failedSlotIds)
+    if (
+      approvedSlotIds.length !== expected.questionCount ||
+      new Set(approvedSlotIds).size !== approvedSlotIds.length ||
+      bank.questions.length !== expected.result.generatedQuestions ||
+      retainedSlots.size !== retainedSlotIds.length ||
+      retainedSlotIds.some(
+        (slotId) =>
+          typeof slotId !== 'string' || !approvedSlotIds.includes(slotId)
+      ) ||
+      failedSlots.size !== failedSlotIds.length ||
+      failedSlotIds.some((slotId) => !approvedSlotIds.includes(slotId)) ||
+      approvedSlotIds.some(
+        (slotId) => retainedSlots.has(slotId) === failedSlots.has(slotId)
+      )
+    ) {
+      return artifactError(
+        'Partial question bank does not partition the approved design slots'
+      )
+    }
   }
 
   const reviewRequiredQuestionIds = bank.questions.flatMap((question) => {

@@ -4,8 +4,10 @@ import type {
   KBGraphSourceSnapshot,
   QuestionGenerationConfiguration,
 } from '@klicker-uzh/types'
+import { designSummaryView } from '../src/schema/elementGeneration.js'
 import {
   deriveGeneratedQuestionName,
+  normalizeGeneratedTagSuggestions,
   parseQuestionGenerationDesign,
   parseQuestionGenerationFinalBank,
   parseQuestionGenerationGraphManifest,
@@ -65,6 +67,7 @@ const configuration: QuestionGenerationConfiguration = {
     },
   ],
   bloomLevels: ['understand'],
+  focusTopic: null,
 }
 
 function bytes(value: unknown): Buffer {
@@ -303,6 +306,7 @@ function finalBank(questionOverrides: Record<string, unknown> = {}) {
     questions: [
       {
         id: 'q01',
+        design_slot_id: undefined as string | undefined,
         stem: 'Welche Umwandlung findet bei der malolaktischen Gärung statt?',
         context_inline: 'Eine Weinprobe wird nach der Gärung untersucht.',
         bloom_level: 'understand',
@@ -370,6 +374,36 @@ function completedResult(
     review_required_question_ids: [],
     rejected_at: null,
     reviewed_by: null,
+    ...overrides,
+  }
+}
+
+function slotFailure(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    slot_id: 'q02',
+    module_id: 'M1',
+    objective: 'Explain malolactic fermentation.',
+    objective_source: 'provided',
+    requested_level: 'understand',
+    evidence_target: 'wine-chemistry.pdf#page=3',
+    reason_code: 'NO_SUPPORTING_DOCUMENTS',
+    failure_class: 'user_input',
+    detail: 'No chunk covers the malolactic step.',
+    suggestions: ['Malolactic fermentation', 'Cellar practices'],
+    ...overrides,
+  }
+}
+
+function partialResult(
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> {
+  return {
+    ...completedResult(),
+    status: 'completed_partial',
+    requested_questions: 2,
+    slot_failures: [slotFailure()],
     ...overrides,
   }
 }
@@ -488,6 +522,16 @@ describe('question-generation artifact normalization', () => {
         containerName: 'graph-artifacts',
         blobName: 'bundle/vdb_chunks.json',
         sha256: '5'.repeat(64),
+      },
+      domainPolicyArtifact: {
+        containerName: 'graph-artifacts',
+        blobName: 'bundle/resolved_domain_policy.json',
+        sha256: '3'.repeat(64),
+      },
+      generationRecipeArtifact: {
+        containerName: 'graph-artifacts',
+        blobName: 'bundle/generation_recipe.json',
+        sha256: '4'.repeat(64),
       },
     })
     expect(() =>
@@ -723,6 +767,7 @@ describe('question-generation artifact normalization', () => {
           objectiveId: 'OBJ-01',
           bloomLevel: 'understand',
           targetDifficulty: 3,
+          evidenceEntityIds: [],
         },
       ],
       warnings: [
@@ -734,6 +779,157 @@ describe('question-generation artifact normalization', () => {
     })
     expect(JSON.stringify(summary)).not.toContain('raw_model_trace')
     expect(JSON.stringify(summary)).not.toContain('private/worker')
+  })
+
+  it('resolves a design summary persisted before the slot evidence field', () => {
+    const summary = parseQuestionGenerationDesign(bytes(design()), {
+      buildId: BUILD_ID,
+      configuration,
+      sourceSnapshot,
+    })
+    // A summary written by a server that predates the evidence surface has no
+    // slots list. The GraphQL slot field is non-null, so the resolver must
+    // default it or a build still in design review across a deploy fails the
+    // whole query. The stored column is schema-less JSON, so the legacy shape
+    // is what the resolver actually receives.
+    const { slots: _slots, ...legacy } = summary
+
+    const view = designSummaryView({
+      designSummary: legacy,
+      elementType: 'SC',
+    } as unknown as Parameters<typeof designSummaryView>[0])
+
+    expect(view?.slots).toEqual([])
+  })
+
+  it('surfaces only the primary evidence entity ids of each slot', () => {
+    const artifact = design({
+      resolved_slots: [
+        {
+          ...design().resolved_slots[0],
+          graph_resolution: {
+            evidence_candidates: [
+              {
+                entity_ids: ['entity-a', 'entity-b', 'entity-a'],
+                is_primary: true,
+                raw_model_trace: 'must not escape',
+              },
+              { entity_ids: ['entity-c'], is_primary: false },
+            ],
+            raw_model_trace: 'must not escape',
+          },
+        },
+      ],
+    })
+
+    const summary = parseQuestionGenerationDesign(bytes(artifact), {
+      buildId: BUILD_ID,
+      configuration,
+      sourceSnapshot,
+    })
+
+    expect(summary.slots[0]!.evidenceEntityIds).toEqual([
+      'entity-a',
+      'entity-b',
+    ])
+    expect(JSON.stringify(summary)).not.toContain('raw_model_trace')
+    expect(JSON.stringify(summary)).not.toContain('entity-c')
+  })
+
+  it('falls back to the top-level entity ids when no candidate is present', () => {
+    const artifact = design({
+      resolved_slots: [
+        {
+          ...design().resolved_slots[0],
+          graph_resolution: { entity_ids: ['entity-a'] },
+        },
+      ],
+    })
+
+    const summary = parseQuestionGenerationDesign(bytes(artifact), {
+      buildId: BUILD_ID,
+      configuration,
+      sourceSnapshot,
+    })
+
+    expect(summary.slots[0]!.evidenceEntityIds).toEqual(['entity-a'])
+  })
+
+  it('leaves the slot evidence empty when the artifact carries no resolution', () => {
+    const artifact = design({
+      resolved_slots: [
+        {
+          design_slot_id: 'slot-1',
+          module_id: 'M1',
+          objective_id: 'OBJ-01',
+          origin_mode: 'new',
+          item_format: 'single_choice',
+          difficulty_scale: 3,
+          bloom_level: 'understand',
+        },
+      ],
+    })
+
+    const summary = parseQuestionGenerationDesign(bytes(artifact), {
+      buildId: BUILD_ID,
+      configuration,
+      sourceSnapshot,
+    })
+
+    expect(summary.slots[0]!.evidenceEntityIds).toEqual([])
+  })
+
+  it.each([
+    ['SC', 'single_choice'],
+    ['MC', 'multiple_choice'],
+    ['KPRIM', 'kprim'],
+  ] as const)('accepts a complete named source without page metadata for %s', (itemType, itemFormat) => {
+    const artifact = design({
+      sources: [
+        {
+          ...design().sources[0],
+          page_from: null,
+          page_to: null,
+        },
+      ],
+      resolved_slots: [
+        {
+          ...design().resolved_slots[0],
+          item_format: itemFormat,
+        },
+      ],
+    })
+    const summary = parseQuestionGenerationDesign(bytes(artifact), {
+      buildId: BUILD_ID,
+      configuration: {
+        ...configuration,
+        itemType,
+        sourceScopes: [
+          {
+            resourceId: RESOURCE_ID,
+            pageFrom: null,
+            pageTo: null,
+          },
+        ],
+      },
+      sourceSnapshot: [
+        { ...sourceSnapshot[0]!, pageCount: null },
+        {
+          ...sourceSnapshot[0]!,
+          resourceId: '123e4567-e89b-42d3-a456-426614174001',
+          title: 'A second source',
+          sourceFile: 'second-source.pdf',
+        },
+      ],
+    })
+
+    expect(summary.sources).toEqual([
+      {
+        sourceFile: 'wine-chemistry.pdf',
+        pageFrom: null,
+        pageTo: null,
+      },
+    ])
   })
 
   it('keeps worker-classified Bloom intent unresolved during Design review', () => {
@@ -761,6 +957,7 @@ describe('question-generation artifact normalization', () => {
         objectiveId: 'OBJ-01',
         bloomLevel: null,
         targetDifficulty: 3,
+        evidenceEntityIds: [],
       },
     ])
   })
@@ -1131,6 +1328,8 @@ describe('question-generation artifact normalization', () => {
       questionProvenanceIndex: null,
       reviewRequiredQuestions: 0,
       reviewRequiredQuestionIds: [],
+      slotFailures: [],
+      slotSpecifications: null,
       legacyCompleted: false,
       rejectedAt: null,
       reviewedBy: null,
@@ -1165,18 +1364,45 @@ describe('question-generation artifact normalization', () => {
     }
     const currentBank = finalBank({
       provenance: completeQuestionProvenance(),
+      title: 'Malolaktische Gärung',
+      suggested_tags: [
+        ' Gärung ',
+        'Gärung',
+        'Weinchemie',
+        '<b>Biologie</b>',
+        'extra',
+        '**Detailwissen**',
+        'ignoriert',
+      ],
     })
     currentBank.metadata.format = 'SC'
     currentBank.metadata.item_format = 'sc'
-    const questions = parseQuestionGenerationFinalBank(bytes(currentBank), {
-      questionCount: 1,
-      sourceSnapshot,
-      expectedQuestionIds: ['q01'],
-      result,
-      lineage,
-      provenanceAuthority: provenanceAuthority(),
-    })
+    // A newer worker's extra top-level section must not fail the bank.
+    const bankWithReviewFlags = {
+      ...currentBank,
+      review_flags: [
+        { code: 'bloom_mismatch', detail: 'synthetic', question_id: 'q01' },
+      ],
+    }
+    const questions = parseQuestionGenerationFinalBank(
+      bytes(bankWithReviewFlags),
+      {
+        questionCount: 1,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01'],
+        result,
+        lineage,
+        provenanceAuthority: provenanceAuthority(),
+      }
+    )
 
+    expect(questions[0]?.tags).toEqual([
+      'Gärung',
+      'Weinchemie',
+      'Biologie',
+      'extra',
+      'Detailwissen',
+    ])
     expect(questions[0]?.provenance).toMatchObject({
       lineageStatus: 'complete',
       graphVersionId: 'graph-version-1',
@@ -1458,6 +1684,224 @@ describe('question-generation artifact normalization', () => {
     ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
   })
 
+  it('parses a partial result manifest with its structured slot reasons', () => {
+    const failure = slotFailure()
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 3,
+          slot_failures: [
+            failure,
+            {
+              slot_id: 'q06',
+              reason_code: 'SYSTEM_FAILURE',
+              failure_class: 'system',
+            },
+          ],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 3 }
+    )
+
+    expect(result.status).toBe('completed_partial')
+    expect(result.finalQuestions).toEqual({
+      containerName: 'question-results',
+      blobName: `question-builds/${BUILD_ID}/questions/final.json`,
+      sha256: 'c'.repeat(64),
+    })
+    expect(result.slotFailures).toEqual([
+      {
+        slotId: 'q02',
+        moduleId: 'M1',
+        objective: failure.objective,
+        objectiveSource: 'provided',
+        requestedLevel: 'understand',
+        evidenceTarget: failure.evidence_target,
+        reasonCode: 'NO_SUPPORTING_DOCUMENTS',
+        failureClass: 'user_input',
+        detail: failure.detail,
+        suggestions: failure.suggestions,
+      },
+      {
+        slotId: 'q06',
+        moduleId: null,
+        objective: null,
+        objectiveSource: null,
+        requestedLevel: null,
+        evidenceTarget: null,
+        reasonCode: 'SYSTEM_FAILURE',
+        failureClass: 'system',
+        detail: null,
+        suggestions: [],
+      },
+    ])
+  })
+
+  it('keeps a future reason surface parseable on a partial result', () => {
+    // Reason codes are an open, append-only set, so an unknown code has to
+    // reach the client with its structured fields. An unknown failure class
+    // and an unknown Bloom level from a future worker release fall back to the
+    // fields the reviewing client can render.
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 3,
+          slot_failures: [
+            slotFailure({
+              reason_code: 'GROUNDING_EXHAUSTED_AFTER_RETRY',
+              failure_class: 'self_repairable',
+              objective_source: 'neutral',
+              requested_level: 'create',
+            }),
+            slotFailure({
+              slot_id: 'q06',
+              reason_code: 'FUTURE_REASON_CODE',
+              failure_class: 'unsupported_future_class',
+              objective_source: 'inferred',
+              suggestions: [],
+            }),
+          ],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 3 }
+    )
+
+    expect(result.slotFailures).toEqual([
+      expect.objectContaining({
+        slotId: 'q02',
+        reasonCode: 'GROUNDING_EXHAUSTED_AFTER_RETRY',
+        failureClass: 'self_repairable',
+        objectiveSource: 'neutral',
+        requestedLevel: null,
+      }),
+      expect.objectContaining({
+        slotId: 'q06',
+        reasonCode: 'FUTURE_REASON_CODE',
+        failureClass: 'system',
+        objectiveSource: null,
+        requestedLevel: 'understand',
+        suggestions: [],
+      }),
+    ])
+  })
+
+  it('rejects a partial result without slot reasons', () => {
+    expect(() =>
+      parseQuestionGenerationResult(
+        bytes(partialResult({ slot_failures: [] })),
+        { buildId: BUILD_ID, questionCount: 2 }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it.each([
+    { requested_questions: undefined },
+    { review_required_questions: undefined },
+    { review_required_question_ids: undefined },
+    { requested_questions: 3 },
+    { generated_questions: 0 },
+    { generated_questions: 2 },
+    { slot_failures: [slotFailure(), slotFailure()] },
+    { schema_version: 2 },
+    {
+      question_provenance_index: {
+        container_name: 'question-results',
+        blob_name: `question-builds/${BUILD_ID}/provenance.json`,
+        sha256: 'a'.repeat(64),
+      },
+    },
+  ])('rejects inconsistent partial manifest metadata %#', (overrides) => {
+    expect(() =>
+      parseQuestionGenerationResult(bytes(partialResult(overrides)), {
+        buildId: BUILD_ID,
+        questionCount: 2,
+      })
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('requires current provenance on a partial result from an evidence-pinned build', () => {
+    const index = {
+      container_name: 'question-results',
+      blob_name: `question-builds/${BUILD_ID}/provenance.json`,
+      sha256: 'a'.repeat(64),
+    }
+    const expected = {
+      buildId: BUILD_ID,
+      questionCount: 2,
+      requiresCompleteProvenance: true,
+    }
+
+    expect(() =>
+      parseQuestionGenerationResult(bytes(partialResult()), expected)
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+    expect(
+      parseQuestionGenerationResult(
+        bytes(
+          partialResult({ schema_version: 2, question_provenance_index: index })
+        ),
+        expected
+      )
+    ).toMatchObject({ status: 'completed_partial', schemaVersion: 2 })
+  })
+
+  it('rejects duplicate partial reasons even when the manifest counts balance', () => {
+    expect(() =>
+      parseQuestionGenerationResult(
+        bytes(
+          partialResult({
+            requested_questions: 3,
+            slot_failures: [slotFailure(), slotFailure()],
+          })
+        ),
+        { buildId: BUILD_ID, questionCount: 3 }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('rejects a completed result that also reports unsupplied slots', () => {
+    // A status claiming the complete requested bank cannot carry per-slot
+    // reasons, or the reviewing client would show attention cards for a build
+    // with nothing missing.
+    expect(() =>
+      parseQuestionGenerationResult(
+        bytes(
+          completedResult({
+            slot_failures: [slotFailure()],
+          })
+        ),
+        { buildId: BUILD_ID, questionCount: 1 }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('parses a failed result manifest without the slot reason field', () => {
+    // Older workers report a failure without structured reasons. The failure
+    // surface stays intact and the reasons parse to an empty list, which the
+    // reviewing client renders as the legacy fallback state.
+    const result = parseQuestionGenerationResult(
+      bytes({
+        schema_version: 1,
+        question_build_id: BUILD_ID,
+        status: 'failed',
+        generation_policy: 'new_only',
+        requested_questions: 1,
+        generated_questions: 0,
+        final_questions: null,
+        review_required_questions: 0,
+        review_required_question_ids: [],
+        rejected_at: null,
+        reviewed_by: null,
+      }),
+      { buildId: BUILD_ID, questionCount: 1 }
+    )
+
+    expect(result).toMatchObject({
+      status: 'failed',
+      finalQuestions: null,
+      slotFailures: [],
+    })
+  })
+
   it.each([
     design({ schema_version: 2 }),
     design({ assessment: { ...design().assessment, id: crypto.randomUUID() } }),
@@ -1715,6 +2159,7 @@ describe('question-generation artifact normalization', () => {
         sourceQuestionId: 'q01',
         name: 'Welche Umwandlung findet bei der malolaktischen Gärung statt?',
         stem: 'Welche Umwandlung findet bei der malolaktischen Gärung statt?',
+        tags: [],
         context: 'Eine Weinprobe wird nach der Gärung untersucht.',
         explanation: null,
         choices: [
@@ -2130,6 +2575,224 @@ describe('question-generation artifact normalization', () => {
     ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
   })
 
+  it.each([
+    'slot-A',
+    '  slot-A\t',
+  ])('accepts normalized partial Design IDs separately from Plan IDs %#', (retainedSlotId) => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 2,
+          generated_questions: 1,
+          slot_failures: [slotFailure({ slot_id: 'slot-B' })],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 2 }
+    )
+
+    const questions = parseQuestionGenerationFinalBank(
+      bytes(finalBank({ design_slot_id: retainedSlotId })),
+      {
+        questionCount: 2,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01', 'q02'],
+        expectedDesignSlotIds: ['slot-A', 'slot-B'],
+        result,
+      }
+    )
+
+    expect(questions).toHaveLength(1)
+    expect(questions[0]?.sourceQuestionId).toBe('q01')
+  })
+
+  it('preserves required question review within a valid partial delivery', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          review_required_questions: 1,
+          review_required_question_ids: ['q01'],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 2 }
+    )
+
+    const questions = parseQuestionGenerationFinalBank(
+      bytes(
+        finalBank({
+          design_slot_id: 'q01',
+          difficulty_status: 'review_required',
+        })
+      ),
+      {
+        questionCount: 2,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01', 'q02'],
+        expectedDesignSlotIds: ['q01', 'q02'],
+        result,
+      }
+    )
+
+    expect(result.status).toBe('completed_partial')
+    expect(questions[0]?.qualityFlags).toContain('difficulty_review_required')
+  })
+
+  it.each([
+    { slotId: undefined, approved: ['slot-A', 'slot-B'], failed: 'slot-B' },
+    { slotId: null, approved: ['slot-A', 'slot-B'], failed: 'slot-B' },
+    { slotId: 1, approved: ['slot-A', 'slot-B'], failed: 'slot-B' },
+    { slotId: 'foreign', approved: ['slot-A', 'slot-B'], failed: 'slot-B' },
+    { slotId: 'slot-A', approved: undefined, failed: 'slot-B' },
+    { slotId: 'slot-A', approved: ['slot-A'], failed: 'slot-B' },
+    { slotId: 'slot-A', approved: ['slot-A', 'slot-A'], failed: 'slot-B' },
+    { slotId: 'slot-A', approved: ['slot-A', 'slot-B'], failed: 'slot-A' },
+    { slotId: 'slot-A', approved: ['slot-A', 'slot-B'], failed: 'foreign' },
+  ])('rejects an unverified partial Design partition %#', ({
+    slotId,
+    approved,
+    failed,
+  }) => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({ slot_failures: [slotFailure({ slot_id: failed })] })
+      ),
+      { buildId: BUILD_ID, questionCount: 2 }
+    )
+
+    expect(() =>
+      parseQuestionGenerationFinalBank(
+        bytes(finalBank({ design_slot_id: slotId })),
+        {
+          questionCount: 2,
+          sourceSnapshot,
+          expectedQuestionIds: ['q01', 'q02'],
+          expectedDesignSlotIds: approved,
+          result,
+        }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('rejects duplicate retained Design slots even when Plan IDs are unique', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 3,
+          generated_questions: 2,
+          slot_failures: [slotFailure({ slot_id: 'slot-C' })],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 3 }
+    )
+    const bank = finalBank({ design_slot_id: 'slot-A' })
+    bank.metadata.total_questions = 2
+    bank.questions.push({
+      ...bank.questions[0]!,
+      id: 'q02',
+      design_slot_id: ' slot-A ',
+    })
+
+    expect(() =>
+      parseQuestionGenerationFinalBank(bytes(bank), {
+        questionCount: 3,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01', 'q02', 'q03'],
+        expectedDesignSlotIds: ['slot-A', 'slot-B', 'slot-C'],
+        result,
+      })
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('rejects a partial bank whose retained count contradicts its manifest', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 3,
+          slot_failures: [
+            slotFailure({ slot_id: 'slot-B' }),
+            slotFailure({ slot_id: 'slot-C' }),
+          ],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 3 }
+    )
+    const bank = finalBank({ design_slot_id: 'slot-A' })
+    bank.metadata.total_questions = 2
+    bank.questions.push({
+      ...bank.questions[0]!,
+      id: 'q02',
+      design_slot_id: 'slot-B',
+    })
+
+    expect(() =>
+      parseQuestionGenerationFinalBank(bytes(bank), {
+        questionCount: 3,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01', 'q02', 'q03'],
+        expectedDesignSlotIds: ['slot-A', 'slot-B', 'slot-C'],
+        result,
+      })
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
+  it('rejects an inconsistent or out-of-Plan partial bank', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        partialResult({
+          requested_questions: 2,
+          generated_questions: 1,
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 2 }
+    )
+    const first = finalBank().questions[0]!
+    const missingPlanId = {
+      ...finalBank(),
+      questions: [{ ...first, id: 'q09' }],
+    }
+    const wrongTotal = {
+      ...finalBank(),
+      metadata: { ...finalBank().metadata, total_questions: 2 },
+    }
+    const overRequested = {
+      ...finalBank(),
+      metadata: { ...finalBank().metadata, total_questions: 3 },
+      questions: [
+        { ...first, id: 'q01' },
+        { ...first, id: 'q02' },
+        { ...first, id: 'q03' },
+      ],
+    }
+
+    for (const artifact of [missingPlanId, wrongTotal, overRequested]) {
+      expect(() =>
+        parseQuestionGenerationFinalBank(bytes(artifact), {
+          questionCount: 2,
+          sourceSnapshot,
+          expectedQuestionIds: ['q01', 'q02'],
+          result,
+        })
+      ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+    }
+  })
+
+  it('still requires a strict completed bank to match the requested count', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        completedResult({ requested_questions: 2, generated_questions: 2 })
+      ),
+      { buildId: BUILD_ID, questionCount: 2 }
+    )
+
+    expect(() =>
+      parseQuestionGenerationFinalBank(bytes(finalBank()), {
+        questionCount: 2,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01', 'q02'],
+        result,
+      })
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
   it('truncates fallback names by Unicode grapheme without splitting them', () => {
     const family = '👨‍👩‍👧‍👦'
     const name = deriveGeneratedQuestionName(
@@ -2143,6 +2806,39 @@ describe('question-generation artifact normalization', () => {
         new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(name)
       )
     ).toHaveLength(120)
+  })
+
+  it('treats malformed advisory metadata as optional', () => {
+    const fallback = 'synthetic fallback'
+    for (const title of [undefined, null, 123, {}, '<p></p>']) {
+      expect(deriveGeneratedQuestionName(title, fallback)).toBe(fallback)
+    }
+    expect(normalizeGeneratedTagSuggestions({})).toEqual([])
+    expect(
+      normalizeGeneratedTagSuggestions([
+        null,
+        'topic',
+        'topic',
+        'x'.repeat(61),
+        '👨‍👩‍👧‍👦',
+        'a',
+        'b',
+        'c',
+        'd',
+      ])
+    ).toEqual(['topic', '👨‍👩‍👧‍👦', 'a', 'b', 'c'])
+    const result = parseQuestionGenerationResult(bytes(completedResult()), {
+      buildId: BUILD_ID,
+      questionCount: 1,
+    })
+    const questions = parseQuestionGenerationFinalBank(
+      bytes(finalBank({ title: { invalid: true }, suggested_tags: ['topic'] })),
+      { questionCount: 1, sourceSnapshot, expectedQuestionIds: ['q01'], result }
+    )
+    expect(questions[0]?.suggestedTags).toEqual(['topic'])
+    expect(questions[0]?.name).toBe(
+      deriveGeneratedQuestionName(undefined, questions[0]!.stem)
+    )
   })
 
   it.each([

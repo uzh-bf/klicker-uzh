@@ -15,6 +15,10 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => ({ toString: () => '' }),
 }))
 
+vi.mock('next-intl', () => ({
+  useTranslations: () => (key: string) => key,
+}))
+
 vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react')
 
@@ -29,11 +33,13 @@ vi.mock('../src/lib/utils/chatUtils', () => ({
 }))
 
 vi.mock('../src/stores/settingsStore', () => ({
+  selectModelReadsDocumentPages: () => false,
   useSettingsStore: (selector?: (state: any) => unknown) => {
     const state = {
       selectedMode: 'chat',
       selectedModel: 'gpt-test',
       selectedReasoningEffort: 'medium',
+      modelOptions: [],
     }
     return selector ? selector(state) : state
   },
@@ -275,6 +281,38 @@ describe('getEditedMessageSource', () => {
         ],
       }),
       'thread-1'
+    )
+  })
+
+  test('reload opts into an explicit regeneration branch', async () => {
+    storeState = {
+      activeThreadId: 'thread-1',
+      threads: [
+        {
+          id: 'thread-1',
+          messages: [
+            {
+              id: 'user-1',
+              role: 'user',
+              content: [{ type: 'text', text: 'question' }],
+            },
+          ],
+          allMessages: [],
+        },
+      ],
+    }
+
+    const generateChatResponse = vi.fn().mockResolvedValue(undefined)
+    const { onReload } = useThreadManagement(generateChatResponse, {
+      current: null,
+    } as React.MutableRefObject<AbortController | null>)
+
+    await onReload('user-1')
+
+    expect(generateChatResponse).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'user-1' })],
+      'thread-1',
+      { allowRegeneration: true }
     )
   })
 })
