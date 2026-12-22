@@ -3951,6 +3951,26 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       GRIDDisplay: 'Display as grid',
       feedbackPlaceholder: 'Enter feedback…',
       addAnswer: 'Add new answer',
+      suggestions: {
+        open: 'Suggest with AI',
+        description:
+          'Get suggestions for wrong answers, feedback and the explanation. Nothing changes until you accept a suggestion. Check each one, AI can be wrong.',
+        instruction: 'Your wish (optional)',
+        instructionPlaceholder: 'e.g. use typical calculation errors',
+        request: 'Get suggestions',
+        requirements:
+          'Enter a question, enable the sample solution and mark at least one answer as correct.',
+        loading: 'Creating suggestions…',
+        failed: 'No suggestions could be created. Please try again.',
+        rateLimited:
+          'You have requested many suggestions. Please try again in a few minutes.',
+        empty: 'There are no (further) suggestions.',
+        distractors: 'Wrong answers',
+        feedbacks: 'Feedback on the answers',
+        feedbacksEnable: 'Accepting a feedback turns on the answer feedbacks.',
+        add: 'Add',
+        accept: 'Accept',
+      },
       restrictions: 'Restrictions',
       solutionRanges: 'Solution ranges',
       solutionRangesTooltip:

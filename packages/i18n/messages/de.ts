@@ -4028,6 +4028,28 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       GRIDDisplay: 'Anzeige als Raster',
       feedbackPlaceholder: 'Feedback eingeben…',
       addAnswer: 'Neue Antwort hinzufügen',
+      suggestions: {
+        open: 'Mit KI vorschlagen',
+        description:
+          'Erhalten Sie Vorschläge für falsche Antworten, Feedbacks und die Erklärung. Es ändert sich nichts, bis Sie einen Vorschlag übernehmen. Prüfen Sie jeden Vorschlag, KI kann falsch liegen.',
+        instruction: 'Ihr Wunsch (optional)',
+        instructionPlaceholder: 'z.B. typische Rechenfehler verwenden',
+        request: 'Vorschläge erstellen',
+        requirements:
+          'Erfassen Sie eine Frage, aktivieren Sie die Musterlösung und markieren Sie mindestens eine Antwort als korrekt.',
+        loading: 'Vorschläge werden erstellt…',
+        failed:
+          'Es konnten keine Vorschläge erstellt werden. Bitte versuchen Sie es erneut.',
+        rateLimited:
+          'Sie haben viele Vorschläge angefordert. Bitte versuchen Sie es in einigen Minuten erneut.',
+        empty: 'Es gibt keine (weiteren) Vorschläge.',
+        distractors: 'Falsche Antworten',
+        feedbacks: 'Feedback zu den Antworten',
+        feedbacksEnable:
+          'Wenn Sie ein Feedback übernehmen, werden die Antwort-Feedbacks aktiviert.',
+        add: 'Hinzufügen',
+        accept: 'Übernehmen',
+      },
       restrictions: 'Einschränkungen',
       solutionRanges: 'Lösungsbereiche',
       solutionRangesTooltip:

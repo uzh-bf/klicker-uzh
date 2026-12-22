@@ -7,6 +7,8 @@ import { ElementFormTypes } from './types'
 
 interface ElementExplanationFieldProps {
   disabled?: boolean
+  // increased to show content that was set outside of the editor
+  revision?: number
   values: ElementFormTypes
   setFieldValue: (
     field: string,
@@ -17,6 +19,7 @@ interface ElementExplanationFieldProps {
 
 function ElementExplanationField({
   disabled,
+  revision = 0,
   values,
   setFieldValue,
 }: ElementExplanationFieldProps) {
@@ -25,6 +28,7 @@ function ElementExplanationField({
   return values.type !== ElementType.Content ? (
     <div className="mt-4">
       <FastField
+        key={revision}
         name="explanation"
         questionType={values.type}
         shouldUpdate={(
