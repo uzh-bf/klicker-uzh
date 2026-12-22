@@ -2000,7 +2000,7 @@ test.describe.serial('Core live-quiz workflows', () => {
     await typeInto(page.getByTestId('insert-live-quiz-name'), 'TEMP')
     await page.getByTestId('next-or-submit').click()
     await page.waitForTimeout(500)
-    await typeInto(page.getByTestId('insert-live-display-name'), 'TEMP DISPLAY')
+    await page.getByTestId('insert-live-display-name').fill('TEMP DISPLAY')
     await page.getByTestId('next-or-submit').click()
     await page.waitForTimeout(500)
     await page.getByTestId('next-or-submit').click()
@@ -2098,6 +2098,12 @@ test.describe.serial('Core live-quiz workflows', () => {
     await page.getByTestId('back-activity-creation').click()
     await page.getByTestId('next-or-submit').click()
     await page.waitForTimeout(500)
+    await expectByAssertion(
+      page.getByTestId('insert-live-display-name'),
+      'have.value',
+      data.course1.quiz.name
+    )
+    await page.getByTestId('insert-live-display-name').clear()
     await expectByAssertion(page.getByTestId('next-or-submit'), 'be.disabled')
     await typeInto(
       page.getByTestId('insert-live-display-name'),
@@ -3121,6 +3127,7 @@ test.describe.serial('Core live-quiz workflows', () => {
     )
     await page.getByTestId('next-or-submit').click()
     await page.waitForTimeout(500)
+    await page.getByTestId('insert-live-display-name').clear()
     await typeInto(
       page.getByTestId('insert-live-display-name'),
       data.course2.quiz.displayName
