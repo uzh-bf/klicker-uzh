@@ -1,14 +1,13 @@
-query QParticipationsWithStudyStreakStatus(
+query GetParticipationsWithStudyStreak(
   $endpoint: String
   $assessmentOnly: Boolean
 ) {
   participations(endpoint: $endpoint, assessmentOnly: $assessmentOnly) {
     id
     isActive
-    studyStreakCurrent
-    studyStreakQualifiedToday
-    studyStreakResponsesRemainingToday
-    studyStreakFreezeBalance
+    studyStreak {
+      ...StudyStreakData
+    }
     completedMicroLearnings
     subscriptions {
       id

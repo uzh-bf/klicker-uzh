@@ -333,20 +333,11 @@ function CourseOverview({
                   value="global"
                   className={{ root: 'md:px-4' }}
                 >
-                  {participation?.isActive && (
+                  {participation?.studyStreak && (
                     <div className="mb-6">
                       <StudyStreakCard
-                        current={participation.studyStreakCurrent ?? 0}
-                        longest={participation.studyStreakLongest ?? 0}
-                        freezeBalance={
-                          participation.studyStreakFreezeBalance ?? 0
-                        }
-                        qualifiedToday={
-                          participation.studyStreakQualifiedToday ?? false
-                        }
-                        responsesRemainingToday={
-                          participation.studyStreakResponsesRemainingToday
-                        }
+                        courseId={course.id}
+                        studyStreak={participation.studyStreak}
                       />
                     </div>
                   )}

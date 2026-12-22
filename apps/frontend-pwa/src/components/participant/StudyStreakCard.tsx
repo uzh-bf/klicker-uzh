@@ -1,75 +1,98 @@
-import { faFire, faSnowflake } from '@fortawesome/free-solid-svg-icons'
+import { faFire } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { StudyStreak } from '@klicker-uzh/graphql/dist/ops'
 import { H3 } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import LinkButton from '../common/LinkButton'
 
 interface StudyStreakCardProps {
-  current: number
-  longest: number
-  freezeBalance: number
-  qualifiedToday: boolean
-  responsesRemainingToday?: number | null
+  courseId: string
+  studyStreak: StudyStreak
 }
 
-function StudyStreakCard({
-  current,
-  longest,
-  freezeBalance,
-  qualifiedToday,
-  responsesRemainingToday,
-}: StudyStreakCardProps) {
+function StudyStreakCard({ courseId, studyStreak }: StudyStreakCardProps) {
   const t = useTranslations()
-  const statusMessage =
-    responsesRemainingToday === null || responsesRemainingToday === undefined
-      ? t('pwa.general.studyStreakNoDailyGoal')
-      : qualifiedToday || responsesRemainingToday === 0
-        ? t('pwa.general.studyStreakDoneToday')
-        : current === 0
-          ? t('pwa.general.studyStreakStart', {
-              remaining: responsesRemainingToday,
-            })
-          : t('pwa.general.studyStreakKeepGoing', {
-              remaining: responsesRemainingToday,
-            })
+  const {
+    currentWeeks,
+    longestWeeks,
+    skipsLeft,
+    isGoalActive,
+    isBreakWeek,
+    practiceDaysThisWeek,
+    practiceDaysPerWeek,
+    questionsToday,
+    questionsPerPracticeDay,
+  } = studyStreak
+
+  const weeklyGoalReached = practiceDaysThisWeek >= practiceDaysPerWeek
+  const remainingToday = Math.max(0, questionsPerPracticeDay - questionsToday)
 
   return (
     <section
-      className="rounded-lg border border-orange-200 bg-orange-50 p-4 shadow-sm"
+      className="flex flex-col gap-4 rounded-lg border border-orange-200 bg-orange-50 p-4 text-sm text-slate-700 shadow-sm md:flex-row md:items-center md:justify-between"
       data-cy="study-streak-card"
     >
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="min-w-0">
-          <H3 className={{ root: 'mb-1 flex items-center gap-2 text-lg' }}>
-            <FontAwesomeIcon
-              icon={faFire}
-              className="text-orange-600"
-              aria-hidden="true"
-            />
-            <span>{t('pwa.general.studyStreakCard')}</span>
-          </H3>
+      <div className="min-w-0">
+        <H3 className={{ root: 'mb-1 flex items-center gap-2 text-lg' }}>
+          <FontAwesomeIcon
+            icon={faFire}
+            className="text-orange-600"
+            aria-hidden="true"
+          />
+          <span>{t('pwa.general.studyStreakCard')}</span>
+        </H3>
+        {currentWeeks > 0 && (
           <div className="text-3xl font-bold tabular-nums text-orange-700">
-            {t('pwa.general.studyStreakDays', { current })}
+            {t('pwa.general.studyStreakWeeks', { weeks: currentWeeks })}
           </div>
-          <div className="mt-1 text-sm text-slate-700">{statusMessage}</div>
+        )}
+        {isGoalActive && (
+          <div className="mt-1 font-medium text-slate-900">
+            {weeklyGoalReached
+              ? t('pwa.general.studyStreakWeekReached')
+              : isBreakWeek
+                ? t('pwa.general.studyStreakBreakWeek')
+                : t('pwa.general.studyStreakThisWeek', {
+                    days: practiceDaysThisWeek,
+                    goal: practiceDaysPerWeek,
+                  })}
+          </div>
+        )}
+        {isGoalActive && !weeklyGoalReached && !isBreakWeek && (
+          <div>
+            {remainingToday === 0
+              ? t('pwa.general.studyStreakTodayCounts')
+              : t('pwa.general.studyStreakRemainingToday', {
+                  remaining: remainingToday,
+                })}
+          </div>
+        )}
+        <div className="mt-2 text-xs text-slate-600">
+          {t('pwa.general.studyStreakExplanation', {
+            goal: practiceDaysPerWeek,
+            questions: questionsPerPracticeDay,
+          })}
         </div>
+      </div>
 
-        <div className="grid gap-2 text-sm text-slate-700 sm:grid-cols-2 md:min-w-96">
-          <div className="rounded border border-orange-200 bg-white/70 p-3">
-            {t('pwa.general.studyStreakLongest', { longest })}
+      <div className="flex shrink-0 flex-col gap-2 md:w-64">
+        {longestWeeks > 0 && (
+          <div>
+            {t('pwa.general.studyStreakLongest', { weeks: longestWeeks })}
           </div>
-          <div className="flex items-center gap-2 rounded border border-orange-200 bg-white/70 p-3">
-            <FontAwesomeIcon
-              icon={faSnowflake}
-              className="text-sky-600"
-              aria-hidden="true"
-            />
-            <span>
-              {t('pwa.general.studyStreakFreezeBalance', {
-                balance: freezeBalance,
-              })}
-            </span>
-          </div>
-        </div>
+        )}
+        {isGoalActive && currentWeeks > 0 && (
+          <div>{t('pwa.general.studyStreakSkips', { skips: skipsLeft })}</div>
+        )}
+        {isGoalActive && (
+          <LinkButton
+            href={`/course/${courseId}/practice`}
+            data={{ cy: 'study-streak-practice' }}
+            className={{ root: 'text-base', label: 'text-center' }}
+          >
+            {t('pwa.general.studyStreakPractice')}
+          </LinkButton>
+        )}
       </div>
     </section>
   )

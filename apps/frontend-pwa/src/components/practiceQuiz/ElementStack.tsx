@@ -6,7 +6,7 @@ import {
   FlashcardCorrectness,
   FlashcardCorrectnessType,
   GetPreviousStackEvaluationDocument,
-  QGetStudyStreakParticipationDocument,
+  GetStudyStreakParticipationDocument,
   RespondToElementStackDocument,
   type StackFeedbackStatus,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -111,10 +111,8 @@ function ElementStack({
   const [respondToElementStack, { loading: submittingResponse }] = useMutation(
     RespondToElementStackDocument
   )
-  // keeps submit disabled between the response commit and the streak refresh
-  const [refreshingStudyStreak, setRefreshingStudyStreak] = useState(false)
   const { data: studyStreakData, refetch: refetchStudyStreak } = useQuery(
-    QGetStudyStreakParticipationDocument,
+    GetStudyStreakParticipationDocument,
     {
       variables: { courseId },
       skip: previewOnly || !withParticipant || focusedPresentation,
@@ -167,11 +165,9 @@ function ElementStack({
               ? responsesValid
               : responsesInitialized &&
                 !submittingResponse &&
-                !refreshingStudyStreak &&
                 !responseSubmissionDisabled,
           },
     [
-      refreshingStudyStreak,
       responseSubmissionDisabled,
       responsesInitialized,
       responsesValid,
@@ -375,7 +371,7 @@ function ElementStack({
     previewOnly,
   ])
 
-  const studyStreakParticipation = studyStreakData?.getParticipation
+  const studyStreak = studyStreakData?.getParticipation?.studyStreak
 
   const handleContinue = useCallback(() => {
     setStudentResponse({})
@@ -524,17 +520,14 @@ function ElementStack({
       return
     }
 
-    if (!previewOnly && withParticipant && !focusedPresentation) {
-      setRefreshingStudyStreak(true)
-      try {
-        await refetchStudyStreak()
-      } catch (error) {
-        console.error('Study streak progress refresh failed', {
-          error,
-        })
-      } finally {
-        setRefreshingStudyStreak(false)
-      }
+    if (
+      studyStreak?.isGoalActive &&
+      studyStreak.questionsToday < studyStreak.questionsPerPracticeDay
+    ) {
+      // the streak is a side note, so its refresh never holds up the student
+      refetchStudyStreak().catch((error) => {
+        console.error('Study streak progress refresh failed', { error })
+      })
     }
 
     setStackStorage(
@@ -582,7 +575,6 @@ function ElementStack({
   }, [
     courseId,
     currentStep,
-    focusedPresentation,
     handleNextElement,
     onAllStacksCompletion,
     previewOnly,
@@ -592,8 +584,8 @@ function ElementStack({
     setStepStatus,
     stack.id,
     studentResponse,
+    studyStreak,
     totalSteps,
-    withParticipant,
   ])
 
   useEffect(() => {
@@ -642,22 +634,11 @@ function ElementStack({
 
         {!focusedPresentation && (
           <>
-            {studyStreakParticipation?.isActive &&
-              typeof studyStreakParticipation.studyStreakResponsesRemainingToday ===
-                'number' && (
-                <div className="mb-4">
-                  <StudyStreakProgress
-                    current={studyStreakParticipation.studyStreakCurrent ?? 0}
-                    remaining={
-                      studyStreakParticipation.studyStreakResponsesRemainingToday
-                    }
-                    qualifiedToday={
-                      studyStreakParticipation.studyStreakQualifiedToday ??
-                      false
-                    }
-                  />
-                </div>
-              )}
+            {studyStreak?.isGoalActive && (
+              <div className="mb-4">
+                <StudyStreakProgress studyStreak={studyStreak} />
+              </div>
+            )}
 
             {!previewOnly && !hideBookmark && !embedded ? (
               <div className="flex flex-row items-center justify-between">
@@ -786,12 +767,8 @@ function ElementStack({
         wrapEmbedded(
           <Button
             primary
-            loading={submittingResponse || refreshingStudyStreak}
-            disabled={
-              !responsesInitialized ||
-              responseSubmissionDisabled ||
-              refreshingStudyStreak
-            }
+            loading={submittingResponse}
+            disabled={!responsesInitialized || responseSubmissionDisabled}
             className={{
               root: embeddedButtonClass,
             }}

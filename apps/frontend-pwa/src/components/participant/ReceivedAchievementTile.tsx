@@ -20,46 +20,26 @@ function ReceivedAchievementTile({
   const [acknowledgeAchievementReceipt] = useMutation(
     AcknowledgeAchievementReceiptDocument
   )
-  const [receiptAcknowledged, setReceiptAcknowledged] = useState(false)
+  // Public profiles do not receive the private receipt field. The label stays
+  // for the whole visit, although the receipt is acknowledged right away.
+  const [isNewReceipt] = useState(
+    () => isSelf && instance.receiptAcknowledgedAt === null
+  )
   const acknowledgementAttempted = useRef(false)
 
   useEffect(() => {
-    if (
-      !isSelf ||
-      instance.receiptAcknowledgedAt !== null ||
-      acknowledgementAttempted.current
-    ) {
-      return
-    }
+    if (!isNewReceipt || acknowledgementAttempted.current) return
 
     acknowledgementAttempted.current = true
 
     void acknowledgeAchievementReceipt({
       variables: { achievementInstanceId: instance.id },
       context: { skipRetry: true },
+    }).catch(() => {
+      // A failed acknowledgement remains pending and is retried when the
+      // profile is mounted again.
     })
-      .then(({ data }) => {
-        if (data?.acknowledgeAchievementReceipt) {
-          setReceiptAcknowledged(true)
-        }
-      })
-      .catch(() => {
-        // A failed acknowledgement remains pending and is retried when the
-        // profile is mounted again.
-      })
-  }, [
-    acknowledgeAchievementReceipt,
-    instance.id,
-    instance.receiptAcknowledgedAt,
-    isSelf,
-  ])
-
-  // Public profiles do not receive the private receipt field. They must not
-  // display a pending receipt or attempt to acknowledge it.
-  const receiptPending =
-    isSelf === true &&
-    instance.receiptAcknowledgedAt === null &&
-    !receiptAcknowledged
+  }, [acknowledgeAchievementReceipt, instance.id, isNewReceipt])
 
   return (
     <div className="flex w-full flex-row items-center gap-4 rounded border px-3 py-2">
@@ -72,7 +52,7 @@ function ReceivedAchievementTile({
       />
 
       <div className="flex-1">
-        {receiptPending && (
+        {isNewReceipt && (
           <div className="mb-1 text-xs font-bold text-primary">
             {t('pwa.general.newAchievementReceipt')}
           </div>

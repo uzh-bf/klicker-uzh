@@ -10,7 +10,7 @@ import {
   faRepeat,
 } from '@fortawesome/free-solid-svg-icons'
 import {
-  QParticipationsWithStudyStreakStatusDocument,
+  GetParticipationsWithStudyStreakDocument,
   SelfDocument,
   SubscribeToPushDocument,
   UnsubscribeFromPushDocument,
@@ -104,7 +104,7 @@ function Index() {
       },
       refetchQueries: [
         {
-          query: QParticipationsWithStudyStreakStatusDocument,
+          query: GetParticipationsWithStudyStreakDocument,
           variables: {
             endpoint: subscriptionObject.endpoint,
             assessmentOnly: process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true',
@@ -125,7 +125,7 @@ function Index() {
       },
       refetchQueries: [
         {
-          query: QParticipationsWithStudyStreakStatusDocument,
+          query: GetParticipationsWithStudyStreakDocument,
           variables: {
             endpoint: subscriptionObject.endpoint,
             assessmentOnly: process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true',
@@ -147,7 +147,7 @@ function Index() {
   })
 
   const { data, loading, subscribeToMore } = useQuery(
-    QParticipationsWithStudyStreakStatusDocument,
+    GetParticipationsWithStudyStreakDocument,
     {
       variables: {
         endpoint: subscription?.endpoint,

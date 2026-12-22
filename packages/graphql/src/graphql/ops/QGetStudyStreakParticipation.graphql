@@ -1,11 +1,8 @@
-query QGetStudyStreakParticipation($courseId: String!) {
+query GetStudyStreakParticipation($courseId: String!) {
   getParticipation(courseId: $courseId) {
     id
-    isActive
-    studyStreakCurrent
-    studyStreakLongest
-    studyStreakFreezeBalance
-    studyStreakQualifiedToday
-    studyStreakResponsesRemainingToday
+    studyStreak {
+      ...StudyStreakData
+    }
   }
 }

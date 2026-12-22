@@ -243,10 +243,18 @@ test('acknowledges receipts only for self profiles and retries after failure', a
   expect(acknowledgementRequests).toBe(1)
 
   failAcknowledgement = false
+  const acknowledgementSucceeded = page.waitForResponse((response) =>
+    (response.request().postData() ?? '').includes(
+      'AcknowledgeAchievementReceipt'
+    )
+  )
   await page.reload()
   await expect(page.getByText('Receipt test achievement')).toBeVisible()
-  await expect(page.getByText(receiptNotice)).not.toBeVisible()
-  await expect.poll(() => acknowledgementRequests).toBe(2)
+  await acknowledgementSucceeded
+  expect(acknowledgementRequests).toBe(2)
+  // the notice stays for this visit, so that the student has time to see it
+  await page.waitForTimeout(500)
+  await expect(page.getByText(receiptNotice)).toBeVisible()
 
   const prisma = await getPrisma()
   const acknowledged = await prisma.participantAchievementInstance.findUnique({

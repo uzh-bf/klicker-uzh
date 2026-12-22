@@ -14,9 +14,8 @@ import builder from '../builder.js'
 import type { ParticipantDataUseFields } from '../lib/learningAnalytics.js'
 import type { ParticipantAccountDataUseFields } from '../services/participantAccountDataUse.js'
 import {
-  getStudyStreakResponsesToday,
-  QUALIFIED_RESPONSES_PER_DAY,
-  zurichDate,
+  getStudyStreak,
+  type StudyStreak as StudyStreakType,
 } from '../services/studyStreak.js'
 import {
   AchievementRef,
@@ -354,7 +353,7 @@ export interface IParticipation extends DB.Participation {
   subscriptions?: DB.PushSubscription[]
   course?: ICourse
   participant?: IParticipant
-  studyStreakResponsesRemainingToday?: number | null
+  loadStudyStreak?: () => Promise<StudyStreakType | null>
 }
 
 function canViewStudyStreak(
@@ -367,6 +366,21 @@ function canViewStudyStreak(
   )
 }
 
+export const StudyStreakRef = builder.objectRef<StudyStreakType>('StudyStreak')
+export const StudyStreak = StudyStreakRef.implement({
+  fields: (t) => ({
+    currentWeeks: t.exposeInt('currentWeeks'),
+    longestWeeks: t.exposeInt('longestWeeks'),
+    skipsLeft: t.exposeInt('skipsLeft'),
+    isGoalActive: t.exposeBoolean('isGoalActive'),
+    isBreakWeek: t.exposeBoolean('isBreakWeek'),
+    practiceDaysThisWeek: t.exposeInt('practiceDaysThisWeek'),
+    practiceDaysPerWeek: t.exposeInt('practiceDaysPerWeek'),
+    questionsToday: t.exposeInt('questionsToday'),
+    questionsPerPracticeDay: t.exposeInt('questionsPerPracticeDay'),
+  }),
+})
+
 export const ParticipationRef =
   builder.objectRef<IParticipation>('Participation')
 export const Participation = ParticipationRef.implement({
@@ -375,56 +389,16 @@ export const Participation = ParticipationRef.implement({
 
     isActive: t.exposeBoolean('isActive'),
 
-    // self-only private Study streak status (Europe/Zurich weekdays,
-    // PracticeQuiz and MicroLearning; see gamification ADR)
-    studyStreakCurrent: t.int({
-      nullable: true,
-      resolve: (parent, _, ctx) =>
-        canViewStudyStreak(parent, ctx.user) ? parent.studyStreakCurrent : null,
-    }),
-    studyStreakLongest: t.int({
-      nullable: true,
-      resolve: (parent, _, ctx) =>
-        canViewStudyStreak(parent, ctx.user) ? parent.studyStreakLongest : null,
-    }),
-    studyStreakFreezeBalance: t.int({
-      nullable: true,
-      resolve: (parent, _, ctx) =>
-        canViewStudyStreak(parent, ctx.user)
-          ? parent.studyStreakFreezeBalance
-          : null,
-    }),
-    studyStreakResponsesRemainingToday: t.int({
-      nullable: true,
-      resolve: async (parent, _, ctx) => {
-        if (!canViewStudyStreak(parent, ctx.user)) return null
-
-        if (parent.studyStreakResponsesRemainingToday !== undefined) {
-          return parent.studyStreakResponsesRemainingToday
-        }
-
-        const responsesToday = await getStudyStreakResponsesToday(
-          { prisma: ctx.prisma },
-          {
-            courseId: parent.courseId,
-            participantId: parent.participantId,
-          }
-        )
-
-        return responsesToday === null
-          ? null
-          : Math.max(0, QUALIFIED_RESPONSES_PER_DAY - responsesToday)
-      },
-    }),
-    studyStreakQualifiedToday: t.boolean({
+    // private to the student, also when a lecturer or another participant
+    // reaches the participation through a leaderboard entry (ADR 0061)
+    studyStreak: t.field({
+      type: StudyStreakRef,
       nullable: true,
       resolve: (parent, _, ctx) => {
         if (!canViewStudyStreak(parent, ctx.user)) return null
-        if (!parent.studyStreakLastQualifiedDate) return false
-        return (
-          zurichDate(parent.studyStreakLastQualifiedDate) ===
-          zurichDate(new Date())
-        )
+        return parent.loadStudyStreak
+          ? parent.loadStudyStreak()
+          : getStudyStreak({ prisma: ctx.prisma }, parent.id)
       },
     }),
 

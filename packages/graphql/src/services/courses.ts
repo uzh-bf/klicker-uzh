@@ -31,7 +31,6 @@ import {
 } from './assessmentScores.js'
 import { hardDeleteLiveQuiz } from './liveQuizzes.js'
 import { checkAccess } from './sharing.js'
-import { reconcileStudyStreak } from './studyStreak.js'
 
 const CREATE_COURSE_TRANSACTION_TIMEOUT = 60000
 export async function getBasicCourseInformation(
@@ -113,19 +112,6 @@ export async function joinCourseLeaderboard(
   if (!course) return null
 
   // upsert or activate participation in the course
-  const existingParticipation = await ctx.prisma.participation.findUnique({
-    where: {
-      courseId_participantId: {
-        courseId,
-        participantId: ctx.user.sub,
-      },
-    },
-    select: { isActive: true, studyStreakTrackingStartedAt: true },
-  })
-  const wasInactive = !existingParticipation?.isActive
-  const shouldStartTracking =
-    wasInactive || !existingParticipation?.studyStreakTrackingStartedAt
-
   const participation = await ctx.prisma.participation.upsert({
     where: {
       courseId_participantId: {
@@ -137,15 +123,8 @@ export async function joinCourseLeaderboard(
       isActive: true,
       course: { connect: { id: courseId } },
       participant: { connect: { id: ctx.user.sub } },
-      studyStreakTrackingStartedAt: new Date(),
     },
-    update: {
-      isActive: true,
-      // rejoin after leave: restart streak tracking (no backfill)
-      ...(shouldStartTracking
-        ? { studyStreakTrackingStartedAt: new Date() }
-        : {}),
-    },
+    update: { isActive: true },
   })
 
   if (!participation) return null
@@ -237,13 +216,6 @@ export async function leaveCourseLeaderboard(
     },
     data: {
       isActive: false,
-      // leave resets the current streak and today/progress state,
-      // but preserves longest streak and freeze balance (roadmap contract)
-      studyStreakCurrent: 0,
-      studyStreakQualifiedDaysSinceFreeze: 0,
-      studyStreakLastQualifiedDate: null,
-      studyStreakLastProcessedDate: null,
-      studyStreakTrackingStartedAt: null,
     },
   })
 
@@ -292,11 +264,6 @@ export async function getCourseOverviewData(
 ) {
   // TODO: a lot of fetching seems to be duplicated with the large joins here - optimize where possible
   if (ctx.user?.sub && ctx.user.role === DB.UserRole.PARTICIPANT) {
-    await reconcileStudyStreak(
-      { prisma: ctx.prisma },
-      { courseId, participantId: ctx.user.sub }
-    )
-
     const participation = await ctx.prisma.participation.findUnique({
       where: {
         courseId_participantId: {
@@ -2967,20 +2934,6 @@ export async function updateCourseSettings(
             },
           }
         : {}),
-      // enabling gamification starts private Study streak tracking for
-      // existing active participants, as enableGamification does; assessment
-      // courses never track streaks
-      ...(newGamificationSetting &&
-      !(isAssessmentEnabled ?? course.isAssessmentEnabled)
-        ? {
-            participations: {
-              updateMany: {
-                where: { isActive: true, studyStreakTrackingStartedAt: null },
-                data: { studyStreakTrackingStartedAt: new Date() },
-              },
-            },
-          }
-        : {}),
     },
   })
 
@@ -4392,25 +4345,12 @@ export async function enableGamification(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
-  const trackingStartedAt = new Date()
-  return ctx.prisma.$transaction(async (tx) => {
-    const course = await tx.course.update({
-      where: { id: courseId },
-      data: { isGamificationEnabled: true },
-    })
-
-    await tx.participation.updateMany({
-      where: {
-        courseId,
-        isActive: true,
-        studyStreakTrackingStartedAt: null,
-        course: { isAssessmentEnabled: false },
-      },
-      data: { studyStreakTrackingStartedAt: trackingStartedAt },
-    })
-
-    return course
+  const course = await ctx.prisma.course.update({
+    where: { id: courseId },
+    data: { isGamificationEnabled: true },
   })
+
+  return course
 }
 
 export async function getCourseActivities(

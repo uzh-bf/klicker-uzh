@@ -15,11 +15,9 @@ query GetCourseOverviewData($courseId: String!) {
     participation {
       id
       isActive
-      studyStreakCurrent
-      studyStreakLongest
-      studyStreakFreezeBalance
-      studyStreakQualifiedToday
-      studyStreakResponsesRemainingToday
+      studyStreak {
+        ...StudyStreakData
+      }
     }
     course {
       id

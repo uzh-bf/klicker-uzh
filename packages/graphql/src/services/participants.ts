@@ -12,12 +12,7 @@ import {
   type ParticipantDataUseFields,
   participantDataUseSelect,
 } from '../lib/learningAnalytics.js'
-import {
-  getStudyStreakResponsesRemainingTodayForParticipations,
-  reconcileStudyStreak,
-  type StudyStreakStatusParticipation,
-  zurichDate,
-} from './studyStreak.js'
+import { getStudyStreaks } from './studyStreak.js'
 
 dayjs.extend(isoWeek)
 
@@ -203,60 +198,6 @@ export async function getParticipations(
   }: { endpoint?: string | null; assessmentOnly?: boolean | null },
   ctx: ContextWithUser
 ) {
-  const today = zurichDate(new Date())
-  const streakParticipations = assessmentOnly
-    ? []
-    : await ctx.prisma.participation.findMany({
-        where: {
-          participantId: ctx.user.sub,
-          isActive: true,
-          course: {
-            isGamificationEnabled: true,
-            isAssessmentEnabled: false,
-          },
-        },
-        select: {
-          courseId: true,
-          studyStreakLastProcessedDate: true,
-          studyStreakTrackingStartedAt: true,
-          course: {
-            select: {
-              startDate: true,
-              endDate: true,
-            },
-          },
-        },
-      })
-
-  await Promise.all(
-    streakParticipations
-      .filter(
-        ({
-          course,
-          studyStreakLastProcessedDate,
-          studyStreakTrackingStartedAt,
-        }) => {
-          const courseStart = zurichDate(course.startDate)
-          const courseEnd = zurichDate(course.endDate)
-          const lastProcessed = studyStreakLastProcessedDate
-            ? zurichDate(studyStreakLastProcessedDate)
-            : null
-
-          if (today < courseStart) return false
-          if (today > courseEnd && !studyStreakTrackingStartedAt) return false
-          return (
-            today <= courseEnd || !lastProcessed || lastProcessed < courseEnd
-          )
-        }
-      )
-      .map(({ courseId }) =>
-        reconcileStudyStreak(
-          { prisma: ctx.prisma },
-          { courseId, participantId: ctx.user.sub }
-        )
-      )
-  )
-
   const participant = await ctx.prisma.participant.findUnique({
     where: { id: ctx.user.sub },
     include: {
@@ -295,16 +236,23 @@ export async function getParticipations(
 
   if (!participant) return []
 
-  const remainingByParticipation =
-    await getStudyStreakResponsesRemainingTodayForParticipations(
+  // resolved lazily with one shared read, so operations that do not select the
+  // study streak pay nothing for it
+  let studyStreaks: ReturnType<typeof getStudyStreaks> | undefined
+  const loadStudyStreaks = () => {
+    const now = new Date()
+    studyStreaks ??= getStudyStreaks(
       { prisma: ctx.prisma },
-      participant.participations as StudyStreakStatusParticipation[]
+      participant.participations.filter(({ course }) => course.endDate >= now),
+      now
     )
+    return studyStreaks
+  }
 
   return participant.participations.map((participation) => ({
     ...participation,
-    studyStreakResponsesRemainingToday:
-      remainingByParticipation.get(participation.id) ?? null,
+    loadStudyStreak: async () =>
+      (await loadStudyStreaks()).get(participation.id) ?? null,
   }))
 }
 
@@ -315,11 +263,6 @@ export async function getParticipation(
   if (!ctx.user?.sub || ctx.user.role !== DB.UserRole.PARTICIPANT) {
     return null
   }
-
-  await reconcileStudyStreak(
-    { prisma: ctx.prisma },
-    { courseId, participantId: ctx.user.sub }
-  )
 
   const participation = await ctx.prisma.participation.findFirst({
     where: {

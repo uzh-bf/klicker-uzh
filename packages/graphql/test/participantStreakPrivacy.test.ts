@@ -3,23 +3,17 @@ import type { GraphQLObjectType } from 'graphql'
 import { describe, expect, it } from 'vitest'
 import { schema } from '@/index.js'
 
+const studyStreak = { currentWeeks: 4 }
 const participation = {
   participantId: 'participant-id',
   courseId: 'course-id',
-  studyStreakCurrent: 4,
-  studyStreakLongest: 8,
-  studyStreakFreezeBalance: 2,
-  studyStreakLastQualifiedDate: new Date(),
+  loadStudyStreak: async () => studyStreak,
 }
 
-async function resolveStudyStreakField(
-  fieldName: string,
-  user: { role: UserRole; sub: string }
-) {
+async function resolveStudyStreak(user?: { role: UserRole; sub: string }) {
   const participationType = schema.getType('Participation') as GraphQLObjectType
-  const field = participationType.getFields()[fieldName]
 
-  return await field!.resolve!(
+  return await participationType.getFields()['studyStreak']!.resolve!(
     participation,
     {},
     { user, prisma: {} },
@@ -28,36 +22,23 @@ async function resolveStudyStreakField(
 }
 
 describe('Participation study streak privacy', () => {
-  it('returns null for every private streak field to a lecturer', async () => {
-    const lecturer = { role: UserRole.USER, sub: 'lecturer-id' }
-
-    for (const fieldName of [
-      'studyStreakCurrent',
-      'studyStreakLongest',
-      'studyStreakFreezeBalance',
-      'studyStreakResponsesRemainingToday',
-      'studyStreakQualifiedToday',
+  it('resolves to null for everyone but the owning participant', async () => {
+    for (const user of [
+      undefined,
+      { role: UserRole.USER, sub: 'lecturer-id' },
+      { role: UserRole.USER, sub: participation.participantId },
+      { role: UserRole.PARTICIPANT, sub: 'other-participant-id' },
     ]) {
-      await expect(
-        resolveStudyStreakField(fieldName, lecturer)
-      ).resolves.toBeNull()
+      await expect(resolveStudyStreak(user)).resolves.toBeNull()
     }
   })
 
-  it('returns stored streak values to the owning participant', async () => {
-    const owner = {
-      role: UserRole.PARTICIPANT,
-      sub: participation.participantId,
-    }
-
+  it('resolves for the owning participant', async () => {
     await expect(
-      resolveStudyStreakField('studyStreakCurrent', owner)
-    ).resolves.toBe(4)
-    await expect(
-      resolveStudyStreakField('studyStreakLongest', owner)
-    ).resolves.toBe(8)
-    await expect(
-      resolveStudyStreakField('studyStreakFreezeBalance', owner)
-    ).resolves.toBe(2)
+      resolveStudyStreak({
+        role: UserRole.PARTICIPANT,
+        sub: participation.participantId,
+      })
+    ).resolves.toEqual(studyStreak)
   })
 })

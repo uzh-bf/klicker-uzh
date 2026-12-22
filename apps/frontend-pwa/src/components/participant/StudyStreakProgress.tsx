@@ -1,20 +1,16 @@
 import { faFire } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { StudyStreak } from '@klicker-uzh/graphql/dist/ops'
 import { useTranslations } from 'next-intl'
 
-interface StudyStreakProgressProps {
-  current: number
-  remaining: number
-  qualifiedToday: boolean
-}
-
-function StudyStreakProgress({
-  current,
-  remaining,
-  qualifiedToday,
-}: StudyStreakProgressProps) {
+function StudyStreakProgress({ studyStreak }: { studyStreak: StudyStreak }) {
   const t = useTranslations()
-  const goalReached = qualifiedToday || remaining === 0
+  const {
+    practiceDaysThisWeek,
+    practiceDaysPerWeek,
+    questionsToday,
+    questionsPerPracticeDay,
+  } = studyStreak
 
   return (
     <div
@@ -28,9 +24,18 @@ function StudyStreakProgress({
         aria-hidden="true"
       />
       <span>
-        {goalReached
-          ? t('pwa.general.studyStreakGoalReached', { current })
-          : t('pwa.general.studyStreakProgress', { current, remaining })}
+        {questionsToday < questionsPerPracticeDay
+          ? t('pwa.general.studyStreakQuestionsToday', {
+              answered: questionsToday,
+              questions: questionsPerPracticeDay,
+            })
+          : t('pwa.general.studyStreakTodayCounts')}{' '}
+        {practiceDaysThisWeek >= practiceDaysPerWeek
+          ? t('pwa.general.studyStreakWeekReached')
+          : t('pwa.general.studyStreakThisWeek', {
+              days: practiceDaysThisWeek,
+              goal: practiceDaysPerWeek,
+            })}
       </span>
     </div>
   )

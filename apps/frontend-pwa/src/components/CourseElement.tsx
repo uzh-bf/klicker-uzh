@@ -1,11 +1,7 @@
 import { faCalendar } from '@fortawesome/free-regular-svg-icons'
-import {
-  faBolt,
-  faCheck,
-  faFire,
-  faSnowflake,
-} from '@fortawesome/free-solid-svg-icons'
+import { faBolt, faCheck, faFire } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { StudyStreak } from '@klicker-uzh/graphql/dist/ops'
 import dayjs from 'dayjs'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
@@ -19,41 +15,20 @@ interface CourseElementProps {
     endDate: string
     isSubscribed: boolean
     displayName: string
-    isGamificationEnabled: boolean
-    isLeaderboardParticipant: boolean
-    studyStreakCurrent: number
-    studyStreakQualifiedToday: boolean
-    studyStreakResponsesRemainingToday?: number | null
-    studyStreakFreezeBalance: number
+    studyStreak?: StudyStreak | null
   }
   pushDisabled?: boolean
   onSubscribeClick?: (subscribed: boolean, courseId: string) => void
-}
-
-function getStudyStreakStatus(
-  course: CourseElementProps['course'],
-  isStreakVisible: boolean
-): 'secured' | 'atRisk' | 'keepGoing' | 'start' | null {
-  const remaining = course.studyStreakResponsesRemainingToday
-  if (!isStreakVisible || remaining === null || remaining === undefined) {
-    return null
-  }
-  if (course.studyStreakQualifiedToday || remaining === 0) return 'secured'
-  if (course.studyStreakCurrent === 0) return 'start'
-  if (course.studyStreakFreezeBalance === 0) return 'atRisk'
-  if (remaining <= 2) return 'keepGoing'
-  return null
 }
 
 function CourseElement({ disabled, course }: CourseElementProps) {
   const t = useTranslations()
   const isFuture = dayjs(course.startDate).isAfter(dayjs())
   const isPast = dayjs().isAfter(course.endDate)
+  const studyStreak = course.studyStreak
   const isStreakVisible =
-    course.isGamificationEnabled && course.isLeaderboardParticipant
-  const remaining = course.studyStreakResponsesRemainingToday
-  const remainingValue = remaining ?? 0
-  const streakStatus = getStudyStreakStatus(course, isStreakVisible)
+    !!studyStreak?.isGoalActive &&
+    (studyStreak.currentWeeks > 0 || studyStreak.practiceDaysThisWeek > 0)
   const formatDate = (date: string) =>
     new Intl.DateTimeFormat('de-CH', {
       day: '2-digit',
@@ -85,49 +60,33 @@ function CourseElement({ disabled, course }: CourseElementProps) {
               {formatDate(course.startDate)} - {formatDate(course.endDate)}
             </div>
           </div>
-          {isStreakVisible && (
+          {isStreakVisible && studyStreak.currentWeeks > 0 && (
             <div
               className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-orange-700"
               data-cy={`course-study-streak-${course.id}`}
             >
               <FontAwesomeIcon icon={faFire} aria-hidden="true" />
               <span>
-                {t('pwa.general.studyStreakDays', {
-                  current: course.studyStreakCurrent,
+                {t('pwa.general.studyStreakWeeks', {
+                  weeks: studyStreak.currentWeeks,
                 })}
               </span>
             </div>
           )}
         </div>
-        {streakStatus && (
+        {isStreakVisible && (
           <div
-            className={twMerge(
-              'mt-1 flex items-center gap-1 text-left text-xs',
-              streakStatus === 'atRisk'
-                ? 'font-medium text-orange-700'
-                : 'text-slate-600'
-            )}
+            className="mt-1 text-left text-xs text-slate-600"
             data-cy={`course-study-streak-status-${course.id}`}
           >
-            {streakStatus === 'atRisk' && (
-              <FontAwesomeIcon icon={faSnowflake} aria-hidden="true" />
-            )}
-            <span>
-              {streakStatus === 'secured' &&
-                t('pwa.general.studyStreakDoneToday')}
-              {streakStatus === 'atRisk' &&
-                t('pwa.general.studyStreakNoFreezes', {
-                  remaining: remainingValue,
-                })}
-              {streakStatus === 'keepGoing' &&
-                t('pwa.general.studyStreakKeepGoing', {
-                  remaining: remainingValue,
-                })}
-              {streakStatus === 'start' &&
-                t('pwa.general.studyStreakStart', {
-                  remaining: remainingValue,
-                })}
-            </span>
+            {studyStreak.practiceDaysThisWeek >= studyStreak.practiceDaysPerWeek
+              ? t('pwa.general.studyStreakWeekReached')
+              : studyStreak.isBreakWeek
+                ? t('pwa.general.studyStreakBreakWeek')
+                : t('pwa.general.studyStreakThisWeek', {
+                    days: studyStreak.practiceDaysThisWeek,
+                    goal: studyStreak.practiceDaysPerWeek,
+                  })}
           </div>
         )}
       </LinkButton>

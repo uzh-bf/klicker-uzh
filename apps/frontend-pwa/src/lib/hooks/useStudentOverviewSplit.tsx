@@ -13,14 +13,10 @@ type LocalCourseType = {
   displayName: string
   description?: string
   isSubscribed: boolean
-  isLeaderboardParticipant: boolean
   startDate: string
   endDate: string
   isGamificationEnabled: boolean
-  studyStreakCurrent: number
-  studyStreakQualifiedToday: boolean
-  studyStreakResponsesRemainingToday?: number | null
-  studyStreakFreezeBalance: number
+  studyStreak?: Participation['studyStreak']
 }
 
 type LocalLiveQuizType = Pick<LiveQuiz, 'id' | 'displayName'> & {
@@ -41,14 +37,7 @@ function useStudentOverviewSplit({
 }: {
   participations: (Pick<
     Participation,
-    | 'id'
-    | 'isActive'
-    | 'studyStreakCurrent'
-    | 'studyStreakQualifiedToday'
-    | 'studyStreakResponsesRemainingToday'
-    | 'studyStreakFreezeBalance'
-    | 'completedMicroLearnings'
-    | 'subscriptions'
+    'id' | 'studyStreak' | 'completedMicroLearnings' | 'subscriptions'
   > & {
     course?:
       | (Pick<
@@ -100,14 +89,7 @@ function useStudentOverviewSplit({
                   endDate: participation.course?.endDate,
                   isGamificationEnabled:
                     participation.course?.isGamificationEnabled,
-                  isLeaderboardParticipant: participation.isActive,
-                  studyStreakCurrent: participation.studyStreakCurrent ?? 0,
-                  studyStreakQualifiedToday:
-                    participation.studyStreakQualifiedToday ?? false,
-                  studyStreakResponsesRemainingToday:
-                    participation.studyStreakResponsesRemainingToday,
-                  studyStreakFreezeBalance:
-                    participation.studyStreakFreezeBalance ?? 0,
+                  studyStreak: participation.studyStreak,
                   isSubscribed:
                     (participation.subscriptions &&
                       participation.subscriptions.length > 0) ??
@@ -125,14 +107,6 @@ function useStudentOverviewSplit({
                 endDate: participation.course?.endDate,
                 isGamificationEnabled:
                   participation.course?.isGamificationEnabled,
-                isLeaderboardParticipant: participation.isActive,
-                studyStreakCurrent: participation.studyStreakCurrent ?? 0,
-                studyStreakQualifiedToday:
-                  participation.studyStreakQualifiedToday ?? false,
-                studyStreakResponsesRemainingToday:
-                  participation.studyStreakResponsesRemainingToday,
-                studyStreakFreezeBalance:
-                  participation.studyStreakFreezeBalance ?? 0,
                 isSubscribed:
                   (participation.subscriptions &&
                     participation.subscriptions.length > 0) ??
