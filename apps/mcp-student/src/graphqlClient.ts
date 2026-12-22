@@ -185,7 +185,6 @@ export class PersistedGraphQLClient {
       RespondToElementStackDocument,
       {
         courseId: input.courseId,
-        isOwner: false,
         responses:
           input.responses as unknown as RespondToElementStackMutationVariables['responses'],
         stackAnswerTime: input.stackAnswerTimeSeconds,
