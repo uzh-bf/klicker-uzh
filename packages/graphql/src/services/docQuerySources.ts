@@ -11,6 +11,7 @@ import {
 import { safeDecrypt } from '@klicker-uzh/util'
 
 export const KB_SOURCES_TOOL_NAME = 'doc_query_sources'
+export const KB_SOURCE_TEXT_TOOL_NAME = 'doc_query_source_text'
 export const KB_SOURCES_REQUEST_TIMEOUT_MS = 30_000
 
 export interface KbMcpServerEndpoint {
@@ -23,6 +24,9 @@ export interface KbMcpServerEndpoint {
 
 export interface KbImportedSourceItem {
   id: string
+  /** The stored field and value that identify the source's chunks. */
+  identityField: string
+  identityValue: string
   /**
    * Provenance recorded by the writing lane: the app-managed ingestion API
    * stores the KB resource id here, while operator imports either store their
@@ -44,6 +48,13 @@ export interface KbImportedSourceInventory {
   totalSourcesInScan: number
   incomplete: boolean
   unidentifiedChunks: number
+}
+
+export interface KbSourceTextChunk {
+  text: string
+  startSec: number | null
+  endSec: number | null
+  pageStart: number | null
 }
 
 export interface KbSourceInventoryDeps {
@@ -140,6 +151,8 @@ function parseInventory(payload: unknown): KbImportedSourceInventory {
       id: createHash('sha256')
         .update(`${identityField}\n${identityValue}`)
         .digest('hex'),
+      identityField,
+      identityValue,
       externalResourceId: toNonEmptyString(source.external_resource_id),
       title: toNonEmptyString(source.title) ?? identityValue,
       sourceType: toNonEmptyString(source.source_type),
@@ -162,30 +175,72 @@ function parseInventory(payload: unknown): KbImportedSourceInventory {
   }
 }
 
+function toNumberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function parseSourceTextPage(payload: unknown): {
+  chunks: KbSourceTextChunk[]
+  contentSha256: string
+  totalChunks: number
+  nextCursor: string | null
+} {
+  const malformed = () =>
+    new DocQueryInventoryError('Malformed Doc Query source text payload')
+  if (
+    payload === null ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    throw malformed()
+  }
+  const record = payload as Record<string, unknown>
+  const error = toNonEmptyString(record.error)
+  if (error !== null) {
+    throw new DocQueryInventoryError(`Doc Query source text failed: ${error}`)
+  }
+  const contentSha256 = toNonEmptyString(record.content_sha256)
+  if (!Array.isArray(record.chunks) || contentSha256 === null) {
+    throw malformed()
+  }
+  return {
+    chunks: record.chunks.map((raw): KbSourceTextChunk => {
+      const chunk = (raw ?? {}) as Record<string, unknown>
+      const text = toNonEmptyString(chunk.text)
+      if (text === null) throw malformed()
+      return {
+        text,
+        startSec: toNumberOrNull(chunk.start_sec),
+        endSec: toNumberOrNull(chunk.end_sec),
+        pageStart: toNumberOrNull(chunk.page_start),
+      }
+    }),
+    contentSha256,
+    totalChunks: toNonNegativeInt(record.total_chunks),
+    nextCursor: toNonEmptyString(record.next_cursor),
+  }
+}
+
 /**
- * Loads the imported-source inventory from the scoped doc-query companion
- * tool. One MCP client is used per call and always closed; a session-lost
- * HTTP 404 is retried exactly once with a fresh client because the
+ * Runs `read` on one scoped doc-query client that is always closed. A
+ * session-lost HTTP 404 is retried exactly once with a fresh client because the
  * initialize handshake is what re-establishes the session.
  */
-export async function fetchKbSourceInventory(
+async function withKbDocQueryClient<T>(
   {
     server,
     kbId,
-    limit,
-    after,
-  }: {
-    server: KbMcpServerEndpoint
-    kbId: string
-    limit: number
-    after?: string | null
-  },
+    sourceText = false,
+  }: { server: KbMcpServerEndpoint; kbId: string; sourceText?: boolean },
   {
     createClient = createDocQueryMcpClient,
     decryptSecret = safeDecrypt,
     signScopeToken = signDocQueryScopeToken,
-  }: KbSourceInventoryDeps = {}
-): Promise<KbImportedSourceInventory> {
+  }: KbSourceInventoryDeps,
+  read: (
+    callTool: (name: string, args: Record<string, unknown>) => Promise<unknown>
+  ) => Promise<T>
+): Promise<T> {
   const serverUrl = server.url
   if (!serverUrl) {
     throw new DocQueryInventoryError('KB MCP server has no URL')
@@ -198,15 +253,14 @@ export async function fetchKbSourceInventory(
   const scopedTarget = resolveDocQueryScopedRoute(server)
   assertDocQueryTransportSecurity(scopedTarget?.href ?? serverUrl)
 
+  const signToken: typeof signDocQueryScopeToken = sourceText
+    ? (options) => signScopeToken({ ...options, sourceText: true })
+    : signScopeToken
   let clientOptions: DocQueryMcpClientOptions
   if (scopedTarget) {
     clientOptions = {
       url: scopedTarget.href,
-      scoped: {
-        target: scopedTarget,
-        kbIds: [kbId],
-        signToken: signScopeToken,
-      },
+      scoped: { target: scopedTarget, kbIds: [kbId], signToken },
     }
   } else {
     clientOptions = {
@@ -215,33 +269,110 @@ export async function fetchKbSourceInventory(
         server.authType === 'bearer' && server.authSecret
           ? decryptSecret(server.authSecret)
           : undefined,
-      scopeToken: await signScopeToken({ kbIds: [kbId] }),
+      scopeToken: await signToken({ kbIds: [kbId] }),
     }
   }
 
-  const callOnce = async (): Promise<KbImportedSourceInventory> => {
+  const runOnce = async (): Promise<T> => {
     const handle = await createClient(clientOptions)
     try {
-      const result = await handle.client.callTool(
-        {
-          name: KB_SOURCES_TOOL_NAME,
-          arguments: after ? { limit, after } : { limit },
-        },
-        undefined,
-        { timeout: KB_SOURCES_REQUEST_TIMEOUT_MS }
+      return await read(async (name, args) =>
+        parseToolResultText(
+          await handle.client.callTool({ name, arguments: args }, undefined, {
+            timeout: KB_SOURCES_REQUEST_TIMEOUT_MS,
+          })
+        )
       )
-      return parseInventory(parseToolResultText(result))
     } finally {
       await handle.close().catch(() => undefined)
     }
   }
 
   try {
-    return await callOnce()
+    return await runOnce()
   } catch (error) {
     if (isDocQuerySessionNotFound(error)) {
-      return await callOnce()
+      return await runOnce()
     }
     throw error
   }
+}
+
+/** Loads the source inventory from the scoped doc-query companion tool. */
+export async function fetchKbSourceInventory(
+  {
+    server,
+    kbId,
+    limit,
+    after,
+    sourceTypes,
+  }: {
+    server: KbMcpServerEndpoint
+    kbId: string
+    limit: number
+    after?: string | null
+    /** Keeps only sources of these stored types. */
+    sourceTypes?: string[]
+  },
+  deps: KbSourceInventoryDeps = {}
+): Promise<KbImportedSourceInventory> {
+  return withKbDocQueryClient({ server, kbId }, deps, async (callTool) =>
+    parseInventory(
+      await callTool(KB_SOURCES_TOOL_NAME, {
+        limit,
+        ...(after ? { after } : {}),
+        ...(sourceTypes ? { source_types: sourceTypes } : {}),
+      })
+    )
+  )
+}
+
+/** Reads the complete stored text of one source, in document order. */
+export async function fetchKbSourceText(
+  {
+    server,
+    kbId,
+    identityField,
+    identityValue,
+  }: {
+    server: KbMcpServerEndpoint
+    kbId: string
+    identityField: string
+    identityValue: string
+  },
+  deps: KbSourceInventoryDeps = {}
+): Promise<KbSourceTextChunk[]> {
+  return withKbDocQueryClient(
+    { server, kbId, sourceText: true },
+    deps,
+    async (callTool) => {
+      const chunks: KbSourceTextChunk[] = []
+      let contentSha256: string | null = null
+      let after: string | null = null
+      do {
+        const page = parseSourceTextPage(
+          await callTool(KB_SOURCE_TEXT_TOOL_NAME, {
+            identity_field: identityField,
+            identity_value: identityValue,
+            limit: 200,
+            ...(after ? { after } : {}),
+          })
+        )
+        if (contentSha256 !== null && page.contentSha256 !== contentSha256) {
+          throw new DocQueryInventoryError(
+            'Doc Query source changed while it was read'
+          )
+        }
+        contentSha256 = page.contentSha256
+        chunks.push(...page.chunks)
+        after = page.chunks.length > 0 ? page.nextCursor : null
+        if (after === null && chunks.length !== page.totalChunks) {
+          throw new DocQueryInventoryError(
+            'Doc Query returned an incomplete source'
+          )
+        }
+      } while (after !== null)
+      return chunks
+    }
+  )
 }

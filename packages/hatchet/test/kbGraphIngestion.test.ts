@@ -227,6 +227,7 @@ function createMonitorPrisma(
         .mockResolvedValue({ activeGraphBuildId: null, deletedAt: null }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    kBGraphBuildSource: { findMany: vi.fn().mockResolvedValue([]) },
     kBResource: { findMany: vi.fn().mockResolvedValue(servingResources) },
     $queryRaw: vi
       .fn()

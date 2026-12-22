@@ -15,6 +15,7 @@ import {
   RebuildKbKnowledgeGraphWithDomainDocument,
   SearchKbKnowledgeGraphWithRelationsDocument,
   SetKbKnowledgeGraphEnabledDocument,
+  SetKbKnowledgeGraphImportedContentDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import type { KnowledgeGraphDataSource } from '@klicker-uzh/shared-components/src/knowledgeGraph/knowledgeGraphState'
 import { KnowledgeGraphUnavailableError } from '@klicker-uzh/shared-components/src/knowledgeGraph/knowledgeGraphState'
@@ -294,6 +295,8 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
   const [setGraphEnabled, { loading: isTogglingEnabled }] = useMutation(
     SetKbKnowledgeGraphEnabledDocument
   )
+  const [setImportedContent, { loading: isTogglingImportedContent }] =
+    useMutation(SetKbKnowledgeGraphImportedContentDocument)
   const config = data?.getKbKnowledgeGraphConfig
   const domainConfig = data?.getKbKnowledgeGraphDomainConfig
 
@@ -500,6 +503,13 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
         }
       } else if (details?.code === 'KB_GRAPH_NO_COURSE_CONTENT') {
         setOperationError(t('kb.graphNoCourseContent'))
+      } else if (details?.code === 'KB_GRAPH_IMPORTED_CONTENT_TOO_LARGE') {
+        setOperationError(t('kb.graphImportedContentTooLarge'))
+      } else if (
+        details?.code === 'KB_GRAPH_IMPORTED_CONTENT_UNREADABLE' ||
+        details?.code === 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE'
+      ) {
+        setOperationError(t('kb.graphImportedContentUnavailable'))
       } else {
         setOperationError(t('kb.graphBuildError'))
       }
@@ -517,6 +527,17 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
       }
     } catch {
       console.error('Failed to update KB knowledge graph opt-in', { kbId })
+      setOperationError(t('kb.graphEnableError'))
+    }
+  }
+
+  const handleImportedContentChange = async (included: boolean) => {
+    setOperationError(null)
+    try {
+      await setImportedContent({ variables: { kbId, included } })
+      await refetch()
+    } catch {
+      console.error('Failed to update KB graph imported content', { kbId })
       setOperationError(t('kb.graphEnableError'))
     }
   }
@@ -570,7 +591,10 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
               <Switch
                 size="sm"
                 label={t('kb.graphEnableLabel')}
-                className={{ label: 'min-w-0 whitespace-normal' }}
+                className={{
+                  element: 'shrink-0',
+                  label: 'min-w-0 whitespace-normal',
+                }}
                 checked={config.isEnabled}
                 onCheckedChange={(enabled) => void handleEnabledChange(enabled)}
                 disabled={isTogglingEnabled}
@@ -580,6 +604,24 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                 {config.isEnabled
                   ? t('kb.graphEnabledDescription')
                   : t('kb.graphDisabledDescription')}
+              </p>
+              <Switch
+                size="sm"
+                label={t('kb.graphImportedContentLabel')}
+                className={{
+                  root: 'mt-3',
+                  element: 'shrink-0',
+                  label: 'min-w-0 whitespace-normal',
+                }}
+                checked={config.includesImportedContent}
+                onCheckedChange={(included) =>
+                  void handleImportedContentChange(included)
+                }
+                disabled={isTogglingImportedContent}
+                data={{ cy: 'kb-knowledge-graph-imported-content' }}
+              />
+              <p className="mt-2 text-xs text-slate-500">
+                {t('kb.graphImportedContentDescription')}
               </p>
               {!config.costConfigurationReady ? (
                 <p
@@ -636,7 +678,8 @@ function KnowledgeGraphPanel({ kbId }: { kbId: string }) {
                     isActive ||
                     !config.isEnabled ||
                     !config.costConfigurationReady ||
-                    insufficientQuota
+                    insufficientQuota ||
+                    isTogglingImportedContent
                   }
                   onClick={() => void handleRebuild()}
                   data={{ cy: 'kb-knowledge-graph-rebuild' }}
