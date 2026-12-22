@@ -17,8 +17,6 @@ import { fileURLToPath } from 'node:url'
 import { getPrisma } from '../global-setup.js'
 import { PARTICIPANT_IDS, USER_ID_TEST } from './constants.js'
 
-export const SECRET_VOTE_PIN = 'SCRT01'
-
 // The suite runs the response API and its worker in regular mode only. Secret
 // ballots need the assessment deployment of both, so this starts the same
 // builds a second time in assessment mode on ports of their own.
@@ -98,6 +96,8 @@ async function waitUntilHealthy(app: string, url: string, child: ChildProcess) {
 // two seeded participants are on the course list, all others are not.
 export async function seedSecretVote() {
   const prisma = await getPrisma()
+  // the PIN is unique across all live quizzes
+  const pinCode = randomUUID().slice(0, 6).toUpperCase()
   const quizName = `Secret vote ${randomUUID().slice(0, 8)}`
   const voters = PARTICIPANT_IDS.slice(0, 2)
   const ownerPermission = {
@@ -165,7 +165,7 @@ export async function seedSecretVote() {
       isAssessmentEnabled: true,
       isSecretVote: true,
       isConfusionFeedbackEnabled: false,
-      pinCode: SECRET_VOTE_PIN,
+      pinCode,
       ownerId: USER_ID_TEST,
       courseId: course.id,
       permissions: ownerPermission,
@@ -198,6 +198,7 @@ export async function seedSecretVote() {
   return {
     quizId: quiz.id,
     quizName,
+    pinCode,
     instanceId: quiz.blocks[0]!.elements[0]!.id,
     voters,
     outsider: PARTICIPANT_IDS[2]!,
