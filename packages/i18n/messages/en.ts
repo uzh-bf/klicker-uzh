@@ -2479,6 +2479,13 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     graphCostUnavailable:
       'Graph cost controls are not configured yet. Building remains disabled.',
     graphEnableError: 'The knowledge graph setting could not be updated.',
+    graphImportedContentLabel: 'Include imported recordings and documents',
+    graphImportedContentDescription:
+      'The next build you start also reads lecture recordings and documents that were imported for this knowledge base. Imported web pages are left out.',
+    graphImportedContentTooLarge:
+      'The imported content is too large for a graph build. Turn off imported content, or contact support.',
+    graphImportedContentUnavailable:
+      'The imported content could not be read, so no build was started. Try again later or turn off imported content.',
     graphBillingLabel: 'Billing mode',
     graphBillingSemesterQuota: 'Semester quota',
     graphBillingProvider: 'Provider-billed',

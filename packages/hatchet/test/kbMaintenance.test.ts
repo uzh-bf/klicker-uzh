@@ -708,6 +708,7 @@ describe('KB retention maintenance', () => {
           graphBundleSha256: null,
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
+          sources: [],
           elementGenerationBuilds: [],
           cleanedAt: NOW,
           kb: { ownerId: OWNER_ID },
@@ -779,6 +780,7 @@ describe('KB retention maintenance', () => {
           },
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [
             {
               id: generationBuildId,
@@ -878,6 +880,7 @@ describe('KB retention maintenance', () => {
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [],
           kb: { ownerId: OWNER_ID },
         },

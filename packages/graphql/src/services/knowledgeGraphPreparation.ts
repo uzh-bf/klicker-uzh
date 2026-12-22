@@ -773,17 +773,23 @@ async function loadCandidatePage(
 
   const snapshotRows = await prisma.kBGraphBuildSource.findMany({
     where: { buildId: { in: [...publishedById.keys()] } },
-    select: { buildId: true, resourceId: true, contentSha256: true },
+    select: {
+      buildId: true,
+      resourceId: true,
+      contentSha256: true,
+      isImported: true,
+    },
   })
   const snapshotByBuild = new Map<
     string,
-    Array<{ resourceId: string; contentSha256: string }>
+    Array<{ resourceId: string; contentSha256: string; isImported: boolean }>
   >()
   for (const row of snapshotRows) {
     const sources = snapshotByBuild.get(row.buildId) ?? []
     sources.push({
       resourceId: row.resourceId,
       contentSha256: row.contentSha256,
+      isImported: row.isImported,
     })
     snapshotByBuild.set(row.buildId, sources)
   }
@@ -884,18 +890,37 @@ async function loadCandidatePage(
       domainPolicyId: kb.domainPolicyId,
       domainPolicyVersion: kb.domainPolicyVersion,
       domainPolicyLanguage: kb.domainPolicyLanguage,
-      servingResources: kb.resources.flatMap((resource) =>
-        resource.activeContentSha256 === null
-          ? []
-          : [
-              {
-                id: resource.id,
-                activeContentSha256: resource.activeContentSha256,
-                createdAt: resource.createdAt,
-                servingVersionRequestedAt: servingVersionRequestedAt(resource),
-              },
-            ]
-      ),
+      servingResources: [
+        ...kb.resources.flatMap((resource) =>
+          resource.activeContentSha256 === null
+            ? []
+            : [
+                {
+                  id: resource.id,
+                  activeContentSha256: resource.activeContentSha256,
+                  createdAt: resource.createdAt,
+                  servingVersionRequestedAt:
+                    servingVersionRequestedAt(resource),
+                },
+              ]
+        ),
+        // Scheduled preparation keeps the imported sources of the published
+        // build; it never reads new ones, so an import cannot make a KB due.
+        ...(published
+          ? (snapshotByBuild.get(published.id) ?? []).flatMap((source) =>
+              source.isImported
+                ? [
+                    {
+                      id: source.resourceId,
+                      activeContentSha256: source.contentSha256,
+                      createdAt: published.createdAt,
+                      servingVersionRequestedAt: published.createdAt,
+                    },
+                  ]
+                : []
+            )
+          : []),
+      ],
       lastResourceChangeAt: lastChangeByKb.get(kb.id) ?? null,
       // An unknown slot holder is treated as active so it is never raced.
       activeBuild: kb.activeGraphBuildId

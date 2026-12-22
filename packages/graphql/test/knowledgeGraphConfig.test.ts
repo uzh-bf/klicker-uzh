@@ -67,6 +67,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: build.id,
       },
@@ -105,6 +106,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: build.id,
       },
@@ -131,6 +133,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: null,
       },
@@ -164,6 +167,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: '44444444-4444-4444-8444-444444444444',
       },
@@ -202,6 +206,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: null,
       },
@@ -227,6 +232,7 @@ describe('KB knowledge graph config', () => {
       {
         id: '33333333-3333-4333-8333-333333333333',
         knowledgeGraphEnabled: true,
+        graphIncludesImportedContent: false,
         activeGraphBuildId: null,
         publishedGraphBuildId: null,
       },
@@ -512,12 +518,14 @@ describe('system-triggered KB graph builds', () => {
     }))
     const quotaId = '99999999-9999-4999-8999-999999999999'
     const transaction = {
+      kBGraphBuildSource: { findMany: vi.fn().mockResolvedValue([]) },
       $queryRaw: vi.fn().mockResolvedValueOnce([{ id: kbId }]),
       $executeRaw: vi.fn(),
       kB: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           id: kbId,
           knowledgeGraphEnabled: true,
+          graphIncludesImportedContent: false,
           activeGraphBuildId: null,
           publishedGraphBuildId: publishedBuildId,
           ...kbDomain,
@@ -695,6 +703,41 @@ describe('system-triggered KB graph builds', () => {
       extensions: { code: 'KB_GRAPH_COST_CONFIGURATION_MISSING' },
     })
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('keeps the published imported sources without reading new ones', async () => {
+    Object.assign(process.env, costEnv)
+    process.env[KB_GRAPH_DOMAIN_CATALOG_REVISION_ENV] =
+      getDefaultKBGraphDomainCatalog().revision
+    const { deps, create, transaction } = createDeps()
+    transaction.kBResource.findMany.mockResolvedValue([])
+    transaction.kBGraphBuildSource.findMany.mockResolvedValue([
+      {
+        resourceId,
+        title: 'Recording',
+        blobName: 'graph-sources/recording.md',
+        contentSha256,
+      },
+    ])
+
+    await expect(start(deps)).resolves.toMatchObject({ outcome: 'QUEUED' })
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sources: {
+            create: [
+              expect.objectContaining({
+                resourceId,
+                type: KBResourceType.BLOB,
+                blobName: 'graph-sources/recording.md',
+                contentSha256,
+                isImported: true,
+              }),
+            ],
+          },
+        }),
+      })
+    )
   })
 
   it('records an admitted build as automatic and queues it at low priority', async () => {
