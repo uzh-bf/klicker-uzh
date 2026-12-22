@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto'
 import {
   KBResourceMaterialType,
   type PrismaClient,
 } from '@klicker-uzh/prisma/client'
-import { createHash } from 'node:crypto'
 
-type KBContentDigestPrisma = Pick<PrismaClient, 'kBResource'>
+type KBContentDigestPrisma = Pick<
+  PrismaClient,
+  'kBResource' | 'kBGraphBuildSource'
+>
 
 export type KBContentDigestEntry = {
   resourceId: string
@@ -17,13 +20,22 @@ export type KBContentDigestEntry = {
  * the course-content resources serving RAG, so comparing digests answers "has the
  * KB moved on since this build?".
  *
+ * Imported content has no resource whose change could be observed. The imported
+ * sources of `graphBuildId` therefore count as current, and only a newly
+ * requested build replaces them.
+ *
  * Computed on demand rather than materialized on KB, so it can never drift from
  * the resources it describes.
  */
 export async function readKBContentDigestEntries(
   prisma: KBContentDigestPrisma,
-  kbId: string
+  kbId: string,
+  graphBuildId: string
 ): Promise<KBContentDigestEntry[]> {
+  const importedSources = await prisma.kBGraphBuildSource.findMany({
+    where: { buildId: graphBuildId, isImported: true, build: { kbId } },
+    select: { resourceId: true, contentSha256: true },
+  })
   const resources = await prisma.kBResource.findMany({
     where: {
       kbId,
@@ -41,7 +53,7 @@ export async function readKBContentDigestEntries(
     orderBy: { id: 'asc' },
   })
 
-  return resources.flatMap((resource) =>
+  const resourceEntries = resources.flatMap((resource) =>
     resource.activeContentSha256 === null
       ? []
       : [
@@ -51,6 +63,7 @@ export async function readKBContentDigestEntries(
           },
         ]
   )
+  return [...resourceEntries, ...importedSources]
 }
 
 export function hashKBContentDigestEntries(
@@ -58,9 +71,13 @@ export function hashKBContentDigestEntries(
 ): string {
   const hash = createHash('sha256')
 
-  // Ordering is fixed by the caller's `orderBy` so the digest is reproducible;
-  // the separators keep concatenation from aliasing across entry boundaries.
-  for (const entry of entries) {
+  // Entries can come from two tables, so they are ordered here to keep the
+  // digest reproducible, as the graph worker does when it checks it; the
+  // separators keep concatenation from aliasing across entry boundaries.
+  const ordered = [...entries].sort((a, b) =>
+    a.resourceId < b.resourceId ? -1 : a.resourceId > b.resourceId ? 1 : 0
+  )
+  for (const entry of ordered) {
     hash.update(`${entry.resourceId}:${entry.contentSha256}\n`)
   }
 
@@ -69,9 +86,10 @@ export function hashKBContentDigestEntries(
 
 export async function computeKBContentDigest(
   prisma: KBContentDigestPrisma,
-  kbId: string
+  kbId: string,
+  graphBuildId: string
 ): Promise<string> {
   return hashKBContentDigestEntries(
-    await readKBContentDigestEntries(prisma, kbId)
+    await readKBContentDigestEntries(prisma, kbId, graphBuildId)
   )
 }

@@ -361,6 +361,7 @@ describe('scheduled graph preparation sweep', () => {
                   id: kb.kbId,
                   ownerId: kb.ownerId,
                   graphSettingsChangedAt: kb.graphSettingsChangedAt,
+                  graphIncludesImportedContent: false,
                   activeGraphBuildId: null,
                   publishedGraphBuildId: publishedBuildId,
                   ...domain,
@@ -464,6 +465,7 @@ describe('scheduled graph preparation sweep', () => {
           kb: {
             id: kbId,
             knowledgeGraphEnabled: true,
+            graphIncludesImportedContent: false,
             activeGraphBuildId: 'build',
             publishedGraphBuildId: null,
           },
@@ -525,6 +527,7 @@ describe('scheduled graph preparation sweep', () => {
         kb: {
           id: 'kb',
           knowledgeGraphEnabled: true,
+          graphIncludesImportedContent: false,
           activeGraphBuildId: 'build',
           publishedGraphBuildId: null,
         },
