@@ -55,3 +55,28 @@ test('a document that covers every filled field replaces them', () => {
   assert.deepEqual(content, { ...profile, sourceFileName: 'syllabus.pdf' })
   assert.equal(keptKeys.size, 0)
 })
+
+test('an outline without weeks does not replace a week plan', () => {
+  const weekPlan = [{ id: 't1', period: 'Week 1', title: 'Bonds' }]
+  const merge = (topics: CourseProfileContentInput['topics']) =>
+    mergeExtraction(
+      { ...current, topics: weekPlan },
+      {
+        profile: {
+          goals: [],
+          topics,
+          audience: null,
+          examFormat: null,
+          gradedWorkRule: 'STANDARD' as CourseProfileGradedWorkRule,
+        },
+      },
+      'other.pdf'
+    )
+
+  const outline = merge([{ id: 't2', period: null, title: 'Module 1' }])
+  assert.deepEqual(outline.content.topics, weekPlan)
+  assert.ok(outline.keptKeys.has('t1'))
+
+  const newPlan = [{ id: 't3', period: 'Week 1', title: 'Shares' }]
+  assert.deepEqual(merge(newPlan).content.topics, newPlan)
+})

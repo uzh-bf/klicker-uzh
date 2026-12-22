@@ -178,13 +178,21 @@ export function buildCourseProfileExtraction(
   const unsupported: string[] = []
 
   const locate = (key: string, passage: string | null) => {
-    const needle = comparable(passage ?? '')
-    const index =
-      needle.length < MIN_QUOTE_CHARACTERS
-        ? -1
-        : pages.findIndex((texts) =>
-            texts.some((text) => text.includes(needle))
-          )
+    const whole = comparable(passage ?? '')
+    // In a table, a quote can join cells that are not next to each other in the
+    // page text. Each part must then prove itself on the same page.
+    const parts = (passage ?? '')
+      .split(/\n| {2,}/)
+      .map(comparable)
+      .filter(Boolean)
+    const occursOn = (texts: string[], part: string) =>
+      part.length >= MIN_QUOTE_CHARACTERS &&
+      texts.some((text) => text.includes(part))
+    const index = pages.findIndex(
+      (texts) =>
+        occursOn(texts, whole) ||
+        (parts.length > 0 && parts.every((part) => occursOn(texts, part)))
+    )
     if (index === -1) unsupported.push(key)
     return index === -1 || !document.paginated ? null : index + 1
   }

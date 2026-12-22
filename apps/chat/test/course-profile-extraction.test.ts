@@ -100,6 +100,29 @@ describe('course profile extraction', () => {
     expect(unsupported).not.toContain(profile.goals[0]?.id)
   })
 
+  test('checks the parts of a quote that spans table cells one by one', () => {
+    const topic = (quote: string) => ({ period: null, title: 'Topic', quote })
+    const { profile, unsupported } = buildCourseProfileExtraction(
+      {
+        ...proposal,
+        goals: [],
+        topics: [
+          topic('Portfolio theory\nCapital markets'),
+          topic('Portfolio theory\nOption pricing'),
+        ],
+        audience: null,
+        gradedWork: { rule: 'STANDARD', quote: null },
+      },
+      {
+        pages: ['Portfolio theory 2h Module 3 Capital markets 4h'],
+        paginated: true,
+      }
+    )
+
+    expect(profile.topics[0]?.sourcePage).toBe(1)
+    expect(unsupported).toEqual([profile.topics[1]?.id])
+  })
+
   test('cuts proposals to the limits of a profile', () => {
     const { profile } = buildCourseProfileExtraction(
       {

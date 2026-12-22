@@ -74,8 +74,15 @@ export function mergeExtraction(
 
   if (profile.goals.length > 0) content.goals = profile.goals
   else current.goals.forEach(({ id }) => keptKeys.add(id))
-  if (profile.topics.length > 0) content.topics = profile.topics
-  else current.topics.forEach(({ id }) => keptKeys.add(id))
+  // An outline without weeks, such as in exam information, must not replace a
+  // week plan.
+  const hasPeriod = ({ period }: { period?: string | null }) => Boolean(period)
+  if (
+    profile.topics.length > 0 &&
+    (profile.topics.some(hasPeriod) || !current.topics.some(hasPeriod))
+  ) {
+    content.topics = profile.topics
+  } else current.topics.forEach(({ id }) => keptKeys.add(id))
   if (profile.audience) content.audience = profile.audience
   else if (current.audience) keptKeys.add('audience')
   if (profile.examFormat) content.examFormat = profile.examFormat
