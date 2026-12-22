@@ -1,10 +1,14 @@
 import { ElementType } from '@klicker-uzh/graphql/dist/ops'
 import { useTranslations } from 'next-intl'
+import { useManageAiCapability } from '../../featureFlags/ManageFeatureFlagProvider'
 import optionLabel from './optionLabel'
 
-function useElementTypeOptions() {
+// QR scan elements belong to the beta features. Existing ones keep their label
+// without the beta preference.
+function useElementTypeOptions(currentType?: ElementType) {
   const t = useTranslations()
-  return [
+  const { betaEnabled } = useManageAiCapability()
+  const options = [
     {
       value: ElementType.Sc,
       label: optionLabel(
@@ -128,6 +132,12 @@ function useElementTypeOptions() {
       },
     },
   ]
+  return options.filter(
+    ({ value }) =>
+      value !== ElementType.QrScan ||
+      betaEnabled ||
+      currentType === ElementType.QrScan
+  )
 }
 
 export default useElementTypeOptions

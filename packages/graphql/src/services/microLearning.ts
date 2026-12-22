@@ -27,6 +27,7 @@ import {
   getEscapeRoomRulesData,
   isEscapeRoomStackCleared,
   renderEscapeRoomStacksForAttempt,
+  requireEscapeRoomBetaAccess,
   restoreUsedEscapeRoomHints,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
@@ -293,6 +294,7 @@ export async function manipulateMicroLearning(
   const prisma = transactionPrisma ?? ctx.prisma
 
   if (isEscapeRoom) {
+    await requireEscapeRoomBetaAccess(id ? { microLearningId: id } : null, ctx)
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,

@@ -28,6 +28,7 @@ import {
   getEscapeRoomRulesData,
   isEscapeRoomStackCleared,
   renderEscapeRoomStacksForAttempt,
+  requireEscapeRoomBetaAccess,
   restoreUsedEscapeRoomHints,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
@@ -269,6 +270,7 @@ export async function manipulatePracticeQuiz(
     throw new GraphQLError('Escape room quizzes must have sequential order')
   }
   if (isEscapeRoom) {
+    await requireEscapeRoomBetaAccess(id ? { practiceQuizId: id } : null, ctx)
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,

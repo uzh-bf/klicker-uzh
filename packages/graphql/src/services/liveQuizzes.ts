@@ -54,6 +54,7 @@ import {
 import {
   getEscapeRoomRulesData,
   getRevealedEscapeRoomHints,
+  requireEscapeRoomBetaAccess,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -239,6 +240,12 @@ export async function manipulateLiveQuiz(
 ) {
   const prisma = transactionPrisma ?? ctx.prisma
 
+  if (blocks.some((block) => block.isEscapeRoom)) {
+    await requireEscapeRoomBetaAccess(
+      id ? { elementBlock: { liveQuizId: id } } : null,
+      ctx
+    )
+  }
   for (const block of blocks.filter((entry) => entry.isEscapeRoom)) {
     validateEscapeRoomConfig({
       timeLimit: block.escapeRoomTimeLimit ?? 300,

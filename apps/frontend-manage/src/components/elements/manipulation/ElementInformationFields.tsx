@@ -41,7 +41,7 @@ function ElementInformationFields({
 }: ElementInformationFieldsProps) {
   const t = useTranslations()
   const statusOptions = useStatusOptions()
-  const questionTypeOptions = useElementTypeOptions()
+  const questionTypeOptions = useElementTypeOptions(values.type)
   const { setFieldValue } = useFormikContext()
 
   const [statusSaving, setStatusSaving] = useState(false)
