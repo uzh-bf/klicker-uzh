@@ -412,8 +412,9 @@ test.describe('Question library first-use baseline', () => {
       ).toBeVisible()
     }
 
-    // the confirmation leads to the quiz, which can be started from there
-    await page.locator('[data-sonner-toast] [data-button]').click()
+    // The confirmation leads to the quiz, which can be started from there. Use
+    // the keyboard, as the login helpers disable pointer events on toasts.
+    await page.locator('[data-sonner-toast] [data-button]').press('Enter')
     await expect(page).toHaveURL(/\/activities/)
     await expect(
       page.getByTestId('start-live-quiz-Demo Live Quiz')
