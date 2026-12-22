@@ -5455,8 +5455,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotExamScheduleTitle: 'Exam window',
       chatbotExamScheduleDescription:
         'Students can write only while the exam is open. Each student has the duration from their first message, but never past the closing time. Extra time from the invitations is added to both. These settings take effect immediately and need no new revision.',
-      chatbotExamOpensAt: 'Opens at',
-      chatbotExamClosesAt: 'Closes at',
+      chatbotExamOpensAt: 'Opens at ({timeZone})',
+      chatbotExamClosesAt: 'Closes at ({timeZone})',
       chatbotExamDuration: 'Duration (min)',
       chatbotExamDurationTooltip:
         'Writing time per student, counted from their first message.',

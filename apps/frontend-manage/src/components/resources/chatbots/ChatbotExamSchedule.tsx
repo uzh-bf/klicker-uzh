@@ -6,16 +6,19 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Button,
-  FormikDatetimePicker,
   FormikNumberField,
   NumberField,
   UserNotification,
 } from '@uzh-bf/design-system'
-import dayjs from 'dayjs'
-import { Form, Formik } from 'formik'
+import { Field, Form, Formik } from 'formik'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import * as Yup from 'yup'
+import {
+  EXAM_TIME_ZONE,
+  fromZonedInputValue,
+  toZonedInputValue,
+} from './examScheduleTime'
 
 type ExamSchedule = {
   id: string
@@ -25,12 +28,11 @@ type ExamSchedule = {
 }
 
 type ScheduleValues = {
-  opensAt?: Date
-  closesAt?: Date
+  // datetime-local values, read as Zurich wall-clock time
+  opensAt: string
+  closesAt: string
   durationMinutes: number | ''
 }
-
-const toDate = (value?: string | null) => (value ? new Date(value) : undefined)
 
 /**
  * Exam window of an assessment chatbot: opening, closing and the duration
@@ -97,22 +99,23 @@ function ChatbotExamSchedule({
       <Formik<ScheduleValues>
         enableReinitialize
         initialValues={{
-          opensAt: toDate(schedule.opensAt),
-          closesAt: toDate(schedule.closesAt),
+          opensAt: toZonedInputValue(schedule.opensAt),
+          closesAt: toZonedInputValue(schedule.closesAt),
           durationMinutes: schedule.durationMinutes ?? '',
         }}
         validationSchema={Yup.object({
-          opensAt: Yup.date().nullable(),
-          closesAt: Yup.date()
-            .nullable()
-            .test(
-              'afterOpening',
-              t('manage.resources.chatbotExamScheduleCloseAfterOpen'),
-              function (value) {
-                const { opensAt } = this.parent as ScheduleValues
-                return !value || !opensAt || dayjs(value).isAfter(opensAt)
-              }
-            ),
+          opensAt: Yup.string(),
+          closesAt: Yup.string().test(
+            'afterOpening',
+            t('manage.resources.chatbotExamScheduleCloseAfterOpen'),
+            function (value) {
+              const opensAt = fromZonedInputValue(
+                (this.parent as ScheduleValues).opensAt ?? ''
+              )
+              const closesAt = fromZonedInputValue(value ?? '')
+              return !opensAt || !closesAt || closesAt > opensAt
+            }
+          ),
           durationMinutes: Yup.number()
             .transform((value, original) =>
               original === '' ? undefined : value
@@ -127,12 +130,8 @@ function ChatbotExamSchedule({
             await updateSchedule({
               variables: {
                 chatbotId,
-                opensAt: values.opensAt
-                  ? dayjs(values.opensAt).utc().format()
-                  : null,
-                closesAt: values.closesAt
-                  ? dayjs(values.closesAt).utc().format()
-                  : null,
+                opensAt: fromZonedInputValue(values.opensAt),
+                closesAt: fromZonedInputValue(values.closesAt),
                 durationMinutes:
                   values.durationMinutes === ''
                     ? null
@@ -144,20 +143,34 @@ function ChatbotExamSchedule({
           }
         }}
       >
-        {({ isValid, dirty }) => (
+        {({ isValid, dirty, errors }) => (
           <Form className="flex flex-wrap items-end gap-4">
-            <FormikDatetimePicker
-              name="opensAt"
-              label={t('manage.resources.chatbotExamOpensAt')}
-              granularity="minute"
-              dataTrigger={{ cy: 'chatbot-exam-opens-at' }}
-            />
-            <FormikDatetimePicker
-              name="closesAt"
-              label={t('manage.resources.chatbotExamClosesAt')}
-              granularity="minute"
-              dataTrigger={{ cy: 'chatbot-exam-closes-at' }}
-            />
+            {(['opensAt', 'closesAt'] as const).map((name) => (
+              <label
+                key={name}
+                htmlFor={`chatbot-exam-${name}`}
+                className="flex flex-col gap-1 text-sm font-medium"
+              >
+                {t(
+                  name === 'opensAt'
+                    ? 'manage.resources.chatbotExamOpensAt'
+                    : 'manage.resources.chatbotExamClosesAt',
+                  { timeZone: EXAM_TIME_ZONE }
+                )}
+                <Field
+                  id={`chatbot-exam-${name}`}
+                  type="datetime-local"
+                  name={name}
+                  className="h-10 rounded-md border border-slate-300 px-2 font-normal"
+                  data-cy={`chatbot-exam-${name === 'opensAt' ? 'opens' : 'closes'}-at`}
+                />
+                {errors[name] ? (
+                  <span className="text-xs font-normal text-red-600">
+                    {errors[name]}
+                  </span>
+                ) : null}
+              </label>
+            ))}
             <FormikNumberField
               name="durationMinutes"
               label={t('manage.resources.chatbotExamDuration')}

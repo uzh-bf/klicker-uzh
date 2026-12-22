@@ -5581,8 +5581,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotExamScheduleTitle: 'Prüfungsfenster',
       chatbotExamScheduleDescription:
         'Studierende können nur schreiben, solange die Prüfung offen ist. Die Dauer zählt ab ihrer ersten Nachricht, endet aber spätestens zur Schlusszeit. Zusatzzeit aus den Einladungen kommt zu beidem hinzu. Die Einstellungen gelten sofort und brauchen keine neue Revision.',
-      chatbotExamOpensAt: 'Öffnet um',
-      chatbotExamClosesAt: 'Schliesst um',
+      chatbotExamOpensAt: 'Öffnet um ({timeZone})',
+      chatbotExamClosesAt: 'Schliesst um ({timeZone})',
       chatbotExamDuration: 'Dauer (Min.)',
       chatbotExamDurationTooltip:
         'Schreibzeit pro Person, gezählt ab der ersten Nachricht.',
