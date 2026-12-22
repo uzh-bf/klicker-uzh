@@ -1721,52 +1721,7 @@ export async function activateLiveQuizBlock(
     )
   }
 
-  // update the quiz with an updated version through the corresponding subscription
-  ctx.pubSub.publish('runningLiveQuizUpdated', {
-    id: updatedQuiz.id,
-    beforeFirstBlock: false,
-    activeBlock: {
-      ...updatedQuiz.activeBlock,
-      elements: updatedQuiz.activeBlock!.elements
-        ? await Promise.all(
-            removeSolutionFromInstances({
-              instances: updatedQuiz.activeBlock!.elements,
-            }).map(async (instance) => {
-              if (!quiz.isAssessmentEnabled) {
-                return instance
-              }
-
-              // for assessment quizzes, add a correlation key to verify a student's submission
-              const correlationKey = await signJWT(
-                {
-                  instanceId: instance.id,
-                  execution: updatedQuiz.activeBlock!.execution,
-                  liveQuizId: quiz.id,
-                  // routes the submission to the secret-vote path (ADR 0058)
-                  ...(quiz.isSecretVote ? { secret: true } : {}),
-                  sub: '', // dummy sub, since this value is required
-                },
-                process.env.APP_SECRET as string,
-                {
-                  issuer: process.env.APP_ORIGIN_ASSESSMENT_API,
-                  issuedAt: updatedQuiz.activeBlock?.startedAt ?? new Date(0),
-                }
-              )
-
-              return { ...instance, correlationKey }
-            })
-          )
-        : [],
-    },
-    // for future blocks, do not return the elements
-    blocks: updatedQuiz.blocks.map((block) => ({
-      ...block,
-      elements:
-        block.status === DB.ElementBlockStatus.EXECUTED
-          ? removeSolutionFromInstances({ instances: block.elements })
-          : [],
-    })),
-  })
+  publishBlockChange(updatedQuiz, ctx)
 
   // initialize the cache for the new active block
   const redisMulti = updatedQuiz.isAssessmentEnabled
@@ -2043,20 +1998,7 @@ export async function deactivateLiveQuizBlock(
     const activeInstanceIds = res.activeInstanceIds
     isAssessmentEnabled = updatedQuiz.isAssessmentEnabled
 
-    // update the running live quiz with the updated block information
-    ctx.pubSub.publish('runningLiveQuizUpdated', {
-      id: updatedQuiz.id,
-      beforeFirstBlock: false,
-      activeBlock: null,
-      // for future blocks, do not return the elements
-      blocks: updatedQuiz.blocks.map((block) => ({
-        ...block,
-        elements:
-          block.status === DB.ElementBlockStatus.EXECUTED
-            ? removeSolutionFromInstances({ instances: block.elements })
-            : [],
-      })),
-    })
+    publishBlockChange(updatedQuiz, ctx)
 
     ctx.emitter.emit('invalidate', {
       typename: 'LiveQuiz',
@@ -4259,6 +4201,51 @@ function removeSolutionFromInstances({
   })
 }
 
+type BlockWithElements = DB.ElementBlock & { elements: DB.ElementInstance[] }
+
+// The questions of a block that was not opened yet are never sent to students;
+// those of the active block are delivered separately.
+function removeUnopenedElements(blocks: BlockWithElements[]) {
+  return blocks.map((block) => ({
+    ...block,
+    elements:
+      block.status === DB.ElementBlockStatus.EXECUTED
+        ? removeSolutionFromInstances({ instances: block.elements })
+        : [],
+  }))
+}
+
+// Tells the open student pages that a block was opened or closed. Subscriptions
+// carry no sign-in and no PIN, so an assessment only announces the change, and
+// its participants load the questions through getRunningLiveQuiz, which checks
+// their access.
+function publishBlockChange(
+  quiz: DB.LiveQuiz & {
+    activeBlock?: BlockWithElements | null
+    blocks: BlockWithElements[]
+  },
+  ctx: Pick<Context, 'pubSub'>
+) {
+  if (quiz.isAssessmentEnabled) {
+    ctx.pubSub.publish('assessmentLiveQuizBlockChanged', { id: quiz.id })
+    return
+  }
+
+  ctx.pubSub.publish('runningLiveQuizUpdated', {
+    id: quiz.id,
+    beforeFirstBlock: false,
+    activeBlock: quiz.activeBlock
+      ? {
+          ...quiz.activeBlock,
+          elements: removeSolutionFromInstances({
+            instances: quiz.activeBlock.elements,
+          }),
+        }
+      : null,
+    blocks: removeUnopenedElements(quiz.blocks),
+  })
+}
+
 export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
   // only get the minimal required information of the quiz
   const quizInfo = await ctx.prisma.liveQuiz.findUnique({
@@ -4286,21 +4273,21 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
 
     // if the user is logged in as an eduid participant, but not part of the course, return an error
     // -> frontend should redirect to the assessment home page
-    if (quizInfo.courseId) {
-      const participation = await ctx.prisma.participation.findUnique({
-        where: {
-          courseId_participantId: {
-            courseId: quizInfo.courseId,
-            participantId: ctx.user.sub,
+    const participation = quizInfo.courseId
+      ? await ctx.prisma.participation.findUnique({
+          where: {
+            courseId_participantId: {
+              courseId: quizInfo.courseId,
+              participantId: ctx.user.sub,
+            },
           },
-        },
-      })
-
-      if (!participation) {
-        throw new GraphQLError('MISSING_ASSESSMENT_COURSE_PARTICIPATION', {
-          extensions: { code: 'FORBIDDEN' },
         })
-      }
+      : null
+
+    if (!participation) {
+      throw new GraphQLError('MISSING_ASSESSMENT_COURSE_PARTICIPATION', {
+        extensions: { code: 'FORBIDDEN' },
+      })
     }
   }
 
@@ -4391,14 +4378,7 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
       ...quiz,
       beforeFirstBlock,
       activeBlock: { ...quiz.activeBlock, elements: activeBlockInstances },
-      // for future blocks, do not return the elements
-      blocks: quiz.blocks.map((block) => ({
-        ...block,
-        elements:
-          block.status === DB.ElementBlockStatus.EXECUTED
-            ? removeSolutionFromInstances({ instances: block.elements })
-            : [],
-      })),
+      blocks: removeUnopenedElements(quiz.blocks),
     }
   }
 
@@ -4410,6 +4390,7 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
         }
       : {
           ...quiz,
+          blocks: removeUnopenedElements(quiz.blocks),
           isPartOfGamifiedCourse: !!quiz.course?.isGamificationEnabled,
           beforeFirstBlock,
         }

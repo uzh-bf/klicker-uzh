@@ -26,6 +26,7 @@ import {
   endLiveQuiz,
   getControlLiveQuizFeedbacks,
   getLiveQuizEvaluation,
+  getRunningLiveQuiz,
   resetAssessmentLiveQuiz,
 } from '../src/services/liveQuizzes.js'
 import { finaliseSecretVoteBlock } from '../src/services/secretVotes.js'
@@ -1243,12 +1244,21 @@ describe('secret-vote lifecycle (ADR 0058)', () => {
     )
     expect(await assessmentRedis.exists(fixture.resultsKey)).toBe(0)
 
-    const published = fixture.pubSubPublish.mock.calls[0] as unknown as [
-      string,
-      { activeBlock: { elements: { correlationKey: string }[] } },
-    ]
+    const { pinCode } = await prisma.liveQuiz.findUniqueOrThrow({
+      where: { id: fixture.quizId },
+    })
+    const running = await getRunningLiveQuiz({ id: fixture.quizId }, {
+      ...fixture.context,
+      req: { cookies: { [`live-quiz-pin-${fixture.quizId}`]: pinCode } },
+      user: {
+        ...fixture.context.user,
+        sub: fixture.participantId!,
+        role: DB.UserRole.PARTICIPANT,
+        scope: DB.UserLoginScope.EDUID,
+      },
+    } as unknown as ContextWithUser)
     const [, claims] =
-      published[1].activeBlock.elements[0]!.correlationKey.split('.')
+      running.activeBlock.elements[0]!.correlationKey.split('.')
     expect(JSON.parse(Buffer.from(claims!, 'base64url').toString())).toEqual(
       expect.objectContaining({ instanceId: fixture.instance.id, secret: true })
     )

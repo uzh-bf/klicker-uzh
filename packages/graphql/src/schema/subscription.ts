@@ -37,6 +37,17 @@ export const Subscription = builder.subscriptionType({
         resolve: (payload) => payload,
       }),
 
+      // announces a block change without its content, see publishBlockChange
+      assessmentLiveQuizBlockChanged: t.string({
+        args: { id: t.arg.string({ required: true }) },
+        subscribe: (_, args, ctx) =>
+          pipe(
+            ctx.pubSub.subscribe('assessmentLiveQuizBlockChanged'),
+            filter((data) => data.id === args.id)
+          ),
+        resolve: (payload) => payload.id,
+      }),
+
       liveQuizSettingsChanged: t.field({
         nullable: true,
         type: LiveQuizStudentSettingsRef,
