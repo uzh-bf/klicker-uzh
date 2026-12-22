@@ -65,7 +65,7 @@ function VideoSourceReview() {
   const t = useTranslations()
   const [showAll, setShowAll] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const { data, refetch } = useQuery(GetVideoSourcesForReviewDocument, {
+  const { data, error, refetch } = useQuery(GetVideoSourcesForReviewDocument, {
     variables: { statuses: showAll ? null : OPEN_STATUSES },
     fetchPolicy: 'cache-and-network',
   })
@@ -85,7 +85,10 @@ function VideoSourceReview() {
         />
         {t('manage.admin.videoSourceShowAll')}
       </label>
-      {sources.length === 0 ? (
+      {error && (
+        <UserNotification type="error">{error.message}</UserNotification>
+      )}
+      {!data ? null : sources.length === 0 ? (
         <p className="text-sm text-gray-600">
           {t('manage.admin.videoSourceQueueEmpty')}
         </p>
@@ -140,6 +143,7 @@ function VideoSourceReviewDetail({
     !providerLoading && providerData?.videoSourceProviderConfigured === false
 
   const [period, setPeriod] = useState('')
+  const [lookedUpPeriod, setLookedUpPeriod] = useState<string | null>(null)
   const [categoryId, setCategoryId] = useState('')
   const [cutMode, setCutMode] = useState<KbVideoCutMode>(KbVideoCutMode.Clip)
   const [namePattern, setNamePattern] = useState('')
@@ -161,13 +165,17 @@ function VideoSourceReviewDetail({
   const [finalApprove, { loading: approving, error: approveError }] =
     useMutation(AdminApproveVideoSourceRequestDocument)
 
-  const resolution = data?.resolveVideoSource
+  // A lookup only counts for the period it was made for, so that nobody
+  // verifies another period than the one entered.
+  const resolution =
+    lookedUpPeriod === period.trim() ? data?.resolveVideoSource : undefined
   const reviewable = source.status === KbVideoSourceStatus.Submitted
   const approvedRequest = source.requests.find(
     (r) => r.status === KbVideoApprovalRequestStatus.Approved
   )
 
   const lookUp = () => {
+    setLookedUpPeriod(period.trim())
     resolve({
       variables: {
         sourceUrl: source.sourceUrl,
@@ -180,7 +188,7 @@ function VideoSourceReviewDetail({
         const proposed =
           res?.collections.find((c) => c.recommended) ??
           (res?.collections.length === 1 ? res.collections[0] : undefined)
-        setCategoryId(res?.fixedCollectionId ?? proposed?.id ?? categoryId)
+        setCategoryId(res?.fixedCollectionId ?? proposed?.id ?? '')
       })
       .catch(() => undefined)
   }

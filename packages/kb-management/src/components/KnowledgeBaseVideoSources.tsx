@@ -3,7 +3,7 @@ import {
   GetKbVideoSourcesDocument,
   KbVideoSourceStatus,
 } from '@klicker-uzh/graphql/dist/ops'
-import { H3 } from '@uzh-bf/design-system'
+import { H3, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import React, { useEffect } from 'react'
 
@@ -17,7 +17,7 @@ function KnowledgeBaseVideoSources({
 }) {
   const t = useTranslations()
   const format = useFormatter()
-  const { data, refetch } = useQuery(GetKbVideoSourcesDocument, {
+  const { data, error, refetch } = useQuery(GetKbVideoSourcesDocument, {
     variables: { kbId },
     fetchPolicy: 'cache-and-network',
   })
@@ -26,7 +26,7 @@ function KnowledgeBaseVideoSources({
     if (refreshKey > 0) void refetch()
   }, [refreshKey, refetch])
   const sources = data?.getKbVideoSources ?? []
-  if (sources.length === 0) return null
+  if (sources.length === 0 && !error) return null
 
   const statusText = (source: (typeof sources)[number]) => {
     const request = source.requests[0]
@@ -64,6 +64,11 @@ function KnowledgeBaseVideoSources({
       data-cy="kb-video-sources"
     >
       <H3>{t('kb.videoSourcesTitle')}</H3>
+      {error && (
+        <UserNotification type="error">
+          {t('kb.videoSourcesLoadError')}
+        </UserNotification>
+      )}
       <ul className="mt-3 divide-y divide-slate-100">
         {sources.map((source) => (
           <li

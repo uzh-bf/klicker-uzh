@@ -36,7 +36,7 @@ function KnowledgeBaseAddResourceModal({
   const { data: videoData } = useQuery(VideoSourceSubmissionEnabledDocument)
   const videoEnabled = videoData?.videoSourceSubmissionEnabled === true
   const [mode, setMode] = useState<AddResourceMode>('chooser')
-  const [uploadingDocument, setUploadingDocument] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const closeModal = () => {
     onClose()
@@ -44,7 +44,7 @@ function KnowledgeBaseAddResourceModal({
   }
 
   const handleClose = () => {
-    if (uploadingDocument) return
+    if (busy) return
     closeModal()
   }
 
@@ -118,6 +118,7 @@ function KnowledgeBaseAddResourceModal({
     mode === 'video' ? (
       <KnowledgeBaseVideoSourceForm
         kbId={kbId}
+        onSubmittingChange={setBusy}
         onSubmitted={async () => {
           await onVideoSourceSubmitted?.()
           closeModal()
@@ -133,7 +134,7 @@ function KnowledgeBaseAddResourceModal({
       <KnowledgeBaseFileDropzone
         kbId={kbId}
         embedded
-        onUploadStateChange={setUploadingDocument}
+        onUploadStateChange={setBusy}
         onResourceCreated={onResourceCreated}
         onUploadFinished={({ failed }) => {
           // A batch that lost files stays open so they can be chosen again
@@ -147,14 +148,14 @@ function KnowledgeBaseAddResourceModal({
     <Modal
       open
       onClose={handleClose}
-      escapeDisabled={uploadingDocument}
-      hideCloseButton={uploadingDocument}
+      escapeDisabled={busy}
+      hideCloseButton={busy}
       title={modeTitles[mode]}
       secondaryLabel={
-        isChooser || uploadingDocument ? undefined : t('kb.backToResourceTypes')
+        isChooser || busy ? undefined : t('kb.backToResourceTypes')
       }
       onSecondaryAction={
-        isChooser || uploadingDocument ? undefined : () => setMode('chooser')
+        isChooser || busy ? undefined : () => setMode('chooser')
       }
       dataContent={{ cy: 'kb-add-resource-modal' }}
       dataCloseButton={{ cy: 'close-kb-add-resource-modal' }}

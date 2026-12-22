@@ -482,6 +482,13 @@ export async function requestVideoSourceApproval(
   const grantExpiresAt = grantExpiryFor(now)
 
   const request = await ctx.prisma.$transaction(async (tx) => {
+    // One request at a time per source, so that two calls cannot both miss
+    // each other's request and leave two sets of links open.
+    await tx.$queryRaw`
+      SELECT "id" FROM "public"."KBVideoSource"
+      WHERE "id" = ${source.id}::uuid
+      FOR UPDATE
+    `
     const current = await tx.kBVideoApprovalRequest.findFirst({
       where: {
         sourceId: source.id,
@@ -534,12 +541,10 @@ export async function requestVideoSourceApproval(
 
     // An approved source keeps running on its active request until the new
     // one is approved; anything else now waits for this request.
-    if (source.status !== 'APPROVED') {
-      await tx.kBVideoSource.update({
-        where: { id: source.id },
-        data: { status: 'PENDING_APPROVAL' },
-      })
-    }
+    await tx.kBVideoSource.updateMany({
+      where: { id: source.id, status: { not: 'APPROVED' } },
+      data: { status: 'PENDING_APPROVAL' },
+    })
     return created
   })
 
@@ -843,12 +848,10 @@ export async function approveVideoSourceByLink(
         userEmail: actor.email,
       },
     })
-    if (request.source.status !== 'APPROVED') {
-      await tx.kBVideoSource.update({
-        where: { id: request.sourceId },
-        data: { status: 'AWAITING_ADMIN' },
-      })
-    }
+    await tx.kBVideoSource.updateMany({
+      where: { id: request.sourceId, status: { not: 'APPROVED' } },
+      data: { status: 'AWAITING_ADMIN' },
+    })
   })
 
   // Tell the other recipients; their links can still revoke.
@@ -923,7 +926,7 @@ async function revokeRequestInTx(
 ) {
   const request = await tx.kBVideoApprovalRequest.findUnique({
     where: { id: requestId },
-    include: { source: true },
+    select: { sourceId: true },
   })
   if (!request) throw new GraphQLError('Approval request not found')
 
@@ -938,16 +941,18 @@ async function revokeRequestInTx(
     data: { requestId, ...decision },
   })
 
-  const sourceRunsOnRequest = request.source.activeRequestId === requestId
-  const sourceWaitsForRequest =
-    request.source.status === 'PENDING_APPROVAL' ||
-    request.source.status === 'AWAITING_ADMIN'
-  if (sourceRunsOnRequest || sourceWaitsForRequest) {
-    await tx.kBVideoSource.update({
-      where: { id: request.sourceId },
-      data: { status: 'REVOKED' },
-    })
-  }
+  // Checked in the write itself, so that a newer request that gets its final
+  // approval at the same time stays approved.
+  await tx.kBVideoSource.updateMany({
+    where: {
+      id: request.sourceId,
+      OR: [
+        { activeRequestId: requestId },
+        { status: { in: ['PENDING_APPROVAL', 'AWAITING_ADMIN'] } },
+      ],
+    },
+    data: { status: 'REVOKED' },
+  })
 }
 
 // #endregion
@@ -1116,8 +1121,13 @@ export async function handleVideoSourceScope({
 
   const source = await prisma.kBVideoSource.findUnique({
     where: { id: sourceId },
+    include: { kb: { select: { deletedAt: true } } },
   })
-  const approved = source ? isVideoSourceApprovedAt(source, now()) : false
+  // Deleting a knowledge base only marks it, so its sources stay approved.
+  const approved =
+    source !== null &&
+    source.kb.deletedAt === null &&
+    isVideoSourceApprovedAt(source, now())
   return {
     statusCode: 200 as const,
     body: {

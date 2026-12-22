@@ -2331,6 +2331,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     videoSubmit: 'Submit for review',
     videoSubmitted: 'Submitted. An administrator will check the links.',
     videoSubmitError: 'The links could not be submitted.',
+    videoSourcesLoadError: 'The lecture recordings could not be loaded.',
     videoSourcesTitle: 'Lecture recordings',
     videoStatusSUBMITTED: 'Waiting for an administrator to check the links',
     videoStatusREJECTED: 'Not accepted: {reason}',

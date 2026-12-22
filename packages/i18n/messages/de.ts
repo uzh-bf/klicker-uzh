@@ -2365,6 +2365,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     videoSubmit: 'Zur Prüfung einreichen',
     videoSubmitted: 'Eingereicht. Die Links werden nun geprüft.',
     videoSubmitError: 'Die Links konnten nicht eingereicht werden.',
+    videoSourcesLoadError:
+      'Die Vorlesungsaufzeichnungen konnten nicht geladen werden.',
     videoSourcesTitle: 'Vorlesungsaufzeichnungen',
     videoStatusSUBMITTED: 'Wartet auf die Prüfung der Links',
     videoStatusREJECTED: 'Nicht angenommen: {reason}',

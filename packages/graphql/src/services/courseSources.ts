@@ -144,9 +144,18 @@ function date(value: unknown, field: string): Date {
 
 function toSourceLink(raw: unknown): SourceLink {
   const value = obj(raw)
+  const kind = str(value.kind)
+  const externalRef = str(value.externalRef)
+  if (!kind || !externalRef) {
+    throw new CourseSourcesError(
+      'Course sources provider returned an incomplete source',
+      'UNEXPECTED_RESPONSE',
+      null
+    )
+  }
   return {
-    kind: str(value.kind),
-    externalRef: str(value.externalRef),
+    kind,
+    externalRef,
     fixedCollectionId: strOrNull(value.fixedCollectionId),
   }
 }

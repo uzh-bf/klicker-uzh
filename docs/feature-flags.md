@@ -55,7 +55,7 @@ settlement are unaffected.
 | `chatbot-long-custom-prompts` | Custom chat mode persona length in Manage and on save                          | `false`  | New or edited persona text is capped at 10,000 characters; stored longer text keeps compiling and saves unchanged          |
 | `question-generation`         | Question and flashcard generation in Manage and GraphQL                        | `false`  | The generate entry points are hidden and every generation API call is denied                                               |
 | `interactive-explanations`    | Per-chatbot interactive explanations toggle and chat tool                      | `false`  | The toggle is hidden, enabling it is denied, and chat does not offer the explanation tool                                  |
-| `lecture-video-sources`       | Video option in a knowledge base's Add resource dialog and `submitVideoSource` | `false`  | The Video option is hidden and submitting a lecture video source is denied; admin review and approval links are unaffected |
+| `lecture-video-sources`       | Video option in a knowledge base's Add resource dialog and `submitVideoSource` | `false`  | The Video option is disabled and submitting a lecture video source is denied; admin review and approval links keep working |
 
 Beta Features is discoverable in account settings and the first-login dialog
 regardless of Catalyst, login scope, or rollout availability. The information

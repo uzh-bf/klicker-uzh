@@ -70,8 +70,10 @@ client), `packages/prisma/src/prisma/schema/videoSource.prisma`,
    (prefilled from the provider's `fixedCollectionId` or proposal), the cut
    mode, the name pattern and the caption language. Verification stores them
    with the admin as `reviewedById` and sends the approval request in the
-   same call. If sending fails, the source stays `SUBMITTED` with its
-   settings and `requestVideoSourceApproval` can be retried.
+   same call. If the request cannot be created (directory unavailable,
+   nobody to ask), the source stays `SUBMITTED` with its settings and can be
+   verified again. If only an email fails, the request exists, the source is
+   `PENDING_APPROVAL` and the result marks that recipient `sent: false`.
 3. `requestVideoSourceApproval` calls the provider's `directory` at request
    time, stores the course title, short name, period label and period end on
    the request and one recipient row per person, and emails every recipient

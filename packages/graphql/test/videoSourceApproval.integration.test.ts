@@ -117,6 +117,8 @@ const kbIds: string[] = []
 
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_MANAGE_URL = 'https://manage.example.org'
+  // The devcontainer sets this bypass, but the tests check the real rule.
+  delete process.env.VIDEO_APPROVAL_ALLOW_NON_EDUID
   prisma = await createDisposableTestPrismaClient(process.env.DATABASE_URL!)
 })
 
@@ -617,6 +619,14 @@ describe('gateway scope check', () => {
     })
     expect(await check('2027-02-01T00:00:00Z')).toMatchObject({
       body: { source: { approved: false } },
+    })
+
+    await prisma.kB.update({
+      where: { id: source.kbId },
+      data: { deletedAt: new Date() },
+    })
+    expect(await check('2026-12-01T00:00:00Z')).toMatchObject({
+      body: { source: { activeRequestId: result.requestId, approved: false } },
     })
   })
 

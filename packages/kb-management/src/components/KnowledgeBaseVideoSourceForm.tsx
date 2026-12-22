@@ -20,9 +20,11 @@ function isWebUrl(value: string) {
 function KnowledgeBaseVideoSourceForm({
   kbId,
   onSubmitted,
+  onSubmittingChange,
 }: {
   kbId: string
   onSubmitted: () => Promise<unknown>
+  onSubmittingChange: (submitting: boolean) => void
 }) {
   const t = useTranslations()
   const [name, setName] = useState('')
@@ -40,6 +42,7 @@ function KnowledgeBaseVideoSourceForm({
     event.preventDefault()
     if (!valid || loading) return
     setError(null)
+    onSubmittingChange(true)
     try {
       await submit({
         variables: {
@@ -53,6 +56,8 @@ function KnowledgeBaseVideoSourceForm({
       // Provider messages for unknown links are written for this person.
       setError((err as Error).message || t('kb.videoSubmitError'))
       return
+    } finally {
+      onSubmittingChange(false)
     }
     await refreshAfterMutation(onSubmitted, 'KB video sources after submit')
     toast({ type: 'success', message: t('kb.videoSubmitted') })
