@@ -10,7 +10,7 @@ permissions:
 
 # A single, short-lived admission binds the cell to the preceding branch tip.
 env:
-  ADMISSION: arm-b 44b470beef750488d36f4b50e633a448d64d5754 1797924082
+  ADMISSION: disabled
 
 jobs:
   prepare:
