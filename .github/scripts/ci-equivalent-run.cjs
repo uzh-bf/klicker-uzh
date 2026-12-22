@@ -32,6 +32,7 @@ const PLAYWRIGHT_ROUTE_JOBS = {
 }
 const UNIT_STEPS = [
   'Test Prisma disposable guard',
+  'Test chat engines and direct API',
   'Test chat app',
   'Test frontend PWA',
   'Test grading package',
