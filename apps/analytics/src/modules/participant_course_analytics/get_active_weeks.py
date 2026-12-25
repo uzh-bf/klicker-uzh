@@ -1,9 +1,26 @@
 import pandas as pd
 
+from ..analytics_eligibility import (
+    AnalyticsEligibilityContext,
+    ensure_analytics_eligibility,
+)
 
-def get_active_weeks(db, course):
+
+def get_active_weeks(
+    db,
+    course,
+    eligibility: AnalyticsEligibilityContext | None = None,
+):
+    eligibility = ensure_analytics_eligibility(db, eligibility)
     course_id = course["id"]
-    participations = course["participations"]
+
+    choices = eligibility.choice_at_by_participant
+    participations = [
+        participation for participation in course["participations"] if str(participation["participantId"]) in choices
+    ]
+
+    if not participations:
+        return pd.DataFrame(columns=["participantId", "courseId", "activeWeeks"])
 
     # initialize pandas dataframe to store the participant activity
     df_activity = pd.DataFrame(columns=["participantId", "courseId", "activeWeeks"])
@@ -16,6 +33,7 @@ def get_active_weeks(db, course):
                 "type": "WEEKLY",
                 "courseId": course_id,
                 "participantId": participant_id,
+                "sourceChoiceAt": choices[str(participant_id)],
             },
         )
 

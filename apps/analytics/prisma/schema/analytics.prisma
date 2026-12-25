@@ -5,6 +5,12 @@ enum AnalyticsType {
   COURSE // analytics for the entire course
 }
 
+// The shared generation invalidates computations after eligibility changes.
+model AnalyticsEligibilityGeneration {
+  id         Int    @id
+  generation BigInt @default(0)
+}
+
 enum ActivityLevel {
   LOW
   MEDIUM
@@ -21,6 +27,10 @@ enum PerformanceLevel {
 model ParticipantAnalytics {
   id   Int           @id @default(autoincrement())
   type AnalyticsType
+
+  // Only summaries from the current analytics choice may feed later computations.
+  // Legacy rows have no verifiable interval and remain excluded until recomputed.
+  sourceChoiceAt DateTime?
 
   timestamp  DateTime @db.Date
   computedAt DateTime @default(now()) @db.Date
