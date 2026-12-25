@@ -3,20 +3,21 @@ import * as DB from '@klicker-uzh/prisma/client'
 import {
   ActivityType,
   type ElementBlockInput,
-  ElementData,
-  ElementInstanceResults,
-  ElementResultsCaseStudy,
+  type ElementData,
+  type ElementInstanceResults,
+  type ElementResultsCaseStudy,
   type ElementResultsChoices,
-  ElementResultsOpen,
+  type ElementResultsOpen,
   type ElementResultsSelection,
   type ElementStackInput,
-  HatchetHandlers,
+  type HatchetHandlers,
 } from '@klicker-uzh/types'
 import {
   getActivityInstanceConnectOrCreate,
   getCachedBlockResults,
   getInitialInstanceResults,
   levelFromXp,
+  liveQuizPinCookieName,
   type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
@@ -3052,7 +3053,7 @@ export async function setLiveQuizPinCookie(
   }
 
   // remove any previously added cookie and set the new correct one
-  const cookieName = `live-quiz-pin-${liveQuizId}`
+  const cookieName = liveQuizPinCookieName(liveQuizId)
   if (!liveQuiz.pinCode || pin !== liveQuiz.pinCode) {
     try {
       ctx.res.clearCookie(cookieName, {
@@ -3215,7 +3216,7 @@ export async function getRunningLiveQuiz({ id }: { id: string }, ctx: Context) {
 
   // if a pin code is required, verify that the user has already entered a valid one
   if (quizInfo.pinCode) {
-    const cookieName = `live-quiz-pin-${id}`
+    const cookieName = liveQuizPinCookieName(id)
     const providedPin = ctx.req.cookies?.[cookieName]
 
     if (!providedPin) {

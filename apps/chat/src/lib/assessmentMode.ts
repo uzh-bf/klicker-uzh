@@ -1,3 +1,5 @@
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util/auth'
+
 // Server-only runtime switch for the dedicated exam deployment of the chat.
 // It is read from a plain environment variable on purpose: a NEXT_PUBLIC_ name
 // would be baked into the shared image, and the same image serves both modes.
@@ -5,9 +7,10 @@ export function isAssessmentMode(): boolean {
   return process.env.CHAT_ASSESSMENT_MODE === 'true'
 }
 
-export const REGULAR_ACCOUNT_COOKIE = 'participant_token'
+export const REGULAR_ACCOUNT_COOKIE = COOKIE_NAMES.PARTICIPANT_TOKEN
 // Session cookie written by the auth app for Edu-ID participants.
-export const ASSESSMENT_ACCOUNT_COOKIE = 'next-auth.participant-session-token'
+export const ASSESSMENT_ACCOUNT_COOKIE =
+  COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION
 
 export interface AccountSessionConfig {
   cookieName: string
@@ -24,11 +27,11 @@ export interface AccountSessionConfig {
 export function getAccountSessionConfig(): AccountSessionConfig {
   return isAssessmentMode()
     ? {
-        cookieName: ASSESSMENT_ACCOUNT_COOKIE,
+        cookieName: cookieName(ASSESSMENT_ACCOUNT_COOKIE),
         issuer: process.env.APP_ORIGIN_AUTH,
       }
     : {
-        cookieName: REGULAR_ACCOUNT_COOKIE,
+        cookieName: cookieName(REGULAR_ACCOUNT_COOKIE),
         issuer: process.env.APP_ORIGIN_API,
       }
 }
