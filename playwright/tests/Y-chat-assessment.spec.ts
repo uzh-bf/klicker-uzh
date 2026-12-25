@@ -1,7 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test'
 import {
   acceptExamDisclaimer,
-  clearModelRequests,
   ensureExamFixtures,
   EXAM_CHATBOT_ID,
   EXAM_DISCLAIMER_TITLE,
@@ -12,7 +11,6 @@ import {
   examCookieHeader,
   type ExamChatRuntime,
   getExamMessages,
-  getModelRequests,
   removeExamFixtures,
   resetExamState,
   setExamSession,
@@ -26,17 +24,20 @@ import {
   setParticipantToken,
 } from '../util/chat.js'
 import {
+  clearModelRequests,
+  getModelRequests,
   MOCK_ANSWER_PREFIX,
   MOCK_PARTIAL_ANSWER,
-} from '../util/mockOpenAIServer.js'
+  storedText,
+} from '../util/mockModel.js'
 
 /**
  * Exam chat (apps/chat with CHAT_ASSESSMENT_MODE=true) E2E.
  *
- * The spec starts the exam deployment itself from the production chat build
- * and points it at a deterministic model, so every test runs the real chat
- * route: identity, gating, the turn claim, persistence, the stop marker and
- * the SSE keepalive. Nothing in the browser is mocked.
+ * The spec starts the exam deployment itself from the production chat build.
+ * It reaches the shared mock model, so every test runs the real chat route:
+ * identity, gating, the turn claim, persistence, the stop marker and the SSE
+ * keepalive. Nothing in the browser is mocked.
  */
 
 const test = base.extend<object, { examChat: ExamChatRuntime }>({
@@ -76,9 +77,9 @@ test.beforeAll(async () => {
 
 test.afterAll(removeExamFixtures)
 
-test.beforeEach(async ({ examChat }) => {
+test.beforeEach(async () => {
   await resetExamState()
-  await clearModelRequests(examChat.modelUrl)
+  await clearModelRequests()
 })
 
 test.describe('Exam chat access', () => {
@@ -183,28 +184,30 @@ test.describe('Exam conversation', () => {
     })
 
     // The exam persona prompt and the pinned model reached the provider.
-    const calls = (await getModelRequests(examChat.modelUrl)).filter(
+    const calls = (await getModelRequests()).filter(
       (call) => call.body.stream === true
     )
     expect(calls).toHaveLength(2)
-    for (const { body } of calls) {
-      expect(body).toMatchObject({
-        model: EXAM_MODEL_ID,
-        reasoning: { effort: 'medium' },
-      })
-    }
+    for (const { body } of calls) expect(body.model).toBe(EXAM_MODEL_ID)
     expect(JSON.stringify(calls[1].body)).toContain(EXAM_SYSTEM_PROMPT)
     expect(JSON.stringify(calls[1].body)).toContain(
       'What is the regional headcount?'
     )
 
     // One linear conversation is stored: user, answer, user, answer.
+    const transcript = [
+      'What is the regional headcount?',
+      `${MOCK_ANSWER_PREFIX} What is the regional headcount?`,
+      'And the budget for next year?',
+      `${MOCK_ANSWER_PREFIX} And the budget for next year?`,
+    ]
     await expect
       .poll(async () => {
         const { threads, messages } = await getExamMessages()
         return {
           threads: threads.length,
           roles: messages.map((message) => message.role),
+          texts: messages.map((message) => storedText(message.content)),
           linear: messages.every(
             (message, index) =>
               index === 0 || message.parentId === messages[index - 1].id
@@ -214,12 +217,30 @@ test.describe('Exam conversation', () => {
       .toEqual({
         threads: 1,
         roles: ['user', 'assistant', 'user', 'assistant'],
+        texts: transcript,
         linear: true,
       })
+    const { messages } = await getExamMessages()
+    for (const answer of messages.filter(({ role }) => role === 'assistant')) {
+      expect(answer).toMatchObject({
+        modelId: EXAM_MODEL_ID,
+        reasoningEffort: 'medium',
+        lifecycleStatus: 'COMPLETED',
+      })
+    }
 
     // After a reload the same conversation is back, without a thread list or
     // controls to start, edit or regenerate.
     await page.reload()
+    await expect(page.getByTestId('chat-user-message')).toContainText([
+      transcript[0],
+      transcript[2],
+    ])
+    await expect(page.getByTestId('chat-assistant-message')).toContainText([
+      transcript[1],
+      transcript[3],
+    ])
+    // The text assertions above also accept additional messages.
     await expect(page.getByTestId('chat-user-message')).toHaveCount(2)
     await expect(page.getByTestId('chat-assistant-message')).toHaveCount(2)
     await expect(page.getByTestId('chat-new-thread-button')).toHaveCount(0)
@@ -267,6 +288,38 @@ test.describe('Exam conversation', () => {
     )
     const { threads } = await getExamMessages()
     expect(threads).toHaveLength(1)
+  })
+
+  test('a broken provider connection does not block the next question', async ({
+    page,
+    examChat,
+  }) => {
+    await acceptExamDisclaimer(EXAM_PARTICIPANT_ID)
+    await setExamSession(page, EXAM_PARTICIPANT_ID)
+    await openExam(page, examChat.url)
+
+    await send(page, 'Explain the cost structure [[mock:drop]]')
+    await expect(page.getByTestId('chat-message-error')).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(
+      page.getByTestId('chat-assistant-message-content')
+    ).toContainText(MOCK_PARTIAL_ANSWER)
+
+    await send(page, 'And the budget?')
+    await expect(
+      page.getByTestId('chat-assistant-message-content').last()
+    ).toContainText(`${MOCK_ANSWER_PREFIX} And the budget?`, {
+      timeout: 20_000,
+    })
+
+    // The transcript for grading keeps what the student saw.
+    const { messages } = await getExamMessages()
+    const failed = messages.filter(
+      ({ lifecycleStatus }) => lifecycleStatus === 'FAILED'
+    )
+    expect(failed).toHaveLength(1)
+    expect(storedText(failed[0].content)).toContain(MOCK_PARTIAL_ANSWER)
   })
 
   test('the server refuses edits, regenerated answers and attachments', async ({
@@ -318,7 +371,7 @@ test.describe('Exam conversation', () => {
     expect(await attachment.json()).toMatchObject({
       code: 'ATTACHMENTS_DISABLED',
     })
-    expect(await getModelRequests(examChat.modelUrl)).toHaveLength(0)
+    expect(await getModelRequests()).toHaveLength(0)
   })
 
   test('a slow model start keeps the answer stream alive', async ({
