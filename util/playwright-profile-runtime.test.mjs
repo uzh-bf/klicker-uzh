@@ -406,7 +406,7 @@ test('local full-stack startup stays independent from the CI runtime plan', () =
     'run-s --npm-path pnpm build:test start:playwright:full'
   )
   assert.match(
-    packageJson.scripts['start:playwright:full'],
+    packageJson.scripts['start:playwright:full:apps'],
     /turbo run start:test --filter=/
   )
   assert.equal(
