@@ -67,21 +67,14 @@ jobs:
         env:
           SHOULD_RUN: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
         run: echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
-      - name: Checkout the candidate head
-        id: candidate
-        if: steps.select.outputs.should_run == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
       - name: Build and render frontend-pwa through the production provider
         if: steps.select.outputs.should_run == 'true'
         id: pwa
-        run: node .github/scripts/intl-production-smoke.mjs 'frontend-pwa' '${{ github.event.pull_request.head.sha || github.sha }}'
+        run: node .github/scripts/intl-production-smoke.mjs 'frontend-pwa' "$GITHUB_SHA"
       - name: Build and render frontend-manage through the production provider
         id: manage
-        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
-        run: node .github/scripts/intl-production-smoke.mjs 'frontend-manage' '${{ github.event.pull_request.head.sha || github.sha }}'
+        if: ${{ !cancelled() && steps.select.outputs.should_run == 'true' }}
+        run: node .github/scripts/intl-production-smoke.mjs 'frontend-manage' "$GITHUB_SHA"
       - name: Report required status
         if: always()
         env:
