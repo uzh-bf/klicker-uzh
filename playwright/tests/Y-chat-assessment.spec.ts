@@ -240,6 +240,9 @@ test.describe('Exam conversation', () => {
       transcript[1],
       transcript[3],
     ])
+    // The text assertions above also accept additional messages.
+    await expect(page.getByTestId('chat-user-message')).toHaveCount(2)
+    await expect(page.getByTestId('chat-assistant-message')).toHaveCount(2)
     await expect(page.getByTestId('chat-new-thread-button')).toHaveCount(0)
     await expect(page.getByTestId('chat-thread-list')).toHaveCount(0)
     // The action bars mount on hover in the regular chat.

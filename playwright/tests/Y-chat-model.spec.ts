@@ -173,6 +173,13 @@ test.describe('Student chat', () => {
       ANSWER_TIMEOUT
     )
 
+    // The text shows before the answer is stored, so wait for the row.
+    await expect
+      .poll(async () =>
+        storedText((await getStudentMessages()).at(-1)?.content ?? [])
+      )
+      .toContain(MOCK_FEEDBACK_CLOSING)
+
     // Both survive a reload, so they were stored with the answer.
     await page.reload()
     await page.getByTestId('chat-thread-select').first().click()
