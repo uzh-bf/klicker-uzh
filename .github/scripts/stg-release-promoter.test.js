@@ -31,6 +31,7 @@ const {
   readCiEvidence,
   resolveInputs,
   validateCiSelection,
+  CI_SELECTION_STEP,
   CI_SUITE_STEPS,
   REQUIRED_CI_WORKFLOWS,
   MANUAL_CONFIRMATION,
@@ -92,13 +93,23 @@ async function fixtureCiEvidence({ run }) {
     jobs: [],
     steps: [
       { name: 'select', role: 'selection', result: 'success' },
-      ...(CI_SUITE_STEPS[path.basename(workflow.path)] ?? []).map((name) => ({
-        name,
-        role: 'suite',
-        result: 'success',
-      })),
+      ...Object.keys(CI_SUITE_STEPS[path.basename(workflow.path)] ?? {}).map(
+        (name) => ({
+          name,
+          role: 'suite',
+          result: 'success',
+        })
+      ),
     ],
   }
+}
+
+// The steps GitHub reports for the terminal job of a single-job workflow.
+function observedSteps(workflowPath) {
+  return Object.values({
+    ...CI_SELECTION_STEP,
+    ...CI_SUITE_STEPS[path.basename(workflowPath)],
+  }).map((name) => ({ name, status: 'completed', conclusion: 'success' }))
 }
 
 function reviewContext(eventName = 'workflow_dispatch', inputs = {}) {
@@ -174,6 +185,7 @@ function evidenceGithub({
       head_sha: CANDIDATE_SHA,
       status: 'completed',
       conclusion: 'success',
+      steps: observedSteps(w.path),
     }))
   }
   runs = { ...ciRuns, ...runs }
@@ -2593,6 +2605,7 @@ function unitSelection(jobNames) {
       name,
       status: 'completed',
       conclusion: 'success',
+      steps: observedSteps(definition.path),
     })),
   }
 }
@@ -2662,8 +2675,15 @@ test('selection evidence binds identities and proves the steps of a single job',
     },
   ])
 
-  // The recorded steps never outrank the observed jobs of the run.
+  // The recorded steps never outrank the observed jobs and steps of the run.
+  const [terminal] = workflow.observedJobs
+  const [selection, suite] = terminal.steps
   for (const observedJobs of [
+    [{ ...terminal, steps: undefined }],
+    [{ ...terminal, steps: [suite] }],
+    [{ ...terminal, steps: [selection] }],
+    [{ ...terminal, steps: [selection, { ...suite, conclusion: 'skipped' }] }],
+    [{ ...terminal, steps: [selection, suite, suite] }],
     [],
     unitSelection(['test-unit-status', 'test-unit']).observedJobs,
     unitSelection(['test-unit-status', 'filter']).observedJobs,

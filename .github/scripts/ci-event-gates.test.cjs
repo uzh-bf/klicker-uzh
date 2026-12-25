@@ -5,6 +5,10 @@ const path = require('node:path')
 const test = require('node:test')
 const YAML = require('yaml')
 const { execFileSync } = require('node:child_process')
+const {
+  CI_SELECTION_STEP,
+  CI_SUITE_STEPS,
+} = require('./stg-release-promoter.js')
 
 const root = path.join(__dirname, '../..')
 
@@ -1073,6 +1077,12 @@ test('single-job suites gate every suite step and always report the selection', 
         step.run === 'node .github/scripts/required-ci-status.cjs report'
     )
     assert.ok(select > 0 && report > select, name)
+    // The staging promoter finds these steps by name in GitHub's job record.
+    const promoted = { ...CI_SELECTION_STEP, ...CI_SUITE_STEPS[name] }
+    assert.deepEqual(Object.keys(promoted), ['select', ...suites], name)
+    for (const [id, stepName] of Object.entries(promoted)) {
+      assert.equal(job.steps.find((step) => step.id === id).name, stepName)
+    }
     // Every step between the selection and the report belongs to the suite. It
     // depends on the selection directly or on a gated step that succeeded.
     for (const step of job.steps.slice(select + 1, report)) {

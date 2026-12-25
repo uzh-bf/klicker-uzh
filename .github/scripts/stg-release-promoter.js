@@ -125,12 +125,19 @@ const CI_SUITE_JOBS = Object.freeze({
 })
 
 // The suite steps of the workflows that select, test and report in their
-// terminal job (schema version 2).
+// terminal job (schema version 2), as step id to step name. The evidence names
+// the ids, while GitHub reports the observed steps by name only.
+const CI_SELECTION_STEP = Object.freeze({
+  select: 'Record the suite selection',
+})
 const CI_SUITE_STEPS = Object.freeze({
-  'test-graphql.yml': ['suite'],
-  'test-unit.yml': ['suite'],
-  'test-olat-api.yml': ['suite'],
-  'test-intl-production.yml': ['pwa', 'manage'],
+  'test-graphql.yml': { suite: 'Run tests' },
+  'test-unit.yml': { suite: 'Test util package' },
+  'test-olat-api.yml': { suite: 'Run tests using Docker' },
+  'test-intl-production.yml': {
+    pwa: 'Build and render frontend-pwa through the production provider',
+    manage: 'Build and render frontend-manage through the production provider',
+  },
 })
 
 const REQUIRED_CI_WORKFLOWS = Object.freeze(
@@ -900,11 +907,18 @@ async function collectWorkflowEvidence({
         }
       : {}),
     jobs: verifiedJobs,
-    observedJobs: jobs.map(({ id, name, status, conclusion }) => ({
+    observedJobs: jobs.map(({ id, name, status, conclusion, steps }) => ({
       id,
       name,
       status,
       conclusion,
+      ...(CI_SUITE_STEPS[path.basename(workflow.path)] && {
+        steps: (steps ?? []).map((step) => ({
+          name: step.name,
+          status: step.status,
+          conclusion: step.conclusion,
+        })),
+      }),
     })),
     path: workflow.path,
     run: {
@@ -1139,9 +1153,10 @@ async function collectScanAdmission({
   throw new Error('bounded scan admission did not reach a terminal state')
 }
 
-// The steps ran inside the terminal job, so that job's own observed conclusion
-// has to confirm them. A run that also reports a separate suite or selector job
-// did not come from a single-job workflow.
+// The candidate writes the evidence itself, so GitHub's own record of the
+// terminal job has to confirm the job and each named step. A run that also
+// reports a separate suite or selector job did not come from a single-job
+// workflow.
 function validateCiSelectionSteps(evidence, workflow) {
   const file = path.basename(workflow.path)
   const expectedSuites = CI_SUITE_STEPS[file]
@@ -1160,7 +1175,7 @@ function validateCiSelectionSteps(evidence, workflow) {
   }
   const expected = [
     'selection:select:success',
-    ...expectedSuites.map((name) => `suite:${name}:success`),
+    ...Object.keys(expectedSuites).map((id) => `suite:${id}:success`),
   ]
   const actual = Array.isArray(evidence.steps)
     ? evidence.steps.map(
@@ -1174,6 +1189,19 @@ function validateCiSelectionSteps(evidence, workflow) {
     throw new Error(
       'selected CI suite did not succeed or selection is unproven'
     )
+  }
+  for (const name of Object.values({
+    ...CI_SELECTION_STEP,
+    ...expectedSuites,
+  })) {
+    const steps = (terminal[0].steps ?? []).filter((step) => step.name === name)
+    if (
+      steps.length !== 1 ||
+      steps[0].status !== 'completed' ||
+      steps[0].conclusion !== 'success'
+    ) {
+      throw new Error('CI selection does not match actual steps')
+    }
   }
   return evidence
 }
@@ -2657,6 +2685,7 @@ module.exports = {
   readCiEvidence,
   resolveInputs,
   validateCiSelection,
+  CI_SELECTION_STEP,
   CI_SUITE_STEPS,
   REQUIRED_CI_WORKFLOWS,
   APPROVED_PUSH_BRANCHES,
