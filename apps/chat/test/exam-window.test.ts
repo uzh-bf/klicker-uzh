@@ -176,7 +176,7 @@ describe('requireExamWindowOpen', () => {
         createdAt: at('08:31'),
       })
     const result = await requireExamWindowOpen('chatbot-1', 'participant-1', {
-      allowRetry: true,
+      retryQuestion: 'Which discount?',
       now: at('08:34'),
     })
     expect('response' in result).toBe(true)
@@ -187,18 +187,25 @@ describe('requireExamWindowOpen', () => {
     })
   })
 
-  test('admits a resend of a failed last answer within the grace', async () => {
-    mocks.messageFindFirst
-      .mockResolvedValueOnce({ createdAt: at('08:03') })
-      .mockResolvedValueOnce({
-        lifecycleStatus: 'FAILED',
-        createdAt: at('08:32'),
+  test('admits only the question of a failed last answer in the grace', async () => {
+    const send = (retryQuestion: string) => {
+      mocks.messageFindFirst
+        .mockResolvedValueOnce({ createdAt: at('08:03') })
+        .mockResolvedValueOnce({
+          lifecycleStatus: 'FAILED',
+          createdAt: at('08:32'),
+          parentId: 'question-9',
+        })
+        .mockResolvedValueOnce({
+          content: [{ type: 'text', text: 'Which discount?' }],
+        })
+      return requireExamWindowOpen('chatbot-1', 'participant-1', {
+        retryQuestion,
+        now: new Date(at('08:33').getTime() + minutes(1)),
       })
-    const result = await requireExamWindowOpen('chatbot-1', 'participant-1', {
-      allowRetry: true,
-      now: new Date(at('08:33').getTime() + minutes(1)),
-    })
-    expect(result).toEqual({ ok: true })
+    }
+    expect(await send(' Which discount?\n')).toEqual({ ok: true })
+    expect('response' in (await send('And the delivery date?'))).toBe(true)
   })
 
   test('applies the extra time from the participant invitation', async () => {

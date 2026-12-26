@@ -8,6 +8,7 @@ import {
   isExamRetryAdmissible,
   resolveExamWindow,
 } from '@/src/lib/examWindow'
+import { storedMessageText } from '@/src/lib/server/storedMessageText'
 
 export type LoadedExamWindow = {
   window: ExamWindow
@@ -47,6 +48,9 @@ export async function loadExamWindow(
   const [invitation, threads] = await Promise.all([
     prisma.participantInvitation.findFirst({
       where: { courseId: chatbot.courseId, participantId },
+      // A student can have accepted invitations for several email addresses;
+      // the longest allowance counts.
+      orderBy: { extraTimeMinutes: { sort: 'desc', nulls: 'last' } },
       select: { extraTimeMinutes: true },
     }),
     prisma.chatThread.findMany({
@@ -92,40 +96,56 @@ export async function loadExamWindow(
   }
 }
 
+async function isStoredQuestion(
+  messageId: string | null | undefined,
+  text: string
+): Promise<boolean> {
+  if (!messageId) return false
+  const question = await prisma.chatMessage.findFirst({
+    where: { id: messageId, role: 'user' },
+    select: { content: true },
+  })
+  return (
+    question !== null &&
+    storedMessageText(question.content).trim() === text.trim()
+  )
+}
+
 /**
  * Admission check for every participant write in the exam chat. Outside the
  * window it returns a 403 carrying the window, so the client can show it.
- * `allowRetry` admits the resend of a failed last answer shortly after the
- * end; only the chat turn passes it.
+ * `retryQuestion` is the text of the submitted question: shortly after the end
+ * the question of a failed last answer may be sent again, but no other one.
+ * Only the chat turn passes it.
  */
 export async function requireExamWindowOpen(
   chatbotId: string,
   participantId: string,
-  options: { allowRetry?: boolean; now?: Date } = {}
+  options: { retryQuestion?: string; now?: Date } = {}
 ): Promise<{ ok: true } | { response: NextResponse }> {
   const now = options.now ?? new Date()
   const loaded = await loadExamWindow(chatbotId, participantId, now)
   if (!loaded || loaded.window.phase === 'OPEN') return { ok: true }
 
   if (
-    options.allowRetry &&
+    options.retryQuestion !== undefined &&
     loaded.window.phase === 'CLOSED' &&
     loaded.threadIds.length > 0
   ) {
     const lastAnswer = await prisma.chatMessage.findFirst({
       where: { threadId: { in: loaded.threadIds }, role: 'assistant' },
       orderBy: { createdAt: 'desc' },
-      select: { lifecycleStatus: true, createdAt: true },
+      select: { lifecycleStatus: true, createdAt: true, parentId: true },
+    })
+    const admissible = isExamRetryAdmissible({
+      window: loaded.window,
+      lastAnswerFailedAt:
+        lastAnswer?.lifecycleStatus === 'FAILED' ? lastAnswer.createdAt : null,
+      now,
     })
     if (
-      isExamRetryAdmissible({
-        window: loaded.window,
-        lastAnswerFailedAt:
-          lastAnswer?.lifecycleStatus === 'FAILED'
-            ? lastAnswer.createdAt
-            : null,
-        now,
-      })
+      admissible &&
+      (await isStoredQuestion(lastAnswer?.parentId, options.retryQuestion))
     ) {
       return { ok: true }
     }

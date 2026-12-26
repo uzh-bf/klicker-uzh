@@ -6,6 +6,7 @@ import {
 } from '@klicker-uzh/util'
 import { randomUUID } from 'crypto'
 import { NextResponse } from 'next/server'
+import { storedMessageText } from '../lib/server/storedMessageText'
 import { withTransaction } from '../utils/transactions'
 import { CreditsService } from './credits'
 
@@ -189,21 +190,6 @@ export async function isChatAccountUsageAvailable({
       usage?.budgetCredits.greaterThan(0) &&
       usage.usedCredits.lessThan(usage.budgetCredits)
   )
-}
-
-function storedMessageText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content
-    .filter(
-      (part): part is { type: 'text'; text: string } =>
-        Boolean(part) &&
-        typeof part === 'object' &&
-        part.type === 'text' &&
-        typeof part.text === 'string'
-    )
-    .map((part) => part.text)
-    .join('')
 }
 
 /**
