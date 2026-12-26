@@ -1,3 +1,4 @@
+import * as DB from '@klicker-uzh/prisma/client'
 import builder from '../builder.js'
 import {
   type ChatbotExamHealth as ChatbotExamHealthShape,
@@ -7,6 +8,10 @@ import {
   EXAM_HEALTH_STATES,
   EXAM_STUDENT_STATES,
 } from '../services/chatbotExamMonitor.js'
+import {
+  type ChatbotExamConversation as ChatbotExamConversationShape,
+  EXAM_QUESTION_OUTCOMES,
+} from '../services/chatbotExamReset.js'
 import { ChatbotExamScheduleRef, ChatbotStatus } from './resource.js'
 
 export const ChatbotExamStudentState = builder.enumType(
@@ -122,3 +127,43 @@ export const AssessmentCourseChatbot = builder
       name: t.exposeString('name'),
     }),
   })
+
+export const ChatConversationResetMode = builder.enumType(
+  'ChatConversationResetMode',
+  { values: Object.values(DB.ChatConversationResetMode) }
+)
+
+export const ChatbotExamQuestionOutcome = builder.enumType(
+  'ChatbotExamQuestionOutcome',
+  { values: EXAM_QUESTION_OUTCOMES }
+)
+
+const ChatbotExamQuestion = builder
+  .objectRef<ChatbotExamConversationShape['questions'][number]>(
+    'ChatbotExamQuestion'
+  )
+  .implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      askedAt: t.expose('askedAt', { type: 'Date' }),
+      outcome: t.expose('outcome', { type: ChatbotExamQuestionOutcome }),
+      preview: t.exposeString('preview'),
+    }),
+  })
+
+export const ChatbotExamConversation = builder
+  .objectRef<ChatbotExamConversationShape>('ChatbotExamConversation')
+  .implement({
+    fields: (t) => ({
+      version: t.exposeString('version'),
+      answerRunning: t.exposeBoolean('answerRunning'),
+      startedAt: t.expose('startedAt', { type: 'Date', nullable: true }),
+      extraTimeMinutes: t.exposeInt('extraTimeMinutes'),
+      maxExtraMinutes: t.exposeInt('maxExtraMinutes'),
+      questions: t.expose('questions', { type: [ChatbotExamQuestion] }),
+    }),
+  })
+
+export const ChatConversationReset = builder
+  .objectRef<{ id: string }>('ChatConversationReset')
+  .implement({ fields: (t) => ({ id: t.exposeID('id') }) })

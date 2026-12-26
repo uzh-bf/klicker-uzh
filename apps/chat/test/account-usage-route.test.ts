@@ -1830,7 +1830,10 @@ describe('assessment chat route', () => {
     mocks.streamText.mockImplementation((config) => {
       mocks.streamConfig = config as Record<string, unknown>
       return {
-        toUIMessageStreamResponse: () => new Response('{}', { status: 200 }),
+        toUIMessageStreamResponse: (options: Record<string, unknown>) => {
+          mocks.responseOptions = options
+          return new Response('{}', { status: 200 })
+        },
       }
     })
   })
@@ -2061,6 +2064,25 @@ describe('assessment chat route', () => {
         keepFailedMarker: true,
         partialText: 'Partial answer.',
       })
+    )
+  })
+
+  test('keeps the streamed text when the response reports the failure first', async () => {
+    await POST(assessmentRequest(), params)
+
+    const { onChunk } = mocks.streamConfig as unknown as {
+      onChunk: (input: { chunk: { type: string; text?: string } }) => void
+    }
+    const { onError } = mocks.responseOptions as unknown as {
+      onError: (error: unknown) => string
+    }
+    onChunk({ chunk: { type: 'text-delta', text: 'Partial answer.' } })
+    onError(new Error('synthetic provider failure'))
+
+    // Only the first failure is stored, so it has to carry the text.
+    expect(mocks.failChatTurn).toHaveBeenCalledTimes(1)
+    expect(mocks.failChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ partialText: 'Partial answer.' })
     )
   })
 

@@ -749,6 +749,15 @@ type ChatAccountUsageOverview {
   subscriptionTier: AiSubscriptionTier!
 }
 
+type ChatConversationReset {
+  id: ID!
+}
+
+enum ChatConversationResetMode {
+  LAST_QUESTIONS
+  START_OVER
+}
+
 type ChatModelCapability {
   description: String!
   fallback: Boolean!
@@ -888,6 +897,15 @@ enum ChatbotExamAnswerProblem {
   OVERDUE
 }
 
+type ChatbotExamConversation {
+  answerRunning: Boolean!
+  extraTimeMinutes: Int!
+  maxExtraMinutes: Int!
+  questions: [ChatbotExamQuestion!]!
+  startedAt: Date
+  version: String!
+}
+
 type ChatbotExamHealth {
   completed: Int!
   failed: Int!
@@ -920,6 +938,22 @@ type ChatbotExamMonitor {
   students: [ChatbotExamStudent!]!
   testAccounts: [ChatbotExamStudent!]!
   unusedInvitations: [ChatbotExamUnusedInvitation!]!
+}
+
+type ChatbotExamQuestion {
+  askedAt: Date!
+  id: ID!
+  outcome: ChatbotExamQuestionOutcome!
+  preview: String!
+}
+
+enum ChatbotExamQuestionOutcome {
+  ANSWERED
+  FAILED
+  INTERRUPTED
+  NONE
+  OVERDUE
+  RUNNING
 }
 
 type ChatbotExamSchedule {
@@ -3148,6 +3182,7 @@ type Mutation {
   requestKbFileReplacement(contentType: String!, fileName: String!, kbId: ID!, resourceId: ID!, sizeBytes: Int!): KBFileUpload!
   requestKbFileUpload(contentType: String!, fileName: String!, kbId: ID!, sizeBytes: Int!): KBFileUpload!
   resetAssessmentLiveQuiz(id: String!): ActivityInfo
+  resetChatbotExamConversation(chatbotId: String!, courseId: String!, extraMinutes: Int, mode: ChatConversationResetMode!, participantId: String!, questions: Int, reason: String!, version: String!): ChatConversationReset
   resolveActivityLogEntry(id: Int!): ActivityLogEntry
   resolveFeedback(id: Int!, isResolved: Boolean!, liveQuizId: String!): Feedback
   respondToElementStack(courseId: String!, isOwner: Boolean!, responses: [StackResponseInput!]!, stackAnswerTime: Int!, stackId: Int!): StackFeedback
@@ -3678,6 +3713,7 @@ type Query {
   assessmentResultsLiveQuiz(liveQuizId: String!): AssessmentResultsLiveQuiz
   basicCourseInformation(courseId: String!): StudentCourse
   betaEnrollment: BetaEnrollmentCapability!
+  chatbotExamConversation(chatbotId: String!, courseId: String!, participantId: String!): ChatbotExamConversation
   chatbotExamMonitor(chatbotId: String!, courseId: String!): ChatbotExamMonitor
   checkParticipantNameAvailable(username: String!): Boolean!
   checkShortnameAvailable(shortname: String!): Boolean!

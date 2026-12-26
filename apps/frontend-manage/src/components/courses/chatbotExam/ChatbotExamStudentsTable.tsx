@@ -4,6 +4,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Badge,
+  Button,
   ShadcnTable,
   ShadcnTableBody,
   ShadcnTableCell,
@@ -55,8 +56,10 @@ function useStateHint() {
 /** Every student with their state and times, in the order the server sorted. */
 function ChatbotExamStudentsTable({
   students,
+  onReset,
 }: {
   students: FChatbotExamStudentFragment[]
+  onReset: (student: FChatbotExamStudentFragment) => void
 }) {
   const t = useTranslations()
   const formatter = useFormatter()
@@ -89,6 +92,11 @@ function ChatbotExamStudentsTable({
                 {t(`manage.chatbotExam.${column}`)}
               </ShadcnTableHead>
             ))}
+            <ShadcnTableHead>
+              <span className="sr-only">
+                {t('manage.chatbotExam.columnActions')}
+              </span>
+            </ShadcnTableHead>
           </ShadcnTableRow>
         </ShadcnTableHeader>
         <ShadcnTableBody>
@@ -111,7 +119,7 @@ function ChatbotExamStudentsTable({
                     {t(`manage.chatbotExam.states.${student.state}`)}
                   </Badge>
                   {hint ? (
-                    <p className="mt-1 max-w-sm text-xs text-slate-600">
+                    <p className="mt-1 max-w-sm whitespace-normal text-xs text-slate-600">
                       {hint}
                     </p>
                   ) : null}
@@ -122,6 +130,17 @@ function ChatbotExamStudentsTable({
                   {time(student.lastQuestionAt)}
                 </ShadcnTableCell>
                 <ShadcnTableCell>{time(student.endsAt)}</ShadcnTableCell>
+                <ShadcnTableCell>
+                  {student.participantId && student.questionCount > 0 ? (
+                    <Button
+                      onClick={() => onReset(student)}
+                      className={{ root: 'h-8 px-2 text-sm' }}
+                      data={{ cy: `chatbot-exam-reset-${student.email}` }}
+                    >
+                      {t('manage.chatbotExam.reset.open')}
+                    </Button>
+                  ) : null}
+                </ShadcnTableCell>
               </ShadcnTableRow>
             )
           })}

@@ -7,6 +7,7 @@ import * as AccountService from '../services/accounts.js'
 import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
+import * as ChatbotExamResetService from '../services/chatbotExamReset.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDeletionService from '../services/courseDeletion.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
@@ -37,6 +38,10 @@ import { ActivityInfo } from './activities.js'
 import { ActivityType, ElementFeedback } from './analytics.js'
 import { PointCorrection, PointCorrectionType } from './assessment.js'
 import { asChatbotAuthor } from './authScopes.js'
+import {
+  ChatConversationReset,
+  ChatConversationResetMode,
+} from './chatbotExamMonitor.js'
 import {
   Course,
   CourseDeletionRequestPayload,
@@ -1651,6 +1656,27 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) =>
           ChatbotsService.adjustChatbotExamSchedule(args, ctx),
+      }),
+
+      resetChatbotExamConversation: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: ChatConversationReset,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          chatbotId: t.arg.string({ required: true }),
+          participantId: t.arg.string({ required: true }),
+          mode: t.arg({ type: ChatConversationResetMode, required: true }),
+          questions: t.arg.int({ required: false }),
+          version: t.arg.string({ required: true }),
+          reason: t.arg.string({ required: true }),
+          extraMinutes: t.arg.int({ required: false }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.ADMIN,
+          async (_, args, ctx) =>
+            ChatbotExamResetService.resetChatbotExamConversation(args, ctx)
+        ),
       }),
 
       submitChatbotRevision: t.withAuth(asChatbotAuthor).field({

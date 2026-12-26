@@ -2370,6 +2370,10 @@ export async function POST(
                 threadId: currentThreadId,
               }
             )
+          } else if (assessment) {
+            // The claim stored this question, so a lecturer's reset removed it
+            // since. Creating it again would undo the reset.
+            throw new ChatTurnConflictError()
           } else {
             await prisma.chatMessage.create({
               data: {
@@ -3110,7 +3114,7 @@ export async function POST(
         })
         void failAssistantClaim(
           'response.stream.error',
-          undefined,
+          partialContent,
           servedModelId
         )
         finishLangfuseTrace('error', {
