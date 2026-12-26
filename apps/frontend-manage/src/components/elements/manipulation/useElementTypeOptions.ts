@@ -2,9 +2,9 @@ import { ElementType } from '@klicker-uzh/graphql/dist/ops'
 import { useTranslations } from 'next-intl'
 import optionLabel from './optionLabel'
 
-function useElementTypeOptions() {
+function useElementTypeOptions(allowedTypes?: ElementType[]) {
   const t = useTranslations()
-  return [
+  const options = [
     {
       value: ElementType.Sc,
       label: optionLabel(
@@ -119,6 +119,10 @@ function useElementTypeOptions() {
       },
     },
   ]
+
+  return allowedTypes
+    ? options.filter(({ value }) => allowedTypes.includes(value))
+    : options
 }
 
 export default useElementTypeOptions

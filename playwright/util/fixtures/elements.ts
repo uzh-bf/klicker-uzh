@@ -49,18 +49,12 @@ export async function createElementFixture(
     for (let i = 0; i < elementOptions.answers.length; i++) {
       const currentAnswer = elementOptions.answers[i]
 
+      await ensureAnswerSlot(page, i)
       const answer = page.getByTestId(`insert-answer-field-${i}`)
       await answer.scrollIntoViewIfNeeded()
       await expect(answer).toBeVisible()
       await answer.click()
       await answer.pressSequentially(currentAnswer.text)
-
-      if (i != elementOptions.answers.length - 1) {
-        const addAnswer = page.getByTestId('add-new-answer')
-        await addAnswer.scrollIntoViewIfNeeded()
-        await expect(addAnswer).toBeVisible()
-        await addAnswer.click()
-      }
     }
   }
 
@@ -300,8 +294,21 @@ export async function deleteElement(page: Page, elementName: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Fill answer fields in sequence. The first slot (startIndex) is assumed to
-// already exist; "add-new-answer" is clicked before each subsequent slot.
+// Add an answer option unless the slot exists already (new choices questions
+// start with two empty options).
+// ---------------------------------------------------------------------------
+export async function ensureAnswerSlot(page: Page, index: number) {
+  const slot = page.getByTestId(`insert-answer-field-${index}`)
+  if ((await slot.count()) > 0) return
+
+  // blur the previous editor before adding the next option
+  await page.getByTestId('insert-question-title').click()
+  await page.getByTestId('add-new-answer').click()
+  await expect(slot).toBeVisible()
+}
+
+// ---------------------------------------------------------------------------
+// Fill answer fields in sequence, starting at the given slot.
 // ---------------------------------------------------------------------------
 export async function addAnswerChoices(
   page: Page,
@@ -310,12 +317,7 @@ export async function addAnswerChoices(
 ) {
   for (let i = 0; i < choices.length; i++) {
     const slotIndex = startIndex + i
-    // Slot 0 is always pre-rendered; every other slot must be created first.
-    if (slotIndex > 0) {
-      await page.getByTestId('insert-question-title').click()
-      await page.getByTestId('add-new-answer').click()
-      await page.waitForTimeout(500)
-    }
+    await ensureAnswerSlot(page, slotIndex)
     await fillAnswerField(page, slotIndex, choices[i])
   }
 }

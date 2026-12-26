@@ -2,6 +2,7 @@ import { useMutation } from '@apollo/client'
 import {
   ChangeElementStatusDocument,
   ElementStatus,
+  ElementType,
   GetSingleElementDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
@@ -22,6 +23,7 @@ import useStatusOptions from './useStatusOptions'
 
 interface ElementInformationFieldsProps {
   isTemplate?: boolean
+  allowedTypes?: ElementType[]
   elementId?: number
   mode: ElementEditMode
   values: ElementFormTypes
@@ -32,6 +34,7 @@ interface ElementInformationFieldsProps {
 
 function ElementInformationFields({
   isTemplate = false,
+  allowedTypes,
   elementId,
   mode,
   values,
@@ -41,7 +44,10 @@ function ElementInformationFields({
 }: ElementInformationFieldsProps) {
   const t = useTranslations()
   const statusOptions = useStatusOptions()
-  const questionTypeOptions = useElementTypeOptions()
+  const questionTypeOptions = useElementTypeOptions(
+    // keep the type of a recovered draft selectable
+    allowedTypes && [...allowedTypes, values.type]
+  )
   const { setFieldValue } = useFormikContext()
 
   const [statusSaving, setStatusSaving] = useState(false)

@@ -7,6 +7,7 @@ import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import {
   ActivityType,
   Element,
+  type ElementType,
   GetUserElementsDocument,
   SharingType,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -15,9 +16,17 @@ import { Button, UserNotification, toast } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import ActivityCreation from '../components/activities/ActivityCreation'
 import SuspendedCreationButtons from '../components/activities/creation/SuspendedCreationButtons'
+import type { LiveQuizElementCreation } from '../components/activities/creation/liveQuiz/LiveQuizWizard'
 import Pagination, {
   isPaginationPageSize,
   type PaginationPageSize,
@@ -86,6 +95,15 @@ function Index() {
   )
   const [isElementCreationModalOpen, setIsElementCreationModalOpen] =
     useState(false)
+
+  // connection to an open live quiz wizard, which created elements are added to
+  const liveQuizTargetRef: LiveQuizElementCreation['targetRef'] = useRef(null)
+  const elementAddedToQuiz = useRef(false)
+  const [creationTarget, setCreationTarget] = useState<{
+    blockIx?: number
+    acceptedTypes?: ElementType[]
+  }>({})
+  const libraryRef = useRef<HTMLDivElement>(null)
 
   const [selectedElements, setSelectedElements] = useState<{
     [elementId: number]: Element
@@ -314,7 +332,12 @@ function Index() {
     setCurrentPage(1)
   }, [])
 
-  const handleCreateElement = useCallback(() => {
+  const handleCreateElement = useCallback((blockIx?: number) => {
+    elementAddedToQuiz.current = false
+    setCreationTarget({
+      blockIx,
+      acceptedTypes: liveQuizTargetRef.current?.acceptedTypes,
+    })
     const value = localStorage.getItem(ELEMENT_CREATION_AUTOSAVE_KEY)
 
     if (value) {
@@ -323,6 +346,21 @@ function Index() {
       setIsElementCreationModalOpen(true)
     }
   }, [])
+
+  const elementCreation = useMemo<LiveQuizElementCreation>(
+    () => ({
+      targetRef: liveQuizTargetRef,
+      onCreateElement: handleCreateElement,
+      onChooseFromLibrary: () => {
+        libraryRef.current?.scrollIntoView({ block: 'nearest' })
+        toast({
+          message: t('manage.activityWizard.chooseFromLibraryHint'),
+          options: { duration: 6000 },
+        })
+      },
+    }),
+    [handleCreateElement, t]
+  )
 
   return (
     <Layout
@@ -350,6 +388,7 @@ function Index() {
           duplicationMode={router.query.duplicationMode as ActivityType}
           selection={selectedElements}
           resetSelection={() => setSelectedElements({})}
+          elementCreation={elementCreation}
           restoreSelection={(selection) =>
             setSelectedElements(
               Object.fromEntries(
@@ -371,7 +410,7 @@ function Index() {
           <Button
             fluid
             primary={!creationMode}
-            onClick={handleCreateElement}
+            onClick={() => handleCreateElement()}
             data={{ cy: 'create-question' }}
             className={{ root: 'h-9 font-bold' }}
           >
@@ -404,7 +443,10 @@ function Index() {
         <div className="flex min-w-0 w-full flex-1 flex-col">
           <>
             <div className="flex flex-none flex-row content-center items-end justify-between pb-2.5">
-              <div className="flex min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+              <div
+                ref={libraryRef}
+                className="flex min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5"
+              >
                 <ElementListSelectAllCheckbox
                   elements={elements}
                   selectedElements={selectedElements}
@@ -532,7 +574,7 @@ function Index() {
                     handleFilterReset={handleResetCleanURL}
                     hasActiveSearch={searchString.trim() !== ''}
                     onClearSearch={handleClearSearch}
-                    onCreateElement={handleCreateElement}
+                    onCreateElement={() => handleCreateElement()}
                     refetchElements={refetchElementsForChildren}
                   />
                 </div>
@@ -562,12 +604,22 @@ function Index() {
           triggerSuccessToast={() =>
             toast({
               type: 'success',
-              message: t('manage.elements.questionSavedSuccessfully'),
+              message: elementAddedToQuiz.current
+                ? t('manage.activityWizard.questionSavedAndAdded')
+                : t('manage.elements.questionSavedSuccessfully'),
               options: { duration: 4000 },
             })
           }
           isOpen={isElementCreationModalOpen}
           mode={ElementEditMode.CREATE}
+          allowedTypes={creationTarget.acceptedTypes}
+          onElementCreated={(element) => {
+            const target = liveQuizTargetRef.current
+            if (!target?.acceptedTypes.includes(element.type)) return
+
+            target.addElement(element, creationTarget.blockIx)
+            elementAddedToQuiz.current = true
+          }}
           refetchElements={refetchElementsForChildren}
         />
       )}

@@ -40,16 +40,10 @@ test.describe('Test creation and editing functionalities for Single Choice eleme
 
     await fillEditorField(page, 'insert-question-text', SC.content)
 
-    // Save should be disabled with no answer options yet
+    // Save should be disabled until both initial answer options are filled
     await expect(page.getByTestId('save-new-question')).toBeDisabled()
 
     await fillAnswerField(page, 0, SC.choices[0])
-    await expect(page.getByTestId('save-new-question')).not.toBeDisabled()
-
-    await page.getByTestId('add-new-answer').click()
-    await page.waitForTimeout(500)
-
-    // Adding blank answer should disable save
     await expect(page.getByTestId('save-new-question')).toBeDisabled()
 
     await fillAnswerField(page, 1, SC.choices[1])

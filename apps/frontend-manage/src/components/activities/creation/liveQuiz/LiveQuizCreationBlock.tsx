@@ -39,6 +39,8 @@ interface LiveQuizCreationBlockProps {
   replace: (blockIx: number, value: ElementBlockFormValues) => void
   selection?: Record<number, Element>
   resetSelection?: () => void
+  onCreateElement: (blockIx: number) => void
+  onChooseFromLibrary: () => void
   error?: ElementBlockErrorValues[]
   outdatedInstances: ElementInstanceVersionInfo[]
   refetchOutdatedInstances: OutdatedInstancesRefetchFunction
@@ -54,6 +56,8 @@ function LiveQuizCreationBlock({
   replace,
   selection,
   resetSelection,
+  onCreateElement,
+  onChooseFromLibrary,
   error,
   outdatedInstances,
   refetchOutdatedInstances,
@@ -209,6 +213,8 @@ function LiveQuizCreationBlock({
         drop={drop}
         isOver={isOver}
         index={blockIx}
+        onCreateElement={() => onCreateElement(blockIx)}
+        onChooseFromLibrary={onChooseFromLibrary}
       />
       {openSettings && (
         <LiveQuizCountdownModal
