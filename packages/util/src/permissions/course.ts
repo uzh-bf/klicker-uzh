@@ -6,29 +6,295 @@
  */
 
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient } from '../types.js'
-import { updateAccessRequestInstances } from './accessRequest.js'
-import { inversePermissionLevelMap } from './constants.js'
-import {
-  recomputeGroupActivityPermissionsObject,
-  recomputeGroupActivityPermissionsUser,
-} from './groupActivity.js'
-import {
-  recomputeLiveQuizPermissionsObject,
-  recomputeLiveQuizPermissionsUser,
-} from './liveQuiz.js'
-import {
-  recomputeMicroLearningPermissionsObject,
-  recomputeMicroLearningPermissionsUser,
-} from './microlearning.js'
-import {
-  recomputePracticeQuizPermissionsObject,
-  recomputePracticeQuizPermissionsUser,
-} from './practiceQuiz.js'
-import {
-  getMaxAccessLevelCombined,
-  getMaxAccessLevelIndividual,
-} from './util.js'
+import type { PrismaTransactionClient } from '../types.js'
+import { updateAccessRequestInstancesBatch } from './accessRequest.js'
+import { recomputeElementPermissionsBatch } from './element.js'
+import { recomputeGroupActivityPermissionsBatch } from './groupActivity.js'
+import { recomputeLiveQuizPermissionsBatch } from './liveQuiz.js'
+import { recomputeMicroLearningPermissionsBatch } from './microlearning.js'
+import { recomputePracticeQuizPermissionsBatch } from './practiceQuiz.js'
+
+async function recomputeCoursePermissionsSetBased(
+  { ids, userIds }: { ids: string[]; userIds?: string[] },
+  prisma: PrismaTransactionClient
+) {
+  await prisma.$executeRaw(
+    DB.Prisma.sql`
+      WITH target_scope AS (
+        SELECT unnest(${userIds ?? [null]}::uuid[]) AS "userId"
+      ),
+      target_course AS (
+        SELECT course."id", course."ownerId"
+        FROM "Course" course
+        WHERE course."id" = ANY(${ids}::uuid[])
+      ),
+      expanded_group_users AS (
+        SELECT
+          permission."id" AS "permissionId",
+          group_data."ownerId" AS "userId"
+        FROM "Permission" permission
+        INNER JOIN "UserGroup" group_data
+          ON group_data."id" = permission."userGroupId"
+        WHERE permission."courseId" = ANY(${ids}::uuid[])
+          AND permission."userId" IS NULL
+
+        UNION
+
+        SELECT
+          permission."id" AS "permissionId",
+          members."A" AS "userId"
+        FROM "Permission" permission
+        INNER JOIN "_UserGroupMembers" members
+          ON members."B" = permission."userGroupId"
+        WHERE permission."courseId" = ANY(${ids}::uuid[])
+          AND permission."userId" IS NULL
+
+        UNION
+
+        SELECT
+          permission."id" AS "permissionId",
+          admins."A" AS "userId"
+        FROM "Permission" permission
+        INNER JOIN "_UserGroupAdmins" admins
+          ON admins."B" = permission."userGroupId"
+        WHERE permission."courseId" = ANY(${ids}::uuid[])
+          AND permission."userId" IS NULL
+      ),
+      expanded_permissions AS (
+        SELECT
+          permission."id" AS "permissionId",
+          permission."permissionLevel",
+          permission."propagation",
+          permission."userId",
+          permission."courseId" AS "objectId"
+        FROM "Permission" permission
+        CROSS JOIN target_scope
+        WHERE permission."courseId" = ANY(${ids}::uuid[])
+          AND permission."userId" IS NOT NULL
+          AND (
+            target_scope."userId" IS NULL
+            OR permission."userId" = target_scope."userId"
+          )
+
+        UNION ALL
+
+        SELECT
+          permission."id" AS "permissionId",
+          permission."permissionLevel",
+          permission."propagation",
+          expanded_group_users."userId",
+          permission."courseId" AS "objectId"
+        FROM expanded_group_users
+        INNER JOIN "Permission" permission
+          ON permission."id" = expanded_group_users."permissionId"
+        CROSS JOIN target_scope
+        WHERE target_scope."userId" IS NULL
+          OR expanded_group_users."userId" = target_scope."userId"
+      ),
+      candidates AS (
+        SELECT
+          target_course."id" AS "objectId",
+          target_course."ownerId" AS "userId",
+          'OWNER'::"PermissionLevel" AS "permissionLevel",
+          NULL::integer AS "directPermissionId",
+          'OWNER'::text AS "sourceType",
+          false AS "propagation"
+        FROM target_course
+        CROSS JOIN target_scope
+        WHERE target_scope."userId" IS NULL
+          OR target_course."ownerId" = target_scope."userId"
+
+        UNION ALL
+
+        SELECT
+          expanded_permissions."objectId",
+          expanded_permissions."userId",
+          expanded_permissions."permissionLevel",
+          expanded_permissions."permissionId" AS "directPermissionId",
+          'DIRECT'::text AS "sourceType",
+          expanded_permissions."propagation"
+        FROM expanded_permissions
+        INNER JOIN target_course
+          ON target_course."id" = expanded_permissions."objectId"
+      ),
+      -- DISTINCT ON keeps the row estimate realistic; a "rank = 1" filter is
+      -- estimated at one row and leads to quadratic joins for large batches
+      desired_permissions AS (
+        SELECT DISTINCT ON (candidates."objectId", candidates."userId")
+          candidates."objectId",
+          candidates."userId",
+          candidates."permissionLevel",
+          candidates."directPermissionId"
+        FROM candidates
+        ORDER BY
+          candidates."objectId",
+          candidates."userId",
+          CASE candidates."permissionLevel"
+            WHEN 'OWNER' THEN 5
+            WHEN 'ADMIN' THEN 4
+            WHEN 'WRITE' THEN 3
+            WHEN 'EXECUTE' THEN 2
+            WHEN 'READ' THEN 1
+          END DESC,
+          CASE candidates."sourceType"
+            WHEN 'OWNER' THEN 0
+            ELSE 1
+          END,
+          candidates."propagation" DESC,
+          candidates."directPermissionId" DESC NULLS LAST
+      ),
+      deleted_permissions AS (
+        DELETE FROM "DerivedPermission" derived_permission
+        USING target_course, target_scope
+        WHERE derived_permission."courseId" = target_course."id"
+          AND (
+            target_scope."userId" IS NULL
+            OR derived_permission."userId" = target_scope."userId"
+          )
+          -- NOT IN always uses a hash lookup, while NOT EXISTS can become a
+          -- quadratic join; neither selected column can be NULL
+          AND (derived_permission."courseId", derived_permission."userId") NOT IN (
+            SELECT desired_permissions."objectId", desired_permissions."userId"
+            FROM desired_permissions
+          )
+      )
+      INSERT INTO "DerivedPermission" (
+        "permissionLevel",
+        "directPermissionId",
+        "derived",
+        "userId",
+        "courseId",
+        "createdAt",
+        "updatedAt"
+      )
+      SELECT
+        desired_permissions."permissionLevel",
+        desired_permissions."directPermissionId",
+        false,
+        desired_permissions."userId",
+        desired_permissions."objectId",
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+      FROM desired_permissions
+      ON CONFLICT ("courseId", "userId")
+      DO UPDATE SET
+        "permissionLevel" = EXCLUDED."permissionLevel",
+        "directPermissionId" = EXCLUDED."directPermissionId",
+        "derived" = EXCLUDED."derived",
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE
+        "DerivedPermission"."permissionLevel" IS DISTINCT FROM EXCLUDED."permissionLevel"
+        OR "DerivedPermission"."directPermissionId" IS DISTINCT FROM EXCLUDED."directPermissionId"
+        OR "DerivedPermission"."derived" IS DISTINCT FROM EXCLUDED."derived"
+    `
+  )
+}
+
+/**
+ * Recomputes the derived permissions of a course and of everything it contains.
+ * Every hierarchy level is recomputed with one statement per object type, from
+ * the course down to the answer collections, so that each level reads the
+ * already updated permissions of its parents.
+ *
+ * @param params.id - ID of the course
+ * @param params.userIds - Optional user IDs to limit the recomputation to specific users
+ * @param params.updateAccessRequests - Flag to update access requests for the objects
+ * @param prisma - Prisma transaction client for database operations
+ * @returns whether the course exists
+ */
+async function recomputeCourseSubtreePermissions(
+  {
+    id,
+    userIds,
+    updateAccessRequests,
+  }: { id: string; userIds?: string[]; updateAccessRequests: boolean },
+  prisma: PrismaTransactionClient
+) {
+  const course = await prisma.course.findUnique({
+    where: { id },
+    select: {
+      liveQuizzes: { select: { id: true } },
+      practiceQuizzes: { select: { id: true } },
+      microLearnings: { select: { id: true } },
+      groupActivities: { select: { id: true } },
+    },
+  })
+
+  if (!course) {
+    return false
+  }
+
+  await recomputeCoursePermissionsSetBased({ ids: [id], userIds }, prisma)
+
+  if (updateAccessRequests) {
+    await updateAccessRequestInstancesBatch(
+      { objectKey: 'courseId', ids: [id], userIds },
+      prisma
+    )
+  }
+
+  const scope = { userIds, updateAccessRequests }
+  await recomputeLiveQuizPermissionsBatch(
+    { ids: course.liveQuizzes.map((activity) => activity.id), ...scope },
+    prisma
+  )
+  await recomputePracticeQuizPermissionsBatch(
+    { ids: course.practiceQuizzes.map((activity) => activity.id), ...scope },
+    prisma
+  )
+  await recomputeMicroLearningPermissionsBatch(
+    { ids: course.microLearnings.map((activity) => activity.id), ...scope },
+    prisma
+  )
+  await recomputeGroupActivityPermissionsBatch(
+    { ids: course.groupActivities.map((activity) => activity.id), ...scope },
+    prisma
+  )
+
+  const instances = await prisma.$queryRaw<{ elementId: number }[]>(
+    DB.Prisma.sql`
+      SELECT instance."elementId"
+      FROM "LiveQuiz" activity
+      INNER JOIN "ElementBlock" container ON container."liveQuizId" = activity."id"
+      INNER JOIN "ElementInstance" instance
+        ON instance."elementBlockId" = container."id"
+      WHERE activity."courseId" = ${id}::uuid
+
+      UNION
+
+      SELECT instance."elementId"
+      FROM "PracticeQuiz" activity
+      INNER JOIN "ElementStack" container ON container."practiceQuizId" = activity."id"
+      INNER JOIN "ElementInstance" instance
+        ON instance."elementStackId" = container."id"
+      WHERE activity."courseId" = ${id}::uuid
+
+      UNION
+
+      SELECT instance."elementId"
+      FROM "MicroLearning" activity
+      INNER JOIN "ElementStack" container ON container."microLearningId" = activity."id"
+      INNER JOIN "ElementInstance" instance
+        ON instance."elementStackId" = container."id"
+      WHERE activity."courseId" = ${id}::uuid
+
+      UNION
+
+      SELECT instance."elementId"
+      FROM "GroupActivity" activity
+      INNER JOIN "ElementStack" container ON container."groupActivityId" = activity."id"
+      INNER JOIN "ElementInstance" instance
+        ON instance."elementStackId" = container."id"
+      WHERE activity."courseId" = ${id}::uuid
+    `
+  )
+  await recomputeElementPermissionsBatch(
+    { ids: instances.map((instance) => instance.elementId), ...scope },
+    prisma
+  )
+
+  return true
+}
 
 // #region
 /**
@@ -39,26 +305,26 @@ import {
  *
  * @param params - Object containing course ID and optional user ID
  * @param params.id - ID of the course
- * @param params.userId - Optional user ID to limit recomputation to a specific user
+ * @param params.userIds - Optional user IDs to limit recomputation to specific users
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeCoursePermissions(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
   }: {
     id: string
-    userId?: string
+    userIds?: string[]
     updateAccessRequests: boolean
   },
   prisma: PrismaTransactionClient
 ) {
-  // if a user is defined, only recompute derived permissions for this user
-  if (userId) {
+  // if users are defined, only recompute derived permissions for them
+  if (userIds) {
     return await recomputeCoursePermissionsUser(
-      { id, userId, updateAccessRequests },
+      { id, userIds, updateAccessRequests },
       prisma
     )
   }
@@ -71,11 +337,10 @@ export async function recomputeCoursePermissions(
 }
 
 /**
- * Recomputes derived permissions for a specific user on a course.
+ * Recomputes derived permissions for specific users on a course.
  *
- * This function removes any existing derived permission for the user and then
- * computes the highest granted permission level for that same user from the
- * following potential sources of access permissions:
+ * The set-based recomputation updates or removes only the selected users' rows,
+ * choosing the highest permission from these sources:
  * - direct permission granted to the individual user
  * - direct permission granted to a user group the user is part of
  * - ownership of the course
@@ -86,170 +351,29 @@ export async function recomputeCoursePermissions(
  *
  * @param params - Object containing course ID and user ID
  * @param params.id - ID of the course
- * @param params.userId - ID of the user to recompute permissions for
+ * @param params.userIds - IDs of the users to recompute permissions for
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  */
 export async function recomputeCoursePermissionsUser(
   {
     id,
-    userId,
+    userIds,
     updateAccessRequests,
-  }: { id: string; userId: string; updateAccessRequests: boolean },
+  }: { id: string; userIds: string[]; updateAccessRequests: boolean },
   prisma: PrismaTransactionClient
 ) {
-  // check if a permission for this user exists
-  const existingPermission = await prisma.derivedPermission.findUnique({
-    where: {
-      courseId_userId: {
-        courseId: id,
-        userId,
-      },
-    },
-  })
-
-  // check if the user has a direct permission or ownership on the course and fetch all linked activities for dependency updates
-  const course = await prisma.course.findUnique({
-    where: {
-      id,
-    },
-    include: {
-      directPermissions: {
-        where: {
-          OR: [
-            { userId },
-            {
-              userGroup: {
-                OR: [
-                  { ownerId: userId },
-                  { members: { some: { id: userId } } },
-                  { admins: { some: { id: userId } } },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      // activities in course that inherit permissions from it
-      liveQuizzes: true,
-      practiceQuizzes: true,
-      microLearnings: true,
-      groupActivities: true,
-    },
-  })
-
-  // if the course does not exist, return
-  if (!course) {
-    return
-  }
-
-  // determine the maximum access level of the user
-  let maxAccessLevel: DB.PermissionLevel | undefined = undefined
-  let parentPermissionId: number | undefined = undefined
-  let derived = false
-
-  if (course.ownerId === userId) {
-    maxAccessLevel = DB.PermissionLevel.OWNER
-  } else if (course.directPermissions.length > 0) {
-    // determine the highest available direct permission level (groups and individual direct permissions)
-    const { maxDirectPermission, directPermissionId } =
-      getMaxAccessLevelIndividual({
-        directPermissions: course.directPermissions,
-      })
-
-    maxAccessLevel = inversePermissionLevelMap[maxDirectPermission]
-    parentPermissionId = directPermissionId
-  }
-
-  // if the user has access, add a corresponding derived permission
-  if (
-    typeof maxAccessLevel !== 'undefined' &&
-    (!existingPermission ||
-      existingPermission.permissionLevel !== maxAccessLevel ||
-      existingPermission.derived !== derived ||
-      existingPermission.directPermissionId !== parentPermissionId)
-  ) {
-    await prisma.derivedPermission.upsert({
-      where: {
-        courseId_userId: {
-          courseId: id,
-          userId,
-        },
-      },
-      create: {
-        permissionLevel: maxAccessLevel,
-        derived,
-        directPermission:
-          typeof parentPermissionId !== 'undefined'
-            ? { connect: { id: parentPermissionId } }
-            : undefined,
-        course: { connect: { id } },
-        user: { connect: { id: userId } },
-      },
-      update: {
-        permissionLevel: maxAccessLevel,
-        derived,
-        directPermission:
-          typeof parentPermissionId !== 'undefined'
-            ? { connect: { id: parentPermissionId } }
-            : { disconnect: true },
-      },
-    })
-  }
-  // if a derived permission exists, remove it
-  else if (existingPermission && typeof maxAccessLevel === 'undefined') {
-    await prisma.derivedPermission.delete({
-      where: {
-        courseId_userId: {
-          courseId: id,
-          userId,
-        },
-      },
-    })
-  }
-
-  // if the corresponding flag is set, update the access requests for the object
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances({ courseId: id, userId }, prisma)
-  }
-
-  // recompute the derived permissions on all activities contained in this course (sequentially)
-  for (const liveQuiz of course.liveQuizzes) {
-    await recomputeLiveQuizPermissionsUser(
-      { id: liveQuiz.id, userId, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const practiceQuiz of course.practiceQuizzes) {
-    await recomputePracticeQuizPermissionsUser(
-      { id: practiceQuiz.id, userId, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const microLearning of course.microLearnings) {
-    await recomputeMicroLearningPermissionsUser(
-      { id: microLearning.id, userId, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const groupActivity of course.groupActivities) {
-    await recomputeGroupActivityPermissionsUser(
-      { id: groupActivity.id, userId, updateAccessRequests },
-      prisma
-    )
-  }
-
-  return
+  await recomputeCourseSubtreePermissions(
+    { id, userIds, updateAccessRequests },
+    prisma
+  )
 }
 
 /**
  * Recomputes derived permissions for all users on a course.
  *
- * This function deletes all existing derived permissions for the course
- * and then recomputes them. Permissions are directly deduplicated for the
- * derived permissions table to only contain the highest permission level
- * for each user. The following sources for direct permissions on courses
- * are considered:
+ * The set-based recomputation converges all rows for the course, choosing the
+ * highest permission per user from these sources:
  * - direct permissions granted to users
  * - direct permissions granted to user groups
  * - ownership of the course
@@ -266,125 +390,12 @@ export async function recomputeCoursePermissionsObject(
   { id, updateAccessRequests }: { id: string; updateAccessRequests: boolean },
   prisma: PrismaTransactionClient
 ) {
-  // fetch the course and all direct permissions on it, including user groups, as well as all activities on the course for propagation
-  const course = await prisma.course.findUnique({
-    where: {
-      id,
-    },
-    include: {
-      directPermissions: {
-        include: {
-          userGroup: {
-            include: {
-              members: true,
-              admins: true,
-            },
-          },
-        },
-      },
-      // activities in course that inherit permissions from it
-      liveQuizzes: true,
-      practiceQuizzes: true,
-      microLearnings: true,
-      groupActivities: true,
-    },
-  })
+  const courseExists = await recomputeCourseSubtreePermissions(
+    { id, updateAccessRequests },
+    prisma
+  )
 
-  if (!course) {
+  if (!courseExists) {
     console.error(`Course with id ${id} not found`)
-    return
-  }
-
-  // determine the access map based on ownership and direct permissions (no derived access on courses is possible)
-  const userAccess = getMaxAccessLevelCombined({
-    directPermissions: course.directPermissions,
-    objectDeleted: false, // soft-deletion is not possible for courses
-    ownerId: course.ownerId,
-  })
-
-  // remove the derived permissions for all users that do not have access (anymore)
-  await prisma.derivedPermission.deleteMany({
-    where: {
-      courseId: id,
-      userId: {
-        notIn: Object.keys(userAccess),
-      },
-    },
-  })
-
-  // create / update derived permissions for each user with access
-  const results = await Promise.allSettled(
-    Object.entries(userAccess).map(
-      async ([userId, { maxAccessLevel, parentPermissionId, derived }]) =>
-        await prisma.derivedPermission.upsert({
-          where: {
-            courseId_userId: {
-              courseId: id,
-              userId,
-            },
-          },
-          create: {
-            permissionLevel: maxAccessLevel,
-            derived,
-            directPermission:
-              typeof parentPermissionId !== 'undefined'
-                ? { connect: { id: parentPermissionId } }
-                : undefined,
-            course: { connect: { id } },
-            user: { connect: { id: userId } },
-          },
-          update: {
-            permissionLevel: maxAccessLevel,
-            derived,
-            directPermission:
-              typeof parentPermissionId !== 'undefined'
-                ? { connect: { id: parentPermissionId } }
-                : { disconnect: true },
-          },
-        })
-    )
-  )
-
-  // check if any promise was rejected and throw an error
-  const rejectedPromises = results.filter(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  )
-  if (rejectedPromises.length > 0) {
-    throw new Error(
-      `Failed to update derived permissions for course (ID: ${course.id}): ${rejectedPromises
-        .map((result) => result.reason?.message || 'Unknown error')
-        .join(', ')}`
-    )
-  }
-
-  // if the corresponding flag is set, update the access requests for the object
-  if (updateAccessRequests) {
-    await updateAccessRequestInstances({ courseId: id }, prisma)
-  }
-
-  // recompute the derived permissions on all activities contained in this course (sequentially)
-  for (const liveQuiz of course.liveQuizzes) {
-    await recomputeLiveQuizPermissionsObject(
-      { id: liveQuiz.id, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const practiceQuiz of course.practiceQuizzes) {
-    await recomputePracticeQuizPermissionsObject(
-      { id: practiceQuiz.id, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const microLearning of course.microLearnings) {
-    await recomputeMicroLearningPermissionsObject(
-      { id: microLearning.id, updateAccessRequests },
-      prisma
-    )
-  }
-  for (const groupActivity of course.groupActivities) {
-    await recomputeGroupActivityPermissionsObject(
-      { id: groupActivity.id, updateAccessRequests },
-      prisma
-    )
   }
 }

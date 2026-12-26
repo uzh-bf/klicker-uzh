@@ -212,3 +212,5 @@ Auth telemetry (`apps/auth/src/lib/telemetry.ts`) emits one JSON line per auth e
 ## Where authorization happens
 
 Authentication (this page) only puts a verified `user` on the GraphQL context. All authorization — role gates, scope ladder, object-level permissions, sharing grants — is enforced per-field in the API layer; see [GraphQL API Layer](./graphql-api-layer.md).
+
+`DerivedPermission` is the read model behind object-level checks and is recomputed in the transaction that changes a permission source. New code that changes direct permissions, ownership or group membership must call `lockPermissionChanges` (`packages/util/src/permissions/lock.ts`) as the first statement of a READ COMMITTED transaction and read the affected users and objects after it. Reading them earlier can leave revoked access in place when two changes overlap. See [ADR 0062](./adr/0062-synchronous-permission-propagation.md).

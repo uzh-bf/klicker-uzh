@@ -44,6 +44,7 @@ function createContext() {
     groupActivities: [],
   }
   const transactionClient = {
+    $executeRaw: vi.fn(),
     course: {
       delete: vi.fn().mockResolvedValue({ id: course.id }),
     },
@@ -83,7 +84,13 @@ describe('deleteCourse', () => {
     await deleteCourse({ id: 'course-id' }, ctx)
 
     expect(transactionClient.liveQuiz.delete).not.toHaveBeenCalled()
-    expect(permissionMocks.propagateActivityToElements).not.toHaveBeenCalled()
+    // no elements are left behind by deleted activities
+    expect(
+      permissionMocks.propagateActivityToElements
+    ).toHaveBeenCalledExactlyOnceWith(
+      { stacks: [], updateAccessRequests: false },
+      transactionClient
+    )
     expect(permissionMocks.recomputeDerivedPermissions).toHaveBeenCalledTimes(3)
     expect(permissionMocks.recomputeDerivedPermissions).toHaveBeenCalledWith(
       { liveQuizId: 'draft-live-quiz' },
@@ -163,6 +170,7 @@ describe('deleteCourse', () => {
       groupActivities: [],
     }
     const transactionClient = {
+      $executeRaw: vi.fn(),
       course: {
         updateMany: vi
           .fn()

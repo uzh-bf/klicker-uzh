@@ -1,6 +1,9 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import { SharingType } from '@klicker-uzh/types'
-import { recomputeDerivedPermissions } from '@klicker-uzh/util'
+import {
+  lockPermissionChanges,
+  recomputeDerivedPermissions,
+} from '@klicker-uzh/util'
 import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
@@ -519,6 +522,8 @@ export async function deleteAnswerCollection(
   let updatedCollection: DB.AnswerCollection
   if (remainingLinkedElements > 0 || remainingLinkedTemplates > 0) {
     updatedCollection = await ctx.prisma.$transaction(async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // ? Remove all access requests
       await prisma.accessRequest.deleteMany({
         where: { answerCollectionId: collectionId },
@@ -643,6 +648,8 @@ export async function removeAnswerCollection(
     // otherwise, delete the sharing permission
     await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         await prisma.permission.delete({ where: { id: permission.id } })
 
         // create an audit log entry for the removal

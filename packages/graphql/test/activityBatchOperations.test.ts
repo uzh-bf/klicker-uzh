@@ -392,6 +392,7 @@ describe('Integration tests for batch operations on activities', () => {
     const practiceQuizDelete = vi.fn().mockRejectedValue({ code: 'P2025' })
     const practiceQuizCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         practiceQuiz: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'practice-quiz-id',
@@ -407,6 +408,7 @@ describe('Integration tests for batch operations on activities', () => {
     const microLearningDelete = vi.fn().mockRejectedValue({ code: 'P2025' })
     const microLearningCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         microLearning: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'micro-learning-id',
@@ -422,6 +424,7 @@ describe('Integration tests for batch operations on activities', () => {
     const groupActivityDelete = vi.fn().mockRejectedValue({ code: 'P2025' })
     const groupActivityCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         groupActivity: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'group-activity-id',
@@ -476,6 +479,7 @@ describe('Integration tests for batch operations on activities', () => {
     })
     const groupActivityCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         groupActivity: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'group-activity-id',
@@ -519,6 +523,7 @@ describe('Integration tests for batch operations on activities', () => {
     })
     const groupActivityCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         groupActivity: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'group-activity-id',
@@ -557,6 +562,7 @@ describe('Integration tests for batch operations on activities', () => {
     const groupActivityUpdate = vi.fn().mockRejectedValue({ code: 'P2025' })
     const groupActivityCtx = {
       prisma: {
+        $executeRaw: vi.fn(),
         groupActivity: {
           findUnique: vi.fn().mockResolvedValue({
             id: 'group-activity-id',
@@ -567,7 +573,10 @@ describe('Integration tests for batch operations on activities', () => {
           }),
         },
         $transaction: vi.fn(async (callback) =>
-          callback({ groupActivity: { update: groupActivityUpdate } })
+          callback({
+            $executeRaw: vi.fn(),
+            groupActivity: { update: groupActivityUpdate },
+          })
         ),
       },
       emitter: new EventEmitter(),
@@ -588,11 +597,35 @@ describe('Integration tests for batch operations on activities', () => {
   })
 
   it('Verify that the case of missing activity ids and a wrong courseId are handled correctly', async () => {
-    // seed a course
-    const course = await seedCourse({ ownerId: userTwoCtx.user.sub }, prisma)
+    // seed a course with propagated WRITE access for user two
+    const course = await seedCourse(
+      {
+        ownerId: userFiveCtx.user.sub,
+        directPermissions: {
+          create: {
+            userId: userTwoCtx.user.sub,
+            permissionLevel: PermissionLevel.WRITE,
+            propagation: true,
+          },
+        },
+      },
+      prisma
+    )
 
     // seed a live quiz assigned to the course
     const liveQuiz = await seedLiveQuiz({ courseId: course.id }, prisma)
+    const inheritedPermission = await prisma.derivedPermission.findUnique({
+      where: {
+        liveQuizId_userId: {
+          liveQuizId: liveQuiz.id,
+          userId: userTwoCtx.user.sub,
+        },
+      },
+    })
+    expect(inheritedPermission).toMatchObject({
+      permissionLevel: PermissionLevel.WRITE,
+      derived: true,
+    })
 
     // call the batch operation with no activity ids
     const updates = await applyActivityBatchOperations(

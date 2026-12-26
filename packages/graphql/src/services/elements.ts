@@ -19,9 +19,11 @@ import {
 import {
   getBlobStorageAccountUrl,
   getInitialInstanceResults,
+  lockPermissionChanges,
   PrismaTransactionClient,
   processElementData,
   recomputeDerivedPermissions,
+  withPermissionChangeLock,
 } from '@klicker-uzh/util'
 import { randomUUID } from 'crypto'
 import dayjs from 'dayjs'
@@ -638,120 +640,130 @@ export async function manipulateElement(
     )
   }
 
-  const element = await ctx.prisma.element.upsert({
-    where: { id: typeof id !== 'undefined' && id !== null ? id : -1 },
-    create: {
-      status: status!,
-      type,
-      name: name!,
-      content: content!,
-      explanation: explanation ?? undefined,
-      basePoints:
-        type === DB.ElementType.CONTENT || type === DB.ElementType.FLASHCARD
-          ? false
-          : basePoints!,
-      pointsMultiplier: pointsMultiplier!,
-      difficultyLevel: difficultyLevel ?? null,
-      options: processedOptions,
-      owner: { connect: { id: ctx.user.sub } },
-      // connect to the tags which already exist by name and otherwise create a new tag with the given name
-      tags: {
-        connectOrCreate: tags?.map((tag: string) => {
-          return {
-            where: { ownerId_name: { ownerId: ctx.user.sub, name: tag } },
-            create: { name: tag, owner: { connect: { id: ctx.user.sub } } },
-          }
-        }),
-      },
-      // connect the selection question to the corresponding answer collection
-      answerCollection:
-        type === DB.ElementType.SELECTION || type === DB.ElementType.CASE_STUDY
-          ? { connect: { id: options!.answerCollection! } }
-          : undefined,
-      // connect the answer collection options to the selection question if sample solution is enabled
-      answerCollectionItems:
-        type === DB.ElementType.SELECTION && options!.hasSampleSolution
-          ? { connect: options!.correctAnswers!.map((id) => ({ id })) }
-          : type === DB.ElementType.CASE_STUDY
-            ? { connect: options!.collectionItemIds!.map((id) => ({ id })) }
-            : undefined,
-    },
-    update: {
-      status: status ?? undefined,
-      name: name ?? undefined,
-      content: content ?? undefined,
-      explanation: typeof explanation === 'undefined' ? undefined : explanation,
-      basePoints:
-        type === DB.ElementType.CONTENT || type === DB.ElementType.FLASHCARD
-          ? false
-          : basePoints!,
-      pointsMultiplier: pointsMultiplier ?? 1,
-      difficultyLevel:
-        typeof difficultyLevel === 'undefined' ? undefined : difficultyLevel,
-      version: { increment: 1 },
-      options: options ? processedOptions : undefined,
-      // connect or create new tags and disconnect previous ones if they are selected anymore
-      tags: {
-        connectOrCreate: tags
-          ?.filter((tag: string) => tag !== '')
-          .map((tag: string) => {
+  // the element and its permissions are saved together
+  const element = await withPermissionChangeLock(ctx.prisma, async (prisma) => {
+    const element = await prisma.element.upsert({
+      where: { id: typeof id !== 'undefined' && id !== null ? id : -1 },
+      create: {
+        status: status!,
+        type,
+        name: name!,
+        content: content!,
+        explanation: explanation ?? undefined,
+        basePoints:
+          type === DB.ElementType.CONTENT || type === DB.ElementType.FLASHCARD
+            ? false
+            : basePoints!,
+        pointsMultiplier: pointsMultiplier!,
+        difficultyLevel: difficultyLevel ?? null,
+        options: processedOptions,
+        owner: { connect: { id: ctx.user.sub } },
+        // connect to the tags which already exist by name and otherwise create a new tag with the given name
+        tags: {
+          connectOrCreate: tags?.map((tag: string) => {
             return {
               where: { ownerId_name: { ownerId: ctx.user.sub, name: tag } },
               create: { name: tag, owner: { connect: { id: ctx.user.sub } } },
             }
           }),
-        disconnect: tagsToDisconnect.map((tag) => {
-          return {
-            ownerId_name: { ownerId: ctx.user.sub, name: tag },
-          }
-        }),
-      },
-      // connect new answer collection and disconnect previous one if they are not the same
-      answerCollection:
-        type === DB.ElementType.SELECTION || type === DB.ElementType.CASE_STUDY
-          ? { connect: { id: options!.answerCollection! } }
-          : undefined,
-      // connect or disconnect the answer collection options if sample solution is enabled
-      answerCollectionItems:
-        type === DB.ElementType.SELECTION || type === DB.ElementType.CASE_STUDY
-          ? {
-              connect:
-                type === DB.ElementType.SELECTION && options?.hasSampleSolution
-                  ? options.correctAnswers!.map((id) => ({ id }))
-                  : type === DB.ElementType.CASE_STUDY
-                    ? options?.collectionItemIds?.map((id) => ({ id }))
-                    : undefined,
-              disconnect: collectionAnswersToDisconnect.map((id) => ({ id })),
-            }
-          : undefined,
-    },
-    include: {
-      tags: {
-        orderBy: {
-          order: 'asc',
         },
+        // connect the selection question to the corresponding answer collection
+        answerCollection:
+          type === DB.ElementType.SELECTION ||
+          type === DB.ElementType.CASE_STUDY
+            ? { connect: { id: options!.answerCollection! } }
+            : undefined,
+        // connect the answer collection options to the selection question if sample solution is enabled
+        answerCollectionItems:
+          type === DB.ElementType.SELECTION && options!.hasSampleSolution
+            ? { connect: options!.correctAnswers!.map((id) => ({ id })) }
+            : type === DB.ElementType.CASE_STUDY
+              ? { connect: options!.collectionItemIds!.map((id) => ({ id })) }
+              : undefined,
       },
-      answerCollectionItems: true,
-    },
-  })
+      update: {
+        status: status ?? undefined,
+        name: name ?? undefined,
+        content: content ?? undefined,
+        explanation:
+          typeof explanation === 'undefined' ? undefined : explanation,
+        basePoints:
+          type === DB.ElementType.CONTENT || type === DB.ElementType.FLASHCARD
+            ? false
+            : basePoints!,
+        pointsMultiplier: pointsMultiplier ?? 1,
+        difficultyLevel:
+          typeof difficultyLevel === 'undefined' ? undefined : difficultyLevel,
+        version: { increment: 1 },
+        options: options ? processedOptions : undefined,
+        // connect or create new tags and disconnect previous ones if they are selected anymore
+        tags: {
+          connectOrCreate: tags
+            ?.filter((tag: string) => tag !== '')
+            .map((tag: string) => {
+              return {
+                where: { ownerId_name: { ownerId: ctx.user.sub, name: tag } },
+                create: { name: tag, owner: { connect: { id: ctx.user.sub } } },
+              }
+            }),
+          disconnect: tagsToDisconnect.map((tag) => {
+            return {
+              ownerId_name: { ownerId: ctx.user.sub, name: tag },
+            }
+          }),
+        },
+        // connect new answer collection and disconnect previous one if they are not the same
+        answerCollection:
+          type === DB.ElementType.SELECTION ||
+          type === DB.ElementType.CASE_STUDY
+            ? { connect: { id: options!.answerCollection! } }
+            : undefined,
+        // connect or disconnect the answer collection options if sample solution is enabled
+        answerCollectionItems:
+          type === DB.ElementType.SELECTION ||
+          type === DB.ElementType.CASE_STUDY
+            ? {
+                connect:
+                  type === DB.ElementType.SELECTION &&
+                  options?.hasSampleSolution
+                    ? options.correctAnswers!.map((id) => ({ id }))
+                    : type === DB.ElementType.CASE_STUDY
+                      ? options?.collectionItemIds?.map((id) => ({ id }))
+                      : undefined,
+                disconnect: collectionAnswersToDisconnect.map((id) => ({ id })),
+              }
+            : undefined,
+      },
+      include: {
+        tags: {
+          orderBy: {
+            order: 'asc',
+          },
+        },
+        answerCollectionItems: true,
+      },
+    })
 
-  // compute derived permissions as required for this question
-  await recomputeDerivedPermissions(
-    { elementId: element.id, userId: ctx.user.sub },
-    ctx.prisma
-  )
-
-  // if the answer collection linked to the element has changed, recompute the derived permissions for the removed answer collection
-  if (
-    elementPrev?.answerCollectionId !== null &&
-    typeof elementPrev?.answerCollectionId !== 'undefined' &&
-    element.answerCollectionId !== elementPrev.answerCollectionId
-  ) {
+    // compute derived permissions as required for this question
     await recomputeDerivedPermissions(
-      { answerCollectionId: elementPrev.answerCollectionId },
-      ctx.prisma
+      { elementId: element.id, userId: ctx.user.sub },
+      prisma
     )
-  }
+
+    // if the answer collection linked to the element has changed, recompute the derived permissions for the removed answer collection
+    if (
+      elementPrev?.answerCollectionId !== null &&
+      typeof elementPrev?.answerCollectionId !== 'undefined' &&
+      element.answerCollectionId !== elementPrev.answerCollectionId
+    ) {
+      await recomputeDerivedPermissions(
+        { answerCollectionId: elementPrev.answerCollectionId },
+        prisma
+      )
+    }
+
+    return element
+  })
 
   // track element creation or modification
   // ? status changes are tracked through the corresponding separate mutation
@@ -1014,6 +1026,8 @@ export async function deleteElement(
   // soft delete element and disconnect linked answer collection and sample solutions
   const { deletedElement, originalElement } = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       const originalElement = await prisma.element.findUnique({ where: { id } })
 
       if (!originalElement) {
@@ -1103,6 +1117,8 @@ export async function removeElement(
   // remove direct permission and recompute derived permissions for this element and user
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // remove the direct permission for the user on the element
       await prisma.element.update({
         where: { id },
