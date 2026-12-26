@@ -1,6 +1,7 @@
 import {
   ElementOrderType,
   ElementType,
+  EscapeTeamSource,
   ParameterType,
 } from '@klicker-uzh/graphql/dist/ops'
 import { H2, Workflow } from '@uzh-bf/design-system'
@@ -129,6 +130,8 @@ export interface GroupActivityFormValues extends CommonFormValues {
   endDate: Date
   clues: GroupActivityClueFormValues[]
   escapeRoomSessionClock?: boolean
+  escapeTeamSource?: EscapeTeamSource
+  escapeJoinPin?: string
 }
 
 export type CreationFormValues =

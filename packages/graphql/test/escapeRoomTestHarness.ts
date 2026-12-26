@@ -82,7 +82,7 @@ function createCtx(
   return {
     prisma: prisma as any,
     req: { locals: {} } as any,
-    res: { cookie: vi.fn() } as any,
+    res: { cookie: vi.fn(), clearCookie: vi.fn() } as any,
     redisExec: {
       set: vi.fn(async (key: string, token: string) => {
         if (claims.has(key)) return null
@@ -93,11 +93,19 @@ function createCtx(
       del: vi.fn(async (key: string) => (claims.delete(key) ? 1 : 0)),
       eval: vi.fn(
         async (
-          _script: string,
+          script: string,
           _numberOfKeys: number,
           key: string,
           token: string
         ) => {
+          // counter scripts of the join limit
+          if (script.includes("'INCR'") || script.includes("'DECR'")) {
+            const count =
+              Number(claims.get(key) ?? 0) +
+              (script.includes("'INCR'") ? 1 : -1)
+            claims.set(key, String(count))
+            return count
+          }
           if (claims.get(key) !== token) return 0
           claims.delete(key)
           return 1

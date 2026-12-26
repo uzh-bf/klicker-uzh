@@ -1,0 +1,35 @@
+mutation RequestActivityTeamHint(
+  $groupActivityId: String!
+  $instanceId: Int!
+  $hintIndex: Int
+) {
+  requestActivityTeamHint(
+    groupActivityId: $groupActivityId
+    instanceId: $instanceId
+    hintIndex: $hintIndex
+  ) {
+    hint
+    hints
+    hasMoreHints
+    attempt {
+      id
+      startedAt
+      timeLimit
+      penaltySeconds
+      remainingSeconds
+      expiresInSeconds
+      lockoutUntil
+      lockoutRemainingSeconds
+      sessionPhase
+      hintsUsed
+      status
+      completedAt
+      stageOutcomes {
+        stageKey
+        wrongAttempts
+        outcome
+        at
+      }
+    }
+  }
+}

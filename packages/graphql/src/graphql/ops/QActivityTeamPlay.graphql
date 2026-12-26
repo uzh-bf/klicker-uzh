@@ -1,0 +1,104 @@
+query ActivityTeamPlay($groupActivityId: String!) {
+  activityTeamPlay(groupActivityId: $groupActivityId) {
+    id
+    displayName
+    description
+    status
+    isOpen
+    team {
+      id
+      name
+      code
+      memberCount
+    }
+    escapeRoomStageCount
+    escapeRoomConfig {
+      id
+      timeLimit
+      hintPenalty
+      lockoutSeconds
+      hintPenalties
+      wrongAnswerPenalty
+      maxWrongAttempts
+      revealPenalty
+      skipPenalty
+      bonusSeconds
+      introText
+      sessionClock
+      sessionPhase
+      sessionPausedAt
+      sessionPauses
+    }
+    escapeRoomAttempts {
+      id
+      startedAt
+      timeLimit
+      penaltySeconds
+      remainingSeconds
+      expiresInSeconds
+      hintsUsed
+      stageOutcomes {
+        stageKey
+        wrongAttempts
+        outcome
+        at
+      }
+      status
+      completedAt
+      lockoutUntil
+      lockoutRemainingSeconds
+      sessionPhase
+      stageDecisions {
+        instanceId
+        type
+        freeTextResponse
+        choicesResponse {
+          ix
+          selected
+        }
+        numericalResponse
+        contentResponse
+        selectionResponse
+        caseStudyResponse {
+          caseId
+          itemResponses {
+            itemId
+            criterionResponses {
+              criterionId
+              response
+            }
+          }
+        }
+      }
+    }
+
+    clues {
+      id
+      displayName
+      type
+      unit
+      value
+    }
+
+    stacks {
+      id
+      isCorrect
+      type
+      displayName
+      description
+      order
+      elements {
+        id
+        revealedHint
+        revealedHints
+        type
+        elementType
+        options {
+          hasHint
+          hintCount
+        }
+        ...ElementDataWithoutSolutions
+      }
+    }
+  }
+}

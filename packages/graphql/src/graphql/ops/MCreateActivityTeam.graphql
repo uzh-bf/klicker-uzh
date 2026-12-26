@@ -1,0 +1,7 @@
+mutation CreateActivityTeam(
+  $groupActivityId: String!
+  $name: String!
+  $pin: String
+) {
+  createActivityTeam(groupActivityId: $groupActivityId, name: $name, pin: $pin)
+}

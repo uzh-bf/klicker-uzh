@@ -9,7 +9,7 @@ import CatalystTitle from '../../src/components/CatalystTitle'
 
 ## What is an Escape Room?
 
-Escape Room is a mode applied to an existing activity type, not a standalone activity. Its behavior differs by mode:
+Escape Room is a mode applied to an existing activity type, not a standalone activity. The mode and QR Scan elements are beta features: they are available while beta features are switched on in your settings. Its behavior differs by mode:
 
 - **Practice Quiz and Microlearning** reveal ordered stages. A stage can contain more than one question, and each stage remains hidden until the preceding one is cleared.
 - **Live Quiz** reveals the questions of an Escape Room block as stages, one at a time; each correct answer unlocks the next stage within the block. Every block has its own rules.
@@ -92,7 +92,7 @@ Saving a Live Quiz as a template keeps only the first hint of each question and 
 
 **Eligibility:**
 
-Participants must be logged in and enrolled in the course to start an attempt. Group Activity additionally requires group membership. Live Quiz requires a regular participant account; temporary participants cannot join an Escape Room block.
+Participants must be logged in and enrolled in the course to start an attempt. Group Activity additionally requires group membership, unless it is played by [anonymous activity teams](#let-students-play-without-an-account). Live Quiz requires a regular participant account; temporary participants cannot join an Escape Room block.
 
 ---
 
@@ -200,6 +200,23 @@ To control the session, open the activity's grading/monitoring page. The control
 A pause does not move the end of the availability window. If a pause leaves too little time, extend the activity with the existing extend action. The session also ends when the activity ends or its window closes.
 
 Select **Open projector view** in the control bar to show the ranking on the classroom screen. The view needs no login, and its link opens only this view. It shows the group names, the countdown and the progress per stage, and it marks a paused session. After the session ends, it shows the final ranking and the stage results with their debrief texts. Without the session switch, the projector shows the activity as running while it is published and as closed after it ended.
+
+---
+
+## Let students play without an account
+
+A Group Activity Escape Room can be played by anonymous teams instead of course groups. Students join on their phones, without a login and without being enrolled in the course.
+
+1. In the settings of the Group Activity, enable Escape Room and select **Anonymous activity teams**. You cannot change this after you publish the activity.
+2. Optionally enter a **Join PIN** of 4 to 12 letters or digits. Without a PIN, anyone with the link can join.
+3. After publishing, open the activity's grading/monitoring page and select **Open projector view**. It shows the link, the QR code and the PIN.
+4. Students open the link and create a team with a team name, or join one with its 6-character team code. A team has up to 6 members, and an activity has up to 200 teams.
+
+Teams play like course groups: they share one attempt, its hints and its waits. All members see all clues. Teams do not receive course points and do not appear on the course leaderboard.
+
+The monitoring page lists every team. Use **Rename** if a team name is not appropriate. **Remove** deletes the team, its members and its result; its members can then join again.
+
+Klicker stores no names, email addresses or accounts for these players. Ask students not to use real names as team names. Teams and their results are deleted 30 days after the end date of the activity. The results per stage remain available to you without any reference to a team. Export the CSV before then if you need the ranking.
 
 ---
 

@@ -11,6 +11,7 @@ import {
   getEscapeRoomActiveSeconds,
   isEscapeRoomExpired,
 } from '@klicker-uzh/types'
+import { decrypt } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Context, ContextWithUser } from '../lib/context.js'
@@ -46,6 +47,9 @@ export interface EscapeRoomAttemptProgress {
   id: string | null
   participantId: string | null
   groupId: string | null
+  // Anonymous team of an activity that is played in activity teams.
+  activityTeamId: string | null
+  teamMemberCount: number | null
   displayName: string
   avatar: string | null
   status: DB.EscapeRoomStatus | 'NOT_STARTED'
@@ -77,6 +81,7 @@ const UNSCORED = {
 function getScoredStages(
   attempt: {
     groupId: string | null
+    activityTeamId: string | null
     status: DB.EscapeRoomStatus
     completedAt: Date | null
     stageResponses: unknown
@@ -85,7 +90,7 @@ function getScoredStages(
   // Number of stages of a Live Quiz block; 0 for the other modes.
   liveQuizStageCount = 0
 ): EscapeRoomScoredStage[] {
-  if (attempt.groupId) {
+  if (attempt.groupId || attempt.activityTeamId) {
     return parseGroupEscapeRoomStageResponses(attempt.stageResponses).flatMap(
       (entry) =>
         Number.isNaN(new Date(entry.clearedAt).getTime())
@@ -197,6 +202,71 @@ export function getEscapeRoomStageResults(
         .length,
     }
   })
+}
+
+const STAGE_COUNT_KEYS = [
+  'solved',
+  'revealed',
+  'skipped',
+  'attemptedNotCleared',
+  'notReached',
+  'wrongAttempts',
+  'hintsUsed',
+  'bonusCorrect',
+  'bonusWrong',
+] as const
+
+// Counts of one stage. `mistakeCounts` maps a mistake key to its frequency.
+export type EscapeRoomStageCounts = Record<
+  (typeof STAGE_COUNT_KEYS)[number],
+  number
+> & { mistakeCounts: Record<string, number> }
+
+export function countEscapeRoomStageResults(
+  results: EscapeRoomStageResult[]
+): EscapeRoomStageCounts {
+  const counts = addEscapeRoomStageCounts()
+  for (const { outcome, wrongAttempts, hints, mistakes } of results) {
+    for (const key of mistakes) {
+      counts.mistakeCounts[key] = (counts.mistakeCounts[key] ?? 0) + 1
+    }
+    counts.wrongAttempts += wrongAttempts
+    counts.hintsUsed += hints
+    if (outcome === 'SOLVED') counts.solved += 1
+    else if (outcome === 'REVEALED') counts.revealed += 1
+    else if (outcome === 'SKIPPED') counts.skipped += 1
+    else if (outcome === 'BONUS_CORRECT') counts.bonusCorrect += 1
+    else if (outcome === 'BONUS_WRONG') counts.bonusWrong += 1
+    else if (wrongAttempts > 0 || hints > 0) counts.attemptedNotCleared += 1
+    else counts.notReached += 1
+  }
+  return counts
+}
+
+export function addEscapeRoomStageCounts(
+  ...entries: Array<EscapeRoomStageCounts | undefined>
+): EscapeRoomStageCounts {
+  const sum = {
+    ...Object.fromEntries(STAGE_COUNT_KEYS.map((key) => [key, 0])),
+    mistakeCounts: {},
+  } as EscapeRoomStageCounts
+  for (const entry of entries) {
+    if (!entry) continue
+    for (const key of STAGE_COUNT_KEYS) sum[key] += entry[key]
+    for (const [key, count] of Object.entries(entry.mistakeCounts)) {
+      sum.mistakeCounts[key] = (sum.mistakeCounts[key] ?? 0) + count
+    }
+  }
+  return sum
+}
+
+// Counts that the retention job kept for deleted activity teams, by stage key.
+export function parseRetainedStageCounts(
+  value: unknown
+): Record<string, EscapeRoomStageCounts> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, EscapeRoomStageCounts>)
+    : {}
 }
 
 // Per-stage counts over the started attempts of an activity, for the lecturer.
@@ -342,7 +412,12 @@ export async function getEscapeRoomProgress(
       practiceQuiz: { select: { courseId: true } },
       microLearning: { select: { courseId: true } },
       groupActivity: {
-        select: { courseId: true, status: true, scheduledEndAt: true },
+        select: {
+          courseId: true,
+          status: true,
+          scheduledEndAt: true,
+          escapeTeamSource: true,
+        },
       },
       elementBlock: {
         select: { liveQuiz: { select: { courseId: true } } },
@@ -411,6 +486,9 @@ export async function getEscapeRoomProgress(
     include: {
       participant: { select: { id: true, username: true, avatar: true } },
       group: { select: { id: true, name: true } },
+      activityTeam: {
+        select: { name: true, _count: { select: { members: true } } },
+      },
     },
     orderBy: { startedAt: 'asc' },
   })
@@ -607,8 +685,13 @@ export async function getEscapeRoomProgress(
       id: attempt.id,
       participantId: attempt.participantId,
       groupId: attempt.groupId,
+      activityTeamId: attempt.activityTeamId,
+      teamMemberCount: attempt.activityTeam?._count.members ?? null,
       displayName:
-        attempt.participant?.username ?? attempt.group?.name ?? 'Unknown',
+        attempt.participant?.username ??
+        attempt.group?.name ??
+        attempt.activityTeam?.name ??
+        'Unknown',
       avatar: attempt.participant?.avatar ?? null,
       status: attempt.status,
       startedAt: attempt.startedAt,
@@ -666,6 +749,8 @@ export async function getEscapeRoomProgress(
             id: null,
             participantId: participant.id,
             groupId: null,
+            activityTeamId: null,
+            teamMemberCount: null,
             displayName: participant.username,
             avatar: participant.avatar,
             status: 'NOT_STARTED' as const,
@@ -706,8 +791,49 @@ export async function getEscapeRoomProgress(
     }
   }
 
+  const isActivityTeamRoom =
+    config.groupActivity?.escapeTeamSource ===
+    DB.EscapeTeamSource.ACTIVITY_TEAMS
+  if (groupActivityId && isActivityTeamRoom) {
+    const teams = await ctx.prisma.activityTeam.findMany({
+      where: { groupActivityId },
+      select: {
+        id: true,
+        name: true,
+        _count: { select: { members: true } },
+      },
+      orderBy: { name: 'asc' },
+    })
+    const attemptsByTeam = new Map(
+      attempts.map((attempt) => [attempt.activityTeamId, attempt])
+    )
+    progress = teams.map((team) => {
+      const attempt = attemptsByTeam.get(team.id)
+      return attempt
+        ? progressForAttempt(attempt)
+        : {
+            id: null,
+            participantId: null,
+            groupId: null,
+            activityTeamId: team.id,
+            teamMemberCount: team._count.members,
+            displayName: team.name,
+            avatar: null,
+            status: 'NOT_STARTED' as const,
+            startedAt: null,
+            completedAt: null,
+            lockoutUntil: null,
+            penaltySeconds: 0,
+            hintsUsedCount: 0,
+            clearedStacks: 0,
+            timeSpentSeconds: null,
+            ...UNSCORED,
+          }
+    })
+  }
+
   const groupCourseId = config.groupActivity?.courseId
-  if (groupCourseId) {
+  if (groupCourseId && !isActivityTeamRoom) {
     const groupRoster = await ctx.prisma.participantGroup.findMany({
       where: { courseId: groupCourseId },
       select: { id: true, name: true },
@@ -727,6 +853,8 @@ export async function getEscapeRoomProgress(
             id: null,
             participantId: null,
             groupId: group.id,
+            activityTeamId: null,
+            teamMemberCount: null,
             displayName: group.name,
             avatar: null,
             status: 'NOT_STARTED' as const,
@@ -812,47 +940,29 @@ export async function getEscapeRoomProgress(
           : result
     )
   })
+  const retainedCounts = parseRetainedStageCounts(config.retainedStageCounts)
   const stages = stageSources.map(({ descriptor, elements }, index) => {
+    const { mistakeCounts, ...counts } = addEscapeRoomStageCounts(
+      retainedCounts[descriptor.stageKey],
+      countEscapeRoomStageResults(
+        stageResultsByAttempt.map((results) => results[index]!)
+      )
+    )
+    const mistakeLabels = getMistakeLabels(elements)
     const stage: EscapeRoomStageProgress = {
       stageKey: descriptor.stageKey,
       title: elements[0]?.element.name ?? null,
       isBonus: isEscapeRoomBonusStage(config, index, stageSources.length),
-      solved: 0,
-      revealed: 0,
-      skipped: 0,
-      attemptedNotCleared: 0,
-      notReached: 0,
-      wrongAttempts: 0,
-      hintsUsed: 0,
-      bonusCorrect: 0,
-      bonusWrong: 0,
-      mistakes: [],
+      ...counts,
+      mistakes: Object.entries(mistakeCounts)
+        .map(([key, count]) => ({
+          key,
+          label: mistakeLabels.get(key) ?? key,
+          count,
+        }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
       debrief: joinDebriefs(elements),
     }
-    const mistakeLabels = getMistakeLabels(elements)
-    const mistakeCounts = new Map<string, number>()
-    for (const results of stageResultsByAttempt) {
-      const { outcome, wrongAttempts, hints, mistakes } = results[index]!
-      for (const key of mistakes) {
-        mistakeCounts.set(key, (mistakeCounts.get(key) ?? 0) + 1)
-      }
-      stage.wrongAttempts += wrongAttempts
-      stage.hintsUsed += hints
-      if (outcome === 'SOLVED') stage.solved += 1
-      else if (outcome === 'REVEALED') stage.revealed += 1
-      else if (outcome === 'SKIPPED') stage.skipped += 1
-      else if (outcome === 'BONUS_CORRECT') stage.bonusCorrect += 1
-      else if (outcome === 'BONUS_WRONG') stage.bonusWrong += 1
-      else if (wrongAttempts > 0 || hints > 0) stage.attemptedNotCleared += 1
-      else stage.notReached += 1
-    }
-    stage.mistakes = [...mistakeCounts]
-      .map(([key, count]) => ({
-        key,
-        label: mistakeLabels.get(key) ?? key,
-        count,
-      }))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
     return stage
   })
 
@@ -960,6 +1070,9 @@ export interface EscapeRoomProjector {
   totalStages: number
   startedCount: number
   rankedCount: number
+  // Set for an activity played in activity teams, with its join PIN if it has
+  // one. Null for every other escape room.
+  teamJoin: { pin: string | null } | null
   rows: EscapeRoomProjectorRow[]
   stages: EscapeRoomStageProgress[]
 }
@@ -1002,7 +1115,14 @@ async function getGroupActivityProjector(
   const config = await ctx.prisma.escapeRoomConfig.findUnique({
     where: { groupActivityId },
     include: {
-      groupActivity: { select: { status: true, scheduledEndAt: true } },
+      groupActivity: {
+        select: {
+          status: true,
+          scheduledEndAt: true,
+          escapeTeamSource: true,
+          escapeJoinPin: true,
+        },
+      },
     },
   })
   // The progress service reads and expires attempts on behalf of the lecturer;
@@ -1077,6 +1197,15 @@ async function getGroupActivityProjector(
     totalStages: progress.totalStacks,
     startedCount: started.length,
     rankedCount: rows.filter((row) => row.rank !== null).length,
+    teamJoin:
+      config.groupActivity.escapeTeamSource ===
+      DB.EscapeTeamSource.ACTIVITY_TEAMS
+        ? {
+            pin: config.groupActivity.escapeJoinPin
+              ? decrypt(config.groupActivity.escapeJoinPin)
+              : null,
+          }
+        : null,
     rows,
     stages: progress.stages.map((stage) => ({
       ...stage,
@@ -1229,6 +1358,7 @@ export async function getEscapeRoomProjector(
     totalStages: progress.totalStacks,
     startedCount: started.length,
     rankedCount: rows.filter((row) => row.rank !== null).length,
+    teamJoin: null,
     rows,
     stages: progress.stages.map((stage) => ({
       ...stage,

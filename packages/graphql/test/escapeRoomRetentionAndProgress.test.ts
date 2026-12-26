@@ -25,9 +25,11 @@ describe('handlePruneEscapeRooms - retention (B4)', () => {
   it('marks finished attempts and keeps old ones', async () => {
     const now = new Date()
     const oldDate = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000)
+    const owner = await seedParticipant('prune-marks')
 
     const recentAttempt = await prisma.escapeRoomAttempt.create({
       data: {
+        participantId: owner.id,
         startedAt: now,
         timeLimit: 3600,
         status: DB.EscapeRoomStatus.COMPLETED,
@@ -39,6 +41,7 @@ describe('handlePruneEscapeRooms - retention (B4)', () => {
 
     const oldAttempt = await prisma.escapeRoomAttempt.create({
       data: {
+        participantId: owner.id,
         startedAt: oldDate,
         timeLimit: 3600,
         status: DB.EscapeRoomStatus.COMPLETED,
@@ -51,6 +54,7 @@ describe('handlePruneEscapeRooms - retention (B4)', () => {
     const recentlyCompletedLongRunningAttempt =
       await prisma.escapeRoomAttempt.create({
         data: {
+          participantId: owner.id,
           startedAt: oldDate,
           timeLimit: 3600,
           status: DB.EscapeRoomStatus.COMPLETED,
@@ -127,8 +131,10 @@ describe('handlePruneEscapeRooms - retention (B4)', () => {
   })
 
   it('leaves the marker untouched on transaction failure and retries safely', async () => {
+    const owner = await seedParticipant('prune-failure')
     const attempt = await prisma.escapeRoomAttempt.create({
       data: {
+        participantId: owner.id,
         timeLimit: 60,
         status: DB.EscapeRoomStatus.COMPLETED,
         completedAt: new Date(),

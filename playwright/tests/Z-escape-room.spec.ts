@@ -14,6 +14,7 @@ import {
   runTask,
 } from '../util/workflow.js'
 import {
+  registerActivityTeamTests,
   registerGroupEscapeRoomTests,
   registerGroupSessionClockTests,
 } from './escape-room/group.js'
@@ -79,5 +80,6 @@ test.describe.serial('Escape room workflows', () => {
   registerMicrolearningFlowTest()
   registerGroupEscapeRoomTests()
   registerGroupSessionClockTests()
+  registerActivityTeamTests()
   registerLiveQuizEscapeRoomTests()
 })

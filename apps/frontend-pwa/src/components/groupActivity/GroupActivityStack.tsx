@@ -1,15 +1,21 @@
 import { ApolloError, useMutation } from '@apollo/client'
 import {
   CaseStudyCaseResponse,
+  ElementInstance,
   ElementStack,
   ElementType,
+  EscapeRoomAttempt,
+  EscapeRoomSessionPhase,
   GroupActivityDecision,
   GroupActivityDetailsDocument,
   GroupActivityResults,
+  RequestActivityTeamHintDocument,
   RequestEscapeRoomHintDocument,
   ResponseCorrectnessType,
   SelectionElementData,
+  SkipActivityTeamStageDocument,
   SkipEscapeRoomStageDocument,
+  SubmitActivityTeamResponseDocument,
   SubmitGroupActivityDecisionsDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import StudentElement, {
@@ -20,11 +26,13 @@ import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/Dynam
 import useStudentResponse from '@klicker-uzh/shared-components/src/hooks/useStudentResponse'
 import getEmptySelectionResponse from '@klicker-uzh/shared-components/src/utils/getEmptySelectionResponse'
 import { ChoicesResponse } from '@klicker-uzh/types'
+import { getGroupEscapeRoomStages } from '@lib/escapeRoomStages'
 import { Button, UserNotification, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
 import { useEffect, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { hasBonusStage } from '../hooks/useEscapeRoom'
 import useStackElementFeedbacks from '../hooks/useStackElementFeedbacks'
 import { formatDuration } from '../practiceQuiz/EscapeRoomOverlay'
 import EscapeRoomSkipButton, {
@@ -33,7 +41,8 @@ import EscapeRoomSkipButton, {
 import InstanceHeader from '../practiceQuiz/InstanceHeader'
 
 interface GroupActivityStackProps {
-  activityId: number
+  // id of the group's activity instance; anonymous teams have none
+  activityId?: number
   activityEnded: boolean
   stack: ElementStack
   decisions?: GroupActivityDecision[] | null
@@ -42,6 +51,8 @@ interface GroupActivityStackProps {
   submittedAt?: string
   groupActivityId?: string
   groupId?: string
+  // played by an anonymous activity team instead of a course group
+  isActivityTeam?: boolean
   hintPenalty?: number
   // Scoring rules and attempt state of a group escape room. Penalties only
   // count toward the ranked time, never the countdown.
@@ -79,6 +90,72 @@ export function isGroupEscapeRoomResponseType(type: ElementType) {
   ].includes(type)
 }
 
+// Stage states and the state of the bonus question of a team's escape room.
+export function getGroupEscapeRoomView({
+  activity,
+  isCompleted,
+  sessionPhase,
+  remainingSeconds,
+}: {
+  activity: {
+    stacks: Array<{
+      elements?: Array<Pick<ElementInstance, 'id' | 'elementType'>> | null
+    }>
+    escapeRoomConfig?: { bonusSeconds?: number | null } | null
+    escapeRoomStageCount?: number | null
+    escapeRoomAttempts?: Array<
+      Pick<EscapeRoomAttempt, 'stageOutcomes'> & {
+        stageDecisions?: Array<{ instanceId: number }> | null
+      }
+    > | null
+  }
+  isCompleted: boolean
+  sessionPhase: EscapeRoomSessionPhase | null
+  remainingSeconds: number | null
+}) {
+  const stageIds = (activity.stacks[0]?.elements ?? [])
+    .filter((element) => isGroupEscapeRoomResponseType(element.elementType))
+    .map((element) => element.id)
+  // Locked stages are withheld, so the total comes from the server.
+  const totalStages = activity.escapeRoomStageCount ?? stageIds.length
+  const hasBonus =
+    !!activity.escapeRoomConfig &&
+    hasBonusStage(activity.escapeRoomConfig, totalStages)
+  // The bonus stage is the last response element, known once every stage is
+  // exposed; a decision records the team's answer and the stage outcome
+  // records whether it was correct.
+  const bonusInstanceId =
+    hasBonus && stageIds.length === totalStages ? stageIds.at(-1) : undefined
+  const attempt = activity.escapeRoomAttempts?.at(-1)
+  const bonusAnswered =
+    bonusInstanceId !== undefined &&
+    !!attempt?.stageDecisions?.some(
+      (decision) => decision.instanceId === bonusInstanceId
+    )
+
+  return {
+    stages: getGroupEscapeRoomStages({
+      stageInstanceIds: stageIds,
+      totalStages,
+      hasBonus,
+      stageDecisions: attempt?.stageDecisions,
+      stageOutcomes: attempt?.stageOutcomes,
+    }),
+    bonusInstanceId,
+    bonusOutcome:
+      attempt?.stageOutcomes?.find(
+        (entry) => entry.stageKey === String(bonusInstanceId)
+      )?.outcome ?? (bonusAnswered ? 'SUBMITTED' : undefined),
+    bonusAvailable:
+      bonusInstanceId !== undefined &&
+      isCompleted &&
+      sessionPhase !== EscapeRoomSessionPhase.Ended &&
+      !bonusAnswered &&
+      remainingSeconds !== null &&
+      remainingSeconds > 0,
+  }
+}
+
 function GroupActivityStack({
   activityId,
   activityEnded,
@@ -89,6 +166,7 @@ function GroupActivityStack({
   submittedAt,
   groupActivityId,
   groupId,
+  isActivityTeam = false,
   hintPenalty = 0,
   escapeRoomRules,
   onEscapeRoomStateChanged,
@@ -110,12 +188,23 @@ function GroupActivityStack({
         },
       ],
     })
-  const [requestEscapeRoomHint, { loading: hintLoading }] = useMutation(
+  const [requestEscapeRoomHint, { loading: groupHintLoading }] = useMutation(
     RequestEscapeRoomHintDocument
   )
-  const [skipEscapeRoomStage, { loading: skipLoading }] = useMutation(
+  const [skipEscapeRoomStage, { loading: groupSkipLoading }] = useMutation(
     SkipEscapeRoomStageDocument
   )
+  const [submitTeamResponse, { loading: teamSubmitLoading }] = useMutation(
+    SubmitActivityTeamResponseDocument
+  )
+  const [requestTeamHint, { loading: teamHintLoading }] = useMutation(
+    RequestActivityTeamHintDocument
+  )
+  const [skipTeamStage, { loading: teamSkipLoading }] = useMutation(
+    SkipActivityTeamStageDocument
+  )
+  const hintLoading = groupHintLoading || teamHintLoading
+  const skipLoading = groupSkipLoading || teamSkipLoading
   const [revealedHints, setRevealedHints] = useState<Record<number, string[]>>(
     {}
   )
@@ -125,7 +214,7 @@ function GroupActivityStack({
   const [mistakeNotice, setMistakeNotice] = useState<string | null>(null)
   const elementFeedbacks = useStackElementFeedbacks({
     instanceIds: stack.elements?.map((element) => element.id) ?? [],
-    withParticipant: true,
+    withParticipant: !isActivityTeam,
   })
 
   const [studentResponse, setStudentResponse] =
@@ -389,14 +478,22 @@ function GroupActivityStack({
     escapeRoomRules?.hintPenalties[revealedCount] ?? hintPenalty
 
   const revealHint = async (instanceId: number) => {
-    if (!groupActivityId || !groupId) return
+    if (!groupActivityId) return
     const hintIndex = revealedHints[instanceId]?.length ?? 0
     const penalty = getNextHintPenalty(hintIndex)
     try {
-      const result = await requestEscapeRoomHint({
-        variables: { groupActivityId, groupId, instanceId, hintIndex },
-      })
-      const hints = result.data?.requestEscapeRoomHint?.hints
+      let hints: string[] | null | undefined
+      if (isActivityTeam) {
+        const result = await requestTeamHint({
+          variables: { groupActivityId, instanceId, hintIndex },
+        })
+        hints = result.data?.requestActivityTeamHint.hints
+      } else {
+        const result = await requestEscapeRoomHint({
+          variables: { groupActivityId, groupId, instanceId, hintIndex },
+        })
+        hints = result.data?.requestEscapeRoomHint?.hints
+      }
       if (hints) {
         setRevealedHints((current) => ({ ...current, [instanceId]: hints }))
         toast({
@@ -413,11 +510,15 @@ function GroupActivityStack({
   }
 
   const skipStage = async (stageId: number) => {
-    if (!groupActivityId || !groupId) return
+    if (!groupActivityId) return
     try {
-      await skipEscapeRoomStage({
-        variables: { groupActivityId, groupId, stageId },
-      })
+      if (isActivityTeam) {
+        await skipTeamStage({ variables: { groupActivityId, stageId } })
+      } else {
+        await skipEscapeRoomStage({
+          variables: { groupActivityId, groupId, stageId },
+        })
+      }
       toast({
         type: 'warning',
         message: t('pwa.practiceQuiz.escapeRoomSkippedToast', {
@@ -669,118 +770,125 @@ function GroupActivityStack({
             setIncorrectNotice(null)
             setMistakeNotice(null)
             try {
-              const result = await submitGroupActivityDecisions({
-                variables: {
-                  activityId: activityId,
-                  responses: submissionEntries.map(([instanceId, value]) => {
-                    if (
-                      value.type === ElementType.Sc ||
-                      value.type === ElementType.Mc ||
-                      value.type === ElementType.Kprim
-                    ) {
-                      // convert the solution objects into integer lists
-                      const responseList: ChoicesResponse[] = Object.entries(
-                        value.response!
-                      )
-                        .filter(([, value]) => value)
-                        .map(([key, value]) => ({
-                          ix: parseInt(key),
-                          selected: value ?? false,
-                        }))
+              const responses = submissionEntries.map(([instanceId, value]) => {
+                if (
+                  value.type === ElementType.Sc ||
+                  value.type === ElementType.Mc ||
+                  value.type === ElementType.Kprim
+                ) {
+                  // convert the solution objects into integer lists
+                  const responseList: ChoicesResponse[] = Object.entries(
+                    value.response!
+                  )
+                    .filter(([, value]) => value)
+                    .map(([key, value]) => ({
+                      ix: parseInt(key),
+                      selected: value ?? false,
+                    }))
 
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: value.type,
-                        choicesResponse: responseList,
-                      }
-                    } else if (value.type === ElementType.Numerical) {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: ElementType.Numerical,
-                        numericalResponse: parseFloat(value.response!),
-                      }
-                    } else if (value.type === ElementType.FreeText) {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: ElementType.FreeText,
-                        freeTextResponse: value.response,
-                      }
-                    } else if (value.type === ElementType.QrScan) {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: ElementType.QrScan,
-                        qrScanResponse: value.response,
-                      }
-                    } else if (value.type === ElementType.Content) {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: ElementType.Content,
-                        contentReponse: value.response,
-                      }
-                    } else if (value.type === ElementType.Selection) {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: ElementType.Selection,
-                        selectionResponse: Object.values(
-                          value.response!
-                        ).filter(
-                          (entry) =>
-                            entry !== -1 &&
-                            typeof entry !== 'undefined' &&
-                            entry !== null
-                        ),
-                      }
-                    } else if (value.type === ElementType.CaseStudy) {
-                      const caseStudyResponse: CaseStudyCaseResponse[] =
-                        Object.entries(value.response!).map(
-                          ([caseId, caseResponse]) => {
-                            return {
-                              caseId,
-                              itemResponses: Object.entries(caseResponse).map(
-                                ([itemId, itemResponse]) => {
-                                  return {
-                                    itemId: parseInt(itemId),
-                                    criterionResponses: Object.entries(
-                                      itemResponse
-                                    ).flatMap(
-                                      ([criterionId, criterionResponse]) => {
-                                        if (
-                                          typeof criterionResponse ===
-                                          'undefined'
-                                        ) {
-                                          return []
-                                        }
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: value.type,
+                    choicesResponse: responseList,
+                  }
+                } else if (value.type === ElementType.Numerical) {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: ElementType.Numerical,
+                    numericalResponse: parseFloat(value.response!),
+                  }
+                } else if (value.type === ElementType.FreeText) {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: ElementType.FreeText,
+                    freeTextResponse: value.response,
+                  }
+                } else if (value.type === ElementType.QrScan) {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: ElementType.QrScan,
+                    qrScanResponse: value.response,
+                  }
+                } else if (value.type === ElementType.Content) {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: ElementType.Content,
+                    contentReponse: value.response,
+                  }
+                } else if (value.type === ElementType.Selection) {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: ElementType.Selection,
+                    selectionResponse: Object.values(value.response!).filter(
+                      (entry) =>
+                        entry !== -1 &&
+                        typeof entry !== 'undefined' &&
+                        entry !== null
+                    ),
+                  }
+                } else if (value.type === ElementType.CaseStudy) {
+                  const caseStudyResponse: CaseStudyCaseResponse[] =
+                    Object.entries(value.response!).map(
+                      ([caseId, caseResponse]) => {
+                        return {
+                          caseId,
+                          itemResponses: Object.entries(caseResponse).map(
+                            ([itemId, itemResponse]) => {
+                              return {
+                                itemId: parseInt(itemId),
+                                criterionResponses: Object.entries(
+                                  itemResponse
+                                ).flatMap(
+                                  ([criterionId, criterionResponse]) => {
+                                    if (
+                                      typeof criterionResponse === 'undefined'
+                                    ) {
+                                      return []
+                                    }
 
-                                        return {
-                                          criterionId: criterionId,
-                                          response: criterionResponse,
-                                        }
-                                      }
-                                    ),
+                                    return {
+                                      criterionId: criterionId,
+                                      response: criterionResponse,
+                                    }
                                   }
-                                }
-                              ),
+                                ),
+                              }
                             }
-                          }
-                        )
+                          ),
+                        }
+                      }
+                    )
 
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: value.type,
-                        caseStudyResponse,
-                      }
-                    } else {
-                      return {
-                        instanceId: parseInt(instanceId),
-                        type: value.type,
-                        response: value.response,
-                      }
-                    }
-                  }),
-                },
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: value.type,
+                    caseStudyResponse,
+                  }
+                } else {
+                  return {
+                    instanceId: parseInt(instanceId),
+                    type: value.type,
+                    response: value.response,
+                  }
+                }
               })
+              let submitted = false
+              if (isActivityTeam) {
+                const result = await submitTeamResponse({
+                  variables: {
+                    groupActivityId: groupActivityId!,
+                    responses,
+                  },
+                })
+                submitted = !!result.data?.submitActivityTeamResponse
+              } else {
+                const result = await submitGroupActivityDecisions({
+                  variables: { activityId: activityId!, responses },
+                })
+                submitted = !!result.data?.submitGroupActivityDecisions
+              }
 
-              if (!result?.data?.submitGroupActivityDecisions) {
+              if (!submitted) {
                 toast({
                   type: 'error',
                   message: t('shared.generic.systemError'),
@@ -795,7 +903,7 @@ function GroupActivityStack({
             }
           }}
           type="submit"
-          loading={submitLoading}
+          loading={submitLoading || teamSubmitLoading}
           className={{
             root: 'float-right mt-4 text-lg font-bold',
           }}

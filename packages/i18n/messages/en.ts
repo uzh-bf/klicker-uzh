@@ -2200,6 +2200,39 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       groupActivityEnded:
         'This group activity has ended already. You cannot start it anymore or submit any answers.',
     },
+    activityTeam: {
+      notFound: 'This Escape Room is not available.',
+      courseGroupsOnly:
+        'This Escape Room is played in course groups. Open it from your course.',
+      opensAt: 'You can join from {date}.',
+      closed: 'This Escape Room has ended. You can no longer join.',
+      intro:
+        'Play in a team of up to 6. You need no account, and your answers are not linked to you.',
+      pin: 'PIN',
+      pinHint: 'Your lecturer shows the PIN.',
+      createTitle: 'Create a team',
+      teamName: 'Team name',
+      teamNameHint: 'Do not use real names. Everyone can see the team name.',
+      create: 'Create team',
+      joinTitle: 'Join a team',
+      teamCode: 'Team code',
+      teamCodeHint: 'Ask a team member for the 6-character code.',
+      join: 'Join team',
+      team: 'Team',
+      code: 'Team code',
+      members: '{count, plural, one {# member} other {# members}}',
+      shareCode: 'Share the code so that others can join your team.',
+      leave: 'Leave team',
+      leaveNote: 'You need the team code to come back.',
+      errorPin: 'The PIN is not correct.',
+      errorCode: 'There is no team with this code.',
+      errorFull: 'This team is full.',
+      errorLimit: 'No more teams can be created for this Escape Room.',
+      errorNameTaken: 'This team name is already taken.',
+      errorNameInvalid: 'The team name must have 2 to 30 characters.',
+      errorRateLimited: 'Too many failed attempts. Try again in a few minutes.',
+      errorClosed: 'You cannot join this Escape Room at the moment.',
+    },
     assessment: {
       homepageHint:
         'Welcome to the assessment instance of KlickerUZH! If you want to use activities outside of an assessment course, please log in at <link>{pwa_url}</link> instead.',
@@ -3184,7 +3217,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       advancedModelUsage: 'Advanced model usage',
       baseModelUsage: 'Base model usage',
       betaFeaturesDescription:
-        'Beta features include chatbot creation. Your beta preference is enabled by default and can be turned off here. Feature availability and approval for AI usage are managed separately. Beta features may be unstable, change without notice, or be unsuitable for important work.',
+        'Beta features include chatbot creation, escape rooms and QR scan questions. Your beta preference is enabled by default and can be turned off here. Feature availability and approval for AI usage are managed separately. Beta features may be unstable, change without notice, or be unsuitable for important work.',
       betaFeaturesSignupClosed:
         'New beta enrollment is currently closed. You can still discover beta features here.',
       betaFeaturesEnrollmentRestricted:
@@ -4464,6 +4497,13 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         '<link>Practice quizzes</link> can be used to prepare for exams and to review learning content. As part of a compact evaluation, students receive feedback on their answers.',
       escapeRoomMode: 'Escape Room',
       escapeRoomSessionClock: 'Lecturer-controlled session',
+      escapeActivityTeams: 'Anonymous activity teams',
+      escapeActivityTeamsNote:
+        'Students join on their phone without an account and form teams of up to 6. Teams get no course points and are deleted 30 days after the end date. This cannot be changed after publication.',
+      escapeJoinPin: 'Join PIN (optional)',
+      escapeJoinPinTooltip:
+        'Students enter this PIN to create or join a team. The projector view shows it. 4 to 12 letters or digits.',
+      escapeJoinPinInvalid: 'Please enter 4 to 12 letters or digits.',
       escapeRoomTimeLimit: 'Time limit',
       escapeRoomTimeLimitTooltip:
         'Minutes a student or group has for the whole Escape Room after starting the attempt. Required.',
@@ -4907,6 +4947,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       participationNote:
         '{started, plural, one {# team playing} other {# teams playing}}, {ranked} on the leaderboard',
       finalRanking: 'Final ranking',
+      joinPin: 'PIN:',
       groupLobbyHeading: 'The Escape Room starts soon',
       paused: 'Paused',
       error:
@@ -5155,6 +5196,16 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         '{total, plural, one {# participant} other {# participants}} · {finished} finished · {inProgress} in progress · {notStarted} not started',
       escapeRoomSummaryGroups:
         '{total, plural, one {# group} other {# groups}} · {finished} finished · {inProgress} in progress · {notStarted} not started',
+      escapeRoomSummaryTeams:
+        '{total, plural, one {# team} other {# teams}} · {finished} finished · {inProgress} in progress · {notStarted} not started',
+      escapeTeamMembers: '{count, plural, one {# member} other {# members}}',
+      escapeTeamName: 'Team name',
+      escapeTeamRename: 'Rename',
+      escapeTeamRemove: 'Remove',
+      escapeTeamRemoveConfirm: 'Remove team',
+      escapeTeamRemoveNote: 'Deletes the team and its result.',
+      escapeTeamActionError:
+        'Could not change the team. The name may already be taken.',
       escapeRoomHideNotStarted: 'Hide not started',
       escapeRoomReset: 'Reset',
       escapeRoomResetConfirm: 'Confirm reset',

@@ -10,7 +10,11 @@ import {
   normalizeFeatureFlagEnvironment,
 } from '@klicker-uzh/feature-flags'
 import { enhanceContext, schema } from '@klicker-uzh/graphql'
-import { verifyJWT } from '@klicker-uzh/util'
+import {
+  ACTIVITY_TEAM_TOKEN_COOKIE,
+  verifyActivityTeamToken,
+  verifyJWT,
+} from '@klicker-uzh/util'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
@@ -77,6 +81,7 @@ function prepareApp({
     const verifyCandidate = (value: string) =>
       verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
     let token = null
+    let activityTeamMember = null
 
     // Assessment mode: only check for student NextAuth cookie
     if (process.env.ASSESSMENT_MODE === 'true') {
@@ -116,6 +121,13 @@ function prepareApp({
           )) ??
           req.cookies?.['temporary_participant_token'] ??
           req.cookies?.['next-auth.session-token']
+
+        // An anonymous escape-room team seat is a separate identity. It never
+        // becomes the user, also when a participant is logged in.
+        activityTeamMember = await verifyActivityTeamToken(
+          req.cookies?.[ACTIVITY_TEAM_TOKEN_COOKIE],
+          process.env.APP_SECRET as string
+        )
       }
     }
 
@@ -133,7 +145,7 @@ function prepareApp({
       }
     }
 
-    req.locals = { user }
+    req.locals = { user, activityTeamMember }
     next()
   }
 

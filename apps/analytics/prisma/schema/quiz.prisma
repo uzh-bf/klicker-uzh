@@ -286,6 +286,12 @@ model GroupActivity {
   escapeRoomConfig      EscapeRoomConfig?
   escapeRoomAttempts    EscapeRoomAttempt[]
 
+  // Who plays an escape room: the course groups, or anonymous teams that form
+  // through the join page. The optional join PIN is stored encrypted.
+  escapeTeamSource EscapeTeamSource @default(COURSE_GROUPS)
+  escapeJoinPin    String?
+  activityTeams    ActivityTeam[]
+
   stacks ElementStack[]
 
   parameters        GroupActivityParameter[]
@@ -516,6 +522,10 @@ model EscapeRoomConfig {
   sessionPausedAt  DateTime?
   sessionPauses    Json                   @default("[]")
 
+  // Per-stage debrief counts of activity teams that the retention job has
+  // deleted. Counts only: no team, member, answer or time is kept.
+  retainedStageCounts Json?
+
   practiceQuiz   PracticeQuiz?  @relation(fields: [practiceQuizId], references: [id], onDelete: Cascade)
   practiceQuizId String?        @unique @db.Uuid
 
@@ -561,6 +571,11 @@ model EscapeRoomAttempt {
   group   ParticipantGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
   groupId String?           @db.Uuid
 
+  // Anonymous team play (GroupActivity). A check constraint in the migration
+  // requires exactly one of participantId, groupId and activityTeamId.
+  activityTeam   ActivityTeam? @relation(fields: [activityTeamId], references: [id], onDelete: Cascade)
+  activityTeamId String?       @db.Uuid
+
   practiceQuiz   PracticeQuiz? @relation(fields: [practiceQuizId], references: [id], onDelete: Cascade)
   practiceQuizId String?       @db.Uuid
 
@@ -576,9 +591,47 @@ model EscapeRoomAttempt {
   @@unique([participantId, practiceQuizId])
   @@unique([participantId, microLearningId])
   @@unique([groupId, groupActivityId])
+  @@unique([activityTeamId, groupActivityId])
   @@unique([participantId, elementBlockId])
   @@index([practiceQuizId])
   @@index([microLearningId])
   @@index([groupActivityId])
   @@index([elementBlockId])
+}
+
+enum EscapeTeamSource {
+  COURSE_GROUPS
+  ACTIVITY_TEAMS
+}
+
+// A team that formed on the spot for one Group Activity escape room.
+model ActivityTeam {
+  id String @id @default(uuid()) @db.Uuid
+
+  name String
+  code String
+
+  members  ActivityTeamMember[]
+  attempts EscapeRoomAttempt[]
+
+  groupActivity   GroupActivity @relation(fields: [groupActivityId], references: [id], onDelete: Cascade)
+  groupActivityId String        @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  @@unique([groupActivityId, code])
+  @@unique([groupActivityId, name])
+}
+
+// An anonymous seat in a team. It holds no personal data and is never linked
+// to a Participant.
+model ActivityTeamMember {
+  id String @id @default(uuid()) @db.Uuid
+
+  team   ActivityTeam @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  teamId String       @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  @@index([teamId])
 }

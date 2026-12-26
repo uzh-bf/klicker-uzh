@@ -54,6 +54,7 @@ import {
 import {
   getEscapeRoomRulesData,
   getRevealedEscapeRoomHints,
+  requireEscapeRoomBetaAccess,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -213,6 +214,7 @@ interface ManipulateLiveQuizArgs {
   isConfusionFeedbackEnabled: boolean
   isLiveQAEnabled: boolean
   isModerationEnabled: boolean
+  isCourseCopy?: boolean
 }
 
 export async function manipulateLiveQuiz(
@@ -233,12 +235,19 @@ export async function manipulateLiveQuiz(
     isConfusionFeedbackEnabled,
     isLiveQAEnabled,
     isModerationEnabled,
+    isCourseCopy,
   }: ManipulateLiveQuizArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
 ) {
   const prisma = transactionPrisma ?? ctx.prisma
 
+  if (!isCourseCopy && blocks.some((block) => block.isEscapeRoom)) {
+    await requireEscapeRoomBetaAccess(
+      id ? { elementBlock: { liveQuizId: id } } : null,
+      ctx
+    )
+  }
   for (const block of blocks.filter((entry) => entry.isEscapeRoom)) {
     validateEscapeRoomConfig({
       timeLimit: block.escapeRoomTimeLimit ?? 300,

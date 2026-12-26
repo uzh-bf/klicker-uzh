@@ -14,6 +14,7 @@ import {
   CT1,
   GROUP,
   GROUP_SESSION,
+  GROUP_TEAMS,
   SC1,
   SC2,
   captureEvidence,
@@ -28,7 +29,11 @@ import {
 // ordered stage that the team unlocks and clears in turn.
 async function createEscapeRoomGroupActivity(
   page: Page,
-  { activity = GROUP, sessionClock = false } = {}
+  {
+    activity = GROUP,
+    sessionClock = false,
+    teamPin,
+  }: { activity?: typeof GROUP; sessionClock?: boolean; teamPin?: string } = {}
 ) {
   await page.getByTestId('create-group-activity').click()
 
@@ -80,6 +85,11 @@ async function createEscapeRoomGroupActivity(
   await page.getByTestId('escape-room-intro-text').fill(activity.introText)
   if (sessionClock) {
     await page.getByTestId('toggle-escape-room-session-clock').click()
+  }
+  if (teamPin) {
+    await page.getByTestId('toggle-escape-activity-teams').click()
+    await page.getByTestId('escape-join-pin').fill(teamPin)
+    await captureEvidence(page, 'teams-settings-en-desktop.png')
   }
   await page.getByTestId('next-or-submit').click()
 
@@ -431,6 +441,138 @@ export function registerGroupSessionClockTests() {
     } finally {
       await member.context().close()
       await classroom?.context().close()
+    }
+  })
+}
+
+// Students without an account form a team on their phones and share one attempt.
+export function registerActivityTeamTests() {
+  test('Create and publish an escape room for anonymous activity teams', async ({
+    page,
+  }, testInfo) => {
+    testInfo.setTimeout(600_000)
+    page.setDefaultNavigationTimeout(300_000)
+    await loginLecturer(page)
+    await page.getByTestId('library').click()
+    await createEscapeRoomGroupActivity(page, {
+      activity: GROUP_TEAMS,
+      sessionClock: true,
+      teamPin: GROUP_TEAMS.pin,
+    })
+    await page.getByTestId('open-activity-overview').click()
+    await page.getByTestId('tab-groupActivities').click()
+    await page.getByTestId(`publish-group-activity-${GROUP_TEAMS.name}`).click()
+    await page.getByTestId('confirm-publish-action').click()
+    await expect(
+      page.getByTestId(`status-${GROUP_TEAMS.name}-PUBLISHED`)
+    ).toBeAttached()
+  })
+
+  test('Two phones without a login form a team, play and lose their seat when it is removed', async ({
+    browser,
+    page,
+  }, testInfo) => {
+    testInfo.setTimeout(600_000)
+    page.setDefaultNavigationTimeout(300_000)
+    await loginLecturer(page)
+    await page.getByTestId('courses').click()
+    await page.getByTestId(`course-list-button-${COURSE}`).click()
+    await page.getByTestId('tab-groupActivities').click()
+    await page.getByTestId(`actions-GROUP_ACTIVITY-${GROUP_TEAMS.name}`).click()
+    await page.getByTestId(`monitor-group-activity-${GROUP_TEAMS.name}`).click()
+
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByTestId('escape-room-open-projector').click(),
+    ])
+    const projectorUrl = popup.url()
+    await popup.close()
+
+    const classroom = await createStudentPage(browser)
+    const first = await createStudentPage(browser)
+    const second = await createStudentPage(browser)
+    try {
+      await classroom.goto(projectorUrl)
+      await expect(classroom.getByTestId('escape-projector-pin')).toContainText(
+        GROUP_TEAMS.pin
+      )
+      const joinUrl = await classroom
+        .getByTestId('escape-projector-join-link')
+        .getAttribute('href')
+      await captureEvidence(classroom, 'teams-projector-lobby-en-desktop.png')
+
+      await first.setViewportSize({ width: 390, height: 844 })
+      await second.setViewportSize({ width: 390, height: 844 })
+      await first.goto(joinUrl!)
+      await first.getByTestId('activity-team-pin').fill('9999')
+      await first.getByTestId('activity-team-name').fill('Night Owls')
+      await first.getByTestId('activity-team-create').click()
+      await expect(first.getByTestId('activity-team-error')).toBeVisible()
+      await captureEvidence(first, 'teams-join-en-mobile.png')
+      await first.getByTestId('activity-team-pin').fill(GROUP_TEAMS.pin)
+      await first.getByTestId('activity-team-create').click()
+      await expect(first.getByTestId('activity-team-title')).toHaveText(
+        'Night Owls'
+      )
+      await expect(first.getByTestId('escape-room-start')).toBeDisabled()
+      // the start dialog covers the page, so it has to show the code itself
+      const startDialog = first.getByRole('dialog')
+      const code = await startDialog
+        .getByTestId('activity-team-code')
+        .innerText()
+
+      await second.goto(joinUrl!)
+      await setLocale(second, 'de')
+      await second.getByTestId('activity-team-pin').fill(GROUP_TEAMS.pin)
+      await second.getByTestId('activity-team-code-input').fill(code)
+      await captureEvidence(second, 'teams-join-de-mobile.png')
+      await second.getByTestId('activity-team-join').click()
+      await expect(second.getByTestId('activity-team-title')).toHaveText(
+        'Night Owls'
+      )
+      await captureEvidence(second, 'teams-lobby-de-mobile.png')
+
+      await page.getByTestId('escape-session-start').click()
+      await expect(first.getByTestId('escape-room-start')).toBeEnabled({
+        timeout: 20_000,
+      })
+      await first.getByTestId('escape-room-start').click()
+      await expect(first.getByText(SC1.content).first()).toBeVisible()
+      await expect(first.getByText(SC2.content)).not.toBeAttached()
+      await first.getByTestId('sc-1-answer-option-0').click()
+      await first.getByTestId('submit-group-activity').click()
+      await expect(first.getByText(SC2.content).first()).toBeVisible()
+      await captureEvidence(first, 'teams-play-en-mobile.png')
+
+      // the teammate's phone follows by polling
+      await expect(second.getByText(SC2.content).first()).toBeVisible({
+        timeout: 20_000,
+      })
+      await expect(
+        classroom.getByTestId('escape-projector-row').first()
+      ).toContainText('Night Owls', { timeout: 30_000 })
+      await captureEvidence(classroom, 'teams-projector-running-en-desktop.png')
+
+      await page.getByTestId('escape-team-rename-Night Owls').click()
+      await page.getByTestId('escape-team-name').fill('Day Owls')
+      await page.getByTestId('escape-team-rename-confirm').click()
+      await expect(
+        page.getByTestId('escape-room-attempt-Day Owls')
+      ).toBeVisible()
+      await captureEvidence(page, 'teams-dashboard-en-desktop.png')
+
+      await page.getByTestId('escape-team-remove-Day Owls').click()
+      await page.getByTestId('escape-team-remove-confirm').click()
+      await expect(
+        page.getByTestId('escape-room-attempt-Day Owls')
+      ).not.toBeAttached()
+      await expect(first.getByTestId('activity-team-create')).toBeVisible({
+        timeout: 20_000,
+      })
+    } finally {
+      await classroom.context().close()
+      await first.context().close()
+      await second.context().close()
     }
   })
 }
