@@ -46,12 +46,17 @@ export function parseAudienceSecrets(
     } catch {
       throw new Error(`LTI_AUDIENCE_SECRETS has an invalid origin: ${origin}`)
     }
-    if (normalizedOrigin !== origin.replace(/\/$/, '')) {
+    const url = new URL(normalizedOrigin)
+    // a key in any other spelling (path, trailing dot, ...) would never match
+    // the canonical launch origin and silently fall back to APP_SECRET
+    if (
+      normalizedOrigin !== origin.replace(/\/$/, '') ||
+      canonicalOrigin(url) !== normalizedOrigin
+    ) {
       throw new Error(
         `LTI_AUDIENCE_SECRETS keys must be bare origins, got: ${origin}`
       )
     }
-    const url = new URL(normalizedOrigin)
     if (url.protocol !== 'https:') {
       throw new Error(
         `LTI_AUDIENCE_SECRETS keys must be https origins, got: ${origin}`
@@ -88,7 +93,15 @@ export function selectSigningSecret(
   audienceSecrets: Map<string, string>,
   appSecret: string
 ): SigningSecret {
-  const audienceSecret = audienceSecrets.get(target.origin)
+  const audienceSecret = audienceSecrets.get(canonicalOrigin(target))
   if (audienceSecret) return { kind: 'audience', secret: audienceSecret }
   return { kind: 'app', secret: appSecret }
+}
+
+// The launch host check ignores trailing dots (competencies.example.ch. and
+// competencies.example.ch are the same host), so the secret lookup must too:
+// otherwise a dotted target would get an APP_SECRET token instead of its own.
+function canonicalOrigin(url: URL): string {
+  const host = url.hostname.replace(/\.+$/, '')
+  return `${url.protocol}//${host}${url.port ? `:${url.port}` : ''}`
 }
