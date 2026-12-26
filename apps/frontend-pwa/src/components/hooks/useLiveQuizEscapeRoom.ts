@@ -227,7 +227,11 @@ export function useLiveQuizEscapeRoom({
     if (!blockId || !currentInstance) return
     try {
       const result = await hintMutation({
-        variables: { elementBlockId: blockId, instanceId: currentInstance.id },
+        variables: {
+          elementBlockId: blockId,
+          instanceId: currentInstance.id,
+          hintIndex: revealedHints[currentInstance.id]?.length ?? 0,
+        },
       })
       const payload = result.data?.requestEscapeRoomHint
       if (!payload) return
@@ -242,14 +246,14 @@ export function useLiveQuizEscapeRoom({
         type: 'error',
       })
     }
-  }, [blockId, currentInstance, hintMutation, t])
+  }, [blockId, currentInstance, hintMutation, revealedHints, t])
 
   const skipPenalty = config?.skipPenalty ?? 0
   const skipStage = useCallback(async () => {
     if (!blockId) return
     try {
       const result = await skipMutation({
-        variables: { elementBlockId: blockId },
+        variables: { elementBlockId: blockId, stageId: currentInstance?.id },
       })
       const skipped = result.data?.skipEscapeRoomStage
       if (!skipped) return
@@ -279,7 +283,7 @@ export function useLiveQuizEscapeRoom({
         type: 'error',
       })
     }
-  }, [blockId, skipPenalty, refetch, skipMutation, t])
+  }, [blockId, currentInstance?.id, skipPenalty, refetch, skipMutation, t])
 
   // Leaves a revealed stage once the student has read the solution
   const continueAfterReveal = useCallback(async () => {

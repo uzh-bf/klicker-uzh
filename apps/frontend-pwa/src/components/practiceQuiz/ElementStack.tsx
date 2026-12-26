@@ -281,12 +281,14 @@ function ElementStack({
   const handleRequestHint = async (instanceId: number) => {
     const element = stack.elements?.find((entry) => entry.id === instanceId)
     if (!escapeRoom || !element) return
-    const penalty = getNextHintPenalty(getRevealedHints(element).length)
+    const hintIndex = getRevealedHints(element).length
+    const penalty = getNextHintPenalty(hintIndex)
     setRequestingHintFor(instanceId)
     try {
       const result = await requestEscapeRoomHint({
         variables: {
           instanceId,
+          hintIndex,
           ...(escapeRoom.activityType === 'microLearning'
             ? { microLearningId: parentId }
             : { practiceQuizId: parentId }),
@@ -317,10 +319,12 @@ function ElementStack({
     if (!escapeRoom) return
     try {
       await skipEscapeRoomStage({
-        variables:
-          escapeRoom.activityType === 'microLearning'
+        variables: {
+          stageId: stack.id,
+          ...(escapeRoom.activityType === 'microLearning'
             ? { microLearningId: parentId }
-            : { practiceQuizId: parentId },
+            : { practiceQuizId: parentId }),
+        },
       })
       toast({
         message: t('pwa.practiceQuiz.escapeRoomSkippedToast', {

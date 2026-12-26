@@ -4,6 +4,7 @@ mutation SkipEscapeRoomStage(
   $groupActivityId: String
   $groupId: String
   $elementBlockId: Int
+  $stageId: Int
 ) {
   skipEscapeRoomStage(
     practiceQuizId: $practiceQuizId
@@ -11,6 +12,7 @@ mutation SkipEscapeRoomStage(
     groupActivityId: $groupActivityId
     groupId: $groupId
     elementBlockId: $elementBlockId
+    stageId: $stageId
   ) {
     id
     startedAt

@@ -390,10 +390,11 @@ function GroupActivityStack({
 
   const revealHint = async (instanceId: number) => {
     if (!groupActivityId || !groupId) return
-    const penalty = getNextHintPenalty(revealedHints[instanceId]?.length ?? 0)
+    const hintIndex = revealedHints[instanceId]?.length ?? 0
+    const penalty = getNextHintPenalty(hintIndex)
     try {
       const result = await requestEscapeRoomHint({
-        variables: { groupActivityId, groupId, instanceId },
+        variables: { groupActivityId, groupId, instanceId, hintIndex },
       })
       const hints = result.data?.requestEscapeRoomHint?.hints
       if (hints) {
@@ -411,10 +412,12 @@ function GroupActivityStack({
     }
   }
 
-  const skipStage = async () => {
+  const skipStage = async (stageId: number) => {
     if (!groupActivityId || !groupId) return
     try {
-      await skipEscapeRoomStage({ variables: { groupActivityId, groupId } })
+      await skipEscapeRoomStage({
+        variables: { groupActivityId, groupId, stageId },
+      })
       toast({
         type: 'warning',
         message: t('pwa.practiceQuiz.escapeRoomSkippedToast', {
@@ -607,7 +610,7 @@ function GroupActivityStack({
                       <EscapeRoomSkipButton
                         penalty={escapeRoomRules.skipPenalty}
                         loading={skipLoading}
-                        onSkip={skipStage}
+                        onSkip={() => skipStage(element.id)}
                       />
                     </div>
                   )}
