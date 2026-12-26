@@ -1,7 +1,10 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { getChatbotOr404, withChatbotAuth } from '@/src/lib/server/apiGuards'
 import { resolveEffectiveChatModeOptions } from '@/src/lib/server/effectiveChatModes'
-import { loadExamWindow } from '@/src/lib/server/examWindowGuard'
+import {
+  loadExamWindow,
+  withholdModeDetailsBeforeExam,
+} from '@/src/lib/server/examWindowGuard'
 
 /**
  * Retrieves model details for a specific chatbot.
@@ -47,11 +50,14 @@ export async function GET(
       ...(examWindow ? { examWindow: examWindow.payload } : {}),
       modelSelection: chatbot.modelSelection,
       answerPreferencesEnabled: chatbot.answerPreferencesEnabled,
-      modeOptions: resolveEffectiveChatModeOptions(
-        chatbot.systemPrompts,
-        mcpConfigurations,
-        chatbot.standardModeConfig,
-        { customModeConfig: chatbot.customModeConfig }
+      modeOptions: withholdModeDetailsBeforeExam(
+        resolveEffectiveChatModeOptions(
+          chatbot.systemPrompts,
+          mcpConfigurations,
+          chatbot.standardModeConfig,
+          { customModeConfig: chatbot.customModeConfig }
+        ),
+        examWindow
       ),
     })
   } catch (error) {

@@ -36,6 +36,7 @@ const payload: ExamWindowPayload = {
   endsAt: at('08:33').toISOString(),
   durationMinutes: 30,
   started: true,
+  retryUntil: null,
   serverNow: at('08:10').toISOString(),
 }
 
@@ -54,6 +55,19 @@ describe('readExamPhase', () => {
   })
 })
 
+describe('a failed last answer', () => {
+  test('can be resent after the end only until the retry end', () => {
+    const failed = { ...payload, retryUntil: at('08:35').toISOString() }
+    expect(readExamPhase(failed, 0, at('08:30')).canResend).toBe(false)
+    expect(readExamPhase(failed, 0, at('08:34'))).toMatchObject({
+      phase: 'CLOSED',
+      canResend: true,
+    })
+    expect(readExamPhase(failed, 0, at('08:35')).canResend).toBe(false)
+    expect(readExamPhase(payload, 0, at('08:34')).canResend).toBe(false)
+  })
+})
+
 describe('parseExamWindowPayload', () => {
   test('accepts the API shape and rejects anything else', () => {
     expect(parseExamWindowPayload(payload)).toEqual(payload)
@@ -64,8 +78,12 @@ describe('parseExamWindowPayload', () => {
 })
 
 describe('ExamWindowStatus', () => {
-  const render = (view: ExamWindowView) =>
-    renderToStaticMarkup(React.createElement(ExamWindowStatus, { view }))
+  const render = (view: Omit<ExamWindowView, 'canResend'>) =>
+    renderToStaticMarkup(
+      React.createElement(ExamWindowStatus, {
+        view: { canResend: false, ...view },
+      })
+    )
 
   test('shows the opening before the exam', () => {
     const html = render({

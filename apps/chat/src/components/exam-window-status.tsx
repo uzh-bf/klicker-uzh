@@ -3,7 +3,7 @@
 import { useAuiState } from '@assistant-ui/react'
 import { TimerIcon } from 'lucide-react'
 import { useLocale, useNow, useTranslations } from 'next-intl'
-import { type FC, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { twMerge } from 'tailwind-merge'
 import {
   EXAM_ENDING_SOON_MINUTES,
@@ -16,8 +16,12 @@ import { meetingDate, meetingTimeOfDay } from '@/src/lib/meetingClock'
 import { useSettingsStore } from '@/src/stores/settingsStore'
 import { useChatUi } from './chat-ui-context'
 
+const EXAM_WINDOW_REFRESH_MS = 30_000
+
 export type ExamWindowView = {
   phase: ExamWindowPhase
+  /** After the end: a failed last answer may still be sent again. */
+  canResend: boolean
   window: ExamWindowPayload
   serverNow: Date
 }
@@ -33,26 +37,57 @@ export function useExamWindow(): ExamWindowView | null {
   const skewMs = useSettingsStore((state) => state.examWindowSkewMs)
   const now = useNow({ updateInterval: 1_000 })
   if (!assessment || !window) return null
-  const { phase, serverNow } = readExamPhase(window, skewMs, now)
-  return { phase, window, serverNow }
+  return { window, ...readExamPhase(window, skewMs, now) }
 }
 
 /**
- * Refreshes the window once an answer finishes. The first answer fixes a
- * duration-based end, and a later refresh picks up an extension.
+ * Keeps the window current: when an answer finishes (the first one fixes a
+ * duration-based end), when the phase switches, when the tab becomes visible
+ * again, and at an interval. A student outside the window cannot send a
+ * question, so only this brings them a changed opening or an extension.
  */
-export function useExamWindowRefresh() {
+export function useExamWindowRefresh(phase: ExamWindowPhase | null) {
   const { assessment } = useChatUi()
   const chatbotId = useSettingsStore((state) => state.modeOptionsChatbotId)
   const isRunning = useAuiState((s) => s.thread.isRunning)
-  const wasRunning = useRef(false)
+  const previous = useRef({ isRunning: false, phase })
   const loadExamWindow = useSettingsStore((state) => state.loadExamWindow)
 
   useEffect(() => {
     if (!assessment || !chatbotId) return
-    if (wasRunning.current && !isRunning) void loadExamWindow(chatbotId)
-    wasRunning.current = isRunning
-  }, [assessment, chatbotId, isRunning, loadExamWindow])
+    const answerFinished = previous.current.isRunning && !isRunning
+    const phaseSwitched =
+      previous.current.phase !== null && previous.current.phase !== phase
+    if (answerFinished || phaseSwitched) void loadExamWindow(chatbotId)
+    previous.current = { isRunning, phase }
+  }, [assessment, chatbotId, isRunning, loadExamWindow, phase])
+
+  useEffect(() => {
+    if (!assessment || !chatbotId) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void loadExamWindow(chatbotId)
+    }
+    const interval = setInterval(refresh, EXAM_WINDOW_REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [assessment, chatbotId, loadExamWindow])
+}
+
+/**
+ * Whether the mode's welcome, description and starters stay hidden: until the
+ * window is known, and until the server reports the exam open and sends them.
+ */
+export function useExamDetailsHidden(): boolean {
+  const { assessment } = useChatUi()
+  return useSettingsStore(
+    (state) =>
+      assessment &&
+      (state.modeOptionsChatbotId === null ||
+        state.examWindow?.phase === 'NOT_OPEN')
+  )
 }
 
 /**
@@ -60,13 +95,16 @@ export function useExamWindowRefresh() {
  * during it, and the end afterwards. `prominent` renders it in place of the
  * composer while no question can be sent.
  */
-export const ExamWindowStatus: FC<{
+export function ExamWindowStatus({
+  view,
+  prominent = false,
+}: {
   view: ExamWindowView
   prominent?: boolean
-}> = ({ view, prominent = false }) => {
+}) {
   const t = useTranslations()
   const locale = useLocale()
-  const { phase, window, serverNow } = view
+  const { phase, canResend, window, serverNow } = view
 
   // Until the first question the duration has not started, so a countdown to
   // a later closing time would promise more time than the student gets.
@@ -90,6 +128,11 @@ export const ExamWindowStatus: FC<{
     } else {
       text = t('chat.composer.examOpensOn', { date, time })
     }
+  } else if (canResend && window.retryUntil) {
+    urgent = true
+    text = t('chat.composer.examResend', {
+      time: meetingTimeOfDay(new Date(window.retryUntil)),
+    })
   } else if (phase === 'CLOSED') {
     const end = window.endsAt ? new Date(window.endsAt) : serverNow
     text = t('chat.composer.examEnded', { time: meetingTimeOfDay(end) })
