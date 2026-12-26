@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     },
   },
   globalIgnores([
+    '.next-native/**',
     'public/sw*.js*',
     'public/workbox-*.js*',
     'public/fallback*.js*',

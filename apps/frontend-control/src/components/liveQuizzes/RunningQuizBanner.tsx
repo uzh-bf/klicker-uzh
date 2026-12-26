@@ -14,7 +14,8 @@ import {
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { Button, toast } from '@uzh-bf/design-system'
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { useLocale, useTranslations } from 'next-intl'
 import { useState } from 'react'
 import LiveDot from '../common/LiveDot'
 import ResponsiveSheet from '../common/ResponsiveSheet'
@@ -32,6 +33,7 @@ interface RunningQuizBannerProps {
 // stop it directly (closes a running block first so its results are saved)
 function RunningQuizBanner({ quiz }: RunningQuizBannerProps) {
   const t = useTranslations()
+  const locale = useLocale()
   const [sheetOpen, setSheetOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
 
@@ -106,7 +108,7 @@ function RunningQuizBanner({ quiz }: RunningQuizBannerProps) {
       data-cy={`running-banner-${quiz.name}`}
     >
       <Link
-        href={`/session/${quiz.id}`}
+        href={nativeRoute(`/session/${encodeURIComponent(quiz.id)}`, locale)}
         className="hover:bg-uzh-blue-80 flex min-w-0 flex-1 items-center gap-3 rounded-l-md p-4"
         data-cy={`running-banner-link-${quiz.name}`}
       >

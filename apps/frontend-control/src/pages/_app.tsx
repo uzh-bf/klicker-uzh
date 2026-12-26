@@ -15,6 +15,17 @@ import {
   NextIntlClientProvider,
 } from 'next-intl'
 import { useEffect, useState } from 'react'
+import {
+  isNativeControl,
+  nativeAccessToken,
+  restoreNativeSession,
+} from '../lib/nativeSession'
+import NotFound from './404'
+import Course from './course/[id]'
+import Unassigned from './course/unassigned'
+import Home from './index'
+import Login from './login'
+import Session from './session/[id]'
 
 import 'katex/dist/katex.min.css'
 import '../globals.css'
@@ -69,12 +80,16 @@ function useAppMessages(
 }
 
 function App({ Component, pageProps }: AppProps) {
-  const { locale } = useRouter()
+  const router = useRouter()
+  const bundle = process.env.NEXT_PUBLIC_CONTROL_BUNDLE === 'true'
+  const locale = bundle ? router.query.locale : router.locale
+  const [ready, setReady] = useState(!bundle)
+  const [signedIn, setSignedIn] = useState(false)
 
   const apolloClient = useApollo(pageProps)
 
   useEffect(() => {
-    if (MATOMO_URL && MATOMO_SITE_ID) {
+    if (!bundle && MATOMO_URL && MATOMO_SITE_ID) {
       init({
         url: MATOMO_URL,
         siteId: MATOMO_SITE_ID,
@@ -84,14 +99,59 @@ function App({ Component, pageProps }: AppProps) {
           push(['setCustomUrl', window.location.pathname]),
       })
     }
-  }, [])
+  }, [bundle])
+
+  useEffect(() => {
+    if (!bundle) return
+    const update = () => {
+      const authenticated = !!nativeAccessToken()
+      setSignedIn(authenticated)
+      if (!authenticated) void apolloClient.clearStore()
+    }
+    window.addEventListener('control-native-session', update)
+    if (isNativeControl()) {
+      void restoreNativeSession()
+        .then(update)
+        .catch(update)
+        .finally(() => setReady(true))
+    } else setReady(true)
+    return () => window.removeEventListener('control-native-session', update)
+  }, [bundle, apolloClient])
 
   // ensure locale is one of the supported locales
   const validLocale = routing.locales.includes(locale as Locale)
     ? (locale as AppLocale)
     : routing.defaultLocale
 
-  const messages = useAppMessages(validLocale, pageProps.messages)
+  useEffect(() => {
+    document.documentElement.lang = validLocale
+    document.documentElement.classList.toggle(
+      'control-native',
+      isNativeControl()
+    )
+  }, [validLocale])
+
+  const route =
+    typeof router.query.route === 'string' ? router.query.route : 'home'
+  const screens = {
+    home: Home,
+    login: Login,
+    course: Course,
+    unassigned: Unassigned,
+    session: Session,
+  }
+  const screen = Object.hasOwn(screens, route)
+    ? screens[route as keyof typeof screens]
+    : NotFound
+  const Screen = bundle ? (!signedIn ? Login : screen) : Component
+  const screenKey = bundle
+    ? `${route}:${typeof router.query.id === 'string' ? router.query.id : ''}`
+    : undefined
+  const messages = useAppMessages(
+    validLocale,
+    (bundle ? pageProps.bundledMessages?.[validLocale] : undefined) ??
+      pageProps.messages
+  )
 
   return (
     <div
@@ -115,7 +175,7 @@ function App({ Component, pageProps }: AppProps) {
       >
         <ApolloProvider client={apolloClient}>
           <Toaster closeButton position="top-right" />
-          <Component {...pageProps} />
+          {ready ? <Screen key={screenKey} {...pageProps} /> : null}
         </ApolloProvider>
       </NextIntlClientProvider>
       <style>{`
