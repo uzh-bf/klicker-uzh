@@ -27,7 +27,10 @@ import {
 } from 'react'
 import * as yup from 'yup'
 import type { ElementSelectCourse } from '../../ActivityCreation'
-import { getActivityAcceptedElementTypes } from '../activityAcceptedElementTypes'
+import {
+  getActivityAcceptedElementTypes,
+  isElementTypeAllowedByMode,
+} from '../activityAcceptedElementTypes'
 import CompletionStep from '../CompletionStep'
 import { useEscapeRoomYupFields } from '../escapeRoomValidation'
 import StackCreationStep from '../StackCreationStep'
@@ -175,6 +178,12 @@ function MicroLearningWizard({
                   .oneOf(
                     [...acceptedTypes, ElementType.QrScan],
                     t('manage.activityWizard.microlearningTypes')
+                  )
+                  .test(
+                    'elementTypeAllowedByMode',
+                    t('manage.activityWizard.microlearningTypes'),
+                    (value, context) =>
+                      isElementTypeAllowedByMode(value, context)
                   ),
                 hasSampleSolution: yup.boolean().when('type', {
                   is: (type: ElementType) => type !== ElementType.FreeText,
