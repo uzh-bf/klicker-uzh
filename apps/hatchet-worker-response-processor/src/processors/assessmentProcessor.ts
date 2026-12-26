@@ -45,11 +45,7 @@ export async function processAssessmentResponse(
   ctx: DurableContext<UnknownInputType, {}>
 ) {
   const receivedMessage = `[INFO] [AddResponse Assessment] Processing response for instance ${message.instanceId} by participant ${message.participantId}.`
-  ctx.logger.info(receivedMessage)
-  ctx.v1.events.push('create-audit-log-entry', {
-    correlationId: message.correlationId,
-    info: receivedMessage,
-  })
+  ctx.logger.info(receivedMessage, { correlationId: message.correlationId })
 
   try {
     assert(!!redisExec)
@@ -348,13 +344,10 @@ export async function processAssessmentResponse(
     )
   }
 
-  // send audit-log event for computed points and XP
+  // log computed points and XP in this task instead of queueing an audit-log
+  // task, which would add load to Hatchet for every submitted answer
   const gradingLog = `[INFO] [AddResponse Assessment] Computed points for instance ${message.instanceId}. Base Points: ${awardedBasePoints}, Correctness Points: ${awardedCorrectnessPoints}, Bonus Points: ${awardedBonusPoints}, XP: ${awardedXp}.`
-  ctx.logger.info(gradingLog)
-  ctx.v1.events.push('create-audit-log-entry', {
-    correlationId: message.correlationId,
-    info: gradingLog,
-  })
+  ctx.logger.info(gradingLog, { correlationId: message.correlationId })
 
   // ! Step 3: Validate that the submitting user has a valid participation in the assessment course (requirement for assessment responses)
   const participation = await prisma.participation.findUnique({
