@@ -146,7 +146,27 @@ External clients therefore do not use this path. They sign in through the author
 - **Manage assistant session exchange.** With `OAUTH_MANAGE_ASSISTANT_CLIENT_SECRET` set, `apps/chat` is a second confidential client (`OAUTH_MANAGE_ASSISTANT_CLIENT_ID`, default `manage-assistant`). It exchanges the lecturer's session token (`subject_token_type` `urn:klicker:params:oauth:token-type:lecturer-session`) for a five-minute ES256 access token bound to the MCP resource, limited by the session scope. Chat uses it instead of its own HS256 token when `MANAGE_ASSISTANT_OAUTH_TOKEN_URL` is set (`mintLecturerMcpJwt`), and a refused exchange leaves the assistant without lecturer tools rather than falling back. Sessions without a recognized scope are refused here, while the HS256 path gives them read access. These tokens have no grant and cannot be exchanged for a backend token yet; that is needed before the assistant's tools can write through the backend. Enable `mcp-lecturer`'s OAuth settings before chat's, or it refuses the new tokens.
 - **Storage.** Every provider record (grants, codes, sessions, interactions, access and refresh tokens) is one row of `OAuthServerRecord` (`packages/prisma/src/prisma/schema/oauth.prisma`), keyed by kind and id (for authorization codes and refresh tokens only a hash of it, since the id is the credential), with the lecturer in `userId` so deleting the account removes its grants. Expired rows read as missing and are pruned at most every ten minutes.
 
-The chart turns all of this on with one value, `mcpLecturer.public.url`: it enables the OAuth server, opens the public listener and adds an ingress that forwards only the MCP path and its metadata document to it. The auth secret must hold `OAUTH_SIGNING_JWK`, `OAUTH_COOKIE_KEYS` and `OAUTH_MCP_LECTURER_CLIENT_SECRET` first, or every OAuth route answers with an error. No environment sets the value yet.
+The chart turns all of this on with one value, `mcpLecturer.public.url`: it enables the OAuth server, opens the public listener and adds an ingress that forwards only the MCP path and its metadata document to it. The auth secret must hold `OAUTH_SIGNING_JWK`, `OAUTH_COOKIE_KEYS` and `OAUTH_MCP_LECTURER_CLIENT_SECRET` first, or every OAuth route answers with an error.
+
+### Turning it on in an environment
+
+1. Create the values on your own machine, one set per environment, and store them in the auth secret (`<release>-secret-auth`):
+
+   ```bash
+   # OAUTH_SIGNING_JWK
+   node -e 'const c = require("node:crypto"); const { privateKey } = c.generateKeyPairSync("ec", { namedCurve: "P-256" }); console.log(JSON.stringify({ ...privateKey.export({ format: "jwk" }), alg: "ES256", use: "sig", kid: c.randomUUID() }))'
+   # OAUTH_COOKIE_KEYS, and again for OAUTH_MCP_LECTURER_CLIENT_SECRET
+   openssl rand -hex 32
+   ```
+
+2. Make sure the hostname in `mcpLecturer.public.url` resolves to the ingress, then deploy the value.
+3. Check the environment from outside. The script signs in nowhere and needs no secret:
+
+   ```bash
+   node util/check-mcp-external.mjs https://mcp.klicker.stg.df-app.ch/lecturer
+   ```
+
+To turn it off again, empty `mcpLecturer.public.url` and deploy. Existing connections stop working at once, and their records stay in the database until they expire.
 
 ## Participant account completion
 

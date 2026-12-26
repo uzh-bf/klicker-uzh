@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { prisma } from '@klicker-uzh/prisma'
 import { expect, test } from '@playwright/test'
 import {
@@ -52,6 +55,15 @@ test('publishes what a client needs to find the sign-in', async () => {
     issuer: ISSUER,
     token_endpoint_auth_methods_supported: expect.arrayContaining(['none']),
   })
+})
+
+test('passes the check for deployed environments', async () => {
+  const script = new URL('../../util/check-mcp-external.mjs', import.meta.url)
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    fileURLToPath(script),
+    MCP_URL,
+  ])
+  expect(stdout).toContain('All checks passed')
 })
 
 test('Claude signs in with Edu-ID and reads the lecturer’s courses', async ({

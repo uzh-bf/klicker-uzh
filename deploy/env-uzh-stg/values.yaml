@@ -147,6 +147,11 @@ hatchet:
 
 auth:
   priorityClassName: staging-workload
+  # External MCP clients whose published metadata is accepted (claude.ai covers
+  # Claude and Claude Code). Used once mcpLecturer.public.url is set.
+  oauth:
+    clientMetadataHosts:
+      - claude.ai
   podAnnotations:
     rollout.klicker.uzh.ch/release: '047f147261bd'
 
@@ -528,6 +533,14 @@ mcpStudent:
 
 mcpLecturer:
   priorityClassName: staging-workload
+  # Turns on the OAuth server and the public listener. The auth secret needs its
+  # OAUTH_* keys first (docs/auth-model.md, "Turning it on in an environment").
+  public:
+    url: 'https://mcp.klicker.stg.df-app.ch/lecturer'
+    ingress:
+      className: haproxy
+      annotations:
+        cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-stg-apps-default
 
   replicaCount: 1
 
