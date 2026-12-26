@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { prisma } from '@klicker-uzh/prisma'
 import { expect, test } from '@playwright/test'
 import {
   AUTH_ORIGIN,
@@ -157,6 +158,32 @@ test('a client renews an expired token without the lecturer', async ({
   provider.saveTokens({ ...tokens, access_token: expired })
   await expect(reconnectClient(provider)).rejects.toThrow()
   expect(provider.authorizationUrl).toBeDefined()
+})
+
+test('a refresh token works once and is not stored in plain text', async ({
+  page,
+}) => {
+  const { client, tokens } = await connectClient(page, LECTURER_A)
+  await client.close()
+  const refreshToken = tokens.refresh_token as string
+
+  const records = await prisma.oAuthServerRecord.findMany({
+    where: { userId: LECTURER_A.userId, model: 'RefreshToken' },
+  })
+  expect(records.length).toBeGreaterThan(0)
+  expect(JSON.stringify(records)).not.toContain(refreshToken)
+
+  const refresh = () =>
+    fetch(`${ISSUER}/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: CLAUDE_CLIENT_ID,
+        refresh_token: refreshToken,
+      }),
+    })
+  const responses = await Promise.all([refresh(), refresh(), refresh()])
+  expect(responses.map(({ status }) => status).sort()).toEqual([200, 400, 400])
 })
 
 test('a client with read access gets no drafting tools', async ({ page }) => {
