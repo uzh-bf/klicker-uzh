@@ -69,3 +69,13 @@ Conventions (design system, Tailwind v4, Apollo, i18n, CSP): [docs/frontend-conv
 - File replacement is available only for BLOB resources. Require an explicit file selection followed by `Replace and ingest`; confirmation preserves the row identity, title, category, and previous AI-serving version while immediately queuing the new canonical source. State that the prior source file cannot be restored. On queue failure, refresh the row and use its ordinary retry action rather than asking for another upload.
 - KB metrics must distinguish visible data from quota usage, reservations, pending cleanup, unknown-size conservative claims, and linked consumers. Verify these states in EN/DE at desktop and 390 px widths.
 - **`apps/chat` is out of scope here** — app router, zustand, assistant-ui; read [docs/chat-platform.md](../../../docs/chat-platform.md) and follow its local conventions instead.
+
+For participant-owned practice cards, keep `/course/[courseId]/personal`
+directly reachable until the complete chatbot generation path is active. Use
+the generated `QPersonalElements` and personal-element mutations, the shared
+`Flashcard` adapter, and explicit `data-cy` hooks for runner, list, and delete
+states. Show source-linked origin and course-review wording while a card is
+being practised, and pass the content version with every response. Do not link
+personal cards into pooled practice; `/repetition` links to them per course
+once the participant has saved a card, and to `/personal` for cards whose
+course was deleted.

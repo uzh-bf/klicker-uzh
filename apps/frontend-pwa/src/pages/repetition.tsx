@@ -1,15 +1,27 @@
 import { useQuery } from '@apollo/client'
-import { GetPracticeQuizListDocument } from '@klicker-uzh/graphql/dist/ops'
+import { faRepeat } from '@fortawesome/free-solid-svg-icons'
+import {
+  GetPracticeQuizListWithPersonalElementsDocument,
+  QDetachedPersonalElementDueDatesDocument,
+} from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { H2, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
+import LinkButton from '../components/common/LinkButton'
 import Layout from '../components/Layout'
 import CourseCollapsible from '../components/practiceQuiz/CourseCollapsible'
 
 function Repetition() {
   const t = useTranslations()
-  const { data, loading } = useQuery(GetPracticeQuizListDocument)
+  const { data, loading } = useQuery(
+    GetPracticeQuizListWithPersonalElementsDocument
+  )
+  const { data: detachedData } = useQuery(
+    QDetachedPersonalElementDueDatesDocument,
+    { fetchPolicy: 'cache-and-network' }
+  )
+  const detachedCards = detachedData?.personalElements ?? []
 
   if (loading) {
     return (
@@ -34,6 +46,8 @@ function Repetition() {
             displayName: element.displayName,
           }
         }) || [],
+      personalElementCount: course.personalElementCount ?? 0,
+      personalDueCount: course.personalDueCount ?? 0,
     }
   })
 
@@ -51,11 +65,28 @@ function Repetition() {
                 courseId={course.id}
                 courseName={course.displayName}
                 elements={course.elements}
+                personalElementCount={course.personalElementCount}
+                personalDueCount={course.personalDueCount}
               />
             ))
           : null}
 
-        {courses?.length === 0 && (
+        {detachedCards.length > 0 && (
+          <LinkButton
+            icon={faRepeat}
+            href="/personal"
+            data={{ cy: 'own-elements-detached' }}
+          >
+            {t('pwa.personalElements.detachedLink', {
+              count: detachedCards.filter(
+                ({ nextDueAt }) =>
+                  !nextDueAt || new Date(nextDueAt) <= new Date()
+              ).length,
+            })}
+          </LinkButton>
+        )}
+
+        {courses?.length === 0 && detachedCards.length === 0 && (
           <UserNotification
             type="info"
             // TODO: change message to no courses available

@@ -816,6 +816,18 @@ export default {
       searchCourseMaterialFailed: 'Suche in Kursmaterialien fehlgeschlagen',
       imageAnalyzed: 'Bild analysiert',
     },
+    personalElements: {
+      planTitle: 'Kartenplan',
+      cardNumber: 'Karte {number}',
+      approve: 'Diese Karten erstellen',
+      generating: 'Karten werden erstellt...',
+      approvalMessage: 'Bitte erstelle die vorgeschlagenen Karten zu {topic}.',
+      superseded: 'Dieser Kartenplan wurde durch einen neueren Plan ersetzt.',
+      saved: 'Gespeichert',
+      saveSelected: 'Auswahl speichern',
+      saveAll: 'Alle speichern',
+      practiceNow: 'Jetzt üben',
+    },
     videoFrames: {
       source: '{title} · Einzelbild bei {timestamp}',
       unavailable: 'Dieses Video-Einzelbild ist derzeit nicht verfügbar.',
@@ -1784,6 +1796,33 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invalidPin: 'PIN ungültig',
       genericError:
         'Beim Versuch, dem Kurs beizutreten, ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut oder wenden Sie sich an Ihren Dozenten.',
+    },
+    personalElements: {
+      title: 'Meine Karten',
+      dueCount:
+        '{count, plural, =0 {Nichts fällig} one {# Karte fällig} other {# Karten fällig}}',
+      empty:
+        'Sie haben für diesen Kurs noch keine persönlichen Karten gespeichert.',
+      emptyDetached: 'Sie haben keine Karten aus gelöschten Kursen.',
+      detachedLink:
+        '{count, plural, =0 {Meine Karten aus gelöschten Kursen} other {Meine Karten aus gelöschten Kursen · # fällig}}',
+      noDue: 'Im Moment ist keine Karte fällig. Kommen Sie später wieder.',
+      error:
+        'Die Karten konnten nicht geladen oder aktualisiert werden. Bitte versuchen Sie es erneut.',
+      aiGenerated: 'KI-generiert',
+      authored: 'Selbst erstellt',
+      sourceLinked: 'mit Quellen verknüpft',
+      notReviewed: 'nicht vom Kursteam geprüft',
+      sources: 'Quellen',
+      previous: 'Zurück',
+      next: 'Weiter',
+      delete: 'Löschen',
+      deleteConfirm:
+        'Diese Karte löschen? Dies kann nicht rückgängig gemacht werden.',
+      practiceDescription:
+        'Üben Sie Ihre eigenen Karten mit derselben Navigation und demselben Fortschritt wie in einem Übungs-Quiz.',
+      repetitionLink:
+        '{count, plural, =0 {Meine persönlichen Karten} one {Meine persönlichen Karten · # fällig} other {Meine persönlichen Karten · # fällig}}',
     },
     practiceQuiz: {
       flashcardClick: 'Klicken Sie, um die Antwort zu sehen',
