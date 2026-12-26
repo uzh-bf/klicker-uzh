@@ -176,6 +176,8 @@ async function expectActivityVisible(
   type: ActivityType,
   activityName: string
 ) {
+  // Leaving the wizard before its completion step can cancel the create request.
+  await expect(page.getByTestId('open-activity-overview')).toBeVisible()
   await openActivitiesPage(page)
   await filterActivities(page, activityName)
   await expect(

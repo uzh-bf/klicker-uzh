@@ -470,7 +470,10 @@ export async function seedQuestionGenerationReviewFixture(): Promise<QuestionGen
             'manual_review_required',
             'weak_distractors',
           ]),
-          attentionDraft(1, ['weak_distractors', 'synthetic_review_flag']),
+          attentionDraft(1, [
+            'synthetic_review_flag',
+            'another_synthetic_review_flag',
+          ]),
           attentionDraft(2, []),
           {
             ...attentionDraft(3, []),

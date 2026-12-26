@@ -173,10 +173,12 @@ export function gradeQuestionSelection({
   if (!correctAnswers || correctAnswers.length === 0 || numberOfInputs === 0)
     return null
 
-  // remove duplicates and validate responses
-  const validResponses = [...new Set(response)].filter((answerId) =>
-    correctAnswers.includes(answerId)
-  )
+  // Remove duplicates and count at most one answer per input field. A crafted
+  // submission with more answers must neither exceed full marks nor earn them by
+  // listing every option.
+  const validResponses = [...new Set(response)]
+    .slice(0, numberOfInputs)
+    .filter((answerId) => correctAnswers.includes(answerId))
 
   return validResponses.length / numberOfInputs
 }

@@ -680,10 +680,21 @@ const finalBankSchema = z
       })
       .passthrough(),
     questions: z.array(finalQuestionSchema).min(1).max(20),
+    // Findings of the worker's own checks. A null question id marks a finding
+    // about the whole bank. The free-text detail is dropped on purpose: it is
+    // written for operators and may quote internal model output.
+    review_flags: z
+      .array(
+        z.object({
+          question_id: z.string().max(200).nullable(),
+          code: boundedText(100),
+        })
+      )
+      .max(2000)
+      .optional(),
   })
-  // Newer workers add top-level report sections such as review_flags. Only
-  // metadata and questions are read, so unknown sections are dropped rather
-  // than failing the build.
+  // Newer workers add further top-level report sections. Unknown sections are
+  // dropped rather than failing the build.
   .strip()
 
 export type QuestionGenerationResultManifest = {
@@ -1531,6 +1542,7 @@ function normalizeQuestionProvenance(
 
 function normalizeFinalQuestion(
   question: z.infer<typeof finalQuestionSchema>,
+  reviewFlagCodes: string[],
   itemType: QuestionGenerationItemType,
   sourceSnapshot: KBGraphSourceSnapshot,
   expectedLineage: QuestionGenerationGraphLineage | null,
@@ -1605,7 +1617,10 @@ function normalizeFinalQuestion(
     return artifactError('Generated question feedback is incomplete')
   }
 
-  const qualityFlags = [...(question.difficulty_quality_flags ?? [])]
+  const qualityFlags = [
+    ...(question.difficulty_quality_flags ?? []),
+    ...reviewFlagCodes,
+  ]
   if (question.difficulty_status === 'review_required') {
     qualityFlags.push('difficulty_review_required')
   } else if (question.difficulty_status === 'validation_failed') {
@@ -2346,6 +2361,19 @@ export function parseQuestionGenerationFinalBank(
     }
   }
 
+  // A question needs review when its difficulty was not confirmed or when one
+  // of the worker's checks flagged it. The worker alone knows which flag codes
+  // are advisory, so its review list decides for flagged questions; every
+  // listed question still has to be backed by one of the two reasons.
+  const reviewFlagCodes = new Map<string, string[]>()
+  for (const flag of bank.review_flags ?? []) {
+    if (flag.question_id === null) continue
+    reviewFlagCodes.set(flag.question_id, [
+      ...(reviewFlagCodes.get(flag.question_id) ?? []),
+      flag.code,
+    ])
+  }
+  const listedForReview = new Set(expected.result.reviewRequiredQuestionIds)
   const reviewRequiredQuestionIds = bank.questions.flatMap((question) => {
     if (question.difficulty_status === undefined) {
       if (!expected.result.legacyCompleted) {
@@ -2355,7 +2383,10 @@ export function parseQuestionGenerationFinalBank(
       }
       return []
     }
-    return question.difficulty_status === 'llm_reviewed' ? [] : [question.id]
+    return question.difficulty_status !== 'llm_reviewed' ||
+      (listedForReview.has(question.id) && reviewFlagCodes.has(question.id))
+      ? [question.id]
+      : []
   })
   if (
     !expected.result.legacyCompleted &&
@@ -2366,13 +2397,16 @@ export function parseQuestionGenerationFinalBank(
       ))
   ) {
     return artifactError(
-      'Final question bank difficulty review does not match the result'
+      'Final question bank review list does not match the result'
     )
   }
 
   return bank.questions.map((question) =>
     normalizeFinalQuestion(
       question,
+      listedForReview.has(question.id)
+        ? (reviewFlagCodes.get(question.id) ?? [])
+        : [],
       expectedItemType,
       expected.sourceSnapshot,
       expected.lineage ?? null,

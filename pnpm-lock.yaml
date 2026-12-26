@@ -573,12 +573,6 @@ importers:
 
   apps/chat:
     dependencies:
-      '@azure/identity':
-        specifier: 4.13.1
-        version: 4.13.1(supports-color@8.1.1)
-      '@azure/storage-blob':
-        specifier: 12.25.0
-        version: 12.25.0(supports-color@8.1.1)
       '@ai-sdk/mcp':
         specifier: 2.0.25
         version: 2.0.25(zod@4.6.6)
@@ -594,6 +588,12 @@ importers:
       '@assistant-ui/react-markdown':
         specifier: 0.14.8
         version: 0.14.8(@assistant-ui/react@0.15.1(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(immer@10.1.1)(ioredis@5.11.1(supports-color@8.1.1))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(redis@5.12.1(@opentelemetry/api@1.9.1))(use-sync-external-store@1.6.0(react@19.2.8)))(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+      '@azure/identity':
+        specifier: 4.13.1
+        version: 4.13.1(supports-color@8.1.1)
+      '@azure/storage-blob':
+        specifier: 12.25.0
+        version: 12.25.0(supports-color@8.1.1)
       '@fortawesome/fontawesome-svg-core':
         specifier: 6.7.2
         version: 6.7.2
@@ -3457,6 +3457,9 @@ importers:
 
   playwright:
     devDependencies:
+      '@copilotkit/aimock':
+        specifier: ~1.50.0
+        version: 1.50.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.51.2)(tsx@4.19.4)(yaml@2.6.1))
       '@klicker-uzh/adaptive-e2e':
         specifier: workspace:*
         version: link:../packages/adaptive-e2e
@@ -4772,6 +4775,19 @@ packages:
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
     engines: {node: '>=0.1.90'}
+
+  '@copilotkit/aimock@1.50.0':
+    resolution: {integrity: sha512-GfWr3PcecuRdabMzusdHz25erxdMlrjW19dAVGlIpWiU3WiHyv8TCbE5vWzPK3P8uMp6qZmCNg1/ucdxZjeQNg==}
+    engines: {node: '>=20.15.0'}
+    hasBin: true
+    peerDependencies:
+      jest: '>=29'
+      vitest: 3.2.4
+    peerDependenciesMeta:
+      jest:
+        optional: true
+      vitest:
+        optional: true
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -22978,6 +22994,10 @@ snapshots:
 
   '@colors/colors@1.5.0':
     optional: true
+
+  '@copilotkit/aimock@1.50.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.51.2)(tsx@4.19.4)(yaml@2.6.1))':
+    optionalDependencies:
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(supports-color@8.1.1)(terser@5.51.2)(tsx@4.19.4)(yaml@2.6.1)
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
