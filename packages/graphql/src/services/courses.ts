@@ -29,6 +29,7 @@ import {
   calculateAssessmentCourseScores,
   getInstanceAvailablePoints,
 } from './assessmentScores.js'
+import { STACKS_OUTSIDE_ESCAPE_ROOMS } from './escapeRooms.js'
 import { hardDeleteLiveQuiz } from './liveQuizzes.js'
 import { checkAccess } from './sharing.js'
 
@@ -4224,6 +4225,7 @@ export async function getCoursePracticeQuiz(
     where: { id: courseId, deletionRequestedAt: null },
     include: {
       elementStacks: {
+        where: STACKS_OUTSIDE_ESCAPE_ROOMS,
         include: {
           elements: {
             include:

@@ -152,6 +152,17 @@ export function restoreUsedEscapeRoomHints<
   }))
 }
 
+// The practice pool of a course and bookmarks must not show the locked stages
+// of an escape room, nor let them be practiced outside an attempt.
+const OUTSIDE_ESCAPE_ROOM = {
+  isNot: { escapeRoomConfig: { isNot: null } },
+}
+export const STACKS_OUTSIDE_ESCAPE_ROOMS = {
+  practiceQuiz: OUTSIDE_ESCAPE_ROOM,
+  microLearning: OUTSIDE_ESCAPE_ROOM,
+  groupActivity: OUTSIDE_ESCAPE_ROOM,
+} satisfies DB.Prisma.ElementStackWhereInput
+
 export function isEscapeRoomStackCleared(
   elements: Array<{
     elementType: DB.ElementType

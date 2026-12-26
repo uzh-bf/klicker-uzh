@@ -1,4 +1,7 @@
-import { prisma as prismaClient } from '@klicker-uzh/prisma'
+import {
+  prisma as prismaClient,
+  requireDisposableDatabase,
+} from '@klicker-uzh/prisma'
 import * as DB from '@klicker-uzh/prisma/client'
 import { PrismaClient } from '@klicker-uzh/prisma/client'
 import {
@@ -128,10 +131,7 @@ function scResponse(instanceId: number, selectedIx: 0 | 1) {
   return {
     instanceId,
     type: DB.ElementType.SC,
-    choicesResponse: [
-      { ix: 0, selected: selectedIx === 0 },
-      { ix: 1, selected: selectedIx === 1 },
-    ],
+    choicesResponse: [{ ix: selectedIx, selected: true }],
   }
 }
 
@@ -427,6 +427,7 @@ export type {
 
 beforeAll(async () => {
   prisma = prismaClient
+  await requireDisposableDatabase(prisma)
   await prisma.$connect()
 
   const lecturer = await prisma.user.create({

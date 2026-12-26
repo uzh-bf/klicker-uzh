@@ -227,6 +227,7 @@ export async function prepareEscapeRoomStackSubmission(
     !hasExactEscapeRoomResponseSet({
       instances: stack.elements,
       responses,
+      validateShape: true,
     })
   ) {
     throw new GraphQLError(

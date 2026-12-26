@@ -4,6 +4,8 @@ import {
   EscapeRoomStatus,
   StartEscapeRoomAttemptDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { toast } from '@uzh-bf/design-system'
+import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
 
 // Minimal shape the hook actually reads off an escape-room-capable activity.
@@ -37,6 +39,7 @@ export function useEscapeRoom({
   activityType: 'practiceQuiz' | 'microLearning'
   refetch: () => Promise<unknown>
 }) {
+  const t = useTranslations()
   const [startAttemptMutation, { loading: starting }] = useMutation(
     StartEscapeRoomAttemptDocument
   )
@@ -59,7 +62,11 @@ export function useEscapeRoom({
       variables.microLearningId = activity.id
     }
 
-    await startAttemptMutation({ variables })
+    try {
+      await startAttemptMutation({ variables })
+    } catch {
+      toast({ message: t('shared.generic.systemError'), type: 'error' })
+    }
     await refetch()
   }
 

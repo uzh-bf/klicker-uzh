@@ -3,6 +3,7 @@ import {
   ActivityType,
   Course,
   Element,
+  ElementOrderType,
   GetActiveUserCoursesDocument,
   GetEscapeRoomHintsDocument,
   GetGroupActivityDocument,
@@ -235,6 +236,10 @@ function ActivityCreation({
       pointsMultiplier: microData.pointsMultiplier,
       course: microData.course as Course,
       escapeRoomConfig: microData.escapeRoomConfig,
+      // escape rooms are only valid in sequential order
+      orderType: microData.escapeRoomConfig
+        ? ElementOrderType.Sequential
+        : undefined,
     }
   }
 

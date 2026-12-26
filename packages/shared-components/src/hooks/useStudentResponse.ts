@@ -23,6 +23,10 @@ function useStudentResponse({
   setStudentResponse,
   defaultRead = false,
 }: UseStudentResponseProps) {
+  // A refetch returns new objects for the same elements. Only a different set
+  // of elements may reset what the participant has already entered.
+  const elementIds = stack.elements?.map((element) => element.id).join(',')
+
   useEffect(() => {
     const newStudentResponse =
       stack.elements?.reduce<StackStudentResponseType>((acc, element) => {
@@ -103,7 +107,7 @@ function useStudentResponse({
       }, {}) || {}
 
     setStudentResponse(newStudentResponse)
-  }, [currentStep, stack.elements])
+  }, [currentStep, elementIds])
 }
 
 export default useStudentResponse

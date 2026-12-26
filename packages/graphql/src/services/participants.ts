@@ -12,6 +12,7 @@ import {
   type ParticipantDataUseFields,
   participantDataUseSelect,
 } from '../lib/learningAnalytics.js'
+import { STACKS_OUTSIDE_ESCAPE_ROOMS } from './escapeRooms.js'
 
 dayjs.extend(isoWeek)
 
@@ -548,6 +549,7 @@ export async function getBookmarkedElementStacks(
     },
     include: {
       bookmarkedElementStacks: {
+        where: STACKS_OUTSIDE_ESCAPE_ROOMS,
         include: {
           elements: {
             include:
@@ -832,7 +834,7 @@ export async function getPracticeCourses(ctx: ContextWithUser) {
     include: {
       course: {
         include: {
-          elementStacks: true,
+          elementStacks: { where: STACKS_OUTSIDE_ESCAPE_ROOMS },
         },
       },
     },
