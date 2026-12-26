@@ -884,6 +884,7 @@ export async function startEscapeRoomAttempt(
 }
 
 interface RequestEscapeRoomHintArgs extends EscapeRoomActivityArgs {
+  hintIndex?: number | null
   instanceId: number
 }
 
@@ -921,6 +922,7 @@ function instanceBelongsToActivity(
 
 async function revealEscapeRoomHint(
   instanceId: number,
+  requestedHintIndex: number | null | undefined,
   participantId: string,
   activity: ResolvedParticipantEscapeRoom,
   ctx: ContextWithUser
@@ -1086,7 +1088,12 @@ async function revealEscapeRoomHint(
   const hintIndex = hints.findIndex(
     (_, index) => !usedHintKeys.has(getEscapeRoomHintKey(instanceId, index))
   )
-  if (hintIndex !== -1) {
+  // A teammate may have opened the requested hint in the meantime. The team
+  // must not pay for the next one, which nobody asked for.
+  const alreadyRevealed =
+    requestedHintIndex != null &&
+    usedHintKeys.has(getEscapeRoomHintKey(instanceId, requestedHintIndex))
+  if (hintIndex !== -1 && !alreadyRevealed) {
     const hintKey = getEscapeRoomHintKey(instanceId, hintIndex)
     const penalty = getEscapeRoomHintPenalty(
       getEscapeRoomRules(activity.config),
@@ -1150,7 +1157,7 @@ async function revealEscapeRoomHint(
 }
 
 export async function requestEscapeRoomHint(
-  { instanceId, ...args }: RequestEscapeRoomHintArgs,
+  { instanceId, hintIndex, ...args }: RequestEscapeRoomHintArgs,
   ctx: ContextWithUser
 ): Promise<EscapeRoomHintResult> {
   const participantId = requireParticipant(ctx, 'request escape room hints')
@@ -1199,7 +1206,13 @@ export async function requestEscapeRoomHint(
   }
 
   try {
-    return await revealEscapeRoomHint(instanceId, participantId, activity, ctx)
+    return await revealEscapeRoomHint(
+      instanceId,
+      hintIndex,
+      participantId,
+      activity,
+      ctx
+    )
   } finally {
     await releaseEscapeRoomLifecycleClaim(ctx, claimKey, claimToken)
   }
@@ -1229,11 +1242,23 @@ function skipGatedError() {
   })
 }
 
+// The stage the participant saw when skipping. Without this check, two
+// teammates skipping the same stage would also skip the next one.
+function assertExpectedStage(
+  expectedStageId: number | null | undefined,
+  currentStageId: number
+) {
+  if (expectedStageId != null && expectedStageId !== currentStageId) {
+    throw skipGatedError()
+  }
+}
+
 async function skipIndividualStage(
   activity: ResolvedParticipantEscapeRoom,
   participantId: string,
   rules: EscapeRoomRules,
   skipPenalty: number,
+  expectedStageId: number | null | undefined,
   ctx: ContextWithUser
 ) {
   const attempt = assertSkippableAttempt(
@@ -1273,6 +1298,7 @@ async function skipIndividualStage(
   ) {
     throw skipGatedError()
   }
+  assertExpectedStage(expectedStageId, stacks[currentIndex]!.id)
 
   const now = new Date()
   const nextOutcomes = setStageOutcome(outcomes, {
@@ -1304,6 +1330,7 @@ async function skipLiveQuizStage(
   participantId: string,
   rules: EscapeRoomRules,
   skipPenalty: number,
+  expectedStageId: number | null | undefined,
   ctx: ContextWithUser
 ) {
   const blockId = activity.reference.id as number
@@ -1365,6 +1392,7 @@ async function skipLiveQuizStage(
     throw skipGatedError()
   }
   if (current.isBonus) throw skipGatedError()
+  assertExpectedStage(expectedStageId, Number(current.stageKey))
 
   const now = new Date()
   const stageKey = current.stageKey
@@ -1405,6 +1433,7 @@ async function skipGroupStage(
   activity: ResolvedParticipantEscapeRoom,
   rules: EscapeRoomRules,
   skipPenalty: number,
+  expectedStageId: number | null | undefined,
   ctx: ContextWithUser
 ) {
   const groupActivityId = activity.reference.id as string
@@ -1443,6 +1472,7 @@ async function skipGroupStage(
 
       const now = new Date()
       const stage = stages[currentIndex]!
+      assertExpectedStage(expectedStageId, stage.id)
       const nextEntries: GroupEscapeRoomStageResponse[] = [
         ...entries,
         {
@@ -1491,7 +1521,7 @@ async function skipGroupStage(
 // Clears the current stage at the configured skip penalty. A Live Quiz skip
 // also takes the block's response slot, so a closing block rejects it.
 export async function skipEscapeRoomStage(
-  args: EscapeRoomActivityArgs,
+  { stageId, ...args }: EscapeRoomActivityArgs & { stageId?: number | null },
   ctx: ContextWithUser
 ): Promise<DB.EscapeRoomAttempt> {
   const participantId = requireParticipant(ctx, 'skip escape room stages')
@@ -1565,19 +1595,37 @@ export async function skipEscapeRoomStage(
         participantId,
         rules,
         skipPenalty,
+        stageId,
         ctx
       )
     }
     return activity.reference.kind === 'groupActivity'
-      ? await skipGroupStage(activity, rules, skipPenalty, ctx)
+      ? await skipGroupStage(activity, rules, skipPenalty, stageId, ctx)
       : await skipIndividualStage(
           activity,
           participantId,
           rules,
           skipPenalty,
+          stageId,
           ctx
         )
   } catch (error) {
+    // Reads decide by the stored status, so a late skip has to store it.
+    if (
+      error instanceof GraphQLError &&
+      error.extensions.code === 'ESCAPE_ROOM_EXPIRED'
+    ) {
+      const attempt = await ctx.prisma.escapeRoomAttempt.findUnique({
+        where: getAttemptWhere(activity, participantId),
+        select: { id: true },
+      })
+      if (attempt) {
+        await ctx.prisma.escapeRoomAttempt.updateMany({
+          where: { id: attempt.id, status: DB.EscapeRoomStatus.IN_PROGRESS },
+          data: { status: DB.EscapeRoomStatus.EXPIRED },
+        })
+      }
+    }
     if (
       typeof error === 'object' &&
       error !== null &&
