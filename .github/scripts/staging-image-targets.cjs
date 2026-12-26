@@ -113,6 +113,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/backend-docker/Dockerfile',
     globs: [
       'apps/backend-docker/**',
+      'packages/api/**',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -141,6 +142,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'packages/prisma/Dockerfile',
     globs: [
       'apps/backend-docker/**',
+      'packages/api/**',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -277,6 +279,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/frontend-manage/Dockerfile',
     globs: [
       'apps/frontend-manage/**',
+      'packages/api/**',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',

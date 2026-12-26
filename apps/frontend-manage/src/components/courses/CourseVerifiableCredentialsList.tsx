@@ -1,37 +1,31 @@
 import { faClipboard } from '@fortawesome/free-regular-svg-icons'
 import { faBan } from '@fortawesome/free-solid-svg-icons'
-import {
-  AssessmentReportCredentialStatus,
-  type QGetCourseVerificationRecordsQuery,
-} from '@klicker-uzh/graphql/dist/ops'
 import { Button } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import type { RouterOutputs } from '~/lib/trpc'
 
 export type AssessmentReportRecord =
-  QGetCourseVerificationRecordsQuery['courseAssessmentReportRecords']['records'][number]
+  RouterOutputs['assessmentReport']['list']['records'][number]
+type AssessmentReportStatus = AssessmentReportRecord['status']
 
 const REPORT_TIME_ZONE = 'Europe/Zurich'
 
-function formatReportDate(
-  value: string | Date,
-  locale: string,
-  timeZoneLabel: string
-) {
+function formatReportDate(value: Date, locale: string, timeZoneLabel: string) {
   const formattedDate = new Intl.DateTimeFormat(locale, {
     dateStyle: 'medium',
     timeStyle: 'short',
     timeZone: REPORT_TIME_ZONE,
-  }).format(new Date(value))
+  }).format(value)
   return `${formattedDate} (${timeZoneLabel})`
 }
 
-function statusClasses(status: AssessmentReportCredentialStatus) {
+function statusClasses(status: AssessmentReportStatus) {
   switch (status) {
-    case AssessmentReportCredentialStatus.Active:
+    case 'ACTIVE':
       return 'bg-green-50 text-green-800 ring-green-700/20'
-    case AssessmentReportCredentialStatus.Revoked:
+    case 'REVOKED':
       return 'bg-red-50 text-red-800 ring-red-700/20'
-    case AssessmentReportCredentialStatus.Superseded:
+    case 'SUPERSEDED':
       return 'bg-amber-50 text-amber-900 ring-amber-700/20'
   }
 }
@@ -40,22 +34,12 @@ function truncateVerificationToken(token: string) {
   return `${token.slice(0, 8)}...${token.slice(-4)}`
 }
 
-function RecordStatus({
-  status,
-}: {
-  status: AssessmentReportCredentialStatus
-}) {
+function RecordStatus({ status }: { status: AssessmentReportStatus }) {
   const t = useTranslations()
   const labels = {
-    [AssessmentReportCredentialStatus.Active]: t(
-      'manage.assessment.reportStatusActive'
-    ),
-    [AssessmentReportCredentialStatus.Revoked]: t(
-      'manage.assessment.reportStatusRevoked'
-    ),
-    [AssessmentReportCredentialStatus.Superseded]: t(
-      'manage.assessment.reportStatusSuperseded'
-    ),
+    ACTIVE: t('manage.assessment.reportStatusActive'),
+    REVOKED: t('manage.assessment.reportStatusRevoked'),
+    SUPERSEDED: t('manage.assessment.reportStatusSuperseded'),
   }
 
   return (
@@ -90,7 +74,7 @@ function RecordActions({
       >
         <Button.Icon withoutLabel icon={faClipboard} />
       </Button>
-      {record.status === AssessmentReportCredentialStatus.Active ? (
+      {record.status === 'ACTIVE' ? (
         <Button
           onClick={() => onRevoke(record)}
           disabled={revokingId !== null}

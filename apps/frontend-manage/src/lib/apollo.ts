@@ -44,20 +44,11 @@ function createIsomorphLink() {
     process.env.NODE_ENV === 'development'
       ? []
       : [
-          split(
-            ({ operationName }) =>
-              operationName === 'QGetCourseVerificationRecords',
-            createPersistedQueryLink({
-              useGETForHashedQueries: false,
-              // eslint-disable-next-line react-hooks/rules-of-hooks
-              generateHash: usePregeneratedHashes(hashes),
-            }),
-            createPersistedQueryLink({
-              useGETForHashedQueries: true,
-              // eslint-disable-next-line react-hooks/rules-of-hooks
-              generateHash: usePregeneratedHashes(hashes),
-            })
-          ),
+          createPersistedQueryLink({
+            useGETForHashedQueries: true,
+            // eslint-disable-next-line react-hooks/rules-of-hooks
+            generateHash: usePregeneratedHashes(hashes),
+          }),
         ]
 
   const errorLink = onError(({ graphQLErrors, networkError }) => {
