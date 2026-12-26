@@ -1,0 +1,24 @@
+mutation ReviewCourseArtifactHandIn(
+  $courseId: String!
+  $handInId: String!
+  $revisionId: String!
+  $points: Float
+  $feedback: String
+) {
+  reviewCourseArtifactHandIn(
+    courseId: $courseId
+    handInId: $handInId
+    revisionId: $revisionId
+    points: $points
+    feedback: $feedback
+  ) {
+    id
+    username
+    revisionId
+    version
+    handedInAt
+    points
+    feedback
+    reviewedAt
+  }
+}

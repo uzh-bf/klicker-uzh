@@ -563,6 +563,56 @@ export async function failChatTurn({
   })
 }
 
+/** Charges the owner's monthly budget and the participant's credits. */
+export async function chargeUsage(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string
+    usageClass: ChatUsageClass
+    participantId: string
+    chatbotId: string
+    credits: Prisma.Decimal
+    monthStart: Date
+  }
+): Promise<void> {
+  const { ownerId, usageClass, credits, monthStart } = input
+  const effectiveUsage = await getEffectiveChatAccountUsage(tx, {
+    ownerId,
+    usageClass,
+    monthStart,
+  })
+  if (!effectiveUsage && isChatAccountUsageEnforcementEnabled()) {
+    throw new Error('Chat account usage is not configured')
+  }
+
+  if (effectiveUsage) {
+    await tx.chatAccountUsage.upsert({
+      where: {
+        ownerId_usageClass_monthStart: { ownerId, usageClass, monthStart },
+      },
+      create: {
+        ownerId,
+        usageClass,
+        monthStart,
+        budgetCredits: effectiveUsage.budgetCredits,
+        usedCredits: credits,
+      },
+      update: {
+        usedCredits: { increment: credits },
+      },
+    })
+  }
+
+  if (credits.greaterThan(0)) {
+    await CreditsService.decrementCreditsInTransaction(
+      tx,
+      input.participantId,
+      input.chatbotId,
+      credits.toNumber()
+    )
+  }
+}
+
 export async function finalizeChatTurn(
   input: FinalizeChatTurnInput
 ): Promise<FinalizeChatTurnResult> {
@@ -679,47 +729,8 @@ export async function finalizeChatTurn(
       throw new ChatTurnConflictError()
     }
 
-    if (credits !== null) {
-      const effectiveUsage = await getEffectiveChatAccountUsage(tx, {
-        ownerId: input.ownerId,
-        usageClass: input.usageClass,
-        monthStart,
-      })
-      if (!effectiveUsage && isChatAccountUsageEnforcementEnabled()) {
-        throw new Error('Chat account usage is not configured')
-      }
-
-      if (effectiveUsage) {
-        await tx.chatAccountUsage.upsert({
-          where: {
-            ownerId_usageClass_monthStart: {
-              ownerId: input.ownerId,
-              usageClass: input.usageClass,
-              monthStart,
-            },
-          },
-          create: {
-            ownerId: input.ownerId,
-            usageClass: input.usageClass,
-            monthStart,
-            budgetCredits: effectiveUsage.budgetCredits,
-            usedCredits: credits,
-          },
-          update: {
-            usedCredits: { increment: credits },
-          },
-        })
-      }
-    }
-
-    if (credits !== null && credits.greaterThan(0)) {
-      await CreditsService.decrementCreditsInTransaction(
-        tx,
-        input.participantId,
-        input.chatbotId,
-        credits.toNumber()
-      )
-    }
+    if (credits !== null)
+      await chargeUsage(tx, { ...input, credits, monthStart })
 
     await tx.chatThread.update({
       where: { id: input.threadId },

@@ -3,6 +3,7 @@ export type KlickerChatSurface =
   | 'practice-quiz'
   | 'live-quiz'
   | 'microlearning'
+  | 'artifact'
 
 export type KlickerChatContext = {
   version: 1
@@ -11,7 +12,7 @@ export type KlickerChatContext = {
   locale: string
   courseId: string
   activity?: {
-    type: 'practiceQuiz' | 'liveQuiz' | 'microLearning'
+    type: 'practiceQuiz' | 'liveQuiz' | 'microLearning' | 'artifact'
     id: string
     displayName?: string
   }
@@ -37,6 +38,15 @@ export type KlickerChatContextAckMessage = {
     version: 1
     messageId?: number
   }
+}
+
+// Tells the page around the chat that the chat changed the student's version of
+// the artifact shown there.
+export const ARTIFACT_UPDATED_MESSAGE_TYPE = 'klicker:artifact-updated'
+
+export type KlickerArtifactUpdatedMessage = {
+  type: typeof ARTIFACT_UPDATED_MESSAGE_TYPE
+  payload: { version: 1; courseArtifactId: string }
 }
 
 // ---------------------------------------------------------------------------

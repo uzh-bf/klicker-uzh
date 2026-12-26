@@ -290,6 +290,15 @@ type AppliedPointCorrection {
   pointCorrection: PointCorrection!
 }
 
+input ArtifactReplyMessageInput {
+  content: String!
+  role: String!
+}
+
+type ArtifactView {
+  url: String!
+}
+
 type AssessmentParticipant {
   email: String!
   id: String!
@@ -1270,6 +1279,28 @@ type CourseActivityList {
   liveQuizzes: [CourseActivityItem!]!
   microLearnings: [CourseActivityItem!]!
   practiceQuizzes: [CourseActivityItem!]!
+}
+
+type CourseArtifact {
+  artifactId: String!
+  handInDeadline: Date
+  id: ID!
+  instructions: String
+  isHandInEnabled: Boolean!
+  numOfHandIns: Int!
+  title: String!
+  withdrawnAt: Date
+}
+
+type CourseArtifactHandIn {
+  feedback: String
+  handedInAt: Date
+  id: ID!
+  points: Float
+  reviewedAt: Date
+  revisionId: String
+  username: String!
+  version: Int
 }
 
 type CourseAssessmentReportRecord {
@@ -2897,6 +2928,7 @@ type Mutation {
   addActivityMessage(message: String!, objectId: String!, objectType: ObjectType!): ActivityLogEntry
   addAnswerCollectionOption(collectionId: Int!, value: String!): AnswerCollectionEntry
   addConfusionTimestep(difficulty: Int!, quizId: String!, speed: Int!): ConfusionTimestep
+  addCourseArtifact(artifactId: String, courseId: String!, handInDeadline: Date, html: String, instructions: String, isHandInEnabled: Boolean!, title: String!): CourseArtifact
   addMessageToGroup(content: String!, groupId: String!): GroupMessage
   addObjectToCatalog(access: ObjectAccess!, catalogCollectionId: String, objectId: String!, objectType: ObjectType!): CatalogObject
   addUserToUserGroup(asAdmin: Boolean, groupId: Int!, shortnameOrEmail: String!): UserInfo
@@ -2994,6 +3026,7 @@ type Mutation {
   getFileUploadSas(contentType: String!, fileName: String!): FileUploadSAS
   gradeGroupActivitySubmission(gradingDecisions: GroupActivityGradingInput!, groupActivityId: String!, id: Int!): GroupActivityInstance
   grantPrivatePreviewAccess(email: String!): Int
+  handInCourseArtifact(id: String!): ParticipantCourseArtifact
   importCatalogObject(catalogCollectionId: String, objectId: String!, objectType: ObjectType!): Boolean!
   ingestAllKbResources(kbId: ID!): KBIngestAllResult!
   ingestKbResource(id: ID!): KBResource!
@@ -3026,7 +3059,10 @@ type Mutation {
   manualRandomGroupAssignments(courseId: String!): [ParticipantGroup!]
   markMicroLearningCompleted(courseId: String!, id: String!): Participation
   modifyAnswerCollection(description: String, id: Int!, name: String): AnswerCollection
+  openCourseArtifact(courseId: String!, id: String!): ArtifactView
+  openCourseArtifactHandIn(courseId: String!, handInId: String!): ArtifactView
   openGroupActivity(id: String!): GroupActivity
+  openParticipantCourseArtifact(id: String!, remix: Boolean!): ArtifactView
   pinFeedback(id: Int!, isPinned: Boolean!, liveQuizId: String!): Feedback
   promoteGroupMemberToAdmin(groupId: Int!, memberId: String!): Boolean!
   publishFeedback(id: Int!, isPublished: Boolean!, liveQuizId: String!): Feedback
@@ -3039,10 +3075,12 @@ type Mutation {
   rebuildKbKnowledgeGraphWithDomain(focusTopic: String, kbId: ID!, qualityTier: KBGraphQualityTier): KBKnowledgeGraphConfig!
   rejectChatbotRevision(comment: String!, expectedRevisionVersion: Int!, id: String!): Chatbot
   rejectResponseExample(id: String!): ResponseExampleSet
+  remixCourseArtifact(id: String!): ParticipantCourseArtifact
   removeCatalogObjectAssignment(assignmentId: Int!): Boolean!
   removeObject(objectId: String!, objectType: ObjectType!): String
   removeUserFromGroup(groupId: Int!, userId: String!): Boolean!
   renameParticipantGroup(groupId: String!, name: String!): ParticipantGroup
+  replyInCourseArtifact(id: String!, instructions: String, messages: [ArtifactReplyMessageInput!]!, requestId: String!): String
   requestCatalogCollection(catalogCollectionId: String!, requestedPermissionLevel: PermissionLevel): CatalogCollection
   requestCatalogObject(catalogCollectionId: String, objectId: String!, objectType: ObjectType!, requestedPermissionLevel: PermissionLevel): Boolean!
   requestCatalystAccess(institution: String!, useCase: String!): Boolean!
@@ -3055,6 +3093,7 @@ type Mutation {
   respondToElementStack(courseId: String!, isOwner: Boolean!, responses: [StackResponseInput!]!, stackAnswerTime: Int!, stackId: Int!): StackFeedback
   respondToFeedback(id: Int!, liveQuizId: String!, responseContent: String!): Feedback
   retryElementGeneration(input: ElementGenerationBuildInput!): ElementGenerationBuild!
+  reviewCourseArtifactHandIn(courseId: String!, feedback: String, handInId: String!, points: Float, revisionId: String!): CourseArtifactHandIn
   reviewElementGeneration(input: ReviewElementGenerationInput!): ElementGenerationBuild!
   revokeAssessmentReport(id: String!): CourseAssessmentReportRecord!
   revokeObjectAccess(objectId: String!, objectType: ObjectType!, permissionId: Int!): Int
@@ -3089,6 +3128,7 @@ type Mutation {
   unpublishMicroLearning(id: String!): MicroLearning
   unpublishPracticeQuiz(id: String!): PracticeQuiz
   unsubscribeFromPush(courseId: String!, endpoint: String!): Boolean
+  updateCourseArtifactVersion(courseId: String!, id: String!): CourseArtifact
   updateCourseSettings(color: String, description: String, displayName: String, endDate: Date, groupDeadlineDate: Date, id: String!, isGamificationEnabled: Boolean, isGroupCreationEnabled: Boolean, language: LocaleType!, name: String, notificationEmail: String, startDate: Date): Course
   updateElementInstances(elementId: Int!, includeTemplates: Boolean!): [ElementInstance!]
   updateEvaluationDisplay(chartType: String, instanceId: Int!, quizId: String!, showPercentages: Boolean, showSolution: Boolean): EvaluationDisplaySetting
@@ -3103,6 +3143,7 @@ type Mutation {
   upvoteFeedback(feedbackId: Int!, increment: Int!): Feedback
   voteFeedbackResponse(id: Int!, incrementDownvote: Int!, incrementUpvote: Int!): FeedbackResponse
   withdrawChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!): Chatbot
+  withdrawCourseArtifact(courseId: String!, id: String!): CourseArtifact
 }
 
 type NumericalActivityEvaluationData {
@@ -3368,6 +3409,22 @@ type ParticipantCourseActivity {
   meanElementsPerDay: Float!
 }
 
+type ParticipantCourseArtifact {
+  courseId: String!
+  feedback: String
+  handInDeadline: Date
+  handedInAt: Date
+  handedInVersion: Int
+  hasRemix: Boolean!
+  id: ID!
+  instructions: String
+  isHandInEnabled: Boolean!
+  isHandInOpen: Boolean!
+  points: Float
+  reviewedAt: Date
+  title: String!
+}
+
 type ParticipantDataUse {
   learningAnalyticsChoiceAt: Date
   learningAnalyticsConsent: Boolean!
@@ -3568,6 +3625,7 @@ type PushSubscription {
 
 type Query {
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
+  artifactsEnabled: Boolean!
   artificialInstance(elementId: Int!): ElementInstance
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage
@@ -3588,6 +3646,8 @@ type Query {
   controlLiveQuizFeedbacks(id: String!): LiveQuiz
   countCatalogSharingRequests: Int!
   course(id: String!): Course
+  courseArtifactHandIns(courseId: String!, id: String!): [CourseArtifactHandIn!]
+  courseArtifacts(courseId: String!): [CourseArtifact!]
   courseAssessmentReportRecordCount(courseId: String!): Int!
   courseAssessmentReportRecords(courseId: String!, numEntries: Int, offset: Int, searchString: String, statusFilter: [AssessmentReportCredentialStatus!]): CourseAssessmentReportRecordPage!
   courseChatbots(courseId: String!): [ChatbotPublic!]!
@@ -3688,6 +3748,8 @@ type Query {
   liveQuizStudentAssessmentResponses(liveQuizId: String!, participantId: String!): [StudentAssessmentBlockResponse!]
   manageAiCapability: ManageAiCapabilityState!
   microLearning(id: String!): MicroLearning
+  participantCourseArtifact(id: String!): ParticipantCourseArtifact
+  participantCourseArtifacts(courseId: String!): [ParticipantCourseArtifact!]
   participantCourses: [Course!]
   participantGroups(courseId: String!): [ParticipantGroup!]
   participations(assessmentOnly: Boolean, endpoint: String): [Participation!]
@@ -3705,6 +3767,7 @@ type Query {
   studentMcpCoursePracticeQuiz(chatbotId: String!, courseId: String!): PracticeQuiz
   unassignedLiveQuizzes: [LiveQuiz!]
   userActivities(activityTypeFilter: ActivityType, courseId: String, isAssessmentEnabled: Boolean, isGamificationEnabled: Boolean, isPinProtected: Boolean, multiplier: Int, numEntries: Int, offset: Int, reviewStatus: ReviewStatus, searchString: String, showDependencies: Boolean, showOwned: Boolean, showShared: Boolean, sortByAsc: Boolean!, sortByType: SortByType!, statusFilter: [PublicationStatus!], withoutCourse: Boolean): UserActivityList
+  userArtifacts: [UserArtifact!]
   userCourses: [Course!]
   userElements(activityId: String, hasAnswerFeedbacks: Boolean!, hasSampleSolution: Boolean!, multiplier: Int, numEntries: Int, offset: Int, searchString: String, showArchived: Boolean!, showDependencies: Boolean, showOwned: Boolean, showShared: Boolean, showUntagged: Boolean!, sortByAsc: Boolean!, sortByType: SortByType!, status: ElementStatus, tagIds: [Int!]!, type: ElementType): UserElementList
   userLogins: [UserLogin!]
@@ -4246,6 +4309,13 @@ type User {
 type UserActivityList {
   activities: [ActivityInfo!]!
   numOfActivities: Int!
+}
+
+type UserArtifact {
+  id: ID!
+  title: String!
+  updatedAt: Date!
+  version: Int!
 }
 
 type UserElementList {

@@ -30,6 +30,7 @@ import {
 } from '@/src/components/markdown-text'
 import { formatReasoningEffort } from '@/src/lib/config/reasoning'
 import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
+import { CHANGE_ARTIFACT_TOOL_NAME } from '@/src/lib/courseArtifact'
 import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import { isRejectedExplanation } from './explanation-card'
 import { isRejectedFeedback } from './feedback-card'
@@ -301,8 +302,9 @@ const groupByType = groupPartByType({
 // group.
 const groupAssistantParts: typeof groupByType = (part, context) =>
   part.type === 'tool-call' &&
-  ((part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
-    !isRejectedExplanation(part.result, part.isError)) ||
+  (part.toolName === CHANGE_ARTIFACT_TOOL_NAME ||
+    (part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
+      !isRejectedExplanation(part.result, part.isError)) ||
     (part.toolName === SHOW_FEEDBACK_TOOL_NAME &&
       !isRejectedFeedback(part.result, part.isError)))
     ? []

@@ -131,6 +131,7 @@ model User {
   session                    Session[]
   accounts                   Account[]
   courses                    Course[]
+  addedCourseArtifacts       CourseArtifact[]
   questions                  Element[]
   mediaFiles                 MediaFile[]
   tags                       Tag[]

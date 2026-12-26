@@ -10,7 +10,11 @@ import {
   type GetCourseChatbotsQuery,
 } from '@klicker-uzh/graphql/dist/ops'
 import FloatingPanelResizeHandles from '@klicker-uzh/shared-components/src/FloatingPanelResizeHandles'
-import type { KlickerChatContext } from '@klicker-uzh/types'
+import {
+  ARTIFACT_UPDATED_MESSAGE_TYPE,
+  type KlickerArtifactUpdatedMessage,
+  type KlickerChatContext,
+} from '@klicker-uzh/types'
 import { useTranslations } from 'next-intl'
 import Image from 'next/image'
 import { useRouter } from 'next/router'
@@ -34,6 +38,7 @@ type CourseChatDrawerProps = {
   context: KlickerChatContext
   enabled?: boolean
   embedded?: boolean
+  onArtifactUpdated?: () => void
 }
 
 const CHAT_CONTEXT_MESSAGE_TYPE = 'klicker:chat-context'
@@ -46,6 +51,7 @@ export function CourseChatDrawer({
   context,
   enabled: enabledProp = true,
   embedded = false,
+  onArtifactUpdated,
 }: CourseChatDrawerProps) {
   // The exam deployment opens the chatbot full-page on the assessment chat;
   // the embedded drawer is not offered there.
@@ -59,6 +65,10 @@ export function CourseChatDrawer({
   const shouldRestoreFocusRef = useRef(false)
   const nextMessageIdRef = useRef(0)
   const ackedMessageIdRef = useRef(0)
+  const onArtifactUpdatedRef = useRef(onArtifactUpdated)
+  useEffect(() => {
+    onArtifactUpdatedRef.current = onArtifactUpdated
+  }, [onArtifactUpdated])
   const [open, setOpen] = useState(false)
   const [selectedChatbotId, setSelectedChatbotId] = useState<string | null>(
     null
@@ -211,6 +221,14 @@ export function CourseChatDrawer({
       const frameWindow = iframeRef.current?.contentWindow
       if (frameWindow && event.source !== frameWindow) return
 
+      if (
+        isArtifactUpdatedMessage(event.data) &&
+        event.data.payload.courseArtifactId === context.activity?.id
+      ) {
+        onArtifactUpdatedRef.current?.()
+        return
+      }
+
       if (isContextAckMessage(event.data)) {
         const messageId = event.data.payload.messageId
         if (typeof messageId === 'number') {
@@ -224,7 +242,7 @@ export function CourseChatDrawer({
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [chatOrigin, open])
+  }, [chatOrigin, context.activity?.id, open])
 
   useEffect(() => {
     if (!open || !frameLoaded || !chatOrigin || !iframeRef.current) return
@@ -446,6 +464,18 @@ function postContext(
       messageId,
     },
     chatOrigin
+  )
+}
+
+function isArtifactUpdatedMessage(
+  data: unknown
+): data is KlickerArtifactUpdatedMessage {
+  if (typeof data !== 'object' || data === null) return false
+  const { type, payload } = data as { type?: unknown; payload?: unknown }
+  return (
+    type === ARTIFACT_UPDATED_MESSAGE_TYPE &&
+    typeof payload === 'object' &&
+    payload !== null
   )
 }
 

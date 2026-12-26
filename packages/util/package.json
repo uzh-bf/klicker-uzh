@@ -53,6 +53,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./artifact-service": {
+      "types": "./dist/artifactService.d.ts",
+      "default": "./dist/artifactService.js"
+    },
     "./auth": {
       "types": "./dist/auth.d.ts",
       "default": "./dist/auth.js"

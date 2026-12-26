@@ -1,0 +1,5 @@
+mutation OpenCourseArtifactHandIn($courseId: String!, $handInId: String!) {
+  openCourseArtifactHandIn(courseId: $courseId, handInId: $handInId) {
+    url
+  }
+}

@@ -41,6 +41,15 @@ migrator:
     limits:
       memory: 512Mi
 
+# Artifacts in courses (docs/course-artifacts.md). The backend and chat Secrets
+# hold ARTIFACT_SERVICE_SIGNING_KEY; without it the feature stays off.
+artifactService:
+  enabled: false
+  url: ''
+  audience: ''
+  issuer: ''
+  keyId: ''
+
 notifications:
   url: ''
   secret: ''

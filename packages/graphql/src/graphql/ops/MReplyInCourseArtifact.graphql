@@ -1,0 +1,13 @@
+mutation ReplyInCourseArtifact(
+  $id: String!
+  $requestId: String!
+  $instructions: String
+  $messages: [ArtifactReplyMessageInput!]!
+) {
+  replyInCourseArtifact(
+    id: $id
+    requestId: $requestId
+    instructions: $instructions
+    messages: $messages
+  )
+}

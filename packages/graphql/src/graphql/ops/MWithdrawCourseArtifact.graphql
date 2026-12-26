@@ -1,0 +1,12 @@
+mutation WithdrawCourseArtifact($courseId: String!, $id: String!) {
+  withdrawCourseArtifact(courseId: $courseId, id: $id) {
+    id
+    artifactId
+    title
+    instructions
+    isHandInEnabled
+    handInDeadline
+    withdrawnAt
+    numOfHandIns
+  }
+}

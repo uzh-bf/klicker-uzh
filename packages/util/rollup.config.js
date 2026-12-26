@@ -10,6 +10,7 @@ const config = defineConfig([
     // server barrel (with ioredis and other Node-only code) stays out.
     input: [
       'src/index.ts',
+      'src/artifactService.ts',
       'src/auth.ts',
       'src/citations.ts',
       'src/clientAuth.ts',

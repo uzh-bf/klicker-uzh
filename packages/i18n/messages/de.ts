@@ -1,5 +1,10 @@
 export default {
   chat: {
+    artifact: {
+      updating: 'Deine Version wird geändert …',
+      updated: 'Deine Version ist aktualisiert (Version {version}).',
+      notUpdated: 'Deine Version wurde nicht geändert.',
+    },
     courseImages: {
       pixelsProvided: 'Bildpixel an das Modell übermittelt',
       descriptionOnly: 'Nur Beschreibung',
@@ -857,6 +862,13 @@ export default {
     },
   },
   shared: {
+    artifacts: {
+      replyPreview: 'KI-Antworten funktionieren für Studierende.',
+      replyInvalid:
+        'Diese Seite hat eine KI-Antwort in einer falschen Form angefragt.',
+      unavailable: 'Dieses Artefakt kann gerade nicht angezeigt werden.',
+      retry: 'Erneut versuchen',
+    },
     table: {
       download: 'Als CSV herunterladen',
       noResults: 'Keine Ergebnisse.',
@@ -1405,6 +1417,47 @@ export default {
     },
   },
   pwa: {
+    artifacts: {
+      heading: 'Interaktive Artefakte',
+      back: 'Zurück zum Kurs',
+      notFound: 'Dieses Artefakt ist nicht verfügbar.',
+      original: 'Original',
+      mine: 'Meine Version',
+      createMine: 'Meine Version erstellen',
+      createMineHint:
+        'Erstelle deine eigene Version, um sie mit dem Kurs-Chatbot zu verändern. Das Original bleibt unverändert.',
+      editHint:
+        'Öffne den Kurs-Chatbot und beschreibe, was du ändern möchtest. Deine Version wird hier aktualisiert.',
+      noChatbot:
+        'Dieser Kurs hat keinen Chatbot. Du kannst deine Version deshalb noch nicht verändern.',
+      handIn: 'Abgeben',
+      handInAgain: 'Erneut abgeben',
+      handInHint:
+        'Du gibst deine Version so ab, wie sie jetzt ist. Spätere Änderungen zählen erst, wenn du erneut abgibst.',
+      handedIn: 'Abgegeben am {date} (Version {version})',
+      deadline: 'Abgabe bis {date}',
+      closed: 'Eine Abgabe ist nicht mehr möglich.',
+      review: 'Feedback deiner Lehrperson',
+      repliesUseCredits:
+        'KI-Antworten in diesem Artefakt verbrauchen deine Credits für den Kurs-Chatbot. Das Gespräch wird nicht gespeichert.',
+      replyErrors: {
+        busy: 'Bitte warte, bis die vorherige Antwort da ist.',
+        limit:
+          'Du hast viele Antworten angefragt. Bitte warte ein paar Minuten.',
+        noChatbot:
+          'KI-Antworten brauchen einen Kurs-Chatbot. Dieser Kurs hat keinen.',
+        disclaimer:
+          'Bitte öffne einmal den Kurs-Chatbot und akzeptiere die Bedingungen, um KI-Antworten zu erhalten.',
+        invalidRequest: 'Das Gespräch ist zu lang oder hat eine falsche Form.',
+        unavailable: 'KI-Antworten sind im Moment nicht verfügbar.',
+      },
+      errors: {
+        unavailable: 'Das hat nicht geklappt. Bitte versuche es später erneut.',
+        unchanged:
+          'Deine Version ist noch gleich wie das Original. Ändere sie, bevor du sie abgibst.',
+        closed: 'Eine Abgabe ist nicht mehr möglich.',
+      },
+    },
     general: {
       magicLinkLogin: 'Login mit E-Mail',
       passwordLogin: 'Login mit Passwort',
@@ -2601,6 +2654,63 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       'Das Hinzufügen neuer Inhalte zu Wissensdatenbanken ist vorübergehend deaktiviert.',
   },
   manage: {
+    artifacts: {
+      tab: 'Artefakte',
+      description:
+        'Interaktive Seiten, die Studierende öffnen, mit dem Kurs-Chatbot verändern und abgeben können.',
+      add: 'Artefakt hinzufügen',
+      empty: 'Dieser Kurs hat noch keine Artefakte.',
+      withdrawn: 'Zurückgezogen. Studierende sehen dieses Artefakt nicht mehr.',
+      noHandIn: 'Ohne Abgabe',
+      handInUntil: 'Abgabe bis {date}',
+      handInOpen: 'Abgabe ohne Frist',
+      handIns:
+        '{count, plural, =0 {Keine Abgaben} =1 {1 Abgabe} other {# Abgaben}}',
+      noHandIns: 'Bisher hat niemand etwas abgegeben.',
+      open: 'Öffnen',
+      useLatest: 'Neueste Version verwenden',
+      updated: 'Studierende sehen jetzt die neueste Version.',
+      withdraw: 'Zurückziehen',
+      withdrawHint:
+        'Studierende können dieses Artefakt und ihre eigene Version dann nicht mehr öffnen. Bestehende Abgaben bleiben für Sie verfügbar.',
+      source: 'Quelle',
+      sources: { existing: 'Meine Artefakte', paste: 'HTML einfügen' },
+      artifact: 'Artefakt',
+      choose: 'Artefakt auswählen',
+      noneYet:
+        'Sie haben noch keine Artefakte. Fügen Sie stattdessen eine HTML-Seite ein, zum Beispiel aus einem KI-Assistenten.',
+      html: 'HTML-Seite',
+      htmlHint:
+        'Die Seite muss ihre Stile und Skripte selbst enthalten. Sie kann nichts aus dem Internet laden.',
+      title: 'Titel',
+      titleRequired: 'Bitte geben Sie einen Titel ein.',
+      instructions: 'Aufgabe für Studierende',
+      instructionsPlaceholder:
+        'Was sollen Studierende ausprobieren oder verändern?',
+      allowHandIn: 'Studierende können ihre eigene Version abgeben',
+      deadline: 'Abgabefrist',
+      noDeadline: 'Keine Frist',
+      submit: 'Studierenden zeigen',
+      reviewed: 'beurteilt',
+      feedback: 'Feedback',
+      saveReview: 'Beurteilung speichern',
+      reviewSaved:
+        'Beurteilung gespeichert. Sie ist jetzt für die Person sichtbar.',
+      errors: {
+        unavailable:
+          'Artefakte sind gerade nicht verfügbar. Bitte versuchen Sie es später erneut.',
+        alreadyAdded: 'Dieses Artefakt ist bereits Teil des Kurses.',
+        invalidContent:
+          'Diese Seite kann nicht verwendet werden. Stile und Skripte müssen in der Seite enthalten sein, und es darf nichts aus dem Internet geladen werden.',
+        tooLarge: 'Diese Seite ist zu gross.',
+        limitReached:
+          'Sie haben die Grenze für Artefakte erreicht. Bitte versuchen Sie es später erneut.',
+        notFound:
+          'Das Artefakt wurde nicht gefunden. Nur die Person, die es erstellt hat, kann die gezeigte Version ändern.',
+        handInChanged:
+          'Inzwischen wurde eine andere Version abgegeben. Bitte sehen Sie sich diese an, bevor Sie die Beurteilung speichern.',
+      },
+    },
     assistant: {
       open: 'Assistent',
       title: 'KlickerUZH Assistant',

@@ -1,0 +1,28 @@
+mutation AddCourseArtifact(
+  $courseId: String!
+  $title: String!
+  $instructions: String
+  $artifactId: String
+  $html: String
+  $isHandInEnabled: Boolean!
+  $handInDeadline: Date
+) {
+  addCourseArtifact(
+    courseId: $courseId
+    title: $title
+    instructions: $instructions
+    artifactId: $artifactId
+    html: $html
+    isHandInEnabled: $isHandInEnabled
+    handInDeadline: $handInDeadline
+  ) {
+    id
+    artifactId
+    title
+    instructions
+    isHandInEnabled
+    handInDeadline
+    withdrawnAt
+    numOfHandIns
+  }
+}

@@ -1,0 +1,5 @@
+mutation OpenParticipantCourseArtifact($id: String!, $remix: Boolean!) {
+  openParticipantCourseArtifact(id: $id, remix: $remix) {
+    url
+  }
+}

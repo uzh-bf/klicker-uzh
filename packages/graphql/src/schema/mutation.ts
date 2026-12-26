@@ -8,6 +8,7 @@ import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
+import * as CourseArtifactsService from '../services/courseArtifacts.js'
 import * as CourseDeletionService from '../services/courseDeletion.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
@@ -42,6 +43,13 @@ import {
   CourseDeletionRequestPayload,
   CourseDuplicationStatus,
 } from './course.js'
+import {
+  ArtifactReplyMessageInput,
+  ArtifactView,
+  CourseArtifact,
+  CourseArtifactHandIn,
+  ParticipantCourseArtifact,
+} from './courseArtifact.js'
 import {
   Element,
   ElementInstance,
@@ -797,6 +805,176 @@ export const Mutation = builder.mutationType({
             return await CourseService.enableGamification(args, ctx)
           }
         ),
+      }),
+
+      addCourseArtifact: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseArtifact,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          title: t.arg.string({ required: true }),
+          instructions: t.arg.string({ required: false }),
+          artifactId: t.arg.string({ required: false }),
+          html: t.arg.string({ required: false }),
+          isHandInEnabled: t.arg.boolean({ required: true }),
+          handInDeadline: t.arg({ type: 'Date', required: false }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.addCourseArtifact(args, ctx)
+          }
+        ),
+      }),
+
+      updateCourseArtifactVersion: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseArtifact,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          id: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.updateCourseArtifactVersion(
+              args,
+              ctx
+            )
+          }
+        ),
+      }),
+
+      withdrawCourseArtifact: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseArtifact,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          id: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.withdrawCourseArtifact(
+              args,
+              ctx
+            )
+          }
+        ),
+      }),
+
+      openCourseArtifact: t.withAuth(asUser).field({
+        nullable: true,
+        type: ArtifactView,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          id: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.READ,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.openCourseArtifact(args, ctx)
+          }
+        ),
+      }),
+
+      openCourseArtifactHandIn: t.withAuth(asUser).field({
+        nullable: true,
+        type: ArtifactView,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          handInId: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.EXECUTE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.openCourseArtifactHandIn(
+              args,
+              ctx
+            )
+          }
+        ),
+      }),
+
+      reviewCourseArtifactHandIn: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseArtifactHandIn,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          handInId: t.arg.string({ required: true }),
+          revisionId: t.arg.string({ required: true }),
+          points: t.arg.float({ required: false }),
+          feedback: t.arg.string({ required: false }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.EXECUTE,
+          async (_, args, ctx) => {
+            return await CourseArtifactsService.reviewCourseArtifactHandIn(
+              args,
+              ctx
+            )
+          }
+        ),
+      }),
+
+      openParticipantCourseArtifact: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ArtifactView,
+        args: {
+          id: t.arg.string({ required: true }),
+          remix: t.arg.boolean({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.openParticipantCourseArtifact(
+            args,
+            ctx
+          )
+        },
+      }),
+
+      remixCourseArtifact: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantCourseArtifact,
+        args: {
+          id: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.remixCourseArtifact(args, ctx)
+        },
+      }),
+
+      replyInCourseArtifact: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: 'String',
+        args: {
+          id: t.arg.string({ required: true }),
+          requestId: t.arg.string({ required: true }),
+          instructions: t.arg.string({ required: false }),
+          messages: t.arg({
+            type: [ArtifactReplyMessageInput],
+            required: true,
+          }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.replyInCourseArtifact(args, ctx)
+        },
+      }),
+
+      handInCourseArtifact: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: ParticipantCourseArtifact,
+        args: {
+          id: t.arg.string({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await CourseArtifactsService.handInCourseArtifact(args, ctx)
+        },
       }),
 
       requestCourseDeletion: t.withAuth(asUserFullAccess).field({

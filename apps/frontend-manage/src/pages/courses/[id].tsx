@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client'
+import CourseArtifactList from '@components/courses/artifacts/CourseArtifactList'
 import CourseCalendarView from '@components/courses/CourseCalendarView'
 import CourseGamificationInfos from '@components/courses/CourseGamificationInfos'
 import CourseOverviewHeader from '@components/courses/CourseOverviewHeader'
@@ -14,6 +15,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
+  GetArtifactsEnabledDocument,
   GetSingleCourseDocument,
   ReviewStatus,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -51,6 +53,8 @@ function CourseOverviewPage() {
     ssr: false,
     fetchPolicy: 'network-only', // critical query, should always be up to date
   })
+
+  const { data: artifactsData } = useQuery(GetArtifactsEnabledDocument)
 
   const { earliestStartDate, latestEndDate, earliestGroupDeadline } =
     useEarliestLatestCourseDates({
@@ -126,6 +130,8 @@ function CourseOverviewPage() {
     )
 
   const { course } = data
+  const showArtifacts =
+    artifactsData?.artifactsEnabled === true && !course.isAssessmentEnabled
 
   const createAssessmentActivityTab = (
     id: string,
@@ -339,6 +345,16 @@ function CourseOverviewPage() {
                 t('shared.generic.groupActivities'),
                 'tab-groupActivities'
               ),
+              ...(showArtifacts
+                ? [
+                    {
+                      id: 'tab-artifacts',
+                      value: 'artifacts',
+                      label: t('manage.artifacts.tab'),
+                      data: { cy: 'tab-artifacts' },
+                    },
+                  ]
+                : []),
             ]}
             className={{ root: 'flex-1 basis-3/5' }}
           >
@@ -392,6 +408,15 @@ function CourseOverviewPage() {
                 highlightedActivity={highlightedActivity}
               />
             </TabContent>
+            {showArtifacts && (
+              <TabContent
+                key="content-artifacts"
+                value="artifacts"
+                className={{ root: 'px-0 py-1' }}
+              >
+                <CourseArtifactList courseId={course.id} />
+              </TabContent>
+            )}
           </Tabs>
         )}
 

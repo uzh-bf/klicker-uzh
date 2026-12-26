@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import Handlebars from 'handlebars'
 
 type PromptContext = {
+  'artifact-reply': { instructions: string }
   'citation-contract': { maxSources: number }
   'course-data': { courseData: string }
   'course-grounding': Record<string, never>
