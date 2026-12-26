@@ -99,8 +99,20 @@ function validateEscapeRoomResponse(
     ) {
       return null
     }
+    // the response processor rejects incomplete answers, so they must not be
+    // graded as solved here
+    const selected = value.choices.filter((choice) => choice.selected).length
+    if (
+      (type === 'SC' && selected !== 1) ||
+      (type === 'MC' && selected === 0) ||
+      (type === 'KPRIM' && value.choices.length !== 4)
+    ) {
+      return null
+    }
     return { choices: value.choices }
   }
+
+  if (typeof value.value === 'string' && !value.value.trim()) return null
 
   if (type === 'NUMERICAL' || type === 'FREE_TEXT' || type === 'QR_SCAN') {
     return typeof value.value === 'string' ? { value: value.value } : null
@@ -368,7 +380,7 @@ export async function handleEscapeRoomValidation(
         gradeQuestionKPRIM({
           responseCount: Number(instanceInfo.choiceCount),
           response: response.choices || [],
-          solution: parsedSolutions || [],
+          solution: parsedSolutions,
         }) || 0
     } else if (type === 'NUMERICAL') {
       const numValue = Number(response.value)
@@ -499,13 +511,22 @@ export async function handleEscapeRoomValidation(
       return true
     }
   } finally {
-    if (responseSlotAcquired) {
-      await releaseEscapeRoomResponseSlot({
-        redis,
-        blockId,
-        token: responseSlotToken,
-      })
+    // The response is already sent. Both keys expire on their own, so a failed
+    // release is logged instead of turning the answer into an error.
+    const releases = await Promise.allSettled([
+      responseSlotAcquired
+        ? releaseEscapeRoomResponseSlot({
+            redis,
+            blockId,
+            token: responseSlotToken,
+          })
+        : undefined,
+      redis.eval(RELEASE_ESCAPE_ROOM_CLAIM, 1, claimKey, claimToken),
+    ])
+    for (const release of releases) {
+      if (release.status === 'rejected') {
+        console.error('Failed to release an escape room lock:', release.reason)
+      }
     }
-    await redis.eval(RELEASE_ESCAPE_ROOM_CLAIM, 1, claimKey, claimToken)
   }
 }

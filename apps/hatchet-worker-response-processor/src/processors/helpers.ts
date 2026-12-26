@@ -15,6 +15,7 @@ import type {
   LiveQuizResponseInput,
   NumericalRestrictions,
 } from '@klicker-uzh/types'
+import { isValidQrScanCode } from '@klicker-uzh/util'
 import type { ChainableCommander } from 'ioredis'
 import {
   DEFAULT_CORRECT_POINTS,
@@ -113,6 +114,7 @@ export function validateStudentResponse({
     | 'SELECTION'
     | 'CASE_STUDY'
     | 'CONTENT'
+    | 'QR_SCAN'
   response: LiveQuizResponseInput
   restrictions?: NumericalRestrictions | FreeTextRestrictions
 }): { valid: boolean; message?: string } {
@@ -277,6 +279,14 @@ export function validateStudentResponse({
     }
 
     return { valid: true }
+  } else if (type === 'QR_SCAN') {
+    // the submitted code is not logged, since it is the solution
+    return isValidQrScanCode(response.value)
+      ? { valid: true }
+      : {
+          valid: false,
+          message: 'Invalid response submitted for QR scan question',
+        }
   }
 
   return {
@@ -494,6 +504,28 @@ export function getFreeTextQuestionPoints({
   })
 
   return { pointsAwarded, xpAwarded, pointsPercentage }
+}
+
+// The Response API publishes a scan only after matching it against the secret
+// code, which is deliberately not cached. Every scan here is therefore correct.
+export function getQrScanQuestionPoints({
+  instanceInfo,
+  firstResponseReceivedAt,
+  responseTimestamp,
+  basePoints,
+  pointsMultiplier,
+}: Omit<SharedQuestionPointsParams, 'response' | 'parsedSolutions'>) {
+  const pointsAwarded = computeAwardedPoints({
+    ...getPointsWithDefaults(instanceInfo),
+    firstResponseReceivedAt,
+    responseTimestamp,
+    getsMaxPoints: true,
+    basePoints: basePoints === 'true',
+    pointsMultiplier,
+    roundedResult: true,
+  })
+
+  return { pointsAwarded, xpAwarded: computeAwardedXp({ pointsPercentage: 1 }) }
 }
 
 export function getFreeTextQuestionPointsDetails({

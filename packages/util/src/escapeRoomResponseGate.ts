@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto'
 const RESPONSE_SLOT_TTL_SECONDS = 300
 const RESPONSE_EVENT_TTL_SECONDS = 60 * 60 * 24 * 30
 const CLOSE_GATE_TTL_SECONDS = 60 * 60
+// A worker handles an event within seconds. Older ones have failed for good or
+// are stuck in the queue; a late result is picked up by the re-aggregation that
+// follows every closure, so they must not keep the block open.
+const PENDING_EVENT_MAX_AGE_MS = 60 * 1000
 
 const ACQUIRE_RESPONSE_SLOT = `
   -- escape-room-response-acquire
@@ -20,6 +24,7 @@ const CLOSE_RESPONSE_GATE = `
   -- escape-room-response-close
   local ownsGate = redis.call('set', KEYS[1], ARGV[2], 'EX', ARGV[3], 'NX')
   redis.call('zremrangebyscore', KEYS[2], '-inf', ARGV[1])
+  redis.call('zremrangebyscore', KEYS[3], '-inf', ARGV[4])
   return {
     ownsGate and 1 or 0,
     redis.call('zcard', KEYS[2]),
@@ -30,6 +35,7 @@ const CLOSE_RESPONSE_GATE = `
 const READ_RESPONSE_GATE_STATUS = `
   -- escape-room-response-status
   redis.call('zremrangebyscore', KEYS[1], '-inf', ARGV[1])
+  redis.call('zremrangebyscore', KEYS[2], '-inf', ARGV[2])
   return {
     redis.call('zcard', KEYS[1]),
     redis.call('zcard', KEYS[2])
@@ -146,7 +152,8 @@ export async function closeEscapeRoomResponseGate({
     pendingEventKey(blockId),
     String(Date.now()),
     gateToken,
-    String(CLOSE_GATE_TTL_SECONDS)
+    String(CLOSE_GATE_TTL_SECONDS),
+    String(Date.now() - PENDING_EVENT_MAX_AGE_MS)
   )
   if (!Array.isArray(closeState) || closeState.length !== 3) {
     throw new Error('Invalid Escape Room response close-gate state')
@@ -174,7 +181,8 @@ export async function closeEscapeRoomResponseGate({
           2,
           inFlightKey(blockId),
           pendingEventKey(blockId),
-          String(Date.now())
+          String(Date.now()),
+          String(Date.now() - PENDING_EVENT_MAX_AGE_MS)
         )
       )
     }
@@ -201,4 +209,16 @@ export async function reopenEscapeRoomResponseGate({
 }) {
   if (!token) return
   await redis.eval(REOPEN_RESPONSE_GATE, 1, gateKey(blockId), token)
+}
+
+// A block that is activated again must not inherit the gate or the unprocessed
+// events of its previous run.
+export async function resetEscapeRoomResponseGate({
+  redis,
+  blockId,
+}: {
+  redis: Redis
+  blockId: number
+}) {
+  await redis.del(gateKey(blockId), pendingEventKey(blockId))
 }

@@ -25,6 +25,7 @@ import {
   getChoicesQuestionPoints,
   getFreeTextQuestionPoints,
   getNumericalQuestionPoints,
+  getQrScanQuestionPoints,
   getSelectionQuestionPoints,
   updateLeaderboards,
   validateStudentResponse,
@@ -676,6 +677,49 @@ async function processResponseMessageUnprotected(
       case 'CONTENT': {
         // increase number of participants on element (do not award points / ... for content elements)
         redisMulti.hincrby(`${instanceKey}:results`, 'participants', 1)
+        break
+      }
+      case 'QR_SCAN': {
+        // only the escape room path of the Response API verifies scanned codes
+        if (!dedupDoneKey || !participantData) {
+          ctx.logger.error(
+            'Unverified QR scan response ' +
+              JSON.stringify({
+                messageId: message.messageId,
+                sessionId: message.sessionId,
+                instanceId: message.instanceId,
+              })
+          )
+          return { status: 400 }
+        }
+
+        redisMulti.hincrby(`${instanceKey}:results`, 'participants', 1)
+        // the code itself is the solution and must not be stored
+        redisMulti.hset(`${instanceKey}:responses`, participantData.sub, '1')
+
+        const { pointsAwarded, xpAwarded } = getQrScanQuestionPoints({
+          instanceInfo,
+          firstResponseReceivedAt,
+          responseTimestamp,
+          basePoints,
+          pointsMultiplier,
+        })
+        if (!firstResponseReceivedAt) {
+          redisMulti.hset(
+            `${instanceKey}:info`,
+            'firstResponseReceivedAt',
+            responseTimestamp
+          )
+        }
+        updateLeaderboards({
+          redisMulti,
+          participantId: participantData.sub,
+          participantRole: participantData.role!,
+          liveQuizKey,
+          sessionBlockId: sessionBlockId!,
+          pointsAwarded,
+          xpAwarded,
+        })
         break
       }
     }

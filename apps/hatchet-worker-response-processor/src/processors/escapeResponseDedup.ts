@@ -69,10 +69,11 @@ export async function withEscapeResponseDedup<T extends { status: number }>({
 
   const doneKey = `response-message:${messageId}:done`
   const lockKey = `response-message:${messageId}:lock`
+  const clearPendingEvent = async () => {
+    if (pendingEventKey) await redis.zrem(pendingEventKey, messageId)
+  }
   if ((await redis.get(doneKey)) === '1') {
-    if (pendingEventKey) {
-      await redis.zrem(pendingEventKey, messageId)
-    }
+    await clearPendingEvent()
     return { status: 200 } as T
   }
 
@@ -83,12 +84,21 @@ export async function withEscapeResponseDedup<T extends { status: number }>({
   }
 
   try {
+    // another worker may have finished between the first check and the lock
+    if ((await redis.get(doneKey)) === '1') {
+      await clearPendingEvent()
+      return { status: 200 } as T
+    }
+
     const result = await process(doneKey)
-    if (result.status !== 200) {
+    if (result.status >= 500) {
       throw new Error(
         `Escape response ${messageId} failed with status ${result.status}`
       )
     }
+    // A rejected or already recorded response is final. Its event must not
+    // hold up the closure of the block.
+    await clearPendingEvent()
     return result
   } finally {
     await redis.eval(
