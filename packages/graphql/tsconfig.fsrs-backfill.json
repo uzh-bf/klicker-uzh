@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/scripts/2026-12-02_backfill_fsrs_state.ts",
+    "src/scripts/fsrsBackfill/**/*.ts",
+    "test/fsrsBackfill.test.ts"
+  ],
+  "exclude": ["node_modules", "dist"],
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "incremental": false
+  }
+}

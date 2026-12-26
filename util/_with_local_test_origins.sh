@@ -43,6 +43,12 @@ export GROWTHBOOK_API_HOST="http://127.0.0.1:${GROWTHBOOK_TEST_PORT:-4010}"
 export GROWTHBOOK_CLIENT_KEY='sdk-test'
 export GROWTHBOOK_ENV='test'
 export GROWTHBOOK_REFRESH_INTERVAL_MS='250'
+# Every model call goes to playwright/util/mockModel.ts, which the test
+# runtime starts next to the apps. No test run reaches a real provider.
+export OPENAI_BASE_URL="http://127.0.0.1:${MOCK_MODEL_PORT:-4011}/v1"
+export OPENAI_API_KEY='playwright-mock-key'
+# Offered in staging and production too.
+export CHAT_FEEDBACK_TOOL='1'
 # Test builds load .env.production, which enables the production Matomo sites.
 # Set-but-empty values take precedence over Next's .env files and keep test
 # runs from reporting synthetic page views as real visits.
