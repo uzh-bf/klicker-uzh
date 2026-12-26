@@ -13,12 +13,14 @@ export interface LaunchContextClaims {
   roles?: string[]
 }
 
-const MAX_CLAIM_LENGTH = 255
+// limits count bytes as serialized in the token, because one character can
+// take several bytes
+const MAX_CLAIM_BYTES = 255
 const MAX_ROLES = 20
 // keeps the token, which is also set as the lti-token cookie, well below the
 // browser's ~4 KB cookie limit: a dropped cookie would leave a stale one in
 // place, and the PWA prefers the cookie over the fresh ?jwt= parameter
-const MAX_ROLES_TOTAL_LENGTH = 1024
+const MAX_ROLES_TOTAL_BYTES = 1024
 
 export function extractLaunchContextClaims(
   token: unknown
@@ -42,18 +44,19 @@ export function extractLaunchContextClaims(
 
   if (Array.isArray(platformContext.roles)) {
     const roles: string[] = []
-    let totalLength = 0
+    let totalBytes = 0
     for (const value of platformContext.roles) {
       const role = boundedString(value)
       if (!role) continue
+      const roleBytes = serializedBytes(role)
       if (
         roles.length >= MAX_ROLES ||
-        totalLength + role.length > MAX_ROLES_TOTAL_LENGTH
+        totalBytes + roleBytes > MAX_ROLES_TOTAL_BYTES
       ) {
         break
       }
       roles.push(role)
-      totalLength += role.length
+      totalBytes += roleBytes
     }
     if (roles.length > 0) claims.roles = roles
   }
@@ -64,10 +67,15 @@ export function extractLaunchContextClaims(
 function boundedString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
-  if (trimmed.length === 0 || trimmed.length > MAX_CLAIM_LENGTH) {
+  if (trimmed.length === 0 || serializedBytes(trimmed) > MAX_CLAIM_BYTES) {
     return undefined
   }
   return trimmed
+}
+
+// without the surrounding quotes
+function serializedBytes(value: string): number {
+  return Buffer.byteLength(JSON.stringify(value)) - 2
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -57,6 +57,13 @@ export function parseAudienceSecrets(
         `LTI_AUDIENCE_SECRETS keys must be https origins, got: ${origin}`
       )
     }
+    // launch targets are normalized to a host without a trailing dot, so a
+    // dotted key would never match and fall back to APP_SECRET
+    if (url.hostname.endsWith('.')) {
+      throw new Error(
+        `LTI_AUDIENCE_SECRETS keys must not end in a dot, got: ${origin}`
+      )
+    }
     if (!options.isAllowedHost(url.hostname)) {
       throw new Error(
         `LTI_AUDIENCE_SECRETS origin is not an allowed launch target: ${origin}`

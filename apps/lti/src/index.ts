@@ -1,23 +1,21 @@
-import { signJWT } from '@klicker-uzh/util'
 import {
   ExpressHttpHandler,
   IdTokenValidationMethod,
   type LaunchContext,
   Provider,
 } from 'ltijs'
-import { parseAudienceSecrets, selectSigningSecret } from './audienceSecrets.js'
+import { parseAudienceSecrets } from './audienceSecrets.js'
 import { PostgresDatabaseManager } from './database.js'
-import { extractLaunchContextClaims } from './launchClaims.js'
 import {
   createLaunchOriginCompatibility,
   parseToolOrigin,
 } from './launchOrigin.js'
 import {
   appendJwt,
-  getChatbotLaunchBinding,
   isAllowedLaunchHost,
   resolveLaunchTarget,
 } from './launchTarget.js'
+import { issueLaunchToken, toLaunchToken } from './launchToken.js'
 import {
   type PlatformRegistration,
   parsePlatform,
@@ -151,36 +149,19 @@ httpHandler.app.get('/handoff', async (req, res) => {
     })
   }
 
-  const contextClaims = extractLaunchContextClaims(toLaunchToken(context))
-  const signingSecret = selectSigningSecret(
+  const { jwt, signing, hasContext } = await issueLaunchToken(
+    context,
     launchTarget.target,
-    AUDIENCE_SECRETS,
-    process.env.APP_SECRET as string
-  )
-
-  const jwt = await signJWT(
     {
-      sub: context.idToken.user.id,
-      email: context.idToken.user.email,
-      scope: 'LTI1.3',
-      chatbotLaunch: getChatbotLaunchBinding(launchTarget.target),
-      // the launch target origin; an audience app checks it against its own
-      // origin. Klicker's own verifiers do not check aud, so an APP_SECRET
-      // token stays a valid Klicker login wherever it is delivered
-      aud: launchTarget.target.origin,
-      ...contextClaims,
-    },
-    signingSecret.secret,
-    {
-      algorithm: 'HS256',
-      expiresIn: '5m',
-      issuer: process.env.APP_ORIGIN_LTI,
+      appSecret: process.env.APP_SECRET as string,
+      audienceSecrets: AUDIENCE_SECRETS,
+      issuer: process.env.APP_ORIGIN_LTI as string,
     }
   )
 
   // the cookie is only read by Klicker apps; a token signed with an
   // audience secret would not verify there and must not replace theirs
-  if (signingSecret.kind === 'app') {
+  if (signing === 'app') {
     res.cookie('lti-token', jwt, {
       maxAge: 5 * 60 * 1000,
       path: '/',
@@ -192,7 +173,7 @@ httpHandler.app.get('/handoff', async (req, res) => {
 
   const redirectUrl = appendJwt(launchTarget.target, jwt)
   console.log(
-    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname} signing=${signingSecret.kind} hasContext=${Boolean(contextClaims.context_id)}`
+    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname} signing=${signing} hasContext=${hasContext}`
   )
 
   return res.redirect(redirectUrl)
@@ -270,18 +251,6 @@ setup().catch((error: unknown) => {
   )
   process.exit(1)
 })
-
-// The launch-target and claim helpers read the ltijs 5 token shape.
-function toLaunchToken(context: LaunchContext) {
-  return {
-    user: context.idToken.user.id,
-    platformContext: {
-      custom: context.idToken.launch.custom,
-      context: context.idToken.launch.context,
-      roles: context.idToken.user.roles,
-    },
-  }
-}
 
 function getRawType(value: unknown): string {
   if (value === null) return 'null'
