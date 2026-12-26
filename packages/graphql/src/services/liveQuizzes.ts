@@ -35,6 +35,7 @@ import type { Context, ContextWithUser } from '../lib/context.js'
 import { computeRanks, temporaryLeaderboardEntryId } from '../lib/util.js'
 import type { IEvaluationDisplaySetting } from '../schema/liveQuiz.js'
 import {
+  activityInputContainsElementType,
   getPermissionBooleans,
   liveQuizCourseVisibilityFilter,
   persistActivityWithPermissions,
@@ -156,8 +157,7 @@ export async function splitActivityInstances(
   })
 
   // make sure that every element could be found and create a map for efficient access
-  const uniqueElements = new Set(dbElements.map((q) => q.id))
-  if (dbElements.length !== uniqueElements.size) {
+  if (dbElements.length !== new Set(requiredElementsIds).size) {
     throw new GraphQLError('Not all elements could be found')
   }
   const elementMap = dbElements.reduce<Record<number, DB.Element>>(
@@ -265,6 +265,21 @@ export async function manipulateLiveQuiz(
     elementMap,
     anyInstanceOutdated,
   } = await splitActivityInstances({ stacksOrBlocks: blocks }, ctx, prisma)
+
+  if (
+    activityInputContainsElementType({
+      stacksOrBlocks: blocks,
+      persistentInstances,
+      duplicationInstances,
+      elementMap,
+      type: DB.ElementType.QR_SCAN,
+    })
+  ) {
+    throw new GraphQLError(
+      'QR scan questions are not supported in activities yet',
+      { extensions: { code: 'BAD_USER_INPUT' } }
+    )
+  }
 
   // in EDIT mode - check which instances and blocks should be removed
   let instancesToDelete: number[] = []

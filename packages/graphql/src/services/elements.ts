@@ -17,6 +17,7 @@ import {
   SortByType,
 } from '@klicker-uzh/types'
 import {
+  generateQrScanCode,
   getBlobStorageAccountUrl,
   getInitialInstanceResults,
   PrismaTransactionClient,
@@ -138,6 +139,7 @@ export async function getUserElements(
   {
     status,
     type,
+    elementTypes,
     hasSampleSolution,
     hasAnswerFeedbacks,
     searchString,
@@ -156,6 +158,7 @@ export async function getUserElements(
   }: {
     status?: DB.ElementStatus | null
     type?: DB.ElementType | null
+    elementTypes?: DB.ElementType[] | null
     hasSampleSolution: boolean
     hasAnswerFeedbacks: boolean
     searchString?: string | null
@@ -205,6 +208,7 @@ export async function getUserElements(
       isArchived: showArchived ? undefined : false,
       tags: showUntagged ? { none: { ownerId: ctx.user.sub } } : undefined,
       AND: [
+        ...(elementTypes ? [{ type: { in: elementTypes } }] : []),
         ...(multiplier ? [{ pointsMultiplier: multiplier }] : []),
         ...(hasSampleSolution
           ? [{ options: { path: ['hasSampleSolution'], equals: true } }]
@@ -373,6 +377,56 @@ export async function getUserElements(
             ? SharingType.DEPENDENCY
             : SharingType.SHARED,
     })),
+  }
+}
+
+export async function getQrScanCode(
+  { elementId }: { elementId: number },
+  ctx: ContextWithUser
+) {
+  const element = await ctx.prisma.element.findFirst({
+    where: {
+      id: elementId,
+      type: DB.ElementType.QR_SCAN,
+      ownerId: ctx.user.sub,
+      isDeleted: false,
+    },
+    select: { qrScanCode: true },
+  })
+
+  return element?.qrScanCode ?? null
+}
+
+export async function getQrScanPrintData(
+  { elementId, decoyCount }: { elementId: number; decoyCount: number },
+  ctx: ContextWithUser
+) {
+  if (!Number.isInteger(decoyCount) || decoyCount < 0 || decoyCount > 20) {
+    throw new GraphQLError('QR decoy count must be between 0 and 20', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    })
+  }
+
+  const element = await ctx.prisma.element.findFirst({
+    where: {
+      id: elementId,
+      type: DB.ElementType.QR_SCAN,
+      ownerId: ctx.user.sub,
+      isDeleted: false,
+    },
+    select: { id: true, name: true, content: true, qrScanCode: true },
+  })
+  if (!element?.qrScanCode) return null
+
+  const codes = new Set<string>([element.qrScanCode])
+  while (codes.size <= decoyCount) codes.add(generateQrScanCode())
+
+  return {
+    elementId: element.id,
+    name: element.name,
+    content: element.content,
+    code: element.qrScanCode,
+    decoys: [...codes].slice(1),
   }
 }
 
@@ -653,6 +707,8 @@ export async function manipulateElement(
       pointsMultiplier: pointsMultiplier!,
       difficultyLevel: difficultyLevel ?? null,
       options: processedOptions,
+      qrScanCode:
+        type === DB.ElementType.QR_SCAN ? generateQrScanCode() : undefined,
       owner: { connect: { id: ctx.user.sub } },
       // connect to the tags which already exist by name and otherwise create a new tag with the given name
       tags: {
