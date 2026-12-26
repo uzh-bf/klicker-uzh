@@ -1,6 +1,6 @@
-import type { Hatchet } from '@hatchet-dev/typescript-sdk'
-import type { PrismaClient } from '@klicker-uzh/prisma/client'
 import type { EventEmitter } from 'node:events'
+import type { Hatchet } from '@hatchet-dev/typescript-sdk'
+import { PermissionLevel, type PrismaClient } from '@klicker-uzh/prisma/client'
 import type { ContextWithUser } from '../src/lib/context.js'
 import {
   adjustChatbotExamSchedule,
@@ -111,11 +111,30 @@ describe('Integration tests for the chatbot exam window', () => {
     })
   })
 
-  it('serves only the owner and only assessment courses', async () => {
-    const { chatbot } = await seedExamChatbot()
-    await expect(
+  it('serves the owner and course admins, on assessment courses only', async () => {
+    const { course, chatbot } = await seedExamChatbot()
+    const changeAsColleague = () =>
       updateChatbotExamSchedule({ chatbotId: chatbot.id, opensAt }, userTwoCtx)
-    ).rejects.toMatchObject({ extensions: { code: 'CHATBOT_NOT_FOUND' } })
+    await expect(changeAsColleague()).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_NOT_FOUND' },
+    })
+
+    const permission = await prisma.derivedPermission.create({
+      data: {
+        courseId: course.id,
+        userId: userTwoCtx.user.sub,
+        permissionLevel: PermissionLevel.WRITE,
+      },
+    })
+    await expect(changeAsColleague()).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_NOT_FOUND' },
+    })
+
+    await prisma.derivedPermission.update({
+      where: { id: permission.id },
+      data: { permissionLevel: PermissionLevel.ADMIN },
+    })
+    await expect(changeAsColleague()).resolves.toMatchObject({ opensAt })
 
     const { chatbot: regularBot } = await seedExamChatbot(false)
     await expect(

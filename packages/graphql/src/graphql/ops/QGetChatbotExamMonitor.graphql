@@ -1,0 +1,42 @@
+query QGetChatbotExamMonitor($courseId: String!, $chatbotId: String!) {
+  chatbotExamMonitor(courseId: $courseId, chatbotId: $chatbotId) {
+    id
+    name
+    courseName
+    status
+    generatedAt
+    schedule {
+      id
+      opensAt
+      closesAt
+      durationMinutes
+    }
+    health {
+      state
+      completed
+      failed
+      interrupted
+      running
+      overdue
+      medianSeconds
+      p95Seconds
+      servedModels {
+        modelId
+        answers
+      }
+    }
+    studentCount
+    startedCount
+    students {
+      ...FChatbotExamStudent
+    }
+    testAccounts {
+      ...FChatbotExamStudent
+    }
+    unusedInvitations {
+      key
+      email
+      matriculationNumber
+    }
+  }
+}

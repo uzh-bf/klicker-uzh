@@ -65,6 +65,10 @@
       "types": "./dist/clientAuth.d.ts",
       "default": "./dist/clientAuth.js"
     },
+    "./exam-window": {
+      "types": "./dist/examWindow.d.ts",
+      "default": "./dist/examWindow.js"
+    },
     "./participant-account-data-use": {
       "types": "./dist/participantAccountDataUse.d.ts",
       "default": "./dist/participantAccountDataUse.js"

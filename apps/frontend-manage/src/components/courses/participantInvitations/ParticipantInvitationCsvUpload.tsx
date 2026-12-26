@@ -21,6 +21,7 @@ import {
   MAX_EXTRA_TIME_MINUTES,
   parseExtraTimeCell,
 } from './extraTime'
+import { isTestAccountHeader, parseTestAccountCell } from './testAccount'
 
 type ImportResult = NonNullable<
   CreateAssessmentParticipantInvitationsMutation['createAssessmentParticipantInvitations']
@@ -35,7 +36,8 @@ const MATRICULATION_NUMBER_HEADERS = new Set([
   'studiid',
 ])
 const CSV_TEMPLATE_FILENAME = 'assessment-participant-invitations-template.csv'
-const CSV_TEMPLATE_CONTENT = 'email,matriculationNumber,extraTimeMinutes\r\n'
+const CSV_TEMPLATE_CONTENT =
+  'email,matriculationNumber,extraTimeMinutes,isTestAccount\r\n'
 const MAX_INVITATION_ROWS = 200
 const MAX_CSV_FILE_SIZE_BYTES = 1024 * 1024
 
@@ -203,6 +205,9 @@ function ParticipantInvitationCsvUpload({
       const extraTimeIndices = headers.flatMap((header, index) =>
         isExtraTimeHeader(header) ? [index] : []
       )
+      const testAccountIndices = headers.flatMap((header, index) =>
+        isTestAccountHeader(header) ? [index] : []
+      )
       if (
         emailIndices.length === 0 ||
         matriculationNumberIndices.length === 0
@@ -214,7 +219,8 @@ function ParticipantInvitationCsvUpload({
       if (
         emailIndices.length > 1 ||
         matriculationNumberIndices.length > 1 ||
-        extraTimeIndices.length > 1
+        extraTimeIndices.length > 1 ||
+        testAccountIndices.length > 1
       ) {
         setParseError(t('manage.assessment.invitationCsvInvalidHeaders'))
         return
@@ -233,6 +239,7 @@ function ParticipantInvitationCsvUpload({
       const emailIndex = emailIndices[0]
       const matriculationNumberIndex = matriculationNumberIndices[0]
       const extraTimeIndex = extraTimeIndices[0]
+      const testAccountIndex = testAccountIndices[0]
       const parsedInvitations: AssessmentParticipantInvitationInput[] = []
       for (const record of recordRows) {
         const email = record[emailIndex] ?? ''
@@ -248,10 +255,20 @@ function ParticipantInvitationCsvUpload({
           )
           return
         }
+        const testAccount = parseTestAccountCell(
+          testAccountIndex === undefined ? '' : (record[testAccountIndex] ?? '')
+        )
+        if (!testAccount.ok) {
+          setParseError(
+            t('manage.assessment.invitationCsvInvalidTestAccount', { email })
+          )
+          return
+        }
         parsedInvitations.push({
           email,
           matriculationNumber: record[matriculationNumberIndex]?.trim() || null,
           extraTimeMinutes: extraTime.minutes,
+          isTestAccount: testAccount.isTestAccount,
         })
       }
       setInvitations(parsedInvitations)

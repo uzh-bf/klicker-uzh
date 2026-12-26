@@ -1,0 +1,14 @@
+mutation MSetAssessmentParticipantInvitationTestAccount(
+  $courseId: String!
+  $invitationId: Int!
+  $isTestAccount: Boolean!
+) {
+  setAssessmentParticipantInvitationTestAccount(
+    courseId: $courseId
+    invitationId: $invitationId
+    isTestAccount: $isTestAccount
+  ) {
+    id
+    isTestAccount
+  }
+}

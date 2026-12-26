@@ -2917,6 +2917,80 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       batchDeletionFailed:
         'Die ausgewählten Aktivitäten konnten nicht gelöscht werden. Bitte überprüfen Sie Ihre Berechtigungen und versuchen Sie es erneut.',
     },
+    chatbotExam: {
+      menuLabel: 'Chatbot-Prüfung',
+      title: 'Prüfung: {name}',
+      backToCourse: 'Zurück zum Kurs',
+      loadingError:
+        'Die Prüfungsseite konnte nicht geladen werden. Prüfen Sie Ihre Berechtigungen und versuchen Sie es erneut.',
+      updateFailed:
+        'Die Live-Ansicht konnte nicht aktualisiert werden. Sie zeigt den Stand von {time} und versucht es weiter.',
+      updatedAt: 'Stand {time}, wird alle {seconds} Sekunden aktualisiert',
+      notPublished:
+        'Dieser Chatbot ist nicht veröffentlicht. Studierende können ihn deshalb nicht öffnen.',
+      health: {
+        NO_ANSWERS: 'Keine Antworten in den letzten 5 Minuten',
+        NORMAL: 'Läuft normal',
+        SLOW: 'Antworten sind langsam oder einzelne sind fehlgeschlagen',
+        DISRUPTED: 'Gestört',
+      },
+      healthSummary:
+        'Letzte 5 Minuten: {completed, plural, one {# Antwort} other {# Antworten}}, {failed} fehlgeschlagen, {interrupted} abgebrochen.',
+      healthP95: '95% der Antworten kamen innert {seconds} Sekunden.',
+      fallback:
+        'Falls das anhält, wechseln Sie auf die vereinbarte Notlösung: schriftliche Fragen bei der Aufsicht. Support erreichen Sie unter {email}.',
+      technicalDetails: 'Technische Details',
+      medianSeconds: 'Median der Antwortzeit',
+      p95Seconds: '95. Perzentil',
+      secondsValue: '{seconds} s',
+      runningAnswers: 'Laufende Antworten',
+      overdueAnswers: 'Seit über 150 s laufend',
+      servedModels: 'Beantwortet durch',
+      servedModelValue:
+        '{model} ({answers, plural, one {# Antwort} other {# Antworten}})',
+      unknownModel: 'nicht erfasst',
+      window:
+        'Prüfungsfenster: öffnet {opensAt}, schliesst {closesAt}{hasDuration, select, true {, {minutes} Min. pro Person} other {}}. Ändern',
+      windowNotSet: 'nicht gesetzt',
+      students: 'Studierende',
+      studentsStarted: '{started} von {total} haben begonnen',
+      noStudents: 'Es wurden noch keine Studierenden eingeladen.',
+      testAccounts: 'Testkonten',
+      testAccountsDescription: 'In den Zahlen oben nicht enthalten.',
+      unusedInvitations: 'Zweite Einladungen, unbenutzt',
+      unusedInvitationsDescription:
+        'Diese Studierenden sind bereits über eine andere Einladung mit derselben Matrikelnummer eingeschrieben. Sie fehlen nicht.',
+      columnStudent: 'Person',
+      columnMatriculationNumber: 'Matrikelnummer',
+      columnState: 'Status',
+      columnQuestions: 'Fragen',
+      columnStart: 'Beginn',
+      columnLastQuestion: 'Letzte Frage',
+      columnEnd: 'Persönliches Ende',
+      states: {
+        NEEDS_HELP: 'Braucht Hilfe',
+        NO_ACCESS: 'Noch kein Zugang',
+        NOT_OPENED: 'Noch nicht geöffnet',
+        QUIET: 'Ruhig',
+        READY: 'Bereit',
+        WRITING: 'Schreibt',
+        FINISHED: 'Fertig',
+      },
+      problems: {
+        FAILED: 'Die letzte Antwort ist fehlgeschlagen.',
+        INTERRUPTED: 'Die letzte Antwort wurde abgebrochen.',
+        OVERDUE: 'Die letzte Antwort läuft seit über 150 Sekunden.',
+      },
+      hints: {
+        NEEDS_HELP:
+          'Bitten Sie die Person, die Seite neu zu laden und erneut zu senden.',
+        NO_ACCESS:
+          'Prüfen Sie die Adresse. Laden Sie die UZH-Adresse der Person ein.',
+        NOT_OPENED: 'Bitten Sie die Person, den Prüfungslink zu öffnen.',
+        QUIET:
+          'Seit über 5 Minuten keine Frage. Schauen Sie bei der Person vorbei.',
+      },
+    },
     assessment: {
       assessmentResults: 'Assessment Resultate',
       participantInvitations: 'Teilnehmendeneinladungen',
@@ -2931,7 +3005,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationDownloadTemplate: 'CSV-Vorlage herunterladen',
       invitationCsvPrompt: 'CSV-Datei mit Teilnehmenden auswählen',
       invitationCsvHeaders:
-        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen). Optional: extraTimeMinutes für zusätzliche Prüfungszeit; eine leere Zelle behält den aktuellen Wert, 0 entfernt ihn.',
+        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen). Optional: extraTimeMinutes für zusätzliche Prüfungszeit; eine leere Zelle behält den aktuellen Wert, 0 entfernt ihn. Optional: isTestAccount (ja oder nein) für Mitarbeitende, die die Prüfung nur ausprobieren.',
       invitationCsvReady:
         '{count, plural, one {# Zeile ist für den Import bereit} other {# Zeilen sind für den Import bereit}}',
       invitationSelectCsv: 'CSV-Datei auswählen',
@@ -2940,9 +3014,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationCsvMissingHeaders:
         'Die CSV-Datei muss die Spalten email und matriculationNumber enthalten.',
       invitationCsvInvalidHeaders:
-        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte sowie höchstens eine extraTimeMinutes-Spalte enthalten.',
+        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte sowie höchstens eine extraTimeMinutes- und eine isTestAccount-Spalte enthalten.',
       invitationCsvInvalidExtraTime:
         'Die Zusatzzeit für {email} muss eine ganze Zahl von 0 bis {max} Minuten sein.',
+      invitationCsvInvalidTestAccount:
+        'Der Wert für das Testkonto von {email} muss ja oder nein sein.',
       invitationCsvInvalidRows:
         'Jede CSV-Zeile muss gleich viele Spalten wie die Kopfzeile enthalten.',
       invitationCsvEmpty: 'Die CSV-Datei enthält keine Teilnehmendenzeilen.',
@@ -2974,6 +3050,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Ganze Minuten zwischen 0 und {max} eingeben oder das Feld leer lassen.',
       invitationExtraTimeFailed:
         'Die Zusatzzeit konnte nicht gespeichert werden.',
+      invitationTestAccount: 'Testkonto',
+      invitationTestAccountLabel: '{email} ist ein Testkonto',
+      invitationTestAccountFailed:
+        'Die Markierung als Testkonto konnte nicht gespeichert werden.',
       invitationActions: 'Aktionen',
       invitationStatusPending: 'Ausstehend',
       invitationStatusAccepted: 'Angenommen',

@@ -1,14 +1,14 @@
 import { prisma } from '@klicker-uzh/prisma'
-import { NextResponse } from 'next/server'
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
-import type { ChatModeOptions } from '@/src/lib/config/modes'
 import {
   type ExamWindow,
-  type ExamWindowPayload,
   hasExamWindow,
   resolveExamRetryEnd,
   resolveExamWindow,
-} from '@/src/lib/examWindow'
+} from '@klicker-uzh/util/exam-window'
+import { NextResponse } from 'next/server'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import type { ChatModeOptions } from '@/src/lib/config/modes'
+import type { ExamWindowPayload } from '@/src/lib/examWindow'
 import { storedMessageText } from '@/src/lib/server/storedMessageText'
 
 export type LoadedExamWindow = {
