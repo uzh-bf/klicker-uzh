@@ -1,0 +1,137 @@
+import { prisma } from '@klicker-uzh/prisma'
+import { expect, test } from '@playwright/test'
+import {
+  CLAUDE_CODE_CLIENT_ID,
+  EXCHANGE_CLIENT_ID,
+  ISSUER,
+  LECTURER_A,
+  runSecrets,
+} from './environment.js'
+import {
+  authorizationRequest,
+  authorizeInBrowser,
+  connectClient,
+  redeemCode,
+  requestMcp,
+  signAccessToken,
+} from './flow.js'
+
+test.describe('the MCP server', () => {
+  test('accepts the token the refusals below are derived from', async () => {
+    const response = await requestMcp(await signAccessToken(LECTURER_A))
+    expect(response.status).toBe(200)
+  })
+
+  const cases = {
+    'for another resource': { audience: 'https://other.example/mcp' },
+    'that expired': { expiresAt: Math.floor(Date.now() / 1000) - 60 },
+    'from another issuer': { issuer: 'https://other.example' },
+    'of another type': { type: 'JWT' },
+  }
+  for (const [name, overrides] of Object.entries(cases)) {
+    test(`refuses a token ${name}`, async () => {
+      const response = await requestMcp(
+        await signAccessToken(LECTURER_A, overrides)
+      )
+      expect(response.status).toBe(401)
+      expect(response.headers.get('www-authenticate')).toContain(
+        'resource_metadata='
+      )
+    })
+  }
+})
+
+test.describe('the authorization server', () => {
+  test('refuses a request without PKCE', async ({ page }) => {
+    const { url } = authorizationRequest({
+      code_challenge: null,
+      code_challenge_method: null,
+    })
+    const parameters = await authorizeInBrowser(page, url, LECTURER_A)
+    expect(parameters.get('error')).toBe('invalid_request')
+    expect(parameters.has('code')).toBe(false)
+  })
+
+  test('refuses another resource', async ({ page }) => {
+    const { url } = authorizationRequest({
+      resource: 'https://other.example/mcp',
+    })
+    const parameters = await authorizeInBrowser(page, url, LECTURER_A)
+    expect(parameters.get('error')).toBe('invalid_target')
+  })
+
+  const callbacks = {
+    'another host': {
+      redirect_uri: 'https://other.example/api/mcp/auth_callback',
+    },
+    'another path': { redirect_uri: 'https://claude.ai/other' },
+    'a loopback callback with another path': {
+      client_id: CLAUDE_CODE_CLIENT_ID,
+      redirect_uri: 'http://localhost:4999/other',
+    },
+  }
+  for (const [name, overrides] of Object.entries(callbacks)) {
+    test(`does not redirect to ${name}`, async () => {
+      const { url } = authorizationRequest(overrides)
+      const response = await fetch(url, { redirect: 'manual' })
+      expect(response.status).toBe(400)
+      expect(response.headers.get('location')).toBeNull()
+    })
+  }
+
+  test('redeems a code only with its verifier, and only once', async ({
+    page,
+  }) => {
+    const wrong = authorizationRequest()
+    const wrongCode = await authorizeInBrowser(page, wrong.url, LECTURER_A)
+    const refused = await redeemCode(
+      wrongCode.get('code') as string,
+      authorizationRequest().verifier
+    )
+    expect(refused).toMatchObject({
+      body: { error: 'invalid_grant' },
+      status: 400,
+    })
+
+    const right = authorizationRequest()
+    const code = (await authorizeInBrowser(page, right.url, LECTURER_A)).get(
+      'code'
+    ) as string
+    expect((await redeemCode(code, right.verifier)).status).toBe(200)
+    expect(await redeemCode(code, right.verifier)).toMatchObject({
+      body: { error: 'invalid_grant' },
+      status: 400,
+    })
+  })
+
+  test('exchanges no token of a revoked grant', async ({ page }) => {
+    const { claims, client, tokens } = await connectClient(page, LECTURER_A)
+    await client.close()
+
+    const exchange = async () => {
+      const credentials = `${EXCHANGE_CLIENT_ID}:${runSecrets().exchange}`
+      const response = await fetch(`${ISSUER}/token`, {
+        body: new URLSearchParams({
+          grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+          subject_token: tokens.access_token,
+          subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+        }),
+        headers: {
+          authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
+        },
+        method: 'POST',
+      })
+      return { body: await response.json(), status: response.status }
+    }
+    expect((await exchange()).status).toBe(200)
+
+    const { count } = await prisma.oAuthServerRecord.deleteMany({
+      where: { id: claims.gid as string, model: 'Grant' },
+    })
+    expect(count).toBe(1)
+    expect(await exchange()).toMatchObject({
+      body: { error: 'invalid_grant' },
+      status: 400,
+    })
+  })
+})

@@ -323,6 +323,12 @@ Both scripts need a migrated + seeded Postgres and a running `apps/mcp-lecturer`
 
 In the devcontainer, `APP_ORIGIN_AUTH` is the trap. The scripts default to the plain value in `.devcontainer/devcontainer.env`, but `post-start.sh` namespaces every origin per workspace before starting the services, so the running server's JWT issuer is `https://auth.klicker.<workspace>.localhost`. Export the namespaced value before running either script — read it off the live process with `tr '\0' '\n' < /proc/$(pgrep -f mcp-student | head -1)/environ | grep APP_ORIGIN_AUTH`. A mismatch does not fail loudly: every negative case still passes (the token is rejected, just for the wrong reason) and only the cases needing a _valid_ token fail, so treat those cases as the run's positive control and never read an all-negative pass as success on its own.
 
+## External MCP client sign-in tests
+
+`playwright/mcp-oauth` tests the whole path of an external MCP client: discovery, Edu-ID login, consent, token and tool calls. It runs the production build of `apps/auth` and the built `apps/mcp-lecturer` against a seeded database, with a mock Edu-ID, a real browser and the official MCP client. The suite owns its stack, so it does not use the devrouter workspace or the host launcher. `known-gaps.spec.ts` holds requirements the server does not meet yet as expected failures; closing a gap turns its test into an unexpected pass, and the fix removes the `test.fail()`. See [its README](../playwright/mcp-oauth/README.md) for how to run it. In CI the path-filtered `test-mcp-oauth` workflow runs it.
+
+It does not cover the real Edu-ID service, a hosted client, or an MCP gateway.
+
 `apps/mcp-student` has mocked vitest units (`pnpm --filter @klicker-uzh/mcp-student test`) plus its own `smoke:local` (`scripts/smoke.ts`), which additionally needs a reachable GraphQL API because the server reads elements through the persisted client rather than Prisma. Its `smoke:negative` (`scripts/smoke-negative.ts`) mirrors the lecturer's: empty/garbage/wrong-secret/wrong-issuer/wrong-role/expired tokens, a plain participant session token (no `purpose`, `scope`, or `actor` claims — the case the purpose claim exists to reject), a lecturer MCP token, an unknown `actor` value, a token with no student scope, a `student:practice:read`-only token (`submit_practice_stack_answer` neither advertised nor callable), a forged `questionRef`, an unenrolled participant (no candidates), and the same leak check. **There is no `test-mcp-student` CI workflow** — only `test-mcp-lecturer` exists — so student-MCP changes get no automated service-level signal; run the smoke script locally before merging.
 
 ## CI matrix
@@ -391,6 +397,8 @@ service artifact, or land the trusted artifact-contract change on `v3` first;
 inspect the downloaded artifact when a built package is missing at shard
 startup.
 
+`test-mcp-oauth` and `test-mcp-lecturer` are separate from the unit suites. The
+first runs the external client sign-in tests described above.
 `test-mcp-lecturer` remains a separate path-filtered service workflow. It runs
 unit tests, migrates and seeds Postgres, boots the built server, then executes
 `smoke:local` and `smoke:negative`. Its required always-reporting

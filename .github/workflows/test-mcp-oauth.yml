@@ -1,0 +1,137 @@
+name: Test MCP sign-in end to end
+
+on:
+  push:
+    branches: ['v3', 'v3*']
+  pull_request:
+    # ready_for_review is intentionally absent: this workflow runs the same
+    # path-filtered validation for draft and ready PRs, and the transition
+    # fires on an unchanged head, so listing it would only re-run
+    # identical validation.
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  filter:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Check for changes
+        id: check
+        uses: ./.github/actions/changed-paths
+        with:
+          pattern: '^(apps/auth/|apps/mcp-lecturer/|packages/|playwright/mcp-oauth|playwright/package\.json$|util/playwright-next-runtime\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-mcp-oauth\.yml$|\.github/actions/changed-paths/|\.github/scripts/provision-disposable-postgres\.sh$)'
+
+  test-mcp-oauth:
+    needs: filter
+    if: needs.filter.outputs.should_run == 'true'
+    # Playwright 1.58 publishes no browser for newer Ubuntu releases.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: klicker
+          POSTGRES_PASSWORD: klicker
+          POSTGRES_DB: klicker-prod
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Define node version
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: package.json
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          run_install: true
+
+      # The auth app's dependency chain covers everything the database seed and
+      # the MCP server import from workspace dist files.
+      - name: Build dependency packages
+        run: pnpm --filter '@klicker-uzh/auth^...' run build
+
+      - name: Build auth app and MCP server
+        run: |
+          pnpm --filter @klicker-uzh/mcp-lecturer run build
+          pnpm --filter @klicker-uzh/auth run build:test
+
+      - name: Provision disposable PostgreSQL
+        id: provision_db
+        run: bash .github/scripts/provision-disposable-postgres.sh "${{ job.services.postgres.id }}"
+
+      - name: Setup database
+        id: setup_db
+        run: |
+          cd packages/prisma
+          pnpm run prisma:reset:raw -f
+        env:
+          DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
+          SHADOW_DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test_shadow
+
+      - name: Seed test data
+        id: seed_db
+        run: pnpm --filter @klicker-uzh/prisma-data run seed:test
+        env:
+          DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
+
+      - name: Install Chromium
+        run: pnpm --filter @klicker-uzh/playwright exec playwright install --with-deps --only-shell chromium
+
+      - name: Check the suite's types
+        run: pnpm --filter @klicker-uzh/playwright run check
+
+      - name: Run the sign-in tests
+        run: pnpm --filter @klicker-uzh/playwright run e2e:mcp-oauth
+        env:
+          DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
+
+      - name: Upload server logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-oauth-results
+          path: playwright/test-results/
+          retention-days: 7
+
+  # Always reports a status even when the tests are skipped by the path filter,
+  # so this job can be used as a required check in branch protection.
+  test-mcp-oauth-status:
+    needs: [filter, test-mcp-oauth]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check result
+        run: |
+          if [ "${{ needs.filter.result }}" != "success" ]; then
+            echo "Filter job failed: ${{ needs.filter.result }}"
+            exit 1
+          fi
+          if [ "${{ needs.filter.outputs.should_run }}" != "true" ]; then
+            echo "Tests skipped by path filter."
+            exit 0
+          fi
+          if [ "${{ needs.test-mcp-oauth.result }}" != "success" ]; then
+            echo "test-mcp-oauth result: ${{ needs.test-mcp-oauth.result }}"
+            exit 1
+          fi

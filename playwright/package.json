@@ -5,6 +5,7 @@
     "@klicker-uzh/prisma": "workspace:*",
     "@klicker-uzh/prisma-data": "workspace:*",
     "@klicker-uzh/types": "workspace:*",
+    "@modelcontextprotocol/client": "~2.4.0",
     "@playwright/test": "~1.58.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^24.10.1",
@@ -14,6 +15,7 @@
   },
   "scripts": {
     "check": "tsc --noEmit -p tsconfig.json",
+    "e2e:mcp-oauth": "playwright test -c mcp-oauth.config.ts",
     "show-report": "node ../util/run-playwright-host.mjs --show-report",
     "test": "node ../util/run-playwright-host.mjs",
     "test:headed": "node ../util/run-playwright-host.mjs --headed --project=chromium",

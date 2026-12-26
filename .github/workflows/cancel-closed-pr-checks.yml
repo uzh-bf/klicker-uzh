@@ -66,6 +66,8 @@ jobs:
           # matrix stays single-sourced across the sync chain.
           - workflow: Test lecturer MCP server
             group: Test lecturer MCP server
+          - workflow: Test MCP sign-in end to end
+            group: Test MCP sign-in end to end
           - workflow: Build Docker image for mcp-lecturer (stg)
             group: Build Docker image for mcp-lecturer (stg)
           - workflow: Build Docker image for mcp-student (stg)
