@@ -223,7 +223,7 @@ describe('per-stage escape room insights', () => {
 })
 
 describe('escape room debrief text', () => {
-  const liveCommon = {
+  const liveCommon = () => ({
     name: `${TEST_PREFIX}-live-debrief`,
     displayName: 'Escape debrief',
     multiplier: 1,
@@ -232,8 +232,8 @@ describe('escape room debrief text', () => {
     isConfusionFeedbackEnabled: false,
     isLiveQAEnabled: false,
     isModerationEnabled: false,
-    courseId: null,
-  }
+    courseId,
+  })
 
   function liveBlocks(
     existingInstanceId: number | null,
@@ -265,7 +265,7 @@ describe('escape room debrief text', () => {
       prisma
     )
     const created = await manipulateLiveQuiz(
-      { ...liveCommon, blocks: liveBlocks(null, '  first debrief  ') },
+      { ...liveCommon(), blocks: liveBlocks(null, '  first debrief  ') },
       lecturerCtx
     )
     createdQuizIds.push(created.id)
@@ -292,7 +292,7 @@ describe('escape room debrief text', () => {
     const edit = (debrief?: string | null) =>
       manipulateLiveQuiz(
         {
-          ...liveCommon,
+          ...liveCommon(),
           id: created.id,
           blocks: liveBlocks(instanceId, debrief),
         },
@@ -313,7 +313,7 @@ describe('escape room debrief text', () => {
 
     await manipulateLiveQuiz(
       {
-        ...liveCommon,
+        ...liveCommon(),
         id: created.id,
         blocks: liveBlocks(editedBlock.elements[0]!.id),
       },
@@ -329,7 +329,7 @@ describe('escape room debrief text', () => {
 
     await manipulateLiveQuiz(
       {
-        ...liveCommon,
+        ...liveCommon(),
         id: created.id,
         blocks: liveBlocks(editedBlock.elements[0]!.id, ''),
       },
