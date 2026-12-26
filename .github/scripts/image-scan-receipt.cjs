@@ -15,6 +15,9 @@ const path = require('node:path')
 
 const RECEIPT_SCHEMA_VERSION = 'klicker.image-scan-receipt/v1'
 
+// Recorded in the receipt policy; the staging admission check reads it too.
+const FIXABLE_FINDINGS_WARNED = 'warned-not-gating'
+
 // Report fixable HIGH and CRITICAL vulnerabilities as warnings. Unfixed
 // findings stay in the JSON report only, because no image rebuild can remove
 // them today; the report is their audit source.
@@ -92,9 +95,14 @@ function buildReceipt(input) {
       actionRef: requiredText('actionRef', input.actionRef),
       engineVersion,
     },
+    // Schema v1 consumers, including the staging promoter on the default
+    // branch, require failOn and failOnUnfixed in this shape. failOn names the
+    // reported severities; fixableFindings records that fixable findings warn
+    // without failing the scan.
     policy: {
       failOn: [...FAIL_SEVERITIES],
       failOnUnfixed: false,
+      fixableFindings: FIXABLE_FINDINGS_WARNED,
       unfixedFindings: 'reported-not-gating',
     },
     reports: {
@@ -126,6 +134,28 @@ function isFixable(vulnerability) {
   return vulnerability?.Status === 'fixed'
 }
 
+// Visits each HIGH/CRITICAL finding of a report with its severity and whether
+// a fix exists, so the summary counts and the warning lines share one
+// classification.
+function forEachReportedFinding(results, visit) {
+  for (const result of results) {
+    const vulnerabilities = Array.isArray(result?.Vulnerabilities)
+      ? result.Vulnerabilities
+      : []
+    for (const vulnerability of vulnerabilities) {
+      const severity = String(vulnerability?.Severity ?? '').toUpperCase()
+      if (FAIL_SEVERITIES.includes(severity)) {
+        visit({
+          fixable: isFixable(vulnerability),
+          result,
+          severity,
+          vulnerability,
+        })
+      }
+    }
+  }
+}
+
 function evaluatePolicy(results) {
   const summary = {
     reported: 0,
@@ -135,25 +165,16 @@ function evaluatePolicy(results) {
     unfixedBySeverity: { HIGH: 0, CRITICAL: 0 },
   }
 
-  for (const result of results) {
-    const vulnerabilities = Array.isArray(result?.Vulnerabilities)
-      ? result.Vulnerabilities
-      : []
-    for (const vulnerability of vulnerabilities) {
-      const severity = String(vulnerability?.Severity ?? '').toUpperCase()
-      if (!FAIL_SEVERITIES.includes(severity)) {
-        continue
-      }
-      summary.reported += 1
-      if (isFixable(vulnerability)) {
-        summary.fixable += 1
-        summary.fixableBySeverity[severity] += 1
-      } else {
-        summary.unfixed += 1
-        summary.unfixedBySeverity[severity] += 1
-      }
+  forEachReportedFinding(results, ({ fixable, severity }) => {
+    summary.reported += 1
+    if (fixable) {
+      summary.fixable += 1
+      summary.fixableBySeverity[severity] += 1
+    } else {
+      summary.unfixed += 1
+      summary.unfixedBySeverity[severity] += 1
     }
-  }
+  })
 
   summary.violation = summary.fixable > 0
   return summary
@@ -221,14 +242,11 @@ function writeReceiptForRun(args) {
 // update without downloading the scan artifact.
 function describeFixableFindings(results) {
   const lines = []
-  for (const result of results) {
-    const vulnerabilities = Array.isArray(result?.Vulnerabilities)
-      ? result.Vulnerabilities
-      : []
-    for (const vulnerability of vulnerabilities) {
-      const severity = String(vulnerability?.Severity ?? '').toUpperCase()
-      if (!FAIL_SEVERITIES.includes(severity) || !isFixable(vulnerability)) {
-        continue
+  forEachReportedFinding(
+    results,
+    ({ fixable, result, severity, vulnerability }) => {
+      if (!fixable) {
+        return
       }
       lines.push(
         `${severity} ${vulnerability?.VulnerabilityID ?? 'unknown'} in ` +
@@ -238,8 +256,18 @@ function describeFixableFindings(results) {
           `${vulnerability?.PkgPath || result?.Target || 'unknown'}`
       )
     }
-  }
+  )
   return lines
+}
+
+// Report text comes from the scanned image's package metadata. Encoding it
+// keeps a newline or percent sign in that text from ending the annotation or
+// starting another workflow command.
+function escapeAnnotation(text) {
+  return String(text)
+    .replaceAll('%', '%25')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A')
 }
 
 // Findings are reported, never gating: a newly published advisory must not
@@ -257,7 +285,7 @@ function checkPolicy(args) {
     return 0
   }
   for (const line of describeFixableFindings(results)) {
-    console.log(`::warning::${line}`)
+    console.log(`::warning::${escapeAnnotation(line)}`)
   }
   console.log(
     `::warning::${summary.fixable} fixable HIGH/CRITICAL vulnerabilities ` +
@@ -284,12 +312,13 @@ if (require.main === module) {
   try {
     process.exitCode = main(process.argv.slice(2))
   } catch (error) {
-    console.error(`::error::${error.message}`)
+    console.error(`::error::${escapeAnnotation(error.message)}`)
     process.exitCode = 2
   }
 }
 
 module.exports = {
+  FIXABLE_FINDINGS_WARNED,
   RECEIPT_SCHEMA_VERSION,
   buildReceipt,
   evaluatePolicy,
