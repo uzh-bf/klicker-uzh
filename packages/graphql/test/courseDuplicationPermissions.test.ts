@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto'
 import type { EventEmitter } from 'node:events'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
 import {
   ElementInstanceType,
+  ElementOrderType,
   ElementStackType,
   ElementType,
+  EscapeRoomSessionPhase,
   PermissionLevel,
   type PrismaClient,
   PublicationStatus,
@@ -151,7 +154,7 @@ describe('Integration tests for course duplication permissions', () => {
                     order: 0,
                     type: ElementInstanceType.LIVE_QUIZ,
                     elementId,
-                    elementType: ElementType.SC,
+                    elementType: element.type,
                     options: { pointsMultiplier: 1, basePoints: false },
                     elementData,
                     results: getInitialInstanceResults(elementData),
@@ -810,5 +813,91 @@ describe('Integration tests for course duplication permissions', () => {
     expect(derivedAdmin).toBeTruthy()
     expect(derivedAdmin!.permissionLevel).toBe(PermissionLevel.ADMIN)
     expect(derivedAdmin!.directPermissionId).toBe(ownerPermissions[0]!.id)
+  })
+
+  it('keeps escape rooms and their QR scan questions in the copy', async () => {
+    const course = await seedCourse({}, userOneCtx)
+    const element = await prisma.element.create({
+      data: {
+        type: ElementType.QR_SCAN,
+        name: 'QR Scan',
+        content: 'Scan the code on the door.',
+        options: {},
+        qrScanCode: randomUUID(),
+        ownerId: userOne.sub,
+      },
+    })
+    const seedArgs = {
+      courseId: course.id,
+      elementId: element.id,
+      ownerId: userOne.sub,
+    }
+    const settings = {
+      timeLimit: 1200,
+      hintPenalty: 15,
+      introText: 'The door is locked.',
+      hintPenalties: [15, 45],
+      wrongAnswerPenalty: 10,
+      maxWrongAttempts: 3,
+      revealPenalty: 90,
+      skipPenalty: 120,
+      bonusSeconds: 60,
+    }
+    const liveQuiz = await seedLiveQuizWithElement(seedArgs)
+    const block = await prisma.elementBlock.findFirstOrThrow({
+      where: { liveQuizId: liveQuiz.id },
+    })
+    const practiceQuiz = await seedPracticeQuizWithElement(seedArgs)
+    const microLearning = await seedMicroLearningWithElement(seedArgs)
+    const groupActivity = await seedGroupActivityWithElement(seedArgs)
+    await prisma.practiceQuiz.update({
+      where: { id: practiceQuiz.id },
+      data: { orderType: ElementOrderType.SEQUENTIAL },
+    })
+    await prisma.escapeRoomConfig.createMany({
+      data: [
+        { ...settings, elementBlockId: block.id },
+        { ...settings, practiceQuizId: practiceQuiz.id },
+        { ...settings, microLearningId: microLearning.id },
+        {
+          ...settings,
+          groupActivityId: groupActivity.id,
+          sessionClock: true,
+          sessionPhase: EscapeRoomSessionPhase.ENDED,
+          sessionStartedAt: new Date(),
+          sessionEndedAt: new Date(),
+        },
+      ],
+    })
+    await recomputeDerivedPermissions({ courseId: course.id }, prisma)
+
+    const copy = await duplicateCourse(
+      duplicationArgs(course.id, {
+        duplicateLiveQuizzes: true,
+        duplicatePracticeQuizzes: true,
+        duplicateMicrolearnings: true,
+        duplicateGroupActivities: true,
+        isGroupCreationEnabled: true,
+      }),
+      userOneCtx
+    )
+    const inCopy = { courseId: copy!.id }
+    const configs = await Promise.all(
+      [
+        { elementBlock: { liveQuiz: inCopy } },
+        { practiceQuiz: inCopy },
+        { microLearning: inCopy },
+        { groupActivity: inCopy },
+      ].map((where) => prisma.escapeRoomConfig.findFirstOrThrow({ where }))
+    )
+
+    for (const config of configs) expect(config).toMatchObject(settings)
+    // the copied session starts from the beginning
+    expect(configs[3]).toMatchObject({
+      sessionClock: true,
+      sessionPhase: EscapeRoomSessionPhase.LOBBY,
+      sessionStartedAt: null,
+      sessionEndedAt: null,
+    })
   })
 })

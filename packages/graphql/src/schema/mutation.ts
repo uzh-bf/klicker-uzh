@@ -4416,6 +4416,8 @@ export const Mutation = builder.mutationType({
           groupId: t.arg.string({ required: false }),
           elementBlockId: t.arg.int({ required: false }),
           instanceId: t.arg.int({ required: true }),
+          // position of the hint the participant asks for
+          hintIndex: t.arg.int({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await EscapeRoomService.requestEscapeRoomHint(args, ctx)
@@ -4431,6 +4433,8 @@ export const Mutation = builder.mutationType({
           groupActivityId: t.arg.string({ required: false }),
           groupId: t.arg.string({ required: false }),
           elementBlockId: t.arg.int({ required: false }),
+          // stack id for individual activities, element instance id otherwise
+          stageId: t.arg.int({ required: false }),
         },
         resolve: async (_, args, ctx) => {
           return await EscapeRoomService.skipEscapeRoomStage(args, ctx)
