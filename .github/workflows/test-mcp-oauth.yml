@@ -26,7 +26,7 @@ jobs:
         id: check
         uses: ./.github/actions/changed-paths
         with:
-          pattern: '^(apps/auth/|apps/mcp-lecturer/|packages/|playwright/mcp-oauth|playwright/package\.json$|util/playwright-next-runtime\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-mcp-oauth\.yml$|\.github/actions/changed-paths/|\.github/scripts/provision-disposable-postgres\.sh$)'
+          pattern: '^(apps/auth/|apps/mcp-lecturer/|packages/|playwright/mcp-oauth|playwright/package\.json$|util/playwright-next-runtime\.mjs$|util/check-mcp-external\.mjs$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-mcp-oauth\.yml$|\.github/actions/changed-paths/|\.github/scripts/provision-disposable-postgres\.sh$)'
 
   test-mcp-oauth:
     needs: filter
