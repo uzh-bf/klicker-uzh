@@ -5,7 +5,9 @@ import {
   EXCHANGE_CLIENT_ID,
   ISSUER,
   LECTURER_A,
+  LECTURER_B,
   runSecrets,
+  UNKNOWN_CLIENT_ID,
 } from './environment.js'
 import {
   authorizationRequest,
@@ -14,6 +16,7 @@ import {
   redeemCode,
   requestMcp,
   signAccessToken,
+  signIn,
 } from './flow.js'
 
 test.describe('the MCP server', () => {
@@ -50,6 +53,66 @@ test.describe('the authorization server', () => {
     const parameters = await authorizeInBrowser(page, url, LECTURER_A)
     expect(parameters.get('error')).toBe('invalid_request')
     expect(parameters.has('code')).toBe(false)
+  })
+
+  test('refuses a client that is not on the allowlist', async () => {
+    const { url } = authorizationRequest({
+      client_id: UNKNOWN_CLIENT_ID,
+      redirect_uri: 'https://unknown-client.example/callback',
+    })
+    const response = await fetch(url, { redirect: 'manual' })
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  test('asks a delegated login for a personal Edu-ID', async ({ page }) => {
+    const { url } = authorizationRequest()
+    await page.goto(url.href)
+    await signIn(page, LECTURER_A, 'delegated')
+    const useEduId = page.getByTestId('oauth-consent-use-eduid')
+    await expect(useEduId).toBeVisible()
+    await expect(page.getByTestId('oauth-consent-allow')).toHaveCount(0)
+
+    // Posting the decision without the page does not help either.
+    const consentPage = page.url()
+    const response = await page.request.post(`${consentPage}/decision`, {
+      form: { decision: 'allow', account: LECTURER_A.userId },
+      maxRedirects: 0,
+    })
+    expect(response.status()).toBe(303)
+    expect(new URL(response.headers().location, consentPage).href).toBe(
+      consentPage
+    )
+
+    await useEduId.click()
+    await signIn(page, LECTURER_A)
+    await expect(page.getByTestId('oauth-consent-allow')).toBeVisible()
+  })
+
+  test('does not connect an account the page did not name', async ({
+    page,
+  }) => {
+    const { url } = authorizationRequest()
+    await page.goto(url.href)
+    await signIn(page, LECTURER_A)
+    await expect(page.getByTestId('oauth-consent-account')).toHaveText(
+      LECTURER_A.email
+    )
+
+    // Another tab switches the login while the page is open.
+    const consentPage = page.url()
+    const other = await page.context().newPage()
+    await other.goto(consentPage)
+    await other.getByTestId('oauth-consent-switch-account').click()
+    await signIn(other, LECTURER_B)
+    await expect(other.getByTestId('oauth-consent-account')).toHaveText(
+      LECTURER_B.email
+    )
+
+    await page.getByTestId('oauth-consent-allow').click()
+    await expect(page.getByTestId('oauth-consent-account')).toHaveText(
+      LECTURER_B.email
+    )
   })
 
   test('refuses another resource', async ({ page }) => {

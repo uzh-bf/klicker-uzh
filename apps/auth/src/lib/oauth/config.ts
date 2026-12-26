@@ -20,6 +20,9 @@ export interface OAuthServerConfig {
   signingKey: JWK
   // Keys that sign the provider's own cookies; the first one signs.
   cookieKeys: string[]
+  // Hosts whose Client ID Metadata Documents are accepted. Empty means that no
+  // external client can connect.
+  clientMetadataHosts: string[]
   // Confidential client the lecturer MCP server uses for token exchange.
   exchangeClient: { clientId: string; clientSecret: string }
   // Confidential client the Manage assistant (apps/chat) uses to exchange a
@@ -63,6 +66,31 @@ function httpsUrl(env: NodeJS.ProcessEnv, name: string): string {
     throw new OAuthServerConfigError(`${name} must not carry a query or hash`)
   }
   return parsed.href.replace(/\/$/, '')
+}
+
+// A comma-separated list of exact host names, without wildcards.
+function hostList(env: NodeJS.ProcessEnv, name: string): string[] {
+  const hosts = (env[name] ?? '')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+  for (const host of hosts) {
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) {
+      throw new OAuthServerConfigError(`${name} must list host names only`)
+    }
+  }
+  return hosts
+}
+
+/** Whether the client is identified by a document on an accepted host. */
+export function isAllowedClient(
+  config: Pick<OAuthServerConfig, 'clientMetadataHosts'>,
+  clientId: string
+): boolean {
+  return (
+    URL.canParse(clientId) &&
+    config.clientMetadataHosts.includes(new URL(clientId).host)
+  )
 }
 
 /**
@@ -147,6 +175,7 @@ export function readOAuthServerConfig(
     mcpResource: httpsUrl(env, 'OAUTH_MCP_LECTURER_RESOURCE'),
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys,
+    clientMetadataHosts: hostList(env, 'OAUTH_CLIENT_METADATA_HOSTS'),
     exchangeClient: { clientId: exchangeClientId, clientSecret },
     ...(assistantClient ? { assistantClient } : {}),
     backendTokenSecret: required(env, 'APP_SECRET'),

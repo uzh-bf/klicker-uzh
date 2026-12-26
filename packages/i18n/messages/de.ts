@@ -1400,13 +1400,21 @@ export default {
       intro:
         'Eine Anwendung möchte über den MCP-Server für Dozierende mit Ihrem KlickerUZH-Konto arbeiten.',
       client: 'Anwendung',
-      clientWebsite: 'Webseite',
+      clientHost: 'Bereitgestellt von',
+      redirect: 'Leitet Sie weiter zu',
+      account: 'Ihr Konto',
       permissions: 'Sie darf',
       scopeRead: 'Ihre Kurse und Ihre Fragensammlung lesen',
       scopeDraft:
         'Fragen erstellen und ihre eigenen Entwürfe bearbeiten (nie veröffentlichen, löschen oder teilen)',
       duration: 'Der Zugriff endet spätestens nach 30 Tagen.',
       notice: 'Erlauben Sie nur Anwendungen, denen Sie vertrauen.',
+      noticeLoopback:
+        'Diese Anwendung läuft auf Ihrem eigenen Computer, daher kann KlickerUZH ihren Namen nicht überprüfen. Fahren Sie nur fort, wenn Sie diese Verbindung gerade selbst gestartet haben.',
+      needsEduId:
+        'Anwendungen können nur mit Ihrer persönlichen Edu-ID verbunden werden, nicht mit delegiertem Zugang. Bitte melden Sie sich erneut mit Ihrer Edu-ID an.',
+      useEduId: 'Mit Edu-ID anmelden',
+      switchAccount: 'Anderes Konto verwenden',
       allow: 'Erlauben',
       deny: 'Ablehnen',
       expired:

@@ -12,7 +12,7 @@ import Provider, {
   type KoaContextWithOIDC,
 } from 'oidc-provider'
 import { createPrismaAdapterClass } from './adapter'
-import type { OAuthServerConfig } from './config'
+import { isAllowedClient, type OAuthServerConfig } from './config'
 import { INTERACTION_PATH } from './interactionPath'
 import { MCP_SCOPES } from './scopes'
 import {
@@ -120,6 +120,10 @@ export function createOAuthProvider(
         enabled: true,
         ack: 'draft-03',
         cacheDuration: { min: 300, max: 86400 },
+        // Checked before the document is fetched and on every later use, so
+        // taking a host off the list also ends its existing connections.
+        allowFetch: (_ctx, clientId) => isAllowedClient(config, clientId),
+        allowClient: (_ctx, client) => isAllowedClient(config, client.clientId),
       },
       resourceIndicators: {
         enabled: true,

@@ -1374,13 +1374,21 @@ export default {
       intro:
         'An application asks to work with your KlickerUZH account through the lecturer MCP server.',
       client: 'Application',
-      clientWebsite: 'Website',
+      clientHost: 'Provided by',
+      redirect: 'Returns you to',
+      account: 'Your account',
       permissions: 'It will be allowed to',
       scopeRead: 'read your courses and your question library',
       scopeDraft:
         'create questions and edit its own drafts (never publish, delete or share)',
       duration: 'The access ends after 30 days at the latest.',
       notice: 'Only allow applications you trust.',
+      noticeLoopback:
+        'This application runs on your own computer, so KlickerUZH cannot verify its name. Only continue if you just started this connection yourself.',
+      needsEduId:
+        'Applications can only be connected with your personal Edu-ID, not with delegated access. Please sign in again with your Edu-ID.',
+      useEduId: 'Sign in with Edu-ID',
+      switchAccount: 'Use another account',
       allow: 'Allow',
       deny: 'Deny',
       expired:

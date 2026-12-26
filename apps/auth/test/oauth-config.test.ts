@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { readOAuthServerConfig } from '../src/lib/oauth/config'
-import { scopesToGrant } from '../src/lib/oauth/interaction'
+import { isAllowedClient, readOAuthServerConfig } from '../src/lib/oauth/config'
+import { describeRedirect, scopesToGrant } from '../src/lib/oauth/interaction'
 import { isOAuthInteractionTarget } from '../src/lib/oauth/interactionPath'
 import { grantableMcpScopes } from '../src/lib/oauth/scopes'
 import { toProviderUrl } from '../src/lib/oauth/server'
@@ -25,6 +25,52 @@ const enabledEnv: NodeJS.ProcessEnv = {
   APP_SECRET: 'secret',
   APP_ORIGIN_AUTH: 'https://auth.example.org',
 }
+
+describe('client allowlist', () => {
+  const allows = (hosts: string | undefined, clientId: string) => {
+    const config = readOAuthServerConfig({
+      ...enabledEnv,
+      OAUTH_CLIENT_METADATA_HOSTS: hosts,
+    })
+    if (!config) throw new Error('expected a configuration')
+    return isAllowedClient(config, clientId)
+  }
+
+  it('accepts exactly the listed hosts', () => {
+    const hosts = 'Claude.ai, client.example'
+    expect(allows(hosts, 'https://claude.ai/oauth/metadata')).toBe(true)
+    expect(allows(hosts, 'https://evil.claude.ai/metadata')).toBe(false)
+    expect(allows(hosts, 'https://claude.ai.evil.example/x')).toBe(false)
+    expect(allows(hosts, 'https://claude.ai:8443/metadata')).toBe(false)
+    expect(allows(hosts, 'claude.ai')).toBe(false)
+  })
+
+  it('accepts nobody without a list and refuses wildcards', () => {
+    expect(allows(undefined, 'https://claude.ai/metadata')).toBe(false)
+    expect(() => allows('*', 'https://claude.ai/metadata')).toThrow(
+      /OAUTH_CLIENT_METADATA_HOSTS/
+    )
+    expect(() => allows('https://claude.ai', 'x')).toThrow(
+      /OAUTH_CLIENT_METADATA_HOSTS/
+    )
+  })
+})
+
+describe('describeRedirect', () => {
+  it('names the host, or the scheme of an app', () => {
+    expect(describeRedirect('https://claude.ai/callback')).toEqual({
+      redirectTarget: 'claude.ai',
+      redirectIsLoopback: false,
+    })
+    expect(describeRedirect('http://127.0.0.1:4999/callback')).toEqual({
+      redirectTarget: '127.0.0.1:4999',
+      redirectIsLoopback: true,
+    })
+    expect(describeRedirect('claude.ai://localhost/x').redirectTarget).toBe(
+      'claude.ai://localhost'
+    )
+  })
+})
 
 describe('readOAuthServerConfig', () => {
   it('stays disabled unless explicitly enabled', () => {
@@ -108,13 +154,11 @@ describe('MCP scopes a lecturer session can grant', () => {
   it('never grants more than the session allows', () => {
     expect(
       scopesToGrant(['manage:read', 'manage:draft'], {
-        sub: 'u',
         scope: 'READ_ONLY',
       })
     ).toEqual(['manage:read'])
     expect(
       scopesToGrant(['manage:draft', 'other'], {
-        sub: 'u',
         scope: 'FULL_ACCESS',
       })
     ).toEqual(['manage:read', 'manage:draft'])
