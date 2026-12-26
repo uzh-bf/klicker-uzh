@@ -9,6 +9,7 @@ import { Suspense } from 'react'
 import Layout from '../../components/Layout'
 import BetaEnrollmentSettings from '../../components/user/BetaEnrollmentSettings'
 import ChatAccountUsageSettings from '../../components/user/ChatAccountUsageSettings'
+import ConnectedAppsSettings from '../../components/user/ConnectedAppsSettings'
 import DelegatedAccessSettings from '../../components/user/DelegatedAccessSettings'
 import EmailSetting from '../../components/user/EmailSetting'
 import LanguageSetting from '../../components/user/LanguageSetting'
@@ -43,6 +44,10 @@ function Settings() {
 
         <Suspense fallback={<Loader />}>
           <DelegatedAccessSettings shortname={user?.userProfile?.shortname} />
+        </Suspense>
+
+        <Suspense fallback={<Loader />}>
+          <ConnectedAppsSettings />
         </Suspense>
       </div>
     </Layout>

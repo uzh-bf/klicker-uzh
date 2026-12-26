@@ -8,6 +8,7 @@ import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
+import * as ConnectedAppsService from '../services/connectedApps.js'
 import * as CourseDeletionService from '../services/courseDeletion.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
@@ -4428,6 +4429,15 @@ export const Mutation = builder.mutationType({
         args: { id: t.arg.string({ required: true }) },
         resolve: async (_, args, ctx) => {
           return await AccountService.deleteUserLogin(args, ctx)
+        },
+      }),
+
+      disconnectApp: t.withAuth(asUserOwner).field({
+        nullable: true,
+        type: 'String',
+        args: { clientId: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) => {
+          return await ConnectedAppsService.disconnectApp(args, ctx)
         },
       }),
 

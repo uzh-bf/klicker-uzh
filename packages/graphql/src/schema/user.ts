@@ -1,6 +1,7 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import builder from '../builder.js'
 import type { BetaEnrollmentCapability as IBetaEnrollmentCapability } from '../services/betaEnrollment.js'
+import type { IConnectedApp } from '../services/connectedApps.js'
 
 export const LocaleType = builder.enumType('LocaleType', {
   values: Object.values(DB.Locale),
@@ -120,6 +121,17 @@ export const UserLogin = UserLoginRef.implement({
     lastLoginAt: t.expose('lastLoginAt', { type: 'Date', nullable: true }),
   }),
 })
+
+export const ConnectedApp = builder
+  .objectRef<IConnectedApp>('ConnectedApp')
+  .implement({
+    fields: (t) => ({
+      clientId: t.exposeString('clientId'),
+      connectedAt: t.expose('connectedAt', { type: 'Date' }),
+      lastActiveAt: t.expose('lastActiveAt', { type: 'Date' }),
+      expiresAt: t.expose('expiresAt', { type: 'Date', nullable: true }),
+    }),
+  })
 
 export interface IMediaFile extends DB.MediaFile {}
 export const MediaFileRef = builder.objectRef<IMediaFile>('MediaFile')

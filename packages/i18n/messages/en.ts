@@ -3134,6 +3134,16 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       ACTIVATION: 'Activation',
       lastUsed: 'last used: {date}',
       lastUsedNever: 'last used: never',
+      connectedApps: 'Connected apps',
+      connectedAppsDescription:
+        'These apps can use your KlickerUZH account. You allowed each of them after signing in with Edu-ID.',
+      connectedAppDates:
+        'Connected on {connectedAt}, last active on {lastActiveAt}, access ends on {expiresAt}',
+      disconnectApp: 'Disconnect',
+      disconnectAppTitle: 'Disconnect {name}?',
+      disconnectAppDescription:
+        'The app loses access to your account within 15 minutes. To use it again, you have to connect it again.',
+      disconnectAppFailed: 'The app could not be disconnected.',
       createDelegatedLogin: 'Create delegated login',
       delegatedLoginDescription:
         'When logging in, use the shortname of your main account and the password of the delegated login.',
