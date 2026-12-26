@@ -25,9 +25,12 @@ Generation is a two-tool contract inside the tutoring conversation:
    forces the generation tool on the first step of that turn.
 2. `generate_cards` performs, per planned card, one retrieval call and one
    structured model call whose output schema requires cited chunk ids from
-   that retrieval. Grounding is enforced by the pipeline, not by the prompt.
-   Cards stream as preliminary results; the final result carries card-local
-   sources in the retrieval result shape.
+   that retrieval. The retrieval adapter exposes stable chunk IDs and bounded
+   source metadata; every cited ID must be a non-empty subset of that card's
+   retrieved IDs. Missing, malformed, or evidence-free output fails closed.
+   Grounding is enforced by the pipeline, not by the prompt. Cards stream as
+   preliminary results; the final result carries bounded card-local sources
+   in the retrieval result shape.
 
 The tool input and output shapes are the public generation contract. The
 implementation behind `generate_cards` may be the in-route pipeline (v1) or a

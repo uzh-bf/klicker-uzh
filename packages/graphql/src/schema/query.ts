@@ -21,6 +21,7 @@ import * as MicroLearningService from '../services/microLearning.js'
 import { getParticipantAccountDataUse } from '../services/participantAccountDataUse.js'
 import * as ParticipantInvitationService from '../services/participantInvitations.js'
 import * as ParticipantService from '../services/participants.js'
+import * as PersonalElementService from '../services/personalElements.js'
 import * as PracticeQuizService from '../services/practiceQuizzes.js'
 import { elementGenerationGraphQLResult } from '../services/questionGenerationErrors.js'
 import * as ResourcesService from '../services/resources.js'
@@ -112,6 +113,7 @@ import {
 } from './liveQuiz.js'
 import { ManageAiCapabilityState } from './manageAi.js'
 import { MicroLearning } from './microLearning.js'
+import { PersonalElement } from './personalElement.js'
 import {
   Participant,
   ParticipantAccountDataUse,
@@ -1257,6 +1259,22 @@ export const Query = builder.queryType({
         type: [CourseOverview],
         resolve: async (_, __, ctx) => {
           return await ParticipantService.getPracticeQuizList(ctx)
+        },
+      }),
+
+      personalElements: t.withAuth(asParticipant).field({
+        nullable: true,
+        type: [PersonalElement],
+        description:
+          'Own cards of a course, or without courseId the cards whose course was deleted.',
+        args: {
+          courseId: t.arg.string({ required: false }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await PersonalElementService.listPersonalElements(args, {
+            prisma: ctx.prisma,
+            participantId: ctx.user.sub,
+          })
         },
       }),
 

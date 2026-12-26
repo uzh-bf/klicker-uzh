@@ -90,6 +90,15 @@ declare global {
     type PrismaGeneratedElementCitations = GeneratedQuestionCitation[]
     type PrismaElementGenerationProvenance =
       QuestionGenerationQuestionProvenance
+    type PrismaPersonalElementOptions = Record<string, never>
+    type PrismaPersonalElementSources = Array<{
+      sourceId: string
+      chunkId: string
+      title?: string
+      url?: string
+      page?: number
+      metadata?: Record<string, string | number | boolean | null>
+    }>
     type PrismaChatbotCustomModeConfig = ChatbotCustomModeConfig
     type PrismaChatbotAuthoringRevision = ChatbotAuthoringRevision
   }
