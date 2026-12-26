@@ -1,0 +1,5 @@
+mutation AdminRevokeVideoSource($sourceId: ID!) {
+  adminRevokeVideoSource(sourceId: $sourceId) {
+    ...KBVideoSourceData
+  }
+}
