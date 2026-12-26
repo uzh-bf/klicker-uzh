@@ -111,28 +111,42 @@ function appendSummary(message) {
 //   selection - the path-filter job; its success proves the selection ran
 //   suite     - the tested suite; success is required when the state is "run"
 //   auxiliary - any remaining contributing job
-const JOB_INPUTS = Object.freeze([
+//
+// A workflow that selects, tests and reports inside its terminal job records
+// the same roles as steps of that job instead. Its evidence is schema version 2
+// and names no other job.
+const CONTRIBUTOR_INPUTS = Object.freeze([
   ['selection', 'SELECTION'],
   ['suite', 'SUITE'],
   ['auxiliary', 'AUX'],
 ])
 
-function collectJobs(env) {
-  const jobs = []
-  for (const [role, prefix] of JOB_INPUTS) {
-    const names = env[prefix + '_JOBS']
-      ? JSON.parse(env[prefix + '_JOBS'])
-      : [(env[prefix + '_JOB'] ?? '').trim()].filter(Boolean)
+function collect(env, kind) {
+  const contributors = []
+  for (const [role, prefix] of CONTRIBUTOR_INPUTS) {
+    const key = `${prefix}_${kind}`
+    const names = env[key + 'S']
+      ? JSON.parse(env[key + 'S'])
+      : [(env[key] ?? '').trim()].filter(Boolean)
     for (const name of names) {
-      jobs.push({ role, name, result: env[prefix + '_JOB_RESULT'] ?? '' })
+      contributors.push({ role, name, result: env[key + '_RESULT'] ?? '' })
     }
   }
-  return jobs
+  return contributors
+}
+
+function collectJobs(env) {
+  return collect(env, 'JOB')
+}
+
+function collectSteps(env) {
+  return collect(env, 'STEP')
 }
 
 function buildEvidence(input, decision, selection) {
+  const steps = input.steps ?? []
   return {
-    schemaVersion: 1,
+    schemaVersion: steps.length > 0 ? 2 : 1,
     workflow: {
       path: input.workflowPath,
       terminalJob: input.terminalJob,
@@ -154,6 +168,7 @@ function buildEvidence(input, decision, selection) {
       reason: decision.reason,
     },
     jobs: Array.isArray(input.jobs) ? input.jobs : collectJobs(input),
+    ...(steps.length > 0 ? { steps } : {}),
   }
 }
 
@@ -188,6 +203,7 @@ function readEnv(env) {
     // The contributing job results travel in the same environment so the CLI
     // path records them without a separate argument.
     jobs: collectJobs(env),
+    steps: collectSteps(env),
   }
 }
 
@@ -231,6 +247,7 @@ module.exports = {
   REASON,
   buildEvidence,
   collectJobs,
+  collectSteps,
   decideResult,
   evaluateReport,
   readEnv,

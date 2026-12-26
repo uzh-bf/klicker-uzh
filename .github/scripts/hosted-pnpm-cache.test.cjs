@@ -111,13 +111,13 @@ test('the check push is the only configured hosted writer and helper edits reach
     )
   }
   assert.deepEqual(workflows[0].on.push.branches, ['v3', 'v3*'])
-  const filter = workflows[1].jobs.filter.steps.find(
+  const filter = workflows[1].jobs['test-graphql-status'].steps.find(
     (step) => step.uses === './.github/actions/changed-paths'
   )
   assert.match(actionPath, new RegExp(filter.with.pattern))
-  // The unit selector moved from workflow-level paths to a job so a required
-  // status can always report; the filter must still cover helper edits.
-  const unitFilter = workflows[2].jobs.filter.steps.find(
+  // The unit selector is a step of the required job so its status can always
+  // report; the filter must still cover helper edits.
+  const unitFilter = workflows[2].jobs['test-unit-status'].steps.find(
     (step) => step.uses === './.github/actions/changed-paths'
   )
   for (const marker of [
