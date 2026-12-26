@@ -117,6 +117,11 @@ function GroupActivityDetails() {
   const escapeRoomHintPenalty =
     groupActivity.escapeRoomConfig?.hintPenalty ?? 120
   const instance = groupActivity.activityInstance
+  // the overlay covers the page, so it would hide the graded results
+  const showEscapeRoomOverlay =
+    isEscapeRoom &&
+    !!instance &&
+    groupActivity.status !== PublicationStatus.Graded
   const maxTotalPoints = instance?.results?.grading.reduce(
     (acc: number, grading: GroupActivityGrading) => {
       return acc + grading.maxPoints
@@ -138,7 +143,7 @@ function GroupActivityDetails() {
         setActivityEnded={setActivityEnded}
         subscribeToMore={subscribeToMore}
       />
-      {isEscapeRoom && !!instance && (
+      {showEscapeRoomOverlay && (
         <EscapeRoomOverlay
           isStarted={isStarted}
           isCompleted={isCompleted}

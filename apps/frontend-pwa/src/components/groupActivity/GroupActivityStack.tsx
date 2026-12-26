@@ -281,9 +281,10 @@ function GroupActivityStack({
       })
     } else if (
       escapeError?.extensions?.code === 'ESCAPE_ROOM_GATED' ||
-      escapeError?.extensions?.code === 'ESCAPE_ROOM_CONFLICT'
+      escapeError?.extensions?.code === 'ESCAPE_ROOM_CONFLICT' ||
+      escapeError?.extensions?.code === 'ESCAPE_ROOM_RESPONSE_PROCESSING'
     ) {
-      // A teammate cleared this stage first; the refetch below shows it.
+      // A teammate answered this stage first; the refetch below shows the result.
     } else if (escapeError?.extensions?.code === 'ESCAPE_ROOM_EXPIRED') {
       toast({
         type: 'error',

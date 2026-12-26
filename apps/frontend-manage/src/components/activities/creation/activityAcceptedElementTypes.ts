@@ -1,4 +1,5 @@
 import { ActivityType, ElementType } from '@klicker-uzh/graphql/dist/ops'
+import type { TestContext } from 'yup'
 
 const PRACTICE_AND_MICROLEARNING_TYPES = [
   ElementType.Sc,
@@ -56,4 +57,14 @@ export function getEscapeRoomAcceptedElementTypes(
   activityType: ActivityType
 ): ElementType[] {
   return escapeRoomAcceptedElementTypes[activityType]
+}
+
+// A QR scan stays in the form when the lecturer turns Escape Room mode off
+// after adding it, so the wizard has to reject it before submitting.
+export function isElementTypeAllowedByMode(
+  type: string | undefined,
+  context: TestContext
+): boolean {
+  if (type !== ElementType.QrScan) return true
+  return !!context.from?.some(({ value }) => value?.isEscapeRoom === true)
 }

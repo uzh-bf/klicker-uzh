@@ -28,7 +28,10 @@ import {
 import * as yup from 'yup'
 import useCoursesGroupActivitySplit from '../../../../lib/hooks/useCoursesGroupActivitySplit'
 import type { ElementSelectCourse } from '../../ActivityCreation'
-import { getActivityAcceptedElementTypes } from '../activityAcceptedElementTypes'
+import {
+  getActivityAcceptedElementTypes,
+  isElementTypeAllowedByMode,
+} from '../activityAcceptedElementTypes'
 import CompletionStep from '../CompletionStep'
 import { useEscapeRoomYupFields } from '../escapeRoomValidation'
 import WizardLayout, {
@@ -180,6 +183,11 @@ function GroupActivityWizard({
               .oneOf(
                 [...acceptedTypes, ElementType.QrScan],
                 t('manage.activityWizard.groupActivityTypes')
+              )
+              .test(
+                'elementTypeAllowedByMode',
+                t('manage.activityWizard.groupActivityTypes'),
+                (value, context) => isElementTypeAllowedByMode(value, context)
               ),
             hasSampleSolution: yup.boolean().test({
               name: 'groupEscapeRoomSampleSolution',
