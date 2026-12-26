@@ -67,6 +67,11 @@ export default function OAuthConsent({ view }: { view: ConsentView | null }) {
                   )}
                 </ul>
               </div>
+              {view.keepsAccess && (
+                <p data-cy="oauth-consent-duration">
+                  {t('auth.oauthConsent.duration')}
+                </p>
+              )}
               <UserNotification type="info">
                 {t('auth.oauthConsent.notice')}
               </UserNotification>

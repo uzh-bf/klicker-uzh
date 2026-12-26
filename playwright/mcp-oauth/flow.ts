@@ -55,6 +55,10 @@ export class TestClientProvider implements OAuthClientProvider {
   saveTokens(tokens: OAuthTokens) {
     this.stored = tokens
   }
+  // The SDK calls this when the server refuses the stored credentials.
+  invalidateCredentials(scope: string) {
+    if (scope === 'tokens' || scope === 'all') this.stored = undefined
+  }
   discoveryState() {
     return this.discovery
   }
@@ -189,7 +193,18 @@ export async function connectClient(
 
   const tokens = provider.tokens()
   if (!tokens) throw new Error('No tokens')
-  return { client, tokens, claims: decodeJwt(tokens.access_token) }
+  return { client, provider, tokens, claims: decodeJwt(tokens.access_token) }
+}
+
+/** Connects again with the tokens of an earlier connection. */
+export async function reconnectClient(provider: TestClientProvider) {
+  const client = new Client({ name: 'mcp-oauth-e2e', version: '1.0.0' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(MCP_URL), {
+      authProvider: provider,
+    })
+  )
+  return client
 }
 
 /** Connects the official MCP client with a token it already has. */

@@ -10,7 +10,12 @@ type RecordStore = Pick<PrismaClient, 'oAuthServerRecord'>
 
 // Kinds whose payload names the lecturer they belong to. The account id is
 // kept in its own column so deleting the account cascades to these rows.
-const ACCOUNT_MODELS = new Set(['Grant', 'Session', 'AuthorizationCode'])
+const ACCOUNT_MODELS = new Set([
+  'Grant',
+  'Session',
+  'AuthorizationCode',
+  'RefreshToken',
+])
 
 // Lowest interval between two pruning passes of one adapter instance.
 const PRUNE_INTERVAL_MS = 10 * 60 * 1000

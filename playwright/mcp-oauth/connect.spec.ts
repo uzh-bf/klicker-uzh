@@ -17,8 +17,10 @@ import {
   connectClient,
   connectWithToken,
   openLoginPage,
+  reconnectClient,
   redeemCode,
   requestMcp,
+  signAccessToken,
   signIn,
 } from './flow.js'
 
@@ -131,6 +133,30 @@ test('a new connection belongs to the lecturer who is signed in now', async ({
   const second = await connectClient(page, LECTURER_B)
   await second.client.close()
   expect(second.claims.sub).toBe(LECTURER_B.userId)
+})
+
+test('a client renews an expired token without the lecturer', async ({
+  page,
+}) => {
+  const { client, provider, tokens } = await connectClient(page, LECTURER_A)
+  await client.close()
+
+  const expired = await signAccessToken(LECTURER_A, {
+    expiresAt: Math.floor(Date.now() / 1000) - 60,
+  })
+  provider.saveTokens({ ...tokens, access_token: expired })
+  provider.authorizationUrl = undefined
+  const renewed = await reconnectClient(provider)
+  const { courses } = await callTool(renewed, 'klicker_lecturer_course_list')
+  expect(courses.length).toBeGreaterThan(0)
+  expect(provider.authorizationUrl).toBeUndefined()
+  expect(provider.tokens()?.refresh_token).not.toBe(tokens.refresh_token)
+  await renewed.close()
+
+  // Whoever uses the replaced token again ends the connection.
+  provider.saveTokens({ ...tokens, access_token: expired })
+  await expect(reconnectClient(provider)).rejects.toThrow()
+  expect(provider.authorizationUrl).toBeDefined()
 })
 
 test('a client with read access gets no drafting tools', async ({ page }) => {

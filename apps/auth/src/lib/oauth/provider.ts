@@ -22,9 +22,13 @@ import {
   TOKEN_EXCHANGE_PARAMS,
 } from './tokenExchange'
 
-// MCP access tokens are short-lived bearer tokens; a client signs in again
-// through the authorization endpoint once its token expires.
+// MCP access tokens are short-lived bearer tokens that a client renews with
+// its refresh token.
 export const MCP_ACCESS_TOKEN_TTL_SECONDS = 15 * 60
+
+// How long a lecturer's approval of a client lasts. Refreshing does not extend
+// it: every refresh needs the grant, which expires this long after the consent.
+export const MCP_GRANT_TTL_SECONDS = 30 * 24 * 60 * 60
 
 export interface OAuthProviderDeps {
   findAccount: (id: string) => Promise<ExchangeAccount | null>
@@ -83,13 +87,22 @@ export function createOAuthProvider(
     responseTypes: ['code'],
     pkce: { required: () => true },
     clientDefaults: {
-      grant_types: ['authorization_code'],
+      grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
       // The only signing key is an ES256 key.
       id_token_signed_response_alg: 'ES256',
     },
     clientAuthMethods: ['none', 'client_secret_basic'],
+    // Every client that supports refresh tokens gets one, so its access does
+    // not depend on the provider's short-lived browser session. Each refresh
+    // replaces the token, and a second use of an old one ends the connection.
+    issueRefreshToken: (_ctx, client) =>
+      client.grantTypeAllowed('refresh_token'),
+    expiresWithSession: () => false,
+    rotateRefreshToken: true,
+    // Also runs on every refresh, so deleting an account or changing its role
+    // ends the access of its clients.
     findAccount: async (_ctx, id) => {
       const account = await deps.findAccount(id)
       if (!account) return undefined
@@ -139,7 +152,8 @@ export function createOAuthProvider(
       AuthorizationCode: 60,
       Interaction: 10 * 60,
       Session: 60 * 60,
-      Grant: 30 * 24 * 60 * 60,
+      Grant: MCP_GRANT_TTL_SECONDS,
+      RefreshToken: MCP_GRANT_TTL_SECONDS,
     },
     renderError: async (ctx: KoaContextWithOIDC, out) => {
       ctx.type = 'html'
