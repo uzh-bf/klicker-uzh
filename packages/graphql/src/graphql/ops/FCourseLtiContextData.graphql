@@ -1,0 +1,10 @@
+fragment CourseLtiContextData on CourseLtiContext {
+  id
+  contextId
+  title
+  status
+  autoApproved
+  firstSeenAt
+  lastSeenAt
+  createdAt
+}

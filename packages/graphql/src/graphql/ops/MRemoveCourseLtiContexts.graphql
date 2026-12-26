@@ -1,0 +1,5 @@
+mutation RemoveCourseLtiContexts($courseId: String!, $ids: [String!]!) {
+  removeCourseLtiContexts(courseId: $courseId, ids: $ids) {
+    ...CourseLtiContextData
+  }
+}

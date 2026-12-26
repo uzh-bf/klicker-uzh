@@ -1,0 +1,5 @@
+query GetCourseLtiContexts($courseId: String!) {
+  getCourseLtiContexts(courseId: $courseId) {
+    ...CourseLtiContextData
+  }
+}

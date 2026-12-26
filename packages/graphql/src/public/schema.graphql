@@ -1183,6 +1183,22 @@ type CourseListEntry {
   name: String!
 }
 
+type CourseLtiContext {
+  autoApproved: Boolean!
+  contextId: String!
+  createdAt: Date!
+  firstSeenAt: Date
+  id: ID!
+  lastSeenAt: Date
+  status: CourseLtiContextStatus!
+  title: String
+}
+
+enum CourseLtiContextStatus {
+  ALLOWED
+  PENDING
+}
+
 type CourseOverview {
   color: String
   description: String
@@ -2030,6 +2046,7 @@ type Mutation {
   addActivityMessage(message: String!, objectId: String!, objectType: ObjectType!): ActivityLogEntry
   addAnswerCollectionOption(collectionId: Int!, value: String!): AnswerCollectionEntry
   addConfusionTimestep(difficulty: Int!, quizId: String!, speed: Int!): ConfusionTimestep
+  addCourseLtiContext(contextId: String!, courseId: String!, title: String): [CourseLtiContext!]
   addMessageToGroup(content: String!, groupId: String!): GroupMessage
   addObjectToCatalog(access: ObjectAccess!, catalogCollectionId: String, objectId: String!, objectType: ObjectType!): CatalogObject
   addUserToUserGroup(asAdmin: Boolean, groupId: Int!, shortnameOrEmail: String!): UserInfo
@@ -2151,6 +2168,7 @@ type Mutation {
   rateElement(elementId: Int!, elementInstanceId: Int!, rating: Int!): ElementFeedback
   rejectChatbotPublication(comment: String!, id: String!): Chatbot
   removeCatalogObjectAssignment(assignmentId: Int!): Boolean!
+  removeCourseLtiContexts(courseId: String!, ids: [String!]!): [CourseLtiContext!]
   removeObject(objectId: String!, objectType: ObjectType!): String
   removeUserFromGroup(groupId: Int!, userId: String!): Boolean!
   renameParticipantGroup(groupId: String!, name: String!): ParticipantGroup
@@ -2172,6 +2190,7 @@ type Mutation {
   setActivityReviewStatus(activityId: String!, activityType: ActivityType!, isReviewed: Boolean!): ReviewStatus
   setBetaEnrollment(enabled: Boolean!): BetaEnrollmentCapability!
   setChatAccountUsageBudgets(advancedBudgetCredits: Float!, baseBudgetCredits: Float!, ownerId: String!): ChatAccountUsageOverview
+  setCourseLtiContextsStatus(courseId: String!, ids: [String!]!, status: CourseLtiContextStatus!): [CourseLtiContext!]
   setLearningAnalyticsConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
   setLiveQuizPin(liveQuizId: String!, pin: String!): Boolean!
   setResearchConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
@@ -2713,6 +2732,7 @@ type Query {
   getCourseActivityIds(courseId: String): CourseActivityList
   getCourseGroups(courseId: String!): Course
   getCourseLeaderboard(courseId: String!, courseSelection: Boolean!, customSelection: Boolean!, days: Int, endDate: String, rollingSelection: Boolean!, startDate: String, weeklySelection: Boolean!): CourseLeaderboard
+  getCourseLtiContexts(courseId: String!): [CourseLtiContext!]
   getCourseOverviewData(courseId: String!): ParticipantLearningData
   getCoursePerformanceAnalytics(courseId: String!): CoursePerformanceAnalytics
   getCoursePublishedMicroLearnings(courseId: String!): [MicroLearning!]

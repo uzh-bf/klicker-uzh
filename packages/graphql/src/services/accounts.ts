@@ -10,6 +10,7 @@ import {
   verifyJWT,
 } from '@klicker-uzh/util'
 import bcrypt from 'bcryptjs'
+import { GraphQLError } from 'graphql'
 import type { CookieOptions } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import type {
@@ -19,6 +20,7 @@ import type {
 } from '../lib/context.js'
 import * as EmailService from '../services/email.js'
 import { seedDemoSelectionAndCaseStudyElements } from './demoQuestions.js'
+import { checkLtiLaunchContext, readLtiLaunchContext } from './ltiContexts.js'
 import { sendTeamsNotification } from './notifications.js'
 import {
   initialParticipantDataUseData,
@@ -588,6 +590,7 @@ type ResolveOrCreateParticipantForLtiResult =
         | 'invalid_create_input'
         | 'unsupported_scope'
     }
+  | { type: 'context_not_allowed'; contextTitle: string | null }
 
 interface ResolveOrCreateParticipantForLtiArgs {
   signedLtiData: string
@@ -618,7 +621,7 @@ async function resolveOrCreateParticipantForLti(
     email?: string
     sub: string
     scope: string
-  }
+  } & Record<string, unknown>
 
   // LTI 1.1 is retired: its launches were never signature-verified, so any
   // caller could mint a token for an arbitrary subject or email. Only accept
@@ -626,6 +629,21 @@ async function resolveOrCreateParticipantForLti(
   if (ltiData.scope !== 'LTI1.3') {
     console.warn(`event=lti_rejected_scope scope=${ltiData.scope}`)
     return { type: 'unsupported_scope' }
+  }
+
+  // only LMS courses on the course's OLAT allowlist may log in to and join
+  // it; checked before any account is resolved or linked
+  if (courseId) {
+    const decision = await checkLtiLaunchContext(
+      { courseId, launch: readLtiLaunchContext(ltiData) },
+      ctx
+    )
+    if (!decision.allowed) {
+      return {
+        type: 'context_not_allowed',
+        contextTitle: decision.contextTitle,
+      }
+    }
   }
 
   return ctx.prisma.$transaction(async (prisma) => {
@@ -1024,6 +1042,15 @@ export async function loginParticipantWithLti(
     },
     ctx
   )
+
+  if (resolved.type === 'context_not_allowed') {
+    throw new GraphQLError('LTI_CONTEXT_NOT_ALLOWED', {
+      extensions: {
+        code: 'LTI_CONTEXT_NOT_ALLOWED',
+        contextTitle: resolved.contextTitle,
+      },
+    })
+  }
 
   if (resolved.type !== 'resolved') {
     console.warn(`event=lti_login_failed type=${resolved.type}`)
