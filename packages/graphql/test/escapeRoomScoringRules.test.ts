@@ -267,6 +267,79 @@ describe('escape room scoring rules', () => {
     ])
   })
 
+  it('charges a team once when teammates ask for the same hint or skip', async () => {
+    const memberA = await seedParticipant('same-request-a')
+    const memberB = await seedParticipant('same-request-b')
+    const fixture = await seedEscapeRoomGroupActivity(
+      {
+        elements: [scElement, scElement],
+        courseId,
+        participantIds: [memberA.id, memberB.id],
+      },
+      lecturerCtx
+    )
+    await prisma.escapeRoomConfig.update({
+      where: { groupActivityId: fixture.groupActivity.id },
+      data: { skipPenalty: 200, hintPenalty: 30 },
+    })
+    const stageId = fixture.groupActivity.stacks[0]!.elements[0]!.id
+    await prisma.elementInstance.update({
+      where: { id: stageId },
+      data: {
+        options: { escapeRoomHints: [{ text: 'first' }, { text: 'second' }] },
+      },
+    })
+    const groupArgs = {
+      groupActivityId: fixture.groupActivity.id,
+      groupId: fixture.group.id,
+    }
+    const members = [participantCtx(memberA.id), participantCtx(memberB.id)]
+
+    for (const ctx of members) {
+      const result = await requestEscapeRoomHint(
+        { ...groupArgs, instanceId: stageId, hintIndex: 0 },
+        ctx
+      )
+      expect(result.hints).toEqual(['first'])
+      expect(result.attempt.penaltySeconds).toBe(30)
+    }
+
+    await skipEscapeRoomStage({ ...groupArgs, stageId }, members[0]!)
+    await expect(
+      skipEscapeRoomStage({ ...groupArgs, stageId }, members[1]!)
+    ).rejects.toMatchObject({ extensions: { code: 'ESCAPE_ROOM_GATED' } })
+    const attempt = await prisma.escapeRoomAttempt.findUniqueOrThrow({
+      where: { id: fixture.attempt.id },
+    })
+    expect(attempt.penaltySeconds).toBe(230)
+  })
+
+  it('stores the expiry that a late skip discovers', async () => {
+    const quiz = await seedEscapeRoomQuiz(2)
+    await prisma.escapeRoomConfig.update({
+      where: { practiceQuizId: quiz.id },
+      data: { skipPenalty: 60 },
+    })
+    const participant = await seedParticipant('late-skip')
+    const ctx = participantCtx(participant.id)
+    const { id } = await startEscapeRoomAttempt(
+      { practiceQuizId: quiz.id },
+      ctx
+    )
+    await prisma.escapeRoomAttempt.update({
+      where: { id },
+      data: { startedAt: new Date(Date.now() - 7_200_000) },
+    })
+
+    await expect(
+      skipEscapeRoomStage({ practiceQuizId: quiz.id }, ctx)
+    ).rejects.toMatchObject({ extensions: { code: 'ESCAPE_ROOM_EXPIRED' } })
+    const attempt = await prisma.escapeRoomAttempt.findUniqueOrThrow({
+      where: { id },
+    })
+    expect(attempt.status).toBe(DB.EscapeRoomStatus.EXPIRED)
+  })
+
   it('rejects skipping when the rules do not allow it', async () => {
     const quiz = await seedEscapeRoomQuiz(2)
     const participant = await seedParticipant('scoring-no-skip')

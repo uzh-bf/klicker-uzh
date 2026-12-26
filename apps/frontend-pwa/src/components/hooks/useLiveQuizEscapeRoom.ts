@@ -38,6 +38,8 @@ export type LiveQuizEscapeRoomResponse = {
   revealedSolution?: unknown
   penaltySeconds?: number
   bonus?: 'correct' | 'wrong' | null
+  // typical mistake matched by a wrong or revealing answer
+  mistake?: { label: string; feedback: string } | null
 }
 
 // Rules of the block's escape room as selected for the student
@@ -114,6 +116,12 @@ export function useLiveQuizEscapeRoom({
     solution: unknown
   } | null>(null)
   const [bonusResult, setBonusResult] = useState<string | null>(null)
+  // Typical mistake of the latest answer, kept for the stage it applies to
+  const [mistake, setMistake] = useState<{
+    instanceId: number
+    label: string
+    feedback: string
+  } | null>(null)
   const serverAttemptProjection = initialAttempt
     ? [
         initialAttempt.id,
@@ -219,7 +227,11 @@ export function useLiveQuizEscapeRoom({
     if (!blockId || !currentInstance) return
     try {
       const result = await hintMutation({
-        variables: { elementBlockId: blockId, instanceId: currentInstance.id },
+        variables: {
+          elementBlockId: blockId,
+          instanceId: currentInstance.id,
+          hintIndex: revealedHints[currentInstance.id]?.length ?? 0,
+        },
       })
       const payload = result.data?.requestEscapeRoomHint
       if (!payload) return
@@ -234,14 +246,15 @@ export function useLiveQuizEscapeRoom({
         type: 'error',
       })
     }
-  }, [blockId, currentInstance, hintMutation, t])
+  }, [blockId, currentInstance, hintMutation, revealedHints, t])
 
   const skipPenalty = config?.skipPenalty ?? 0
+  const currentInstanceId = currentInstance?.id
   const skipStage = useCallback(async () => {
     if (!blockId) return
     try {
       const result = await skipMutation({
-        variables: { elementBlockId: blockId },
+        variables: { elementBlockId: blockId, stageId: currentInstanceId },
       })
       const skipped = result.data?.skipEscapeRoomStage
       if (!skipped) return
@@ -271,13 +284,14 @@ export function useLiveQuizEscapeRoom({
         type: 'error',
       })
     }
-  }, [blockId, skipPenalty, refetch, skipMutation, t])
+  }, [blockId, currentInstanceId, skipPenalty, refetch, skipMutation, t])
 
   // Leaves a revealed stage once the student has read the solution
   const continueAfterReveal = useCallback(async () => {
     await refetch?.()
     setReveal(null)
     setTriesLeft(null)
+    setMistake(null)
   }, [refetch])
 
   const lockoutSeconds = config?.lockoutSeconds ?? 0
@@ -285,6 +299,7 @@ export function useLiveQuizEscapeRoom({
     (result: LiveQuizEscapeRoomResponse, instanceId?: number) => {
       if (result.completed) setIsCompleted(true)
       if (instanceId !== undefined) {
+        setMistake(result.mistake ? { instanceId, ...result.mistake } : null)
         if (result.revealed) {
           setReveal({ instanceId, solution: result.revealedSolution ?? null })
         } else if (typeof result.attemptsLeft === 'number') {
@@ -313,8 +328,13 @@ export function useLiveQuizEscapeRoom({
         new Date(result.lockoutUntil).getTime() - lockoutSeconds * 1000
       setAttempt((current) => {
         // a rejected resubmit returns the running lockout, which says nothing
-        // about the current server time
-        if (!current || current.lockoutUntil === result.lockoutUntil) {
+        // about the current server time; an answer from before this attempt
+        // started belongs to an attempt that was reset
+        if (
+          !current ||
+          current.lockoutUntil === result.lockoutUntil ||
+          serverNowMs < new Date(current.startedAt).getTime()
+        ) {
           return current
         }
         const remainingSeconds = Math.max(
@@ -367,6 +387,8 @@ export function useLiveQuizEscapeRoom({
     bonusPending,
     wrongAttempts: currentOutcome?.wrongAttempts ?? 0,
     triesLeft: currentTriesLeft,
+    mistake:
+      mistake && mistake.instanceId === currentInstance?.id ? mistake : null,
     skipping,
     skipStage,
     continueAfterReveal,

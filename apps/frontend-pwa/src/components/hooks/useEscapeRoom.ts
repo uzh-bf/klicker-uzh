@@ -112,6 +112,16 @@ export function getEscapeRoomStageRules({
   }
 }
 
+// Answers cached in the browser are keyed by this id. An escape room attempt
+// has its own numbers and solutions, so its cache is scoped to the attempt:
+// another player, account or device never reads it.
+export function getStackStorageId(
+  activityId: string,
+  attempt: { id: string } | null | undefined
+) {
+  return attempt ? `${activityId}:${attempt.id}` : activityId
+}
+
 export function useEscapeRoom({
   activity,
   activityType,
@@ -195,6 +205,19 @@ export function useEscapeRoom({
 
     try {
       await startAttemptMutation({ variables })
+      if (!isGroup) {
+        // Caches of earlier attempts on this device are never read again, so a
+        // new attempt drops them instead of letting them pile up.
+        for (const key of Object.keys(localStorage)) {
+          if (
+            key === `pq-${activity.id}` ||
+            key.startsWith(`pq-${activity.id}:`) ||
+            key.startsWith(`qi-${activity.id}-`) ||
+            key.startsWith(`qi-${activity.id}:`)
+          )
+            localStorage.removeItem(key)
+        }
+      }
     } catch {
       toast({ message: t('shared.generic.systemError'), type: 'error' })
     }
@@ -233,20 +256,24 @@ export function useEscapeRoom({
       )
       setRemainingSeconds(remaining)
       setExpiresInSeconds(expiresIn)
-      // the lockout comes from the same server snapshot, never the device clock
-      setLockoutRemaining(
-        isGroup && typeof attempt.lockoutRemainingSeconds === 'number'
-          ? Math.max(0, Math.ceil(attempt.lockoutRemainingSeconds - elapsed))
-          : getEscapeRoomLockoutRemainingSeconds({
-              lockoutUntil: attempt.lockoutUntil,
-              startedAt: attempt.startedAt,
-              timeLimit: attempt.timeLimit,
-              remainingSeconds: attempt.remainingSeconds,
-              lockoutSeconds: activity?.escapeRoomConfig?.lockoutSeconds ?? 0,
-              receivedAtMs: receivedAt,
-              nowMs: performance.now(),
-            })
-      )
+      // The lockout comes from the same server snapshot, never the device clock.
+      // The bonus answer is accepted during a lockout.
+      let lockout = 0
+      if (attempt.status === EscapeRoomStatus.InProgress) {
+        lockout =
+          isGroup && typeof attempt.lockoutRemainingSeconds === 'number'
+            ? Math.max(0, Math.ceil(attempt.lockoutRemainingSeconds - elapsed))
+            : getEscapeRoomLockoutRemainingSeconds({
+                lockoutUntil: attempt.lockoutUntil,
+                startedAt: attempt.startedAt,
+                timeLimit: attempt.timeLimit,
+                remainingSeconds: attempt.remainingSeconds,
+                lockoutSeconds: activity?.escapeRoomConfig?.lockoutSeconds ?? 0,
+                receivedAtMs: receivedAt,
+                nowMs: performance.now(),
+              })
+      }
+      setLockoutRemaining(lockout)
 
       // On local expiry, refetch ONCE to sync the server-side status; without
       // the guard this fired every second while status stayed InProgress.
