@@ -13,6 +13,9 @@ await server.start({
   httpStream: {
     endpoint: settings.mcpEndpoint,
     host: settings.host,
+    // Klicker chat's MCP client still negotiates the 2025 protocol era, so
+    // the server keeps answering it statelessly next to 2026-07-28 clients.
+    legacy: 'stateless',
     port: settings.port,
   },
   transportType: 'httpStream',

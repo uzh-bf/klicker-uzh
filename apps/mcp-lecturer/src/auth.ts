@@ -21,8 +21,11 @@ export class LecturerMcpAuthError extends Error {
 }
 
 export function bearerTokenFromHeaders(
-  headers: IncomingHttpHeaders
+  headers: Headers | IncomingHttpHeaders
 ): string | null {
+  if (headers instanceof Headers) {
+    return extractBearerToken(headers.get('authorization'))
+  }
   const header = headers.authorization
   const raw = Array.isArray(header) ? header[0] : header
   return extractBearerToken(raw ?? null)
@@ -60,8 +63,8 @@ export async function verifyLecturerSession(
     )
   }
 
-  // Per-tool scope requirements are enforced by fastmcp (see toolPolicy),
-  // which never sees a session that carries no usable scope at all.
+  // Per-tool scope requirements are enforced by each tool's canAccess check
+  // (see toolPolicy), which never sees a session without a usable scope.
   const scopes = parseScopes(payload.scope)
   if (scopes.length === 0) {
     throw new LecturerMcpAuthError(
