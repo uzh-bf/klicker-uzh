@@ -9,11 +9,13 @@ import { Button, H1, H2, UserNotification } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
 import { useFormatter, useTranslations } from 'next-intl'
+import { useState } from 'react'
 import ChatbotExamHealth from '../../../../../components/courses/chatbotExam/ChatbotExamHealth'
 import ChatbotExamStudentsTable from '../../../../../components/courses/chatbotExam/ChatbotExamStudentsTable'
 import Layout from '../../../../../components/Layout'
 import ChatbotExamSchedule from '../../../../../components/resources/chatbots/ChatbotExamSchedule'
 import { EXAM_TIME_ZONE } from '../../../../../components/resources/chatbots/examScheduleTime'
+import useChatbotNavigationGuard from '../../../../../components/resources/chatbots/useChatbotNavigationGuard'
 
 const POLL_INTERVAL_SECONDS = 15
 
@@ -37,6 +39,17 @@ function ChatbotExam() {
       pollInterval: POLL_INTERVAL_SECONDS * 1000,
     }
   )
+
+  const [scheduleState, setScheduleState] = useState({
+    dirty: false,
+    pending: false,
+  })
+  useChatbotNavigationGuard({
+    router,
+    state: scheduleState,
+    discardMessage: t('manage.resources.chatbotDiscardChangesConfirmation'),
+    pendingMessage: t('manage.resources.chatbotNavigationPending'),
+  })
 
   // A failed refresh keeps the last known state on screen.
   const lastMonitor = (data ?? previousData)?.chatbotExamMonitor
@@ -137,6 +150,7 @@ function ChatbotExam() {
             chatbotId={monitor.id}
             schedule={monitor.schedule}
             onChanged={() => void refetch()}
+            onNavigationStateChange={setScheduleState}
           />
         </details>
 

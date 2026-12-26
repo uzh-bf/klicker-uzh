@@ -14,6 +14,8 @@ export type ExamWindowPayload = {
   started: boolean
   /** Until when a failed last answer may be resent after the end. */
   retryUntil: string | null
+  /** The question that may be resent then. */
+  retryQuestionId: string | null
   serverNow: string
 }
 
@@ -72,6 +74,8 @@ export function parseExamWindowPayload(
     !isTime(candidate.opensAt) ||
     !isTime(candidate.endsAt) ||
     !isTime(candidate.retryUntil) ||
+    (candidate.retryQuestionId !== null &&
+      typeof candidate.retryQuestionId !== 'string') ||
     typeof candidate.serverNow !== 'string' ||
     Number.isNaN(Date.parse(candidate.serverNow)) ||
     typeof candidate.started !== 'boolean' ||

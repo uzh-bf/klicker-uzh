@@ -2522,7 +2522,7 @@ async function changeExamSchedule(
   })
 }
 
-/** Replaces the whole exam window; null clears a setting. */
+/** Changes the given exam settings; null clears one, an omitted one stays. */
 export async function updateChatbotExamSchedule(
   args: {
     chatbotId: string
@@ -2532,10 +2532,15 @@ export async function updateChatbotExamSchedule(
   },
   ctx: ContextWithUser
 ) {
-  return await changeExamSchedule(args.chatbotId, ctx, () => ({
-    examOpensAt: args.opensAt ?? null,
-    examClosesAt: args.closesAt ?? null,
-    examDurationMinutes: args.durationMinutes ?? null,
+  return await changeExamSchedule(args.chatbotId, ctx, (current) => ({
+    examOpensAt:
+      args.opensAt === undefined ? current.examOpensAt : args.opensAt,
+    examClosesAt:
+      args.closesAt === undefined ? current.examClosesAt : args.closesAt,
+    examDurationMinutes:
+      args.durationMinutes === undefined
+        ? current.examDurationMinutes
+        : args.durationMinutes,
   }))
 }
 

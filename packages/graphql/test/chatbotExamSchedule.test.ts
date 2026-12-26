@@ -111,6 +111,21 @@ describe('Integration tests for the chatbot exam window', () => {
     })
   })
 
+  it('keeps the settings a change leaves out and clears null ones', async () => {
+    const { chatbot } = await seedExamChatbot()
+    await updateChatbotExamSchedule(
+      { chatbotId: chatbot.id, opensAt, closesAt, durationMinutes: 30 },
+      userOneCtx
+    )
+
+    expect(
+      await updateChatbotExamSchedule(
+        { chatbotId: chatbot.id, durationMinutes: null },
+        userOneCtx
+      )
+    ).toMatchObject({ opensAt, closesAt, durationMinutes: null })
+  })
+
   it('serves the owner and course admins, on assessment courses only', async () => {
     const { course, chatbot } = await seedExamChatbot()
     const changeAsColleague = () =>

@@ -45,14 +45,15 @@ import {
   useState,
 } from 'react'
 import { twMerge } from 'tailwind-merge'
-import LearningContextCard from '@/src/components/learning-context-card'
 import {
   ExamResendButton,
+  ExamStopButton,
   ExamWindowStatus,
   useExamDetailsHidden,
   useExamWindow,
   useExamWindowRefresh,
 } from '@/src/components/exam-window-status'
+import LearningContextCard from '@/src/components/learning-context-card'
 import { ModeSessionStatus } from '@/src/components/mode-session-status'
 import { useMessageSources } from '@/src/hooks/useMessageSources'
 import {
@@ -489,7 +490,13 @@ export const Thread: FC<ThreadProps> = ({
         {examBlocked && examWindow ? (
           <>
             <ExamWindowStatus view={examWindow} prominent />
-            {examWindow.canResend && hasAvailableMode && <ExamResendButton />}
+            {isRunning ? (
+              <ExamStopButton />
+            ) : examWindow.canResend && hasAvailableMode ? (
+              <ExamResendButton
+                questionId={examWindow.window.retryQuestionId}
+              />
+            ) : null}
           </>
         ) : hasAvailableMode ? (
           <Composer
