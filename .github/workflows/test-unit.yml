@@ -75,7 +75,7 @@ jobs:
     if: >-
       !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
       (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
@@ -102,31 +102,22 @@ jobs:
         id: route
         uses: ./.ci-priority/.github/actions/priority-ci-route
 
-  filter:
+  # Selection, suite and required status share one job, so a validation waits for
+  # a runner once. The job always starts and gates its steps instead: a job that
+  # the path filter skipped would leave a context that GitHub accepts. It must
+  # not use always(), because GitHub keeps such a job running after a newer push
+  # cancels the run.
+  test-unit-status:
+    name: ${{ (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'test-unit-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-unit-status' || 'test-unit-status (priority not admitted)') }}
     needs: priority-route
     if: >-
       !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
       (!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true'))
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Check for changes
-        id: check
-        uses: ./.github/actions/changed-paths
-        with:
-          pattern: '^(apps/auth/|apps/frontend-pwa/|apps/chat/|apps/lti/|packages/feature-flags/|packages/grading/|packages/graphql/|packages/i18n/|packages/knowledge-graph/|packages/markdown/|packages/next-config/|packages/prisma/|packages/shared-components/|packages/types/|packages/util/|\.devcontainer/disposable-test-init\.sql$|\.github/scripts/provision-disposable-postgres\.sh$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|tsconfig\.json$|\.github/workflows/test-unit\.yml$|\.github/scripts/ci-equivalent-run\.cjs$|\.github/actions/setup-node-pnpm/|\.github/actions/changed-paths/|\.github/scripts/required-ci-status\.cjs$)'
-          prior-check-name: test-unit-status
-
-  test-unit:
-    needs: [filter, priority-route]
-    if: >-
-      !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
-      (!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && (needs.priority-route.outputs.admitted != 'true' || needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt)) && needs.filter.outputs.should_run == 'true')
-    runs-on: ${{ needs.priority-route.outputs.runner_x64 || 'ubuntu-latest' }}
+    runs-on: ${{ needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt) && needs.priority-route.outputs.runner_x64 || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.priority-route.outputs.admitted == 'true' && fromJSON(needs.priority-route.outputs.job_timeout || '60') || 360 }}
+    permissions:
+      contents: read
+      checks: read
     services:
       postgres:
         image: postgres:15
@@ -142,12 +133,29 @@ jobs:
         ports:
           - 5432:5432
     steps:
+      - name: Reject a stale paid preparation
+        if: needs.priority-route.outputs.admitted == 'true' && needs.priority-route.outputs.run_attempt != format('{0}', github.run_attempt)
+        run: exit 1
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check for changes
+        id: check
+        uses: ./.github/actions/changed-paths
+        with:
+          pattern: '^(apps/auth/|apps/frontend-pwa/|apps/chat/|apps/lti/|packages/feature-flags/|packages/grading/|packages/graphql/|packages/i18n/|packages/knowledge-graph/|packages/markdown/|packages/next-config/|packages/prisma/|packages/shared-components/|packages/types/|packages/util/|\.devcontainer/disposable-test-init\.sql$|\.github/scripts/provision-disposable-postgres\.sh$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|turbo\.json$|tsconfig\.json$|\.github/workflows/test-unit\.yml$|\.github/scripts/ci-equivalent-run\.cjs$|\.github/actions/setup-node-pnpm/|\.github/actions/changed-paths/|\.github/scripts/required-ci-status\.cjs$)'
+          prior-check-name: test-unit-status
+
+      - name: Record the suite selection
+        id: select
+        env:
+          SHOULD_RUN: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
+        run: echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
+
       - name: Record tested source tree
         continue-on-error: true
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.should_run == 'true'
         shell: bash
         env:
           SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -171,7 +179,7 @@ jobs:
 
       - name: Upload tested source receipt
         continue-on-error: true
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ci-validation-receipt
@@ -179,20 +187,25 @@ jobs:
           retention-days: 7
 
       - name: Set up pnpm
+        if: steps.select.outputs.should_run == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.11.2
 
       - name: Set up Node.js with pnpm cache
+        if: steps.select.outputs.should_run == 'true'
         uses: ./.github/actions/setup-node-pnpm
 
       - name: Install dependencies
+        if: steps.select.outputs.should_run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Test Prisma disposable guard
+        if: steps.select.outputs.should_run == 'true'
         run: pnpm --filter @klicker-uzh/prisma test:disposable
 
       - name: Build unit-test dependencies
+        if: steps.select.outputs.should_run == 'true'
         id: build
         shell: bash
         run: pnpm exec turbo run build --filter=@klicker-uzh/prisma --filter=@klicker-uzh/types --filter=@klicker-uzh/grading --filter=@klicker-uzh/util --filter=@klicker-uzh/graphql --filter=@klicker-uzh/markdown --filter=@klicker-uzh/feature-flags --concurrency=4
@@ -253,6 +266,7 @@ jobs:
         run: pnpm --filter @klicker-uzh/markdown test --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reportsDirectory=coverage
 
       - name: Test util package
+        id: suite
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm --filter @klicker-uzh/util test --coverage --coverage.provider=v8 --coverage.reporter=lcov --coverage.reportsDirectory=coverage
 
@@ -263,10 +277,10 @@ jobs:
         # also reaches node_modules would collect the pnpm-linked copy of every
         # report, and the analysis maps a report through the package directory
         # that produced it.
-        # The job itself is gated by the path filter, so a missing lcov file
+        # The step is gated by the path filter, so a missing lcov file
         # means a suite stopped producing coverage; fail instead of reporting a
         # green test job without coverage.
-        if: always()
+        if: always() && steps.select.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-lcov
@@ -279,32 +293,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Always reports a status even when the path filter selects nothing, so this
-  # job is the required check. It runs unconditionally: GitHub can treat a
-  # skipped required check as acceptable, so an unexpected skip, a cancellation,
-  # a failed suite or a missing selection must fail inside it.
-  test-unit-status:
-    name: ${{ (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'test-unit-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-unit-status' || 'test-unit-status (priority not admitted)') }}
-    needs: [filter, test-unit, priority-route]
-    if: >-
-      !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
-      (always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
       - name: Report required status
+        if: always()
         env:
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          FILTER_RESULT: ${{ needs.filter.result }}
-          SHOULD_RUN: ${{ needs.filter.outputs.should_run }}
-          TEST_RESULT: ${{ needs.test-unit.result }}
+          FILTER_RESULT: ${{ steps.select.outcome }}
+          SHOULD_RUN: ${{ steps.select.outputs.should_run }}
+          TEST_RESULT: ${{ job.status != 'success' && job.status || steps.suite.outcome }}
           REF_NAME: ${{ github.ref_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
@@ -315,10 +312,10 @@ jobs:
           WORKFLOW_PATH: .github/workflows/test-unit.yml
           TERMINAL_JOB: test-unit-status
           EVIDENCE_PATH: required-ci-evidence.json
-          SELECTION_JOB: filter
-          SELECTION_JOB_RESULT: ${{ needs.filter.result }}
-          SUITE_JOB: test-unit
-          SUITE_JOB_RESULT: ${{ needs.test-unit.result }}
+          SELECTION_STEP: select
+          SELECTION_STEP_RESULT: ${{ steps.select.outcome }}
+          SUITE_STEP: suite
+          SUITE_STEP_RESULT: ${{ job.status != 'success' && job.status || steps.suite.outcome }}
         run: node .github/scripts/required-ci-status.cjs report
       - name: Upload required CI evidence
         if: always()
@@ -343,7 +340,7 @@ jobs:
   # v3_sonarcloud.yml keeps the named fail-closed result for both.
   sonarcloud:
     name: SonarCloud
-    needs: [filter, test-unit, test-unit-status, priority-route]
+    needs: [test-unit-status, priority-route]
     if: >-
       !(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) &&
       (always() && !cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
@@ -370,7 +367,7 @@ jobs:
     needs: priority-execution
     if: >-
       always() && (vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions: {}
     steps:
