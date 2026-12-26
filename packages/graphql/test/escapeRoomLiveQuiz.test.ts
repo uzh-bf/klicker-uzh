@@ -226,7 +226,7 @@ describe('LiveQuiz block attempt start/reset contract', () => {
       isConfusionFeedbackEnabled: false,
       isLiveQAEnabled: false,
       isModerationEnabled: false,
-      courseId: null,
+      courseId,
     }
     const created = await manipulateLiveQuiz(
       {
@@ -322,7 +322,7 @@ describe('LiveQuiz block attempt start/reset contract', () => {
       isConfusionFeedbackEnabled: false,
       isLiveQAEnabled: false,
       isModerationEnabled: false,
-      courseId: null,
+      courseId,
     }
     await expect(
       manipulateLiveQuiz(
@@ -333,6 +333,29 @@ describe('LiveQuiz block attempt start/reset contract', () => {
         lecturerCtx
       )
     ).rejects.toThrow('at least one question')
+    await expect(
+      manipulateLiveQuiz(
+        {
+          ...common,
+          courseId: null,
+          blocks: [
+            {
+              order: 0,
+              isEscapeRoom: true,
+              elements: [
+                {
+                  elementId: scElement.id,
+                  order: 0,
+                  existingInstanceId: null,
+                  duplicateInstance: false,
+                },
+              ],
+            },
+          ],
+        },
+        lecturerCtx
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
 
     const content = await prisma.element.create({
       data: {

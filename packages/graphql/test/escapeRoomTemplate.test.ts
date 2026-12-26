@@ -130,9 +130,26 @@ describe('Escape-room activity templates', () => {
       'escapeRoomHint'
     )
 
+    const course = await prisma.course.create({
+      data: {
+        name: 'Template course',
+        displayName: 'Template course',
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2099-01-01'),
+        groupDeadlineDate: new Date('2099-01-01'),
+        pinCode: 123456789,
+        owner: { connect: { id: userOneCtx.user.sub } },
+      },
+    })
+    await recomputeDerivedPermissions(
+      { courseId: course.id, userId: userOneCtx.user.sub },
+      prisma
+    )
+
     const createdId = await createLiveQuizFromTemplate(
       {
         templateId: template.id,
+        courseId: course.id,
         name: 'Instantiated escape room',
         displayName: 'Instantiated escape room',
         isGamificationEnabled: false,

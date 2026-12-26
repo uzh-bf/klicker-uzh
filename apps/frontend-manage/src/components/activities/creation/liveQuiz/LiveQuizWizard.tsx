@@ -239,6 +239,12 @@ function LiveQuizWizard({
           t('manage.activityWizard.escapeRoomAssessmentIncompatible'),
           (block) => !formData.isAssessmentEnabled || !block.isEscapeRoom
         )
+        .test(
+          'escape-room-course',
+          t('manage.activityWizard.escapeRoomCourseRequired'),
+          (block) =>
+            formData.courseId !== 'no-course-selected' || !block.isEscapeRoom
+        )
     ),
   })
 
