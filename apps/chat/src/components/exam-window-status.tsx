@@ -1,6 +1,7 @@
 'use client'
 
 import { useAuiState } from '@assistant-ui/react'
+import type { ExamWindowPhase } from '@klicker-uzh/util/exam-window'
 import { TimerIcon } from 'lucide-react'
 import { useLocale, useNow, useTranslations } from 'next-intl'
 import { type FC, useEffect, useRef } from 'react'
@@ -8,7 +9,6 @@ import { twMerge } from 'tailwind-merge'
 import {
   EXAM_ENDING_SOON_MINUTES,
   type ExamWindowPayload,
-  type ExamWindowPhase,
   minutesUntil,
   readExamPhase,
 } from '@/src/lib/examWindow'

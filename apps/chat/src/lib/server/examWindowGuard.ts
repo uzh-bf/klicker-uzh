@@ -1,13 +1,13 @@
 import { prisma } from '@klicker-uzh/prisma'
-import { NextResponse } from 'next/server'
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   type ExamWindow,
-  type ExamWindowPayload,
   hasExamWindow,
   isExamRetryAdmissible,
   resolveExamWindow,
-} from '@/src/lib/examWindow'
+} from '@klicker-uzh/util/exam-window'
+import { NextResponse } from 'next/server'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import type { ExamWindowPayload } from '@/src/lib/examWindow'
 
 export type LoadedExamWindow = {
   window: ExamWindow

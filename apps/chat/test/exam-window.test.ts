@@ -21,7 +21,7 @@ import {
   type ExamWindowSettings,
   isExamRetryAdmissible,
   resolveExamWindow,
-} from '@/src/lib/examWindow'
+} from '@klicker-uzh/util/exam-window'
 import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 
 const at = (time: string) => new Date(`2027-01-15T${time}:00.000Z`)

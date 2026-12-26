@@ -8,6 +8,10 @@ import type {
 } from '@klicker-uzh/types'
 import { isChatUsageClassEntitled } from '@klicker-uzh/util'
 import {
+  EXAM_ANSWER_ABANDONED_MS,
+  EXAM_ANSWER_DEADLINE_SECONDS,
+} from '@klicker-uzh/util/exam-window'
+import {
   type LangfuseSpan,
   propagateAttributes,
   startActiveObservation,
@@ -191,11 +195,6 @@ import { ThreadService } from '@/src/services/threads'
 export const runtime = 'nodejs'
 
 export const maxDuration = 60
-
-// Exam answers run on a high-effort reasoning model and, with a whole cohort
-// writing at once, can take longer than a minute. The self-hosted server does
-// not enforce maxDuration, so the assessment turn deadline below is the bound.
-const ASSESSMENT_TURN_DEADLINE_SECONDS = 120
 
 class MCPDiscoveryDeadlineError extends Error {
   constructor() {
@@ -1373,9 +1372,12 @@ export async function POST(
     }
   }
 
+  // Exam answers run on a high-effort reasoning model and, with a whole cohort
+  // writing at once, can take longer than a minute. The self-hosted server does
+  // not enforce maxDuration, so the exam answer deadline is their bound.
   // Taken before the claim, so preparation and streaming share one bound.
   const turnDeadlineSeconds = assessment
-    ? ASSESSMENT_TURN_DEADLINE_SECONDS
+    ? EXAM_ANSWER_DEADLINE_SECONDS
     : maxDuration
   const turnDeadlineMs = Date.now() + turnDeadlineSeconds * 1000
   let turnClaim: Awaited<ReturnType<typeof claimChatTurn>>
@@ -1398,7 +1400,7 @@ export async function POST(
               },
               // The answer stream is aborted at the turn deadline, so a turn
               // cannot outlive it; the margin covers finalization.
-              inProgressBoundMs: (turnDeadlineSeconds + 30) * 1000,
+              inProgressBoundMs: EXAM_ANSWER_ABANDONED_MS,
             },
           }
         : {}),
