@@ -1,6 +1,7 @@
 import {
   faArrowDown,
   faArrowUp,
+  faList,
   faTrash,
 } from '@fortawesome/free-solid-svg-icons'
 import { ElementType } from '@klicker-uzh/graphql/dist/ops'
@@ -15,9 +16,11 @@ import {
 } from 'formik'
 import { nanoid } from 'nanoid'
 import { useTranslations } from 'next-intl'
+import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import ContentInput from '../../../common/ContentInput'
 import { ElementFormTypes, ElementFormTypesChoices } from '../types'
+import AnswerOptionListInput from './AnswerOptionListInput'
 
 interface ChoicesOptionsProps {
   inputsDisabled?: boolean
@@ -35,6 +38,7 @@ function ChoicesOptions({
   setFieldValue,
 }: ChoicesOptionsProps) {
   const t = useTranslations()
+  const [listInputOpen, setListInputOpen] = useState(false)
 
   return (
     <FieldArray name="options.choices">
@@ -269,6 +273,29 @@ function ChoicesOptions({
                 data={{ cy: 'add-new-answer' }}
               >
                 <Button.Label>{t('manage.elements.addAnswer')}</Button.Label>
+              </Button>
+            ) : null}
+
+            {!inputsDisabled && listInputOpen ? (
+              <AnswerOptionListInput
+                type={values.type}
+                choices={values.options.choices}
+                onChange={(choices) =>
+                  setFieldValue('options.choices', choices)
+                }
+                onClose={() => setListInputOpen(false)}
+              />
+            ) : null}
+            {!inputsDisabled && !listInputOpen ? (
+              <Button
+                fluid
+                onClick={() => setListInputOpen(true)}
+                data={{ cy: 'open-answer-option-list' }}
+              >
+                <Button.Icon icon={faList} />
+                <Button.Label>
+                  {t('manage.elements.pasteAnswerList')}
+                </Button.Label>
               </Button>
             ) : null}
           </div>
