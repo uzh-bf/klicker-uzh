@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getManageAssistantCapability: vi.fn(),
   rateLimitCheck: vi.fn(),
   suggestForQuestion: vi.fn(),
+  suggestTalkingPoints: vi.fn(),
 }))
 
 vi.mock('@/src/lib/server/featureFlags', () => ({
@@ -24,6 +25,7 @@ vi.mock(
       typeof import('@/src/services/manageSuggestionGeneration')
     >()),
     suggestForQuestion: mocks.suggestForQuestion,
+    suggestTalkingPoints: mocks.suggestTalkingPoints,
   })
 )
 
@@ -72,6 +74,22 @@ describe('POST /api/manage/suggestions', () => {
     const foreign = await POST(request(body, 'https://evil.test'))
     expect(foreign.status).toBe(403)
     expect(mocks.suggestForQuestion).toHaveBeenCalledTimes(1)
+  })
+
+  test('selects the kind of suggestion by the task', async () => {
+    mocks.suggestTalkingPoints.mockResolvedValue({ talkingPoints: ['A'] })
+    const response = await POST(
+      request({
+        task: 'talkingPoints',
+        type: 'SC',
+        content: body.content,
+        explanation: null,
+        totalAnswers: 4,
+        options: [{ text: '2', correct: null, count: 4 }],
+      })
+    )
+    expect(await response.json()).toEqual({ talkingPoints: ['A'] })
+    expect(mocks.suggestForQuestion).not.toHaveBeenCalled()
   })
 
   test('does not exist in the assessment deployment', async () => {

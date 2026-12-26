@@ -1,17 +1,16 @@
-import type {
-  ManageQuestionSuggestions,
-  ManageQuestionSuggestionsRequest,
-} from '@klicker-uzh/types'
+import type { ManageSuggestionTasks } from '@klicker-uzh/types'
 
 type SuggestionsResult<T> =
   | { ok: true; suggestions: T }
   | { ok: false; error: 'RATE_LIMITED' | 'FAILED' }
 
 /** The chat app answers these requests, because only it can call a model. */
-export async function requestManageSuggestions(
-  request: ManageQuestionSuggestionsRequest,
+export async function requestManageSuggestions<
+  Task extends keyof ManageSuggestionTasks,
+>(
+  request: ManageSuggestionTasks[Task]['request'] & { task: Task },
   signal?: AbortSignal
-): Promise<SuggestionsResult<ManageQuestionSuggestions>> {
+): Promise<SuggestionsResult<ManageSuggestionTasks[Task]['response']>> {
   try {
     const response = await fetch(
       new URL('/api/manage/suggestions', process.env.NEXT_PUBLIC_CHAT_URL),

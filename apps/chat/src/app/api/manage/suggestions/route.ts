@@ -5,8 +5,9 @@ import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
 import { readBoundedJson } from '@/src/lib/server/manageChatRequest'
 import { getRequiredManageOrigin } from '@/src/services/manageProposals'
 import {
-  questionSuggestionsRequestSchema,
+  manageSuggestionsRequestSchema,
   suggestForQuestion,
+  suggestTalkingPoints,
 } from '@/src/services/manageSuggestionGeneration'
 import { createRateLimiter } from '@/src/services/rateLimiter'
 
@@ -90,16 +91,20 @@ export async function POST(req: NextRequest) {
       body.error === 'TOO_LARGE' ? 413 : body.error === 'TIMEOUT' ? 408 : 400
     )
   }
-  const request = questionSuggestionsRequestSchema.safeParse(body.value)
+  const request = manageSuggestionsRequestSchema.safeParse(body.value)
   if (!request.success) return errorResponse('INVALID_REQUEST', 400)
 
   try {
-    const suggestions = await suggestForQuestion(request.data, {
+    const options = {
       abortSignal: AbortSignal.any([
         req.signal,
         AbortSignal.timeout(SUGGESTION_TIMEOUT_MS),
       ]),
-    })
+    }
+    const suggestions =
+      request.data.task === 'question'
+        ? await suggestForQuestion(request.data, options)
+        : await suggestTalkingPoints(request.data, options)
     return NextResponse.json(suggestions, { headers: corsHeaders() })
   } catch (error) {
     // Only the error name: provider errors can repeat the question.
