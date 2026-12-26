@@ -269,6 +269,7 @@ interface ManipulateMicroLearningArgs {
   escapeRoomHintPenalty?: number | null
   escapeRoomIntroText?: string | null
   escapeRoomRules?: IEscapeRoomRulesInput | null
+  isCourseCopy?: boolean
 }
 
 export async function manipulateMicroLearning(
@@ -287,6 +288,7 @@ export async function manipulateMicroLearning(
     escapeRoomHintPenalty,
     escapeRoomIntroText,
     escapeRoomRules,
+    isCourseCopy,
   }: ManipulateMicroLearningArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
@@ -294,7 +296,12 @@ export async function manipulateMicroLearning(
   const prisma = transactionPrisma ?? ctx.prisma
 
   if (isEscapeRoom) {
-    await requireEscapeRoomBetaAccess(id ? { microLearningId: id } : null, ctx)
+    if (!isCourseCopy) {
+      await requireEscapeRoomBetaAccess(
+        id ? { microLearningId: id } : null,
+        ctx
+      )
+    }
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,
