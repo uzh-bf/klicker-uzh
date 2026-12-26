@@ -1,10 +1,25 @@
+import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import { ElementType } from '@klicker-uzh/graphql/dist/ops'
 import { useTranslations } from 'next-intl'
 import optionLabel from './optionLabel'
 
 function useElementTypeOptions() {
   const t = useTranslations()
+  const assignments = useFeatureFlag('activity-artifacts')
   return [
+    ...(assignments
+      ? [
+          {
+            value: ElementType.ArtifactAssignment,
+            label: optionLabel(
+              t('shared.ARTIFACT_ASSIGNMENT.typeLabel'),
+              t('shared.ARTIFACT_ASSIGNMENT.description')
+            ),
+            shortLabel: t('shared.ARTIFACT_ASSIGNMENT.typeLabel'),
+            data: { cy: 'select-artifact-assignment' },
+          },
+        ]
+      : []),
     {
       value: ElementType.Sc,
       label: optionLabel(

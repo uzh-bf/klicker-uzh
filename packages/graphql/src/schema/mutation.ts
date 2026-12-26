@@ -1,9 +1,18 @@
+import { requireFeatureFlagAccess } from '../lib/featureFlags.js'
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
 import { z } from 'zod'
 import builder from '../builder.js'
 import * as AccountService from '../services/accounts.js'
+import {
+  courseChatAssignmentTurn,
+  assignmentTurn,
+  acceptAssignmentEdit,
+  explainHedgeScenario,
+} from '../services/artifactAssignments.js'
+import { generateAssignmentVariants } from '../services/artifactVariants.js'
+import * as ActivityArtifactService from '../services/activityArtifacts.js'
 import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
@@ -34,6 +43,7 @@ import * as StacksService from '../services/stacks.js'
 import * as SupportService from '../services/support.js'
 import * as TemplateService from '../services/templates.js'
 import { ActivityInfo } from './activities.js'
+import { ContentArtifactInput } from './activityArtifact.js'
 import { ActivityType, ElementFeedback } from './analytics.js'
 import { PointCorrection, PointCorrectionType } from './assessment.js'
 import { asChatbotAuthor } from './authScopes.js'
@@ -350,6 +360,57 @@ export const Mutation = builder.mutationType({
         },
       }),
 
+      generateArtifactVariants: t.withAuth(asUserFullAccess).field({
+        type: 'AssignmentPayload',
+        args: { instanceId: t.arg.int({ required: true }) },
+        resolve: (_, args, ctx) =>
+          generateAssignmentVariants(args.instanceId, ctx),
+      }),
+      courseChatAssignmentTurn: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          chatbotId: t.arg.string({ required: true }),
+          threadId: t.arg.string({ required: true }),
+          messageId: t.arg.string({ required: true }),
+          replyId: t.arg.string({ required: true }),
+          parentId: t.arg.string(),
+          prompt: t.arg.string({ required: true }),
+        },
+        resolve: (_, args, ctx) => courseChatAssignmentTurn(args, ctx),
+      }),
+      artifactAssignmentTurn: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          prompt: t.arg.string({ required: true }),
+          previous: t.arg.string(),
+        },
+        resolve: (_, args, ctx) => assignmentTurn(args, ctx),
+      }),
+      explainArtifactHedge: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          revisionId: t.arg.string({ required: true }),
+          requestId: t.arg.string({ required: true }),
+          rates: t.arg.floatList({ required: true }),
+        },
+        resolve: (_, args, ctx) => explainHedgeScenario(args, ctx),
+      }),
+      acceptArtifactAssignmentEdit: t.field({
+        type: 'AssignmentPayload',
+        args: {
+          instanceId: t.arg.int({ required: true }),
+          baseRevision: t.arg.string({ required: true }),
+          turnId: t.arg.string(),
+          manualDiscount: t.arg.string(),
+          dismiss: t.arg.boolean(),
+        },
+        resolve: (_, args, ctx) => acceptAssignmentEdit(args, ctx),
+      }),
       respondToElementStack: t.field({
         nullable: true,
         type: StackFeedback,
@@ -1166,6 +1227,13 @@ export const Mutation = builder.mutationType({
           basePoints: t.arg.boolean({ required: false }),
           pointsMultiplier: t.arg.int({ required: false }),
           tags: t.arg.stringList({ required: false }),
+          // Only an explicit attach or upgrade sends the reviewed revision.
+          // Ordinary edits omit it and keep the stored pin unchanged.
+          assignment: t.arg.boolean({ required: false }),
+          activityArtifact: t.arg({
+            type: ContentArtifactInput,
+            required: false,
+          }),
         },
         resolve: async (_, args, ctx) => {
           // if element is edited, >= WRITE permissions on element required
@@ -1184,8 +1252,52 @@ export const Mutation = builder.mutationType({
             }
           }
 
+          const { activityArtifact, assignment, ...elementArgs } = args
+          const type = assignment
+            ? DB.ElementType.ARTIFACT_ASSIGNMENT
+            : DB.ElementType.CONTENT
+          if (assignment)
+            await requireFeatureFlagAccess(ctx, 'activity-artifacts')
+          if (assignment && !args.id && !activityArtifact)
+            throw new Error('Confirm a starter revision first.')
+          if (
+            args.id &&
+            (
+              await ctx.prisma.element.findUnique({
+                where: { id: args.id },
+                select: { type: true },
+              })
+            )?.type !== type
+          )
+            return null
+          const options = activityArtifact
+            ? {
+                activityArtifact:
+                  await ActivityArtifactService.resolveContentArtifactPin(
+                    activityArtifact,
+                    ctx
+                  ),
+              }
+            : undefined
+
+          if (
+            assignment &&
+            options &&
+            !('kind' in options.activityArtifact.exercise)
+          )
+            throw new Error('Select a hedging assignment starter.')
           return await ElementService.manipulateElement(
-            { ...args, type: DB.ElementType.CONTENT },
+            {
+              ...elementArgs,
+              type,
+              options,
+              ...(assignment
+                ? {
+                    basePoints: true,
+                    pointsMultiplier: args.pointsMultiplier ?? 1,
+                  }
+                : {}),
+            },
             ctx
           )
         },

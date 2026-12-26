@@ -1,7 +1,10 @@
 'use client'
 
 import type { KnowledgeGraphFocusRequest } from '@klicker-uzh/shared-components/src/knowledgeGraph/KnowledgeGraphViewer'
-import type { KnowledgeGraphResponse } from '@klicker-uzh/types'
+import type {
+  AssignmentCanvasSnapshot,
+  KnowledgeGraphResponse,
+} from '@klicker-uzh/types'
 import { usePathname } from 'next/navigation'
 import {
   createContext,
@@ -23,6 +26,7 @@ import type { FeedbackAnnotation, FeedbackContent } from '@/src/lib/feedback'
  */
 export type ChatCanvasArtifactData = {
   explanation: { title: string; html: string }
+  assignment: AssignmentCanvasSnapshot
   feedback: {
     title: string
     content: FeedbackContent
@@ -61,6 +65,7 @@ const ARTIFACT_OPEN_SIZE: Record<
 > = {
   explanation: 'expanded',
   feedback: 'expanded',
+  assignment: 'expanded',
 }
 
 type PendingFocus = 'composer' | 'opener' | null

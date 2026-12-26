@@ -1,6 +1,5 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import {
-  DisplayMode,
   type BaseElementData,
   type CaseStudyCaseCriterionSolution as CaseStudyCaseCriterionSolutionType,
   type CaseStudyCaseSolution as CaseStudyCaseSolutionType,
@@ -8,6 +7,7 @@ import {
   type CaseStudyCriterionLabels as CaseStudyCriterionLabelsType,
   type CaseStudyCriterion as CaseStudyCriterionType,
   type Choice as ChoiceType,
+  DisplayMode,
   type ElementInstanceOptions as ElementInstanceOptionsType,
   type ElementOptionsAnswerCollectionEntry as ElementOptionsAnswerCollectionEntryType,
   type ElementOptionsAnswerCollection as ElementOptionsAnswerCollectionType,
@@ -372,6 +372,12 @@ export const ContentElementData = builder
     }),
   })
 
+const ArtifactAssignmentElementData = builder
+  .objectRef<IContentElementData>('ArtifactAssignmentElementData')
+  .implement({
+    fields: (t) => ({ ...sharedElementData(t) }),
+  })
+
 export const ElementData = builder.unionType('ElementData', {
   types: [
     ChoicesElementData,
@@ -379,6 +385,7 @@ export const ElementData = builder.unionType('ElementData', {
     FreeTextElementData,
     FlashcardElementData,
     ContentElementData,
+    ArtifactAssignmentElementData,
     SelectionElementData,
     CaseStudyElementData,
   ],
@@ -398,6 +405,8 @@ export const ElementData = builder.unionType('ElementData', {
         return CaseStudyElementData
       case DB.ElementType.FLASHCARD:
         return FlashcardElementData
+      case 'ARTIFACT_ASSIGNMENT':
+        return ArtifactAssignmentElementData
       case DB.ElementType.CONTENT:
         return ContentElementData
     }

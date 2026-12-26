@@ -30,6 +30,7 @@ type CourseChatbot = NonNullable<
 >[number]
 
 type CourseChatDrawerProps = {
+  workspaceHref?: string
   courseId: string
   context: KlickerChatContext
   enabled?: boolean
@@ -44,6 +45,7 @@ const COURSE_CHAT_DIALOG_ID = 'course-chatbot-dialog'
 export function CourseChatDrawer({
   courseId,
   context,
+  workspaceHref,
   enabled: enabledProp = true,
   embedded = false,
 }: CourseChatDrawerProps) {
@@ -209,7 +211,16 @@ export function CourseChatDrawer({
       if (event.origin !== chatOrigin) return
 
       const frameWindow = iframeRef.current?.contentWindow
-      if (frameWindow && event.source !== frameWindow) return
+      if (!frameWindow || event.source !== frameWindow) return
+      if (event.data?.type === 'klicker:chat-context-ready') {
+        postContext(
+          iframeRef.current,
+          context,
+          chatOrigin!,
+          ++nextMessageIdRef.current
+        )
+        return
+      }
 
       if (isContextAckMessage(event.data)) {
         const messageId = event.data.payload.messageId
@@ -224,7 +235,7 @@ export function CourseChatDrawer({
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [chatOrigin, open])
+  }, [chatOrigin, context, open])
 
   useEffect(() => {
     if (!open || !frameLoaded || !chatOrigin || !iframeRef.current) return
@@ -260,6 +271,10 @@ export function CourseChatDrawer({
           aria-haspopup="dialog"
           aria-label={t('pwa.chatbot.openCourseChat')}
           onClick={() => {
+            if (workspaceHref) {
+              window.open(workspaceHref, '_blank', 'noopener')
+              return
+            }
             setFrameLoaded(false)
             ackedMessageIdRef.current = 0
             setOpen(true)
@@ -289,7 +304,7 @@ export function CourseChatDrawer({
             tabIndex={-1}
             className={twMerge(
               'fixed z-[60] flex flex-col overflow-hidden border-gray-200 bg-white shadow-2xl focus:outline-none',
-              'inset-x-0 bottom-0 h-[min(85dvh,44rem)] min-h-[28rem] border-t md:inset-x-auto md:bottom-6 md:right-4 md:h-[min(42rem,calc(100dvh-3rem))] md:w-[27rem] md:rounded-md md:border',
+              'inset-x-0 bottom-0 h-[min(85dvh,44rem)] min-h-0 max-h-dvh border-t md:inset-x-auto md:bottom-6 md:right-4 md:h-[min(42rem,calc(100dvh-3rem))] md:w-[27rem] md:rounded-md md:border',
               panelSize &&
                 'md:min-h-0 md:w-[min(var(--course-chat-width),calc(100vw-3rem))] md:h-[min(var(--course-chat-height),calc(100dvh-3rem))]'
             )}
@@ -378,7 +393,7 @@ export function CourseChatDrawer({
                   ref={iframeRef}
                   src={iframeSrc}
                   title={t('pwa.chatbot.courseChat')}
-                  className="h-full min-h-[24rem] w-full border-0"
+                  className="block h-full min-h-0 w-full border-0"
                   data-cy="course-chatbot-frame"
                   onLoad={() => {
                     setFrameLoaded(true)

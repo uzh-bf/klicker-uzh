@@ -29,6 +29,7 @@ export const FEEDBACK_STATUS_PROGRESS_MAP: Record<
   [StackFeedbackStatus.Incorrect]: 'incorrect',
   [StackFeedbackStatus.Partial]: 'partial',
   [StackFeedbackStatus.Unanswered]: 'unanswered',
+  [StackFeedbackStatus.Completed]: 'unanswered',
   [StackFeedbackStatus.ManuallyGraded]: 'unanswered',
 }
 

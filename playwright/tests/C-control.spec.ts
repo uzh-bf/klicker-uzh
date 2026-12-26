@@ -120,6 +120,7 @@ test.describe
       .getByTestId(`start-live-quiz-${CONTROL_FIXTURE.quizName}`)
       .click()
     await page.getByTestId('confirm-start-live-quiz').click()
+    await expect(page).toHaveURL(/\/session\/[^/]+$/)
 
     // Mobile navigation test (iphone-6: 375x667): session and course navigation
     await page.setViewportSize(viewPorts.iphone6)

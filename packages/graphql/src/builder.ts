@@ -45,6 +45,7 @@ const builder = new SchemaBuilder<{
       Input: Date
       Output: Date
     }
+    AssignmentPayload: { Input: never; Output: object }
     Json: {
       Input: any
       Output: any

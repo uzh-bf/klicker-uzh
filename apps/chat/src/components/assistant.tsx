@@ -711,7 +711,14 @@ export function AssistantLayout({
   const contextUnavailable = useChatContextStore(
     (state) => state.contextUnavailable
   )
-  const contextLabel = getKlickerChatContextLabel(context)
+  const assignmentText = useTranslations('shared.ARTIFACT_ASSIGNMENT')
+  const isAssignment =
+    context?.source === 'pwa' &&
+    context.surface === 'microlearning' &&
+    context.question?.type === 'ARTIFACT_ASSIGNMENT'
+  const contextLabel = isAssignment
+    ? assignmentText('typeLabel')
+    : getKlickerChatContextLabel(context)
   const hasQuestionContext =
     context?.source === 'pwa' && Boolean(context.question)
 
@@ -763,6 +770,10 @@ export function AssistantLayout({
               chatbotName={chatbot.name}
               contextLabel={contextLabel}
               contextualSuggestions={hasQuestionContext}
+              suggestions={isAssignment ? [] : undefined}
+              welcomeMessage={
+                isAssignment ? assignmentText('chatInstruction') : undefined
+              }
               initialModeOptions={initialModeOptions}
               initialModeOptionsAreFallback={initialModeOptionsAreFallback}
               {...(assessment

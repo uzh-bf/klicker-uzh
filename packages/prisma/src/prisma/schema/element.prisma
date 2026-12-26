@@ -16,6 +16,7 @@ enum ElementType {
   FLASHCARD
   SELECTION
   CASE_STUDY
+  ARTIFACT_ASSIGNMENT
 }
 
 model Element {
@@ -95,6 +96,11 @@ model ElementInstance {
 
   isVersionOutdated Boolean @default(false) // flag to indicate if the element version has changed since the instance was created
 
+  artifactFundedCalls ArtifactFundedCall[]
+  artifactVariants    ArtifactVariantAnalysis?
+  artifactHistoryStates ArtifactHistoryState[]
+  artifactTurns       ArtifactAssignmentTurn[]
+  artifactRevisions   ArtifactAssignmentRevision[]
   responses           QuestionResponse[]
   detailResponses     QuestionResponseDetail[]
   liveQuizResponses   LiveQuizResponse[]
@@ -238,3 +244,12 @@ model Tag {
 }
 
 // #endregion
+
+// Frozen, server-owned cohort analysis. Membership belongs to submitted receipts.
+model ArtifactVariantAnalysis {
+  instanceId Int @id
+  fingerprint String
+  snapshot Json
+  updatedAt DateTime @updatedAt
+  instance ElementInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+}

@@ -119,6 +119,7 @@ function FilterList({
     ElementType,
     IconDefinition[] | undefined
   > = {
+    ARTIFACT_ASSIGNMENT: [faListCheck, faListCheck],
     CONTENT: [faCommentRegular, faCommentSolid],
     FLASHCARD: [faListRegular, faListSolid],
     SC: [faQuestionRegular, faQuestionSolid],

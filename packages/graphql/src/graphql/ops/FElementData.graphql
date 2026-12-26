@@ -1,5 +1,16 @@
 fragment ElementData on ElementInstance {
   elementData {
+    ... on ArtifactAssignmentElementData {
+      __typename
+      id
+      elementId
+      type
+      name
+      content
+      explanation
+      basePoints
+      pointsMultiplier
+    }
     ... on ChoicesElementData {
       __typename
       id

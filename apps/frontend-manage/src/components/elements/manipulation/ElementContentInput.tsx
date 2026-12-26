@@ -27,6 +27,7 @@ function ElementContentInput({
     | 'shared.generic.content'
     | 'shared.generic.instructions'
   > = {
+    [ElementType.ArtifactAssignment]: 'shared.generic.content',
     [ElementType.Content]: 'shared.generic.content',
     [ElementType.Flashcard]: 'shared.generic.question',
     [ElementType.Sc]: 'shared.generic.question',
@@ -44,6 +45,7 @@ function ElementContentInput({
     | 'manage.elements.contentTooltip'
     | 'manage.elements.instructionsTooltip'
   > = {
+    [ElementType.ArtifactAssignment]: 'manage.elements.contentTooltip',
     [ElementType.Content]: 'manage.elements.contentTooltip',
     [ElementType.Flashcard]: 'manage.elements.questionTooltip',
     [ElementType.Sc]: 'manage.elements.questionTooltip',
@@ -61,6 +63,7 @@ function ElementContentInput({
     | 'manage.elements.contentPlaceholder'
     | 'manage.elements.instructionsPlaceholder'
   > = {
+    [ElementType.ArtifactAssignment]: 'manage.elements.contentPlaceholder',
     [ElementType.Content]: 'manage.elements.contentPlaceholder',
     [ElementType.Flashcard]: 'manage.elements.questionPlaceholder',
     [ElementType.Sc]: 'manage.elements.questionPlaceholder',

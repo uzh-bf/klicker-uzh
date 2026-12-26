@@ -49,6 +49,9 @@ model ParticipantAccount {
 }
 
 model Participant {
+  artifactHistoryStates ArtifactHistoryState[]
+  artifactTurns ArtifactAssignmentTurn[]
+  artifactRevisions ArtifactAssignmentRevision[]
   id String @id @default(uuid()) @db.Uuid
 
   email        String?

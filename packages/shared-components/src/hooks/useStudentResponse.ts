@@ -26,6 +26,13 @@ function useStudentResponse({
   useEffect(() => {
     const newStudentResponse =
       stack.elements?.reduce<StackStudentResponseType>((acc, element) => {
+        if (element.elementType === ElementType.ArtifactAssignment) {
+          acc[element.id] = {
+            type: ElementType.ArtifactAssignment,
+            valid: false,
+          }
+          return acc
+        }
         if (element.elementData.__typename === 'ChoicesElementData') {
           acc[element.id] = {
             type: element.elementData.type as ElementChoicesType,
