@@ -1,12 +1,13 @@
 import { useMutation } from '@apollo/client'
-import { faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
 import {
   type CourseProfileContentDataFragment,
   type CourseProfileContentInput,
   type CourseProfileDataFragment,
+  type CourseProfileGoalInput,
   CourseProfileGradedWorkRule,
   type CourseProfileSourceInput,
   CourseProfileSourceStatus,
+  type CourseProfileTopicInput,
   ElementGenerationBloomLevel,
   GetCourseProfileDocument,
   SaveCourseProfileDocument,
@@ -23,6 +24,7 @@ import {
 import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type ReactNode, useState } from 'react'
+import CourseProfileTable, { CELL_INPUT_STYLE } from './CourseProfileTable'
 import CourseProfileUpload from './CourseProfileUpload'
 import {
   applyProposal,
@@ -45,6 +47,11 @@ const EMPTY_CONTENT: CourseProfileContentInput = {
 
 const INPUT_STYLE =
   'w-full min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm'
+
+// Textareas let long names wrap, but a name itself has no line breaks.
+function toSingleLine(text: string) {
+  return text.replace(/\s*\n\s*/g, ' ')
+}
 
 function toSourceInput(
   source: CourseProfileContentDataFragment['gradedWorkSource']
@@ -93,22 +100,17 @@ function toInput(
 function Section({
   title,
   description,
-  action,
   children,
 }: {
   title: string
   description: string
-  action?: ReactNode
   children: ReactNode
 }) {
   return (
     <section className="rounded-md border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 max-w-3xl">
-          <H2 className={{ root: 'mb-1' }}>{title}</H2>
-          <p className="text-sm text-slate-600">{description}</p>
-        </div>
-        {action}
+      <div className="mb-3 max-w-3xl">
+        <H2 className={{ root: 'mb-1' }}>{title}</H2>
+        <p className="text-sm text-slate-600">{description}</p>
       </div>
       {children}
     </section>
@@ -145,6 +147,35 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
   const change = (update: Partial<CourseProfileContentInput>) => {
     setContent((current) => ({ ...current, ...update }))
     setDirty(true)
+  }
+
+  const updateGoal = (
+    goal: CourseProfileGoalInput,
+    value: Partial<CourseProfileGoalInput>,
+    cited = false
+  ) => {
+    const updated = {
+      ...goal,
+      ...value,
+      ...(cited && { source: editedSource(goal.source) }),
+    }
+    change({
+      goals: content.goals.map((item) =>
+        item.id === goal.id ? updated : item
+      ),
+    })
+  }
+
+  const updateTopic = (
+    topic: CourseProfileTopicInput,
+    value: Partial<CourseProfileTopicInput>
+  ) => {
+    const updated = { ...topic, ...value, source: editedSource(topic.source) }
+    change({
+      topics: content.topics.map((item) =>
+        item.id === topic.id ? updated : item
+      ),
+    })
   }
 
   const discard = () => {
@@ -282,19 +313,6 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
     )
   }
 
-  const removeButton = (label: string, onClick: () => void, cy: string) => (
-    <Button
-      basic
-      onClick={onClick}
-      disabled={busy}
-      className={{ root: 'h-9 w-9 shrink-0 justify-center text-slate-600' }}
-      aria-label={label}
-      data={{ cy }}
-    >
-      <Button.Icon icon={faTrash} />
-    </Button>
-  )
-
   const noteSection = (
     key: 'audience' | 'examFormat',
     title: string,
@@ -355,194 +373,182 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
       <Section
         title={t('goalsTitle')}
         description={t('goalsDescription', { max: COURSE_PROFILE_MAX_GOALS })}
-        action={
-          <Button
-            onClick={() =>
-              change({
-                goals: [
-                  ...content.goals,
-                  { id: crypto.randomUUID(), text: '', bloomLevel: null },
-                ],
-              })
-            }
-            disabled={busy || content.goals.length >= COURSE_PROFILE_MAX_GOALS}
-            data={{ cy: 'course-profile-add-goal' }}
-          >
-            <Button.Icon icon={faPlus} />
-            <Button.Label>{t('addGoal')}</Button.Label>
-          </Button>
-        }
       >
         {otherProposal('goals')}
-        <ol className="flex flex-col gap-3">
-          {content.goals.map((goal, ix) => {
-            const update = (value: Partial<typeof goal>) =>
-              change({
-                goals: content.goals.map((item) =>
-                  item.id === goal.id ? { ...item, ...value } : item
-                ),
-              })
-            return (
-              <li key={goal.id}>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-                  <input
-                    type="text"
-                    value={goal.module ?? ''}
-                    onChange={(event) =>
-                      update({
-                        module: event.target.value,
-                        source: editedSource(goal.source),
-                      })
-                    }
-                    maxLength={COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH}
-                    disabled={busy}
-                    placeholder={t('modulePlaceholder')}
-                    aria-label={t('moduleLabel', { number: ix + 1 })}
-                    className={`${INPUT_STYLE} sm:max-w-48`}
-                    data-cy={`course-profile-goal-module-${ix}`}
-                  />
-                  <textarea
-                    value={goal.text}
-                    onChange={(event) =>
-                      update({
-                        text: event.target.value,
-                        source: editedSource(goal.source),
-                      })
-                    }
-                    rows={2}
-                    maxLength={COURSE_PROFILE_GOAL_MAX_LENGTH}
-                    disabled={busy}
-                    aria-label={t('goalLabel', { number: ix + 1 })}
-                    className={INPUT_STYLE}
-                    data-cy={`course-profile-goal-${ix}`}
-                  />
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={goal.bloomLevel ?? ''}
-                      onChange={(event) =>
-                        update({
-                          bloomLevel:
-                            (event.target
-                              .value as ElementGenerationBloomLevel) || null,
-                        })
-                      }
-                      disabled={busy}
-                      aria-label={t('bloomLabel', { number: ix + 1 })}
-                      className="h-9 w-40 rounded-md border border-slate-300 bg-white px-2 text-sm"
-                      data-cy={`course-profile-goal-bloom-${ix}`}
-                    >
-                      <option value="">{t('noBloomLevel')}</option>
-                      {Object.values(ElementGenerationBloomLevel).map(
-                        (level) => (
-                          <option key={level} value={level}>
-                            {tGeneration(`bloom.${level}`)}
-                          </option>
-                        )
-                      )}
-                    </select>
-                    {removeButton(
-                      t('removeGoal', { number: ix + 1 }),
-                      () =>
-                        change({
-                          goals: content.goals.filter(
-                            (item) => item.id !== goal.id
-                          ),
-                        }),
-                      `course-profile-remove-goal-${ix}`
-                    )}
-                  </div>
-                </div>
-                {sourceLabel(goal.source)}
-              </li>
-            )
-          })}
-        </ol>
+        <CourseProfileTable
+          name="goal"
+          label={t('goalsTitle')}
+          rows={content.goals}
+          rowClassName="max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem]"
+          firstField={1}
+          maxRows={COURSE_PROFILE_MAX_GOALS}
+          disabled={busy}
+          addLabel={t('addGoal')}
+          removeLabel={(number) => t('removeGoal', { number })}
+          onAdd={() =>
+            change({
+              goals: [
+                ...content.goals,
+                {
+                  id: crypto.randomUUID(),
+                  // Goals of one module usually follow each other.
+                  module: content.goals.at(-1)?.module,
+                  text: '',
+                  bloomLevel: null,
+                },
+              ],
+            })
+          }
+          onRemove={(id) =>
+            change({ goals: content.goals.filter((goal) => goal.id !== id) })
+          }
+          columns={[
+            {
+              header: t('moduleHeader'),
+              className: 'w-28 lg:w-44 max-md:order-3 max-md:w-auto',
+              render: (goal, ix) => (
+                <textarea
+                  value={goal.module ?? ''}
+                  onChange={(event) =>
+                    updateGoal(
+                      goal,
+                      { module: toSingleLine(event.target.value) },
+                      true
+                    )
+                  }
+                  rows={1}
+                  maxLength={COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH}
+                  disabled={busy}
+                  placeholder={t('modulePlaceholder')}
+                  aria-label={t('moduleLabel', { number: ix + 1 })}
+                  className={`${CELL_INPUT_STYLE} field-sizing-content resize-none md:min-h-full`}
+                  data-field
+                  data-cy={`course-profile-goal-module-${ix}`}
+                />
+              ),
+            },
+            {
+              header: t('goalHeader'),
+              className: 'max-md:order-1 max-md:col-span-2',
+              render: (goal, ix) => (
+                <textarea
+                  value={goal.text}
+                  onChange={(event) =>
+                    updateGoal(goal, { text: event.target.value }, true)
+                  }
+                  rows={2}
+                  maxLength={COURSE_PROFILE_GOAL_MAX_LENGTH}
+                  disabled={busy}
+                  aria-label={t('goalLabel', { number: ix + 1 })}
+                  className={`${CELL_INPUT_STYLE} field-sizing-content resize-none md:min-h-full`}
+                  data-field
+                  data-cy={`course-profile-goal-${ix}`}
+                />
+              ),
+            },
+            {
+              header: t('bloomHeader'),
+              className: 'w-36 max-md:order-4 max-md:col-span-2 max-md:w-auto',
+              render: (goal, ix) => (
+                <select
+                  value={goal.bloomLevel ?? ''}
+                  onChange={(event) =>
+                    updateGoal(goal, {
+                      bloomLevel:
+                        (event.target.value as ElementGenerationBloomLevel) ||
+                        null,
+                    })
+                  }
+                  disabled={busy}
+                  aria-label={t('bloomLabel', { number: ix + 1 })}
+                  className={`${CELL_INPUT_STYLE} h-9`}
+                  data-field
+                  data-cy={`course-profile-goal-bloom-${ix}`}
+                >
+                  <option value="">{t('noBloomLevel')}</option>
+                  {Object.values(ElementGenerationBloomLevel).map((level) => (
+                    <option key={level} value={level}>
+                      {tGeneration(`bloom.${level}`)}
+                    </option>
+                  ))}
+                </select>
+              ),
+            },
+          ]}
+        />
       </Section>
 
       {noteSection('audience', t('audienceTitle'), t('audienceDescription'))}
 
-      <Section
-        title={t('topicsTitle')}
-        description={t('topicsDescription')}
-        action={
-          <Button
-            onClick={() =>
-              change({
-                topics: [
-                  ...content.topics,
-                  { id: crypto.randomUUID(), period: null, title: '' },
-                ],
-              })
-            }
-            disabled={
-              busy || content.topics.length >= COURSE_PROFILE_MAX_TOPICS
-            }
-            data={{ cy: 'course-profile-add-topic' }}
-          >
-            <Button.Icon icon={faPlus} />
-            <Button.Label>{t('addTopic')}</Button.Label>
-          </Button>
-        }
-      >
+      <Section title={t('topicsTitle')} description={t('topicsDescription')}>
         {otherProposal('topics')}
-        <ol className="flex flex-col gap-3">
-          {content.topics.map((topic, ix) => {
-            const update = (value: Partial<typeof topic>) =>
-              change({
-                topics: content.topics.map((item) =>
-                  item.id === topic.id ? { ...item, ...value } : item
-                ),
-              })
-            return (
-              <li key={topic.id}>
-                <div className="flex items-start gap-2">
-                  <input
-                    type="text"
-                    value={topic.period ?? ''}
-                    onChange={(event) =>
-                      update({
-                        period: event.target.value,
-                        source: editedSource(topic.source),
-                      })
-                    }
-                    maxLength={COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH}
-                    disabled={busy}
-                    placeholder={t('periodPlaceholder')}
-                    aria-label={t('periodLabel', { number: ix + 1 })}
-                    className={`${INPUT_STYLE} max-w-28`}
-                    data-cy={`course-profile-topic-period-${ix}`}
-                  />
-                  <input
-                    type="text"
-                    value={topic.title}
-                    onChange={(event) =>
-                      update({
-                        title: event.target.value,
-                        source: editedSource(topic.source),
-                      })
-                    }
-                    maxLength={COURSE_PROFILE_TOPIC_MAX_LENGTH}
-                    disabled={busy}
-                    aria-label={t('topicLabel', { number: ix + 1 })}
-                    className={INPUT_STYLE}
-                    data-cy={`course-profile-topic-${ix}`}
-                  />
-                  {removeButton(
-                    t('removeTopic', { number: ix + 1 }),
-                    () =>
-                      change({
-                        topics: content.topics.filter(
-                          (item) => item.id !== topic.id
-                        ),
-                      }),
-                    `course-profile-remove-topic-${ix}`
-                  )}
-                </div>
-                {sourceLabel(topic.source)}
-              </li>
-            )
-          })}
-        </ol>
+        <CourseProfileTable
+          name="topic"
+          label={t('topicsTitle')}
+          rows={content.topics}
+          rowClassName="max-md:grid-cols-[6rem_minmax(0,1fr)_2.25rem]"
+          firstField={1}
+          maxRows={COURSE_PROFILE_MAX_TOPICS}
+          disabled={busy}
+          addLabel={t('addTopic')}
+          removeLabel={(number) => t('removeTopic', { number })}
+          onAdd={() =>
+            change({
+              topics: [
+                ...content.topics,
+                { id: crypto.randomUUID(), period: null, title: '' },
+              ],
+            })
+          }
+          onRemove={(id) =>
+            change({
+              topics: content.topics.filter((topic) => topic.id !== id),
+            })
+          }
+          columns={[
+            {
+              header: t('periodHeader'),
+              className: 'w-32 max-md:order-1 max-md:w-auto',
+              render: (topic, ix) => (
+                <input
+                  type="text"
+                  value={topic.period ?? ''}
+                  onChange={(event) =>
+                    updateTopic(topic, { period: event.target.value })
+                  }
+                  maxLength={COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH}
+                  disabled={busy}
+                  placeholder={t('periodPlaceholder')}
+                  aria-label={t('periodLabel', { number: ix + 1 })}
+                  className={CELL_INPUT_STYLE}
+                  data-field
+                  data-cy={`course-profile-topic-period-${ix}`}
+                />
+              ),
+            },
+            {
+              header: t('topicHeader'),
+              className: 'max-md:order-1',
+              render: (topic, ix) => (
+                <textarea
+                  value={topic.title}
+                  onChange={(event) =>
+                    updateTopic(topic, {
+                      title: toSingleLine(event.target.value),
+                    })
+                  }
+                  rows={1}
+                  maxLength={COURSE_PROFILE_TOPIC_MAX_LENGTH}
+                  disabled={busy}
+                  aria-label={t('topicLabel', { number: ix + 1 })}
+                  className={`${CELL_INPUT_STYLE} field-sizing-content resize-none md:min-h-full`}
+                  data-field
+                  data-cy={`course-profile-topic-${ix}`}
+                />
+              ),
+            },
+          ]}
+        />
       </Section>
 
       {noteSection('examFormat', t('examTitle'), t('examDescription'))}
