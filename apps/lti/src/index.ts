@@ -5,7 +5,9 @@ import {
   type LaunchContext,
   Provider,
 } from 'ltijs'
+import { parseAudienceSecrets, selectSigningSecret } from './audienceSecrets.js'
 import { PostgresDatabaseManager } from './database.js'
+import { extractLaunchContextClaims } from './launchClaims.js'
 import {
   createLaunchOriginCompatibility,
   parseToolOrigin,
@@ -13,6 +15,7 @@ import {
 import {
   appendJwt,
   getChatbotLaunchBinding,
+  isAllowedLaunchHost,
   resolveLaunchTarget,
 } from './launchTarget.js'
 import {
@@ -29,6 +32,15 @@ if (!process.env.APP_ORIGIN_LTI) {
 }
 
 const platforms = resolvePlatforms(process.env)
+
+// fail fast on a malformed configuration instead of on the first launch
+const AUDIENCE_SECRETS = parseAudienceSecrets(
+  process.env.LTI_AUDIENCE_SECRETS,
+  {
+    appSecret: process.env.APP_SECRET as string,
+    isAllowedHost: isAllowedLaunchHost,
+  }
+)
 
 const database = new PostgresDatabaseManager(
   {
@@ -139,14 +151,26 @@ httpHandler.app.get('/handoff', async (req, res) => {
     })
   }
 
+  const contextClaims = extractLaunchContextClaims(toLaunchToken(context))
+  const signingSecret = selectSigningSecret(
+    launchTarget.target,
+    AUDIENCE_SECRETS,
+    process.env.APP_SECRET as string
+  )
+
   const jwt = await signJWT(
     {
       sub: context.idToken.user.id,
       email: context.idToken.user.email,
       scope: 'LTI1.3',
       chatbotLaunch: getChatbotLaunchBinding(launchTarget.target),
+      // the launch target origin; an audience app checks it against its own
+      // origin. Klicker's own verifiers do not check aud, so an APP_SECRET
+      // token stays a valid Klicker login wherever it is delivered
+      aud: launchTarget.target.origin,
+      ...contextClaims,
     },
-    process.env.APP_SECRET as string,
+    signingSecret.secret,
     {
       algorithm: 'HS256',
       expiresIn: '5m',
@@ -154,17 +178,21 @@ httpHandler.app.get('/handoff', async (req, res) => {
     }
   )
 
-  res.cookie('lti-token', jwt, {
-    maxAge: 5 * 60 * 1000,
-    path: '/',
-    secure: true,
-    sameSite: 'none',
-    domain: process.env.COOKIE_DOMAIN as string,
-  })
+  // the cookie is only read by Klicker apps; a token signed with an
+  // audience secret would not verify there and must not replace theirs
+  if (signingSecret.kind === 'app') {
+    res.cookie('lti-token', jwt, {
+      maxAge: 5 * 60 * 1000,
+      path: '/',
+      secure: true,
+      sameSite: 'none',
+      domain: process.env.COOKIE_DOMAIN as string,
+    })
+  }
 
   const redirectUrl = appendJwt(launchTarget.target, jwt)
   console.log(
-    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname}`
+    `event=lti_launch_redirect targetSource=${launchTarget.source} targetHost=${launchTarget.target.hostname} signing=${signingSecret.kind} hasContext=${Boolean(contextClaims.context_id)}`
   )
 
   return res.redirect(redirectUrl)
@@ -243,11 +271,15 @@ setup().catch((error: unknown) => {
   process.exit(1)
 })
 
-// The launch-target helpers read the ltijs 5 token shape.
+// The launch-target and claim helpers read the ltijs 5 token shape.
 function toLaunchToken(context: LaunchContext) {
   return {
     user: context.idToken.user.id,
-    platformContext: { custom: context.idToken.launch.custom },
+    platformContext: {
+      custom: context.idToken.launch.custom,
+      context: context.idToken.launch.context,
+      roles: context.idToken.user.roles,
+    },
   }
 }
 
