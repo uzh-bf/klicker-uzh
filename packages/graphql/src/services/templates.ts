@@ -1644,6 +1644,15 @@ export async function createLiveQuizFromTemplate(
 
   // only activities in assessment courses will be marked as being part of assessment
   const assessmentSetting = course?.isAssessmentEnabled ?? false
+  if (
+    (!course || assessmentSetting) &&
+    blocks.some((block) => block.isEscapeRoom)
+  ) {
+    throw new GraphQLError(
+      'Escape room blocks require a course without assessment',
+      { extensions: { code: 'BAD_USER_INPUT' } }
+    )
+  }
 
   // inside a prisma transaction, create all required elements, permissions and the activity
   const newLiveQuiz = await ctx.prisma.$transaction(

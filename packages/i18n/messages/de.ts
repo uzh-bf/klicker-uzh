@@ -4436,6 +4436,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       escapeRoomHintPenalty: 'Hinweis-Strafe (Sekunden)',
       escapeRoomAssessmentIncompatible:
         'Der Escape-Room-Modus kann nicht mit dem Bewertungsmodus kombiniert werden.',
+      escapeRoomCourseRequired:
+        'Escape-Room-Blöcke benötigen einen Kurs. Bitte wählen Sie ihn in den Einstellungen aus.',
       escapeRoomNoQrOutside:
         'QR-Scan-Fragen können nur in Escape-Room-Blöcken verwendet werden.',
       escapeRoomHintPlaceholder: 'Optionaler Hinweis (kostet Zeit bei Anzeige)',

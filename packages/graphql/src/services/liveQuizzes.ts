@@ -366,6 +366,16 @@ export async function manipulateLiveQuiz(
       'Escape room blocks are not supported in assessment live quizzes'
     )
   }
+  // students can only start an attempt as participants of the course
+  if (
+    !courseId &&
+    existingActivity?.status !== DB.PublicationStatus.TEMPLATE &&
+    blocks.some((block) => block.isEscapeRoom)
+  ) {
+    throw new GraphQLError('Escape room blocks require a course', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    })
+  }
 
   // pin protection applies when assessment is enabled or explicitly enabled via flag
   const pinProtection = assessmentSetting || isPinProtected
@@ -1338,11 +1348,19 @@ export async function activateLiveQuizBlock(
     scheduledJobs[blockId] = schedule.scheduleJob(
       dayjs(updatedQuiz.activeBlock.expiresAt).add(10, 'second').toDate(),
       async () => {
-        await deactivateLiveQuizBlock({ quizId, blockId }, ctx, true)
-        ctx.emitter.emit('invalidate', {
-          typename: 'LiveQuiz',
-          id: updatedQuiz.id,
-        })
+        try {
+          await deactivateLiveQuizBlock({ quizId, blockId }, ctx, true)
+          ctx.emitter.emit('invalidate', {
+            typename: 'LiveQuiz',
+            id: updatedQuiz.id,
+          })
+        } catch (error) {
+          // the lecturer can still close the block by hand
+          console.error(
+            `Failed to close block ${blockId} of live quiz ${quizId} on time:`,
+            error
+          )
+        }
       }
     )
   }
