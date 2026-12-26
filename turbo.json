@@ -164,6 +164,10 @@
         "out/**"
       ]
     },
+    "@klicker-uzh/graphql#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", "src/public/client.json", "src/public/server.json"]
+    },
     "build:test": {
       "dependsOn": ["^build:test"],
       "inputs": [
