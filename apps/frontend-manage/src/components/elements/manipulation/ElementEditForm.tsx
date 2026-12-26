@@ -18,7 +18,7 @@ import {
   toast,
 } from '@uzh-bf/design-system'
 import { Form, Formik, type FormikProps } from 'formik'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   type Dispatch,
   type ReactNode,
@@ -132,6 +132,7 @@ function ElementEditForm({
   }
 }) {
   const t = useTranslations()
+  const locale = useLocale()
   const [activeTab, setActiveTab] = useState('preview')
   const [discardChangesOpen, setDiscardChangesOpen] = useState(false)
   const [secondaryActionLoading, setSecondaryActionLoading] = useState(false)
@@ -356,7 +357,7 @@ function ElementEditForm({
                             data={{ cy: 'open-qr-print-view' }}
                             onClick={() =>
                               window.open(
-                                `/elements/${elementId}/qr-print`,
+                                `/${locale}/elements/${elementId}/qr-print`,
                                 '_blank',
                                 'noopener,noreferrer'
                               )

@@ -1,4 +1,4 @@
-import { prisma } from '@klicker-uzh/prisma'
+import { prisma, requireDisposableDatabase } from '@klicker-uzh/prisma'
 import {
   ElementStatus,
   ElementType,
@@ -8,7 +8,7 @@ import {
 import { EventEmitter } from 'events'
 import type { GraphQLEnumType, GraphQLObjectType } from 'graphql'
 import { randomUUID } from 'node:crypto'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { schema } from '../src/index.js'
 import type { ContextWithUser } from '../src/lib/context.js'
 import {
@@ -18,6 +18,10 @@ import {
 } from '../src/services/elements.js'
 
 const createdUserIds: string[] = []
+
+beforeAll(async () => {
+  await requireDisposableDatabase(prisma)
+})
 
 afterEach(async () => {
   await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
