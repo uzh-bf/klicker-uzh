@@ -327,8 +327,13 @@ export function useLiveQuizEscapeRoom({
         new Date(result.lockoutUntil).getTime() - lockoutSeconds * 1000
       setAttempt((current) => {
         // a rejected resubmit returns the running lockout, which says nothing
-        // about the current server time
-        if (!current || current.lockoutUntil === result.lockoutUntil) {
+        // about the current server time; an answer from before this attempt
+        // started belongs to an attempt that was reset
+        if (
+          !current ||
+          current.lockoutUntil === result.lockoutUntil ||
+          serverNowMs < new Date(current.startedAt).getTime()
+        ) {
           return current
         }
         const remainingSeconds = Math.max(
