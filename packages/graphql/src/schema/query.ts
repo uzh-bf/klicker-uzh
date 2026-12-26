@@ -9,6 +9,7 @@ import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotExamMonitorService from '../services/chatbotExamMonitor.js'
+import * as ChatbotExamResetService from '../services/chatbotExamReset.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
@@ -53,6 +54,7 @@ import {
 import { asChatbotAuthor } from './authScopes.js'
 import {
   AssessmentCourseChatbot,
+  ChatbotExamConversation,
   ChatbotExamMonitor,
 } from './chatbotExamMonitor.js'
 import {
@@ -1155,6 +1157,22 @@ export const Query = builder.queryType({
           DB.PermissionLevel.ADMIN,
           async (_, args, ctx) =>
             ChatbotExamMonitorService.getChatbotExamMonitor(args, ctx)
+        ),
+      }),
+
+      chatbotExamConversation: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: ChatbotExamConversation,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          chatbotId: t.arg.string({ required: true }),
+          participantId: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.ADMIN,
+          async (_, args, ctx) =>
+            ChatbotExamResetService.getChatbotExamConversation(args, ctx)
         ),
       }),
 

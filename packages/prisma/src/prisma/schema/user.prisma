@@ -143,6 +143,7 @@ model User {
   answerCollections          AnswerCollection[]
   chatbots                   Chatbot[]
   chatbotExamScheduleChanges ChatbotExamScheduleChange[]
+  chatConversationResets     ChatConversationReset[]
   chatAccountUsages          ChatAccountUsage[]
   chatbotDisclaimers         ChatbotDisclaimer[]
   kbs                        KB[]

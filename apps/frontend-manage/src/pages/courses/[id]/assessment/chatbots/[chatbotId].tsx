@@ -2,6 +2,7 @@ import { useQuery } from '@apollo/client'
 import { faArrowLeft } from '@fortawesome/free-solid-svg-icons'
 import {
   ChatbotStatus,
+  type FChatbotExamStudentFragment,
   QGetChatbotExamMonitorDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
@@ -9,7 +10,9 @@ import { Button, H1, H2, UserNotification } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
 import { useFormatter, useTranslations } from 'next-intl'
+import { useState } from 'react'
 import ChatbotExamHealth from '../../../../../components/courses/chatbotExam/ChatbotExamHealth'
+import ChatbotExamResetModal from '../../../../../components/courses/chatbotExam/ChatbotExamResetModal'
 import ChatbotExamStudentsTable from '../../../../../components/courses/chatbotExam/ChatbotExamStudentsTable'
 import Layout from '../../../../../components/Layout'
 import ChatbotExamSchedule from '../../../../../components/resources/chatbots/ChatbotExamSchedule'
@@ -23,6 +26,9 @@ function ChatbotExam() {
   const router = useRouter()
   const { id: courseId, chatbotId } = router.query
   const ready = typeof courseId === 'string' && typeof chatbotId === 'string'
+
+  const [resetStudent, setResetStudent] =
+    useState<FChatbotExamStudentFragment | null>(null)
 
   const { data, previousData, error, refetch } = useQuery(
     QGetChatbotExamMonitorDocument,
@@ -156,7 +162,10 @@ function ChatbotExam() {
             </span>
           </div>
           {monitor.students.length > 0 ? (
-            <ChatbotExamStudentsTable students={monitor.students} />
+            <ChatbotExamStudentsTable
+              students={monitor.students}
+              onReset={setResetStudent}
+            />
           ) : (
             <p className="text-sm text-slate-600">
               {t('manage.chatbotExam.noStudents')}
@@ -175,7 +184,10 @@ function ChatbotExam() {
             <p className="mb-3 text-sm text-slate-600">
               {t('manage.chatbotExam.testAccountsDescription')}
             </p>
-            <ChatbotExamStudentsTable students={monitor.testAccounts} />
+            <ChatbotExamStudentsTable
+              students={monitor.testAccounts}
+              onReset={setResetStudent}
+            />
           </section>
         ) : null}
 
@@ -203,6 +215,19 @@ function ChatbotExam() {
           </section>
         ) : null}
       </div>
+
+      {resetStudent?.participantId ? (
+        <ChatbotExamResetModal
+          courseId={courseId as string}
+          chatbotId={monitor.id}
+          participantId={resetStudent.participantId}
+          student={resetStudent}
+          schedule={monitor.schedule}
+          now={new Date(monitor.generatedAt)}
+          onReset={() => void refetch()}
+          onClose={() => setResetStudent(null)}
+        />
+      ) : null}
     </Layout>
   )
 }

@@ -2967,6 +2967,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       columnStart: 'Beginn',
       columnLastQuestion: 'Letzte Frage',
       columnEnd: 'Persönliches Ende',
+      columnActions: 'Aktionen',
       states: {
         NEEDS_HELP: 'Braucht Hilfe',
         NO_ACCESS: 'Noch kein Zugang',
@@ -2983,12 +2984,58 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       },
       hints: {
         NEEDS_HELP:
-          'Bitten Sie die Person, die Seite neu zu laden und erneut zu senden.',
+          'Bitten Sie die Person, die Seite neu zu laden und erneut zu senden. Hilft das nicht, setzen Sie das Gespräch zurück.',
         NO_ACCESS:
           'Prüfen Sie die Adresse. Laden Sie die UZH-Adresse der Person ein.',
         NOT_OPENED: 'Bitten Sie die Person, den Prüfungslink zu öffnen.',
         QUIET:
           'Seit über 5 Minuten keine Frage. Schauen Sie bei der Person vorbei.',
+      },
+      reset: {
+        open: 'Zurücksetzen',
+        title: 'Gespräch zurücksetzen: {student}',
+        description:
+          'Nur verwenden, wenn neu laden und erneut senden nicht geholfen haben. Die entfernten Nachrichten bleiben in den Prüfungsunterlagen gespeichert. Hier lässt sich das nicht rückgängig machen.',
+        answerRunning:
+          'Eine Antwort wird noch geschrieben. Warten Sie, bis sie fertig ist, höchstens 150 Sekunden, und öffnen Sie diesen Dialog erneut.',
+        mode: 'Was soll entfernt werden?',
+        modes: {
+          LAST_QUESTIONS: 'Die letzten Fragen',
+          START_OVER: 'Von vorne beginnen',
+        },
+        modeHints: {
+          LAST_QUESTIONS: 'Die Startzeit der Person bleibt gleich.',
+          START_OVER:
+            'Alles wird entfernt. Die Zeit beginnt mit der nächsten Frage neu, die Schliesszeit gilt aber weiterhin.',
+        },
+        questionCount: 'Anzahl Fragen (von {total})',
+        removed: 'Diese Fragen und ihre Antworten werden entfernt',
+        outcomes: {
+          ANSWERED: 'Beantwortet',
+          RUNNING: 'Antwort läuft',
+          NONE: 'Keine Antwort',
+          FAILED: 'Antwort fehlgeschlagen',
+          INTERRUPTED: 'Antwort abgebrochen',
+          OVERDUE: 'Antwort nie fertig',
+        },
+        extraMinutes: 'Zusätzliche Minuten (optional, höchstens {max})',
+        end: 'Persönliches Ende: vorher {before}, nach dem Zurücksetzen {after}.',
+        endRestarts:
+          'Persönliches Ende: vorher {before}, nach dem Zurücksetzen {after}, wenn die Person jetzt weitermacht.',
+        noEnd: 'Diese Prüfung hat keine Endzeit.',
+        endPassed:
+          'Dieses Ende ist bereits vorbei. Ohne zusätzliche Minuten kann die Person nicht weitermachen.',
+        reason: 'Grund',
+        reasonHint:
+          'Beschreiben Sie das technische Problem. Geben Sie keine Gesundheitsdaten ein.',
+        confirm: '{count, plural, one {# Frage} other {# Fragen}} entfernen',
+        done: 'Das Gespräch wurde zurückgesetzt. Bitten Sie die Person, die Chatseite jetzt neu zu laden.',
+        changed:
+          'Das Gespräch hat sich inzwischen geändert, deshalb wurde nichts entfernt. Prüfen Sie die Fragen unten und bestätigen Sie erneut.',
+        failed:
+          'Das Gespräch konnte nicht zurückgesetzt werden. Es wurde nichts entfernt.',
+        loadingError:
+          'Das Gespräch konnte nicht geladen werden. Zum Zurücksetzen braucht es ein Login mit Vollzugriff.',
       },
     },
     assessment: {
