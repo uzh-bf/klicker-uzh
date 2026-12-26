@@ -339,8 +339,8 @@ export function useChatResponse(
             // The exam chat sends the window with a rejection outside it, so
             // the composer switches to the opening or end right away.
             const examWindow = parseExamWindowPayload(errorPayload?.examWindow)
-            if (examWindow) {
-              useSettingsStore.getState().setExamWindow(examWindow)
+            if (examWindow && chatbotId) {
+              useSettingsStore.getState().setExamWindow(chatbotId, examWindow)
             }
             if (errorPayload?.error) {
               errorDetail = `${errorPayload.error}`

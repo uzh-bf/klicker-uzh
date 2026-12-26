@@ -167,4 +167,31 @@ describe('settingsStore mode loading', () => {
     await useSettingsStore.getState().loadModeOptions('chatbot-1')
     expect(useSettingsStore.getState().selectedMode).toBe('synthetic-mode')
   })
+
+  test('keeps the newest exam window of the shown chatbot', () => {
+    const examWindow = (serverNow: string) => ({
+      phase: 'OPEN' as const,
+      opensAt: null,
+      endsAt: null,
+      durationMinutes: null,
+      started: true,
+      retryUntil: null,
+      retryQuestionId: null,
+      serverNow,
+    })
+    const current = examWindow('2027-01-15T08:10:00.000Z')
+    useSettingsStore.setState({
+      modeOptionsChatbotId: 'chatbot-1',
+      examWindow: current,
+    })
+    const { setExamWindow } = useSettingsStore.getState()
+
+    setExamWindow('chatbot-1', examWindow('2027-01-15T08:09:00.000Z'))
+    setExamWindow('chatbot-2', examWindow('2027-01-15T08:11:00.000Z'))
+    expect(useSettingsStore.getState().examWindow).toBe(current)
+
+    const newer = examWindow('2027-01-15T08:11:00.000Z')
+    setExamWindow('chatbot-1', newer)
+    expect(useSettingsStore.getState().examWindow).toBe(newer)
+  })
 })

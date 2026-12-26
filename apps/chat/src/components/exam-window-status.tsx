@@ -1,6 +1,6 @@
 'use client'
 
-import { useAui, useAuiState } from '@assistant-ui/react'
+import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
 import { Button } from '@uzh-bf/design-system'
 import { TimerIcon } from 'lucide-react'
 import { useLocale, useNow, useTranslations } from 'next-intl'
@@ -173,21 +173,57 @@ export function ExamWindowStatus({
   )
 }
 
+type ThreadMessage = {
+  id: string
+  role: string
+  content: readonly { type: string; text?: string }[]
+}
+
 /**
- * Sends the last question again. After the end the server accepts only that
- * question, so the button takes the place of the composer.
+ * The text of the question the server accepts again. A later question that was
+ * rejected after the end can follow it in the local thread.
  */
-export function ExamResendButton() {
+export function resendQuestionText(
+  messages: readonly ThreadMessage[],
+  questionId: string | null
+): string {
+  const question =
+    messages.find((message) => message.id === questionId) ??
+    messages.findLast((message) => message.role === 'user')
+  return (question?.content ?? [])
+    .map((part) => (part.type === 'text' ? (part.text ?? '') : ''))
+    .join('')
+}
+
+/** Stops an answer that is still running when the exam ends. */
+export function ExamStopButton() {
+  const t = useTranslations()
+  return (
+    <ComposerPrimitive.Cancel asChild>
+      <button
+        type="button"
+        data-cy="chat-exam-stop"
+        className="border-border text-foreground hover:bg-accent mt-2 rounded-md border px-4 py-2 text-sm"
+      >
+        {t('chat.composer.stop')}
+      </button>
+    </ComposerPrimitive.Cancel>
+  )
+}
+
+/**
+ * Sends the question of the failed last answer again. After the end the server
+ * accepts only that question, so the button takes the place of the composer.
+ */
+export function ExamResendButton({
+  questionId,
+}: {
+  questionId: string | null
+}) {
   const t = useTranslations()
   const aui = useAui()
-  const isRunning = useAuiState((s) => s.thread.isRunning)
   const question = useAuiState((s) =>
-    (
-      s.thread.messages.findLast((message) => message.role === 'user')
-        ?.content ?? []
-    )
-      .map((part) => (part.type === 'text' ? part.text : ''))
-      .join('')
+    resendQuestionText(s.thread.messages, questionId)
   )
   if (!question) return null
 
@@ -201,7 +237,6 @@ export function ExamResendButton() {
       className={{
         root: 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground disabled:hover:bg-primary mt-2 border-transparent font-semibold',
       }}
-      disabled={isRunning}
       onClick={() => aui.thread.append(question)}
     >
       {t('chat.composer.examResendAction')}
