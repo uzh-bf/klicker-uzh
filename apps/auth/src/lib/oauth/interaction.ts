@@ -69,6 +69,8 @@ export interface ConsentView {
   // Scopes the lecturer is asked to grant, limited to what the session can
   // grant; manage:read is always among them.
   scopes: string[]
+  // Whether the client can renew its access without asking again.
+  keepsAccess: boolean
 }
 
 function requestedScopes(scope: unknown): string[] {
@@ -97,6 +99,7 @@ export async function loadConsentView(
     clientName: client?.clientName ?? null,
     clientUri: client?.clientUri ?? null,
     scopes: scopesToGrant(requestedScopes(details.params.scope), session),
+    keepsAccess: client?.grantTypeAllowed('refresh_token') ?? false,
   }
 }
 

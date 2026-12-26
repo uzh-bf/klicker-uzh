@@ -1405,6 +1405,7 @@ export default {
       scopeRead: 'Ihre Kurse und Ihre Fragensammlung lesen',
       scopeDraft:
         'Fragen erstellen und ihre eigenen Entwürfe bearbeiten (nie veröffentlichen, löschen oder teilen)',
+      duration: 'Der Zugriff endet spätestens nach 30 Tagen.',
       notice: 'Erlauben Sie nur Anwendungen, denen Sie vertrauen.',
       allow: 'Erlauben',
       deny: 'Ablehnen',

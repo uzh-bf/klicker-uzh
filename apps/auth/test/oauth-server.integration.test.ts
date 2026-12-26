@@ -57,6 +57,7 @@ const backendSecret = 'backend-secret-backend-secret-backend-secret'
 const exchangeSecret = 'exchange-secret-exchange-secret-exchange'
 const assistantSecret = 'assistant-secret-assistant-secret-assist'
 
+let accountExists = true
 let server: Server
 let base: string
 let config: Config
@@ -67,7 +68,7 @@ const clientMetadata = {
   client_id: clientId,
   client_name: 'Example MCP client',
   redirect_uris: [redirectUri],
-  grant_types: ['authorization_code'],
+  grant_types: ['authorization_code', 'refresh_token'],
   response_types: ['code'],
   token_endpoint_auth_method: 'none',
 }
@@ -127,7 +128,9 @@ beforeAll(async () => {
   provider = createOAuthProvider(config, {
     adapter: MemoryAdapter,
     findAccount: async (id) =>
-      id === lecturerId ? { id: lecturerId, role: 'USER' } : null,
+      id === lecturerId && accountExists
+        ? { id: lecturerId, role: 'USER' }
+        : null,
     fetchClientMetadata: async (url) => {
       expect(String(url)).toBe(clientId)
       return new Response(JSON.stringify(clientMetadata), {
@@ -233,7 +236,24 @@ async function authorize(scope: string, browser = createBrowser()) {
     }),
   })
   expect(token.status).toBe(200)
-  return (await token.json()) as { access_token: string; scope: string }
+  return (await token.json()) as TokenResponse
+}
+
+type TokenResponse = {
+  access_token: string
+  refresh_token: string
+  scope: string
+}
+
+async function refresh(refreshToken: string) {
+  return fetch(`${base}/api/oauth/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: refreshToken,
+    }),
+  })
 }
 
 async function exchange(subjectToken: string, secret = exchangeSecret) {
@@ -250,6 +270,64 @@ async function exchange(subjectToken: string, secret = exchangeSecret) {
     }),
   })
 }
+
+describe('refresh tokens', () => {
+  it('replaces the token on every refresh and keeps the scopes', async () => {
+    const first = await authorize('manage:read')
+    const response = await refresh(first.refresh_token)
+    expect(response.status).toBe(200)
+    const second = (await response.json()) as TokenResponse
+    expect(second.scope).toBe('manage:read')
+    expect(second.refresh_token).not.toBe(first.refresh_token)
+
+    const { payload } = await jwtVerify(
+      second.access_token,
+      createLocalJWKSet({ keys: [publicJwk] as never }),
+      { audience: config.mcpResource, issuer: config.issuer }
+    )
+    expect(payload.sub).toBe(lecturerId)
+  })
+
+  it('ends the connection when an old token is used again', async () => {
+    const first = await authorize('manage:read')
+    const second = (await (
+      await refresh(first.refresh_token)
+    ).json()) as TokenResponse
+
+    for (const token of [first.refresh_token, second.refresh_token]) {
+      const response = await refresh(token)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'invalid_grant' })
+    }
+    expect((await exchange(second.access_token)).status).toBe(400)
+  })
+
+  it('ends the connection when the client revokes its token', async () => {
+    const tokens = await authorize('manage:read')
+    const revoked = await fetch(`${base}/api/oauth/token/revocation`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        client_id: clientId,
+        token: tokens.refresh_token,
+      }),
+    })
+    expect(revoked.status).toBe(200)
+    expect((await refresh(tokens.refresh_token)).status).toBe(400)
+    expect((await exchange(tokens.access_token)).status).toBe(400)
+  })
+
+  it('refuses a lecturer who no longer has an account', async () => {
+    const tokens = await authorize('manage:read')
+    accountExists = false
+    try {
+      const response = await refresh(tokens.refresh_token)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ error: 'invalid_grant' })
+    } finally {
+      accountExists = true
+    }
+  })
+})
 
 describe('authorization server metadata', () => {
   it('advertises PKCE, client metadata documents and the issuer parameter', async () => {

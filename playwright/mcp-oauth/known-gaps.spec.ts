@@ -11,27 +11,7 @@ import {
   runSecrets,
   UNKNOWN_CLIENT_ID,
 } from './environment.js'
-import {
-  authorizationRequest,
-  authorizeInBrowser,
-  redeemCode,
-  requestMcp,
-  signIn,
-} from './flow.js'
-
-test('a client stays connected after the access token expires', async ({
-  page,
-}) => {
-  const { url, verifier } = authorizationRequest()
-  const parameters = await authorizeInBrowser(page, url, LECTURER_A)
-  const { body, status } = await redeemCode(
-    parameters.get('code') as string,
-    verifier
-  )
-  expect(status).toBe(200)
-  test.fail()
-  expect(body).toHaveProperty('refresh_token')
-})
+import { authorizationRequest, requestMcp, signIn } from './flow.js'
 
 test('a delegated login cannot connect a client', async ({ page }) => {
   const { url } = authorizationRequest()

@@ -1379,6 +1379,7 @@ export default {
       scopeRead: 'read your courses and your question library',
       scopeDraft:
         'create questions and edit its own drafts (never publish, delete or share)',
+      duration: 'The access ends after 30 days at the latest.',
       notice: 'Only allow applications you trust.',
       allow: 'Allow',
       deny: 'Deny',
