@@ -136,9 +136,9 @@ export function isUnbilledProviderReply(usage: LanguageModelUsage): boolean {
  * Replaces a step's text with `deflection` when the step turns out to be an
  * unbilled provider reply, so a chat mode never shows the provider's generic
  * refusal and a persona never breaks role. Only a step's text is held, and
- * only until the step finishes, the model streams reasoning or calls a tool,
- * or the held text exceeds a canned sentence; each of those proves a genuine
- * answer and releases the text unchanged. Other parts pass through at once.
+ * only until the step finishes or fails, the model streams reasoning or calls a
+ * tool, or the held text exceeds a canned sentence; each of those except an
+ * unbilled finish releases the text unchanged. Other parts pass through at once.
  */
 export function providerRefusalTransform<TOOLS extends ToolSet>(
   deflection: string,
@@ -200,7 +200,9 @@ export function providerRefusalTransform<TOOLS extends ToolSet>(
             (part.type === 'reasoning-delta' && part.text.length > 0) ||
             part.type === 'tool-input-start' ||
             part.type === 'tool-call'
-          if (provesGenuineAnswer) {
+          // A failed step reports no usage either, but its text is a cut-off
+          // answer rather than a refusal.
+          if (provesGenuineAnswer || part.type === 'error') {
             for (const p of held) controller.enqueue(p)
             held = null
           }
