@@ -1,4 +1,5 @@
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 import { resolveElearningThreadOrigin } from '@/src/services/elearningContext'
 import { ThreadService } from '@/src/services/threads'
 import { NextRequest, NextResponse } from 'next/server'
@@ -45,6 +46,13 @@ export async function POST(
     return authResult.response
   }
   const { participantId } = authResult
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    authResult.participantId
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
+  }
 
   try {
     const body = z

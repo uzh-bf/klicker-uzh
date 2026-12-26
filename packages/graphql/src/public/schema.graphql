@@ -298,6 +298,7 @@ type AssessmentParticipant {
 type AssessmentParticipantInvitation {
   acceptedAt: Date
   email: String!
+  extraTimeMinutes: Int
   id: Int!
   invitedAt: Date!
   matriculationNumber: String
@@ -772,6 +773,7 @@ type Chatbot {
   disclaimerSummary: ChatbotDisclaimerSummary
   enabledKnowledgeBase: ChatbotKnowledgeBaseSummary @deprecated(reason: "Use enabledKnowledgeBases for all attached knowledge bases.")
   enabledKnowledgeBases: [ChatbotKnowledgeBaseSummary!]!
+  examSchedule: ChatbotExamSchedule
   expectedStudentCount: Int
   id: ID!
   interactiveExplanationsEnabled: Boolean!
@@ -870,6 +872,19 @@ type ChatbotDisclaimerSummary {
   name: String!
   pendingCount: Int!
   title: String!
+}
+
+type ChatbotExamSchedule {
+  closesAt: Date
+  durationMinutes: Int
+  id: ID!
+  opensAt: Date
+}
+
+enum ChatbotExamScheduleAction {
+  CLOSE_NOW
+  EXTEND
+  OPEN_NOW
 }
 
 type ChatbotKnowledgeBaseSummary {
@@ -2900,6 +2915,7 @@ type Mutation {
   addMessageToGroup(content: String!, groupId: String!): GroupMessage
   addObjectToCatalog(access: ObjectAccess!, catalogCollectionId: String, objectId: String!, objectType: ObjectType!): CatalogObject
   addUserToUserGroup(asAdmin: Boolean, groupId: Int!, shortnameOrEmail: String!): UserInfo
+  adjustChatbotExamSchedule(action: ChatbotExamScheduleAction!, chatbotId: String!, minutes: Int): ChatbotExamSchedule
   applyActivityBatchOperations(activityIds: [String!]!, basePoints: Int, bonusPoints: Int, correctnessPoints: Int, courseId: String, multiplier: Int, timeToZeroBonus: Int): Int!
   applyElementBatchOperations(archive: Boolean!, basePoints: Boolean, elementIds: [Int!]!, multiplier: Int, status: ElementStatus, unarchive: Boolean!, updateInstances: Boolean!, updateTemplateInstances: Boolean!): Int!
   approveChatbotRevision(expectedRevisionVersion: Int!, id: String!): Chatbot
@@ -3064,6 +3080,7 @@ type Mutation {
   sendMagicLink(usernameOrEmail: String!): Boolean
   setActivityReviewStatus(activityId: String!, activityType: ActivityType!, isReviewed: Boolean!): ReviewStatus
   setAiFeatures(costCenter: String, email: String!, enabled: Boolean!, tier: AiSubscriptionTier): Int
+  setAssessmentParticipantInvitationExtraTime(courseId: String!, extraTimeMinutes: Int, invitationId: Int!): AssessmentParticipantInvitation
   setBetaEnrollment(enabled: Boolean!): BetaEnrollmentCapability!
   setChatAccountUsageBudgets(advancedBudgetCredits: Float!, baseBudgetCredits: Float!, ownerId: String!): ChatAccountUsageOverview
   setGeneratedElementDecision(input: SetGeneratedElementDecisionInput!): GeneratedElementDraft!
@@ -3089,6 +3106,7 @@ type Mutation {
   unpublishMicroLearning(id: String!): MicroLearning
   unpublishPracticeQuiz(id: String!): PracticeQuiz
   unsubscribeFromPush(courseId: String!, endpoint: String!): Boolean
+  updateChatbotExamSchedule(chatbotId: String!, closesAt: Date, durationMinutes: Int, opensAt: Date): ChatbotExamSchedule
   updateCourseSettings(color: String, description: String, displayName: String, endDate: Date, groupDeadlineDate: Date, id: String!, isGamificationEnabled: Boolean, isGroupCreationEnabled: Boolean, language: LocaleType!, name: String, notificationEmail: String, startDate: Date): Course
   updateElementInstances(elementId: Int!, includeTemplates: Boolean!): [ElementInstance!]
   updateEvaluationDisplay(chartType: String, instanceId: Int!, quizId: String!, showPercentages: Boolean, showSolution: Boolean): EvaluationDisplaySetting
