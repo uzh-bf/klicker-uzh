@@ -14,6 +14,7 @@ import YAML from 'yaml'
 
 import {
   buildGrowthBookCommand,
+  buildMockModelCommand,
   buildBuildCommand,
   buildStartCommand,
   createTerminalAccounting,
@@ -275,6 +276,14 @@ test('the start command passes validated filters as distinct argv entries', () =
   })
 })
 
+test('the runtime keeps the mock model server running beside the apps', () => {
+  assert.deepEqual(buildMockModelCommand(), {
+    command: 'node',
+    args: ['./playwright/util/mockModel.ts'],
+  })
+  statSync(new URL('../playwright/util/mockModel.ts', import.meta.url))
+})
+
 test('the runtime keeps the mock GrowthBook server running beside the apps', () => {
   assert.deepEqual(buildGrowthBookCommand(), {
     command: 'node',
@@ -397,7 +406,7 @@ test('local full-stack startup stays independent from the CI runtime plan', () =
     'run-s --npm-path pnpm build:test start:playwright:full'
   )
   assert.match(
-    packageJson.scripts['start:playwright:full'],
+    packageJson.scripts['start:playwright:full:apps'],
     /turbo run start:test --filter=/
   )
   assert.equal(

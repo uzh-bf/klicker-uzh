@@ -260,7 +260,11 @@ async function reconcileLateKBGraphSuccess(
     ORDER BY resource."id" ASC
     FOR UPDATE OF resource
   `
-  const currentDigest = await computeKBContentDigest(prisma, build.kbId)
+  const currentDigest = await computeKBContentDigest(
+    prisma,
+    build.kbId,
+    build.id
+  )
   if (currentDigest !== build.sourceContentDigest) {
     return {
       eligible: false,
@@ -469,7 +473,7 @@ export async function settleKBGraphBuildCost(
       await prisma.$queryRaw`SELECT "id" FROM "public"."KBResource" WHERE "kbId" = CAST(${build.kbId} AS UUID) ORDER BY "id" FOR UPDATE`
       sourceCurrent =
         build.sourceContentDigest ===
-          (await computeKBContentDigest(prisma, build.kbId)) &&
+          (await computeKBContentDigest(prisma, build.kbId, build.id)) &&
         (await prisma.kBResource.count({
           where: {
             kbId: build.kbId,

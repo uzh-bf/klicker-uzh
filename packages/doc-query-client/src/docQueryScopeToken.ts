@@ -37,6 +37,11 @@ export interface SignDocQueryScopeTokenOptions {
   chatbotId?: string
   /** Logical session the token belongs to; anchors the subject claim. */
   sessionId?: string
+  /**
+   * Grants reading whole sources as text. Only backend exports set it; a chat
+   * turn must never carry it.
+   */
+  sourceText?: boolean
   /** Unique token id; generated when omitted. */
   jti?: string
 }
@@ -45,6 +50,7 @@ export async function signDocQueryScopeToken({
   kbIds,
   chatbotId,
   sessionId,
+  sourceText = false,
   jti = randomUUID(),
 }: SignDocQueryScopeTokenOptions): Promise<string> {
   const privateKeyPem = requireScopeTokenEnv(
@@ -69,6 +75,7 @@ export async function signDocQueryScopeToken({
     let token = new SignJWT({
       kb_id: kbIdClaim,
       ...(chatbotId ? { chatbot_id: chatbotId } : {}),
+      ...(sourceText ? { source_text: true } : {}),
     })
       .setProtectedHeader({
         alg: DOC_QUERY_SCOPE_TOKEN_ALGORITHM,
