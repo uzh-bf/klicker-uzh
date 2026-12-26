@@ -3093,9 +3093,11 @@ export async function POST(
           retryable: classification.retryable,
           suggestedAction: classification.suggestedAction,
         })
+        // This races with streamText's onError, and only the first of the two
+        // writes is stored, so both must carry the streamed text.
         void failAssistantClaim(
           'response.stream.error',
-          undefined,
+          partialContent,
           servedModelId
         )
         finishLangfuseTrace('error', {

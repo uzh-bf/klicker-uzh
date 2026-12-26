@@ -94,6 +94,10 @@ export function validateLaunchTarget(
     }
   }
 
+  // "host." and "host" are the same server, but different origins: with the
+  // dot, the audience secret lookup would miss and fall back to APP_SECRET
+  target.hostname = normalizeHost(target.hostname)
+
   return {
     ok: true,
     source,
