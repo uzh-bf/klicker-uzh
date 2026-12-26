@@ -4,10 +4,8 @@ import { createLecturerMcpServer } from './server.js'
 import { createLecturerReadService } from './service.js'
 
 const settings = getRuntimeSettings()
-const server = createLecturerMcpServer(
-  settings,
-  createLecturerReadService(prisma)
-)
+const service = createLecturerReadService(prisma)
+const server = createLecturerMcpServer(settings, service)
 
 await server.start({
   httpStream: {
@@ -25,11 +23,35 @@ console.log(
   `Lecturer MCP server listening on http://${settings.host}:${settings.port}${settings.mcpEndpoint}`
 )
 
+const { publicEndpoint } = settings
+const publicServer = publicEndpoint
+  ? createLecturerMcpServer(
+      { ...settings, mcpEndpoint: publicEndpoint.endpoint },
+      service,
+      { accessTokensOnly: true }
+    )
+  : null
+
+if (publicEndpoint && publicServer) {
+  await publicServer.start({
+    httpStream: {
+      endpoint: publicEndpoint.endpoint,
+      host: settings.host,
+      legacy: 'stateless',
+      port: publicEndpoint.port,
+    },
+    transportType: 'httpStream',
+  })
+  console.log(
+    `Lecturer MCP server for external clients listening on http://${settings.host}:${publicEndpoint.port}${publicEndpoint.endpoint}`
+  )
+}
+
 async function shutdown(signal: NodeJS.Signals) {
   console.log(`Received ${signal}, shutting down Lecturer MCP server...`)
   let exitCode = 0
   try {
-    await server.stop()
+    await Promise.all([server.stop(), publicServer?.stop()])
   } catch (error) {
     console.error('Error during Lecturer MCP server shutdown:', error)
     exitCode = 1

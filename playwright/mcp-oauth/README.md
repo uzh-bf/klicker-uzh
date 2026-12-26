@@ -10,7 +10,8 @@ MCP server, and that everything else is refused.
 - a mock Edu-ID (`mockEduId.ts`, port 4312) whose login page lists two seeded
   lecturers,
 - the production build of `apps/auth` (port 3010) with the OAuth server on, and
-- the built `apps/mcp-lecturer` (port 7081) as its protected resource.
+- the built `apps/mcp-lecturer` as its protected resource, on the address for
+  external clients (port 7082) and the internal one (port 7081).
 
 It generates the signing key and all secrets for each run and gives the second lecturer an
 Edu-ID account and a course. The tests drive the browser with Playwright and
@@ -26,9 +27,11 @@ publishes. If Claude changes them, update the copies.
 - `connect.spec.ts`: discovery, the hosted Claude callback, Claude Code's
   loopback callback on any port, tools, scopes and course access.
 - `refusals.spec.ts`: wrong audience, expiry, issuer and type, missing PKCE,
-  other redirect URIs, reused codes and revoked grants.
-- `known-gaps.spec.ts`: requirements that are not met yet, as expected
-  failures. Remove a test's `test.fail()` with the fix.
+  other redirect URIs, reused codes, revoked grants, clients that are not on
+  the allowlist, delegated logins and the Manage assistant's own tokens.
+
+A requirement that is not met yet belongs in a test with `test.fail()` right
+before the expectation that cannot pass. The fix removes the `test.fail()`.
 
 ## Run it
 

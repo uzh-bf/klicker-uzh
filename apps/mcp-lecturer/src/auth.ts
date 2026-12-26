@@ -103,7 +103,10 @@ export function createAccessTokenVerifier(
         issuer: settings.issuer,
         typ: 'at+jwt',
       })
-      .catch(() => {
+      .catch((error) => {
+        // When the keys cannot be loaded, that says nothing about the token.
+        // It must not look like a rejected one, or clients would discard it.
+        if (!isTokenError(error)) throw error
         throw new LecturerMcpAuthError(
           'Authentication failed: invalid access token'
         )
@@ -124,6 +127,16 @@ export function createAccessTokenVerifier(
       userId: payload.sub,
     }
   }
+}
+
+function isTokenError(error: unknown) {
+  return (
+    error instanceof jose.errors.JOSEError &&
+    !(error instanceof jose.errors.JWKSTimeout) &&
+    !(error instanceof jose.errors.JWKSInvalid) &&
+    // jose reports a failed JWKS response with its base error class.
+    error.code !== 'ERR_JOSE_GENERIC'
+  )
 }
 
 /**

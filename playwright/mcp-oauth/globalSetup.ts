@@ -17,6 +17,7 @@ import {
   ISSUER,
   LECTURER_B,
   MCP_PORT,
+  MCP_PUBLIC_PORT,
   MCP_URL,
   type RunSecrets,
   shareSecrets,
@@ -114,7 +115,7 @@ export default async function globalSetup() {
   mkdirSync(logDirectory, { recursive: true })
 
   const authMetadata = `${AUTH_ORIGIN}/.well-known/oauth-authorization-server/api/oauth`
-  const mcpHealth = `http://localhost:${MCP_PORT}/healthz`
+  const mcpHealth = `http://localhost:${MCP_PUBLIC_PORT}/healthz`
   await Promise.all([authMetadata, mcpHealth].map(assertPortFree))
   await linkLecturerB()
 
@@ -180,6 +181,7 @@ export default async function globalSetup() {
       {
         ...shared,
         MCP_LECTURER_PORT: String(MCP_PORT),
+        MCP_LECTURER_PUBLIC_PORT: String(MCP_PUBLIC_PORT),
         MCP_LECTURER_OAUTH_ISSUER: ISSUER,
         MCP_LECTURER_OAUTH_RESOURCE: MCP_URL,
       }

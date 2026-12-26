@@ -75,6 +75,13 @@ export function createOAuthProvider(
             },
           ]
         : []),
+      ...config.staticClients.map((client) => ({
+        client_id: client.clientId,
+        client_name: client.clientName,
+        client_secret: client.clientSecret,
+        redirect_uris: client.redirectUris,
+        token_endpoint_auth_method: client.authMethod,
+      })),
     ],
     jwks: { keys: [config.signingKey] },
     cookies: { keys: config.cookieKeys },
@@ -93,7 +100,7 @@ export function createOAuthProvider(
       // The only signing key is an ES256 key.
       id_token_signed_response_alg: 'ES256',
     },
-    clientAuthMethods: ['none', 'client_secret_basic'],
+    clientAuthMethods: ['none', 'client_secret_basic', 'client_secret_post'],
     // Every client that supports refresh tokens gets one, so its access does
     // not depend on the provider's short-lived browser session. Each refresh
     // replaces the token, and a second use of an old one ends the connection.

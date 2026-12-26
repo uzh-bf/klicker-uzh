@@ -2,11 +2,13 @@
 
 export const AUTH_PORT = 3010
 export const MCP_PORT = 7081
+export const MCP_PUBLIC_PORT = 7082
 export const EDUID_PORT = 4312
 
 export const AUTH_ORIGIN = `http://localhost:${AUTH_PORT}`
 export const ISSUER = `${AUTH_ORIGIN}/api/oauth`
-export const MCP_URL = `http://localhost:${MCP_PORT}/mcp`
+export const MCP_URL = `http://localhost:${MCP_PUBLIC_PORT}/lecturer`
+export const MCP_INTERNAL_URL = `http://localhost:${MCP_PORT}/mcp`
 export const EDUID_ISSUER = `http://localhost:${EDUID_PORT}`
 
 export const EDUID_CLIENT_ID = 'klicker-mcp-e2e'

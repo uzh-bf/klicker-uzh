@@ -9,6 +9,16 @@ export type OAuthResourceSettings = {
   resource: string
 }
 
+/**
+ * A second listener for external clients. It accepts only access tokens from
+ * the authorization server, so an ingress that points at it can never expose
+ * the internal address, which also takes the Manage assistant's HS256 tokens.
+ */
+export type PublicEndpointSettings = {
+  endpoint: `/${string}`
+  port: number
+}
+
 export type RuntimeSettings = {
   host: string
   jwtIssuer: string
@@ -16,6 +26,7 @@ export type RuntimeSettings = {
   mcpEndpoint: `/${string}`
   oauth?: OAuthResourceSettings
   port: number
+  publicEndpoint?: PublicEndpointSettings
 }
 
 function intFromEnv(
@@ -47,6 +58,41 @@ function httpsUrl(env: NodeJS.ProcessEnv, key: string): string {
   return value.replace(/\/+$/, '')
 }
 
+// Inside the cluster the keys are fetched from the auth service by its bare
+// service name, over the same network the lecturers' requests already use.
+function jwksUrl(env: NodeJS.ProcessEnv, issuer: string): string {
+  const value = env.MCP_LECTURER_OAUTH_JWKS_URL
+  if (!value) return `${issuer}/jwks`
+  if (URL.canParse(value)) {
+    const { hostname, protocol } = new URL(value)
+    if (protocol === 'http:' && /^[a-z0-9-]+$/.test(hostname)) return value
+  }
+  return httpsUrl(env, 'MCP_LECTURER_OAUTH_JWKS_URL')
+}
+
+function publicEndpointSettings(
+  env: NodeJS.ProcessEnv,
+  oauth: OAuthResourceSettings | undefined
+): PublicEndpointSettings | undefined {
+  if (!env.MCP_LECTURER_PUBLIC_PORT) return undefined
+  if (!oauth) {
+    throw new Error(
+      'MCP_LECTURER_PUBLIC_PORT needs MCP_LECTURER_OAUTH_ISSUER and MCP_LECTURER_OAUTH_RESOURCE'
+    )
+  }
+  const port = Number(env.MCP_LECTURER_PUBLIC_PORT)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('MCP_LECTURER_PUBLIC_PORT must be a port number')
+  }
+  const { hash, pathname, search } = new URL(oauth.resource)
+  if (pathname === '/' || search || hash) {
+    throw new Error(
+      'MCP_LECTURER_OAUTH_RESOURCE must have a path and no query or fragment'
+    )
+  }
+  return { endpoint: pathname as `/${string}`, port }
+}
+
 function oauthSettings(
   env: NodeJS.ProcessEnv
 ): OAuthResourceSettings | undefined {
@@ -56,9 +102,7 @@ function oauthSettings(
   const issuer = httpsUrl(env, 'MCP_LECTURER_OAUTH_ISSUER')
   return {
     issuer,
-    jwksUrl: env.MCP_LECTURER_OAUTH_JWKS_URL
-      ? httpsUrl(env, 'MCP_LECTURER_OAUTH_JWKS_URL')
-      : `${issuer}/jwks`,
+    jwksUrl: jwksUrl(env, issuer),
     resource: httpsUrl(env, 'MCP_LECTURER_OAUTH_RESOURCE'),
   }
 }
@@ -77,6 +121,7 @@ export function getRuntimeSettings(
   }
 
   const oauth = oauthSettings(env)
+  const publicEndpoint = publicEndpointSettings(env, oauth)
 
   return {
     host: env.MCP_LECTURER_HOST ?? '0.0.0.0',
@@ -85,5 +130,6 @@ export function getRuntimeSettings(
     mcpEndpoint: endpointPath(env.MCP_LECTURER_PATH),
     ...(oauth ? { oauth } : {}),
     port: intFromEnv(env, 'MCP_LECTURER_PORT', 7081),
+    ...(publicEndpoint ? { publicEndpoint } : {}),
   }
 }

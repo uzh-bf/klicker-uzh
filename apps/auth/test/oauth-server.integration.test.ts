@@ -57,6 +57,8 @@ const backendSecret = 'backend-secret-backend-secret-backend-secret'
 const exchangeSecret = 'exchange-secret-exchange-secret-exchange'
 const assistantSecret = 'assistant-secret-assistant-secret-assist'
 
+const gatewaySecret = 'gateway-secret-gateway-secret-gateway'
+
 let accountExists = true
 let server: Server
 let base: string
@@ -123,6 +125,15 @@ beforeAll(async () => {
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys: ['cookie-key-cookie-key-cookie-key-cookie-key'],
     clientMetadataHosts: ['client.example'],
+    staticClients: [
+      {
+        authMethod: 'client_secret_post',
+        clientId: 'gateway',
+        clientName: 'Example gateway',
+        clientSecret: gatewaySecret,
+        redirectUris: ['https://gateway.example/api/oauth/callback'],
+      },
+    ],
     exchangeClient: { clientId: 'mcp-lecturer', clientSecret: exchangeSecret },
     assistantClient: {
       clientId: 'manage-assistant',
@@ -197,12 +208,17 @@ function authorizeUrl(params: Record<string, string>) {
   return url.href
 }
 
-async function authorize(scope: string, browser = createBrowser()) {
+// Signs in as the given client and returns the request that redeems its code.
+async function requestCode(
+  scope: string,
+  browser = createBrowser(),
+  client = { id: clientId, redirectUri }
+) {
   const { verifier, challenge } = pkce()
   const start = await browser(
     authorizeUrl({
-      client_id: clientId,
-      redirect_uri: redirectUri,
+      client_id: client.id,
+      redirect_uri: client.redirectUri,
       response_type: 'code',
       scope,
       resource: config.mcpResource,
@@ -223,24 +239,27 @@ async function authorize(scope: string, browser = createBrowser()) {
   const resumed = await browser(resume)
   expect(resumed.status).toBe(303)
   const callback = new URL(resumed.headers.get('location') ?? '')
-  expect(callback.origin + callback.pathname).toBe(redirectUri)
+  expect(callback.origin + callback.pathname).toBe(client.redirectUri)
   expect(callback.searchParams.get('iss')).toBe(config.issuer)
   expect(callback.searchParams.get('state')).toBe('state-1')
   const code = callback.searchParams.get('code')
   expect(code).toBeTruthy()
-
-  const token = await fetch(`${base}/api/oauth/token`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      client_id: clientId,
-      code: String(code),
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: config.mcpResource,
-    }),
+  return new URLSearchParams({
+    grant_type: 'authorization_code',
+    client_id: client.id,
+    code: String(code),
+    redirect_uri: client.redirectUri,
+    code_verifier: verifier,
+    resource: config.mcpResource,
   })
+}
+
+async function redeem(body: URLSearchParams) {
+  return fetch(`${base}/api/oauth/token`, { method: 'POST', body })
+}
+
+async function authorize(scope: string, browser = createBrowser()) {
+  const token = await redeem(await requestCode(scope, browser))
   expect(token.status).toBe(200)
   return (await token.json()) as TokenResponse
 }
@@ -276,6 +295,51 @@ async function exchange(subjectToken: string, secret = exchangeSecret) {
     }),
   })
 }
+
+describe('pre-registered clients', () => {
+  const gateway = {
+    id: 'gateway',
+    redirectUri: 'https://gateway.example/api/oauth/callback',
+  }
+
+  it('connect with their secret and can refresh', async () => {
+    const body = await requestCode('manage:read', createBrowser(), gateway)
+    body.set('client_secret', gatewaySecret)
+    const response = await redeem(body)
+    expect(response.status).toBe(200)
+    const tokens = (await response.json()) as TokenResponse
+    const refreshed = await redeem(
+      new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: gateway.id,
+        client_secret: gatewaySecret,
+        refresh_token: tokens.refresh_token,
+      })
+    )
+    expect(refreshed.status).toBe(200)
+  })
+
+  it('get no token without their secret', async () => {
+    const body = await requestCode('manage:read', createBrowser(), gateway)
+    expect((await redeem(body)).status).toBe(401)
+  })
+
+  it('cannot exchange tokens or use client credentials', async () => {
+    for (const grant of [
+      'client_credentials',
+      'urn:ietf:params:oauth:grant-type:token-exchange',
+    ]) {
+      const response = await redeem(
+        new URLSearchParams({
+          grant_type: grant,
+          client_id: gateway.id,
+          client_secret: gatewaySecret,
+        })
+      )
+      expect(response.status).toBe(400)
+    }
+  })
+})
 
 describe('refresh tokens', () => {
   it('replaces the token on every refresh and keeps the scopes', async () => {
