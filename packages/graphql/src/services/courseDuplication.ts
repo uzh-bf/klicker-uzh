@@ -1179,6 +1179,7 @@ async function copyCourseLiveQuizzes({
         isConfusionFeedbackEnabled: oldLiveQuiz.isConfusionFeedbackEnabled,
         isLiveQAEnabled: oldLiveQuiz.isLiveQAEnabled,
         isModerationEnabled: oldLiveQuiz.isModerationEnabled,
+        isCourseCopy: true,
       },
       ctx,
       prisma
@@ -1224,6 +1225,7 @@ async function copyCoursePracticeQuizzes({
         multiplier: oldPracticeQuiz.pointsMultiplier,
         order: oldPracticeQuiz.orderType,
         resetTimeDays: oldPracticeQuiz.resetTimeDays,
+        isCourseCopy: true,
         ...getDuplicatedEscapeRoomSettings(oldPracticeQuiz.escapeRoomConfig),
       },
       ctx,
@@ -1276,6 +1278,7 @@ async function copyCourseMicroLearnings({
           oldMicroLearning.scheduledEndAt,
           deltaCourseStart
         ),
+        isCourseCopy: true,
         ...getDuplicatedEscapeRoomSettings(oldMicroLearning.escapeRoomConfig),
       },
       ctx,
@@ -1337,12 +1340,22 @@ async function copyCourseGroupActivities({
           oldGroupActivity.scheduledEndAt,
           deltaCourseStart
         ),
+        isCourseCopy: true,
         ...getDuplicatedEscapeRoomSettings(oldGroupActivity.escapeRoomConfig),
         escapeRoomSessionClock: oldGroupActivity.escapeRoomConfig?.sessionClock,
+        escapeTeamSource: oldGroupActivity.escapeTeamSource,
       },
       ctx,
       prisma
     )
+
+    // the stored PIN is already encrypted, so it is copied as it is
+    if (oldGroupActivity.escapeJoinPin) {
+      await prisma.groupActivity.update({
+        where: { id: copiedGroupActivity.id },
+        data: { escapeJoinPin: oldGroupActivity.escapeJoinPin },
+      })
+    }
 
     copiedGroupActivityIdBySourceId.set(
       oldGroupActivity.id,

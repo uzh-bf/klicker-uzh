@@ -869,6 +869,7 @@ interface CreateGroupActivityArgs {
   escapeRoomHintPenalty?: number | null
   escapeRoomIntroText?: string | null
   escapeRoomRules?: IEscapeRoomRulesInput | null
+  isCourseCopy?: boolean
   escapeRoomSessionClock?: boolean | null
   escapeTeamSource?: DB.EscapeTeamSource | null
   escapeJoinPin?: string | null
@@ -945,6 +946,7 @@ export async function manipulateGroupActivity(
     escapeRoomHintPenalty,
     escapeRoomIntroText,
     escapeRoomRules,
+    isCourseCopy,
     escapeRoomSessionClock,
     escapeTeamSource,
     escapeJoinPin,
@@ -955,7 +957,12 @@ export async function manipulateGroupActivity(
   const prisma = transactionPrisma ?? ctx.prisma
 
   if (isEscapeRoom) {
-    await requireEscapeRoomBetaAccess(id ? { groupActivityId: id } : null, ctx)
+    if (!isCourseCopy) {
+      await requireEscapeRoomBetaAccess(
+        id ? { groupActivityId: id } : null,
+        ctx
+      )
+    }
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,

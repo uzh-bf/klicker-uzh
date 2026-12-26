@@ -214,6 +214,7 @@ interface ManipulateLiveQuizArgs {
   isConfusionFeedbackEnabled: boolean
   isLiveQAEnabled: boolean
   isModerationEnabled: boolean
+  isCourseCopy?: boolean
 }
 
 export async function manipulateLiveQuiz(
@@ -234,13 +235,14 @@ export async function manipulateLiveQuiz(
     isConfusionFeedbackEnabled,
     isLiveQAEnabled,
     isModerationEnabled,
+    isCourseCopy,
   }: ManipulateLiveQuizArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
 ) {
   const prisma = transactionPrisma ?? ctx.prisma
 
-  if (blocks.some((block) => block.isEscapeRoom)) {
+  if (!isCourseCopy && blocks.some((block) => block.isEscapeRoom)) {
     await requireEscapeRoomBetaAccess(
       id ? { elementBlock: { liveQuizId: id } } : null,
       ctx

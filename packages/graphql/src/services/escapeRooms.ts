@@ -79,7 +79,8 @@ export async function releaseEscapeRoomLifecycleClaim(
 }
 
 // Turning on Escape Room mode needs the lecturer's beta preference. An
-// activity that already is an escape room stays editable without it.
+// activity that already is an escape room stays editable without it, and the
+// copy of a course keeps its escape rooms (isCourseCopy skips this check).
 export async function requireEscapeRoomBetaAccess(
   existingRoom: DB.Prisma.EscapeRoomConfigWhereInput | null,
   ctx: ContextWithUser
