@@ -68,6 +68,7 @@ function QrPrintPage() {
             />
           </label>
           <Button
+            disabled={!printData}
             onClick={() => window.print()}
             data={{ cy: 'print-qr-sheets' }}
           >
