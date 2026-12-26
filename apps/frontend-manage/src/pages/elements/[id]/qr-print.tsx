@@ -14,7 +14,7 @@ import Layout from '../../../components/Layout'
 function QrPrintCard({ code, index }: { code: string; index: number }) {
   const t = useTranslations()
   return (
-    <div className="break-inside-avoid rounded border border-slate-300 p-4 text-center">
+    <div className="flex break-inside-avoid flex-col items-center rounded border border-slate-300 p-4 text-center">
       <QRCode value={code} size={180} />
       <div className="mt-2 text-sm font-semibold">
         {t('manage.elements.qrPrintSheet', { number: index + 1 })}
