@@ -43,6 +43,10 @@ as unavailable. Never point the shadow at retained data, remove its guard, or
 restore an inline credential. A local disposable diff is not production drift
 evidence.
 
+## Prisma 8 qualification
+
+The active client and migration owner remain Prisma 7. See [Prisma 8 migration qualification](./prisma8-migration.md) for reproduced schema and baseline compatibility gaps, offline preflight and staged acceptance gates.
+
 ## Prisma 7 client and datasource ownership
 
 JavaScript owns its runtime URL in `packages/prisma/prisma.config.ts`; the shared `datasource.prisma` declares only PostgreSQL. `packages/prisma/src/index.ts:createPrismaClient` is the single owner of `PrismaPg` construction and the development singleton. Apps, workers, seeds, and maintenance scripts import that shared client instead of constructing adapter-less clients. The Analytics Docker build likewise removes the shared JavaScript generator and datasource before restoring the two Analytics-owned files (`apps/analytics/Dockerfile`).

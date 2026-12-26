@@ -280,8 +280,8 @@ model TemporaryLeaderboardEntry {
   updatedAt DateTime @updatedAt
 
   @@id([id, quizId])
-  @@index(id)
-  @@index(quizId)
+  @@index([id])
+  @@index([quizId])
 }
 
 model PushSubscription {
