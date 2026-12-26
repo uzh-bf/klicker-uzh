@@ -5,6 +5,7 @@ import {
   type AccessTokenKeys,
   LECTURER_MCP_TOKEN_PURPOSE,
 } from '../src/auth.js'
+import type { CourseContentService } from '../src/courseContent.js'
 import { signLecturerJwt } from '../src/jwt.js'
 import { createLecturerMcpServer } from '../src/server.js'
 import type { LecturerReadService } from '../src/service.js'
@@ -55,7 +56,7 @@ async function startServer(
       oauth: { issuer, jwksUrl: `${issuer}/jwks`, resource },
       port,
     },
-    {} as LecturerReadService,
+    {} as LecturerReadService & CourseContentService,
     { accessTokenKeys: localKeys, ...options }
   )
   await server.start({

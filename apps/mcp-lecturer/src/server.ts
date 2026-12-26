@@ -16,6 +16,11 @@ import {
   type LecturerMcpCapabilities,
 } from './capabilities.js'
 import type { RuntimeSettings } from './config.js'
+import {
+  activityGetSchema,
+  type CourseContentService,
+  courseActivitiesSchema,
+} from './courseContent.js'
 import { signLecturerJwt } from './jwt.js'
 import {
   insufficientScopeResponse,
@@ -79,7 +84,7 @@ async function signProposalToken(
 
 export function createLecturerMcpServer(
   settings: RuntimeSettings,
-  service: LecturerReadService,
+  service: LecturerReadService & CourseContentService,
   options: {
     accessTokenKeys?: AccessTokenKeys
     /** Refuses every token that the authorization server did not issue. */
@@ -205,6 +210,37 @@ export function createLecturerMcpServer(
         toolName: 'klicker_lecturer_course_get',
       }),
     parameters: courseGetSchema,
+    timeoutMs: 10_000,
+  })
+
+  server.addTool({
+    ...toolDefinition(
+      'klicker_lecturer_course_activities',
+      'List Course Activities'
+    ),
+    description:
+      'List the live quizzes, practice quizzes, microlearnings and group activities of a course readable by the authenticated lecturer, newest first. outdatedQuestionCount says how many questions of an activity are copies of an older version than the one in the question pool.',
+    execute: (args, context) =>
+      runLecturerTool({
+        execute: (session) => service.listCourseActivities(args, session),
+        session: context.auth,
+        toolName: 'klicker_lecturer_course_activities',
+      }),
+    parameters: courseActivitiesSchema,
+    timeoutMs: 10_000,
+  })
+
+  server.addTool({
+    ...toolDefinition('klicker_lecturer_activity_get', 'Get Course Activity'),
+    description:
+      'Get one activity and the copies of questions it holds, which is what participants see. copyState OUTDATED means the question pool has a newer version, and changedFields names what differs (null if the lecturer cannot read the question in the pool; options are not compared for selection and case study questions). Read the current version with klicker_lecturer_element_get.',
+    execute: (args, context) =>
+      runLecturerTool({
+        execute: (session) => service.getActivity(args, session),
+        session: context.auth,
+        toolName: 'klicker_lecturer_activity_get',
+      }),
+    parameters: activityGetSchema,
     timeoutMs: 10_000,
   })
 

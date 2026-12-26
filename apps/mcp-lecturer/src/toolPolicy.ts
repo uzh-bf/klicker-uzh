@@ -5,6 +5,8 @@ export const LECTURER_MCP_TOOL_NAMES = [
   'klicker_lecturer_capabilities',
   'klicker_lecturer_course_list',
   'klicker_lecturer_course_get',
+  'klicker_lecturer_course_activities',
+  'klicker_lecturer_activity_get',
   'klicker_lecturer_element_search',
   'klicker_lecturer_element_get',
   'klicker_lecturer_question_draft',
@@ -66,6 +68,14 @@ export const LECTURER_MCP_TOOL_POLICIES: Record<
   LecturerMcpToolName,
   ToolPolicy
 > = {
+  klicker_lecturer_activity_get: {
+    annotations: READ_ONLY,
+    audience: 'lecturer',
+    category: 'course-read',
+    rbacScope: ['manage:read'],
+    requiresHumanConfirmation: false,
+    solutionExposure: 'none',
+  },
   klicker_lecturer_capabilities: {
     annotations: READ_ONLY,
     audience: 'lecturer',
@@ -81,6 +91,14 @@ export const LECTURER_MCP_TOOL_POLICIES: Record<
     rbacScope: ['manage:draft'],
     requiresHumanConfirmation: false,
     solutionExposure: 'lecturer-owned',
+  },
+  klicker_lecturer_course_activities: {
+    annotations: READ_ONLY,
+    audience: 'lecturer',
+    category: 'course-read',
+    rbacScope: ['manage:read'],
+    requiresHumanConfirmation: false,
+    solutionExposure: 'none',
   },
   klicker_lecturer_course_get: {
     annotations: READ_ONLY,

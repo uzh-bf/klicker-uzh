@@ -2,6 +2,7 @@ import { createServer } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import { LECTURER_MCP_TOKEN_PURPOSE } from '../src/auth.js'
 import { getLecturerCapabilities } from '../src/capabilities.js'
+import type { CourseContentService } from '../src/courseContent.js'
 import { signLecturerJwt } from '../src/jwt.js'
 import { createLecturerMcpServer } from '../src/server.js'
 import type { LecturerReadService } from '../src/service.js'
@@ -67,7 +68,7 @@ async function startServer(service: Partial<LecturerReadService>) {
   const port = await freePort()
   const server = createLecturerMcpServer(
     { ...settings, port },
-    service as LecturerReadService
+    service as LecturerReadService & CourseContentService
   )
   await server.start({
     httpStream: { endpoint: '/mcp', host: '127.0.0.1', port },

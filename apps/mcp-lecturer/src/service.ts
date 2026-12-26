@@ -437,7 +437,7 @@ type ElementCreateDraftProposalOutput = {
   }
 }
 
-function toIso(value: DateValue): string | null {
+export function toIso(value: DateValue): string | null {
   if (!value) return null
   if (value instanceof Date) return value.toISOString()
   return value
@@ -473,14 +473,20 @@ function compactPlainText(value: string | null | undefined): string {
     .trim()
 }
 
-function truncateText(value: string | null | undefined, maxChars: number) {
+export function truncateText(
+  value: string | null | undefined,
+  maxChars: number
+) {
   const text = compactPlainText(value)
   if (!text) return ''
   if (text.length <= maxChars) return text
   return `${text.slice(0, Math.max(0, maxChars - 3))}...`
 }
 
-function optionalSnippet(value: string | null | undefined, maxChars: number) {
+export function optionalSnippet(
+  value: string | null | undefined,
+  maxChars: number
+) {
   const text = truncateText(value, maxChars)
   return text || null
 }
@@ -556,7 +562,7 @@ function elementSummary(
   }
 }
 
-function permissionOrDeny(
+export function permissionOrDeny(
   permission: PermissionRow | undefined,
   userId: string
 ) {
@@ -567,7 +573,7 @@ function permissionOrDeny(
   })
 }
 
-function inaccessible(): never {
+export function inaccessible(): never {
   throw new LecturerMcpAuthorizationError('Object not found or not accessible')
 }
 
