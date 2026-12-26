@@ -3114,7 +3114,7 @@ export async function POST(
         })
         void failAssistantClaim(
           'response.stream.error',
-          undefined,
+          partialContent,
           servedModelId
         )
         finishLangfuseTrace('error', {
