@@ -152,9 +152,9 @@ export async function authorizeInBrowser(
     ])
   }
   if (step === 'consent') await decision.click({ noWaitAfter: true })
-  const parameters = await callback
-  await page.close()
-  return parameters
+  // The tab stays open: closing it while the browser still opens a loopback
+  // callback can hang. It ends with the test's browser context.
+  return callback
 }
 
 export interface ConnectOptions {
