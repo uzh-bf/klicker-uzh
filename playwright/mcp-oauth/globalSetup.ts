@@ -167,6 +167,7 @@ export default async function globalSetup() {
         OAUTH_ISSUER: ISSUER,
         OAUTH_MCP_LECTURER_RESOURCE: MCP_URL,
         OAUTH_SIGNING_JWK: secrets.signingJwk,
+        OAUTH_CLIENT_METADATA_HOSTS: 'claude.ai',
         OAUTH_COOKIE_KEYS: secrets.cookies,
         OAUTH_MCP_LECTURER_CLIENT_ID: EXCHANGE_CLIENT_ID,
         OAUTH_MCP_LECTURER_CLIENT_SECRET: secrets.exchange,

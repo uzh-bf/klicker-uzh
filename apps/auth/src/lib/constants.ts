@@ -4,6 +4,10 @@
 export const MANAGER_COOKIE_NAME = 'next-auth.session-token'
 export const PARTICIPANT_COOKIE_NAME = 'next-auth.participant-session-token'
 
+// Value of the lecturer session's `authMethod` claim after an Edu-ID login.
+// Delegated logins and sessions from before the claim existed carry none.
+export const EDUID_AUTH_METHOD = 'eduid'
+
 // Temporary OAuth cookies (state, PKCE verifier, nonce, callback URL) are
 // namespaced per audience by lib/authCookies.ts.
 

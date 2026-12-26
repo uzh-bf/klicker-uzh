@@ -93,7 +93,12 @@ beforeAll(async () => {
         config,
         req,
         res,
-        { sub: lecturerId, scope: 'FULL_ACCESS' },
+        {
+          sub: lecturerId,
+          scope: 'FULL_ACCESS',
+          email: null,
+          viaEduId: true,
+        },
         url.searchParams.get('decision') === 'allow' ? 'allow' : 'deny'
       )
         .then((target) => {
@@ -117,6 +122,7 @@ beforeAll(async () => {
     mcpResource: 'https://mcp.example/mcp',
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys: ['cookie-key-cookie-key-cookie-key-cookie-key'],
+    clientMetadataHosts: ['client.example'],
     exchangeClient: { clientId: 'mcp-lecturer', clientSecret: exchangeSecret },
     assistantClient: {
       clientId: 'manage-assistant',
@@ -384,6 +390,32 @@ describe('authorization code flow', () => {
     expect(second.headers.get('location')).toMatch(
       /^\/oauth\/interaction\/[\w-]+$/
     )
+  })
+
+  it('refuses a client on another host without fetching its document', async () => {
+    const response = await createBrowser()(
+      authorizeUrl({
+        client_id: 'https://evil.example/oauth/metadata.json',
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'manage:read',
+        code_challenge: pkce().challenge,
+        code_challenge_method: 'S256',
+      })
+    )
+    expect(response.status).toBe(400)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('ends the connections of a client taken off the list', async () => {
+    const tokens = await authorize('manage:read')
+    const hosts = config.clientMetadataHosts
+    config.clientMetadataHosts = []
+    try {
+      expect((await refresh(tokens.refresh_token)).ok).toBe(false)
+    } finally {
+      config.clientMetadataHosts = hosts
+    }
   })
 
   it('refuses a request without PKCE', async () => {

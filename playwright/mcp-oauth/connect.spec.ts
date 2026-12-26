@@ -75,6 +75,41 @@ test('Claude signs in with Edu-ID and reads the lecturer’s courses', async ({
   await client.close()
 })
 
+test('the consent page names the hosts behind the client', async ({ page }) => {
+  const { url } = authorizationRequest({
+    client_id: CLAUDE_CODE_CLIENT_ID,
+    redirect_uri: 'http://localhost:4999/callback',
+  })
+  const response = await page.goto(url.href)
+  expect(response?.ok()).toBe(true)
+  await signIn(page, LECTURER_A)
+  await expect(page.getByTestId('oauth-consent-client-host')).toHaveText(
+    'claude.ai'
+  )
+  await expect(page.getByTestId('oauth-consent-redirect')).toHaveText(
+    'localhost:4999'
+  )
+  const reloaded = await page.reload()
+  expect(reloaded?.headers()['content-security-policy']).toContain(
+    "frame-ancestors 'none'"
+  )
+})
+
+test.describe('in a German browser', () => {
+  test.use({ locale: 'de-CH' })
+
+  test('a lecturer connects a client in German', async ({ page }) => {
+    const { url } = authorizationRequest()
+    await page.goto(url.href)
+    await signIn(page, LECTURER_A)
+    await expect(page.locator('h1')).toHaveText(
+      'Zugriff auf KlickerUZH erlauben'
+    )
+    const { client } = await connectClient(page, LECTURER_A)
+    await client.close()
+  })
+})
+
 for (const host of ['localhost', '127.0.0.1']) {
   test(`Claude Code signs in with a ${host} callback on any port`, async ({
     page,

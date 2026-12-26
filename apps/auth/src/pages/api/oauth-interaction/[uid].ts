@@ -31,7 +31,18 @@ export default async function oauthInteraction(
     return
   }
 
+  const consentPage = `/oauth/interaction/${encodeURIComponent(String(req.query.uid))}`
   const decision = req.body?.decision === 'allow' ? 'allow' : 'deny'
+  // The page names the account it asks for. If the login changed in another
+  // tab since, show the page again instead of connecting the other account.
+  if (
+    decision === 'allow' &&
+    (!session.viaEduId || req.body?.account !== session.sub)
+  ) {
+    res.redirect(303, consentPage)
+    return
+  }
+
   try {
     const redirectTo = await finishConsent(
       server.provider,
@@ -44,9 +55,6 @@ export default async function oauthInteraction(
     res.setHeader('Cache-Control', 'no-store')
     res.redirect(303, redirectTo)
   } catch {
-    res.redirect(
-      303,
-      `/oauth/interaction/${encodeURIComponent(String(req.query.uid))}`
-    )
+    res.redirect(303, consentPage)
   }
 }
