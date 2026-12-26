@@ -1912,12 +1912,14 @@ type EscapeRoomAttempt {
   groupId: String
   hintsUsed: [String!]!
   id: String!
+  lockoutRemainingSeconds: Int!
   lockoutUntil: Date
   microLearningId: String
   participantId: String
   penaltySeconds: Int!
   practiceQuizId: String
   remainingSeconds: Int!
+  sessionPhase: EscapeRoomSessionPhase
   stageDecisions: [GroupActivityDecision!]
   stageOutcomes: [EscapeRoomStageOutcome!]!
   startedAt: Date!
@@ -1960,6 +1962,12 @@ type EscapeRoomConfig {
   microLearningId: String
   practiceQuizId: String
   revealPenalty: Int!
+  sessionClock: Boolean!
+  sessionEndedAt: Date
+  sessionPausedAt: Date
+  sessionPauses: Json
+  sessionPhase: EscapeRoomSessionPhase!
+  sessionStartedAt: Date
   skipPenalty: Int
   timeLimit: Int!
   wrongAnswerPenalty: Int!
@@ -2007,6 +2015,7 @@ enum EscapeRoomProgressStatus {
 
 type EscapeRoomProjector {
   closesAt: Date
+  paused: Boolean!
   phase: EscapeRoomProjectorPhase!
   rankedCount: Int!
   rows: [EscapeRoomProjectorRow!]!
@@ -2044,6 +2053,13 @@ input EscapeRoomRulesInput {
   revealPenalty: Int
   skipPenalty: Int
   wrongAnswerPenalty: Int
+}
+
+enum EscapeRoomSessionPhase {
+  ENDED
+  LOBBY
+  PAUSED
+  RUNNING
 }
 
 type EscapeRoomStageOutcome {
@@ -3134,7 +3150,7 @@ type Mutation {
   createChatbot(avatar: String, courseId: String!, description: String, disclaimerIntroText: String, disclaimerTitle: String, name: String!): Chatbot!
   createCourse(color: String, description: String, displayName: String!, duplicateGroupActivities: Boolean, duplicateLiveQuizzes: Boolean, duplicateMicrolearnings: Boolean, duplicatePracticeQuizzes: Boolean, endDate: Date!, groupDeadlineDate: Date!, isGamificationEnabled: Boolean!, isGroupCreationEnabled: Boolean!, language: LocaleType!, maxGroupSize: Int!, name: String!, notificationEmail: String, preferredGroupSize: Int!, sourceCourseId: String, startDate: Date!): Course
   createFeedback(content: String!, quizId: String!): Feedback
-  createGroupActivity(clues: [GroupActivityClueInput!]!, courseId: String!, description: String, displayName: String!, endDate: Date!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomTimeLimit: Int, isEscapeRoom: Boolean, multiplier: Int!, name: String!, stack: ElementStackInput!, startDate: Date!): ActivityInfo
+  createGroupActivity(clues: [GroupActivityClueInput!]!, courseId: String!, description: String, displayName: String!, endDate: Date!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomSessionClock: Boolean, escapeRoomTimeLimit: Int, isEscapeRoom: Boolean, multiplier: Int!, name: String!, stack: ElementStackInput!, startDate: Date!): ActivityInfo
   createKb(description: String, domainPolicyId: String, domainPolicyLanguage: String, domainPolicyVersion: Int, name: String!): KB!
   createKbUrlResource(kbId: ID!, materialType: KBResourceMaterialType, title: String!, url: String!): KBResource!
   createLiveQuiz(blocks: [ElementBlockInput!]!, courseId: String, defaultCorrectPoints: Int, defaultPoints: Int, description: String, displayName: String!, isConfusionFeedbackEnabled: Boolean!, isGamificationEnabled: Boolean!, isLiveQAEnabled: Boolean!, isModerationEnabled: Boolean!, isPinProtected: Boolean!, maxBonusPoints: Int, multiplier: Int!, name: String!, timeToZeroBonus: Int): ActivityInfo
@@ -3174,7 +3190,7 @@ type Mutation {
   editActivityTemplate(activityId: String!, activityType: ActivityType!, description: String!, instructions: String!, name: String!, templateId: String!): Boolean!
   editAndApproveResponseExample(chatMode: String!, expectedUpdatedAt: Date!, id: String!, referenceAnswer: String!, responseStyle: ResponseExampleStyle!, studentMessage: String!): ResponseExampleSet
   editAnswerCollectionEntry(collectionId: Int!, id: Int!, value: String!): AnswerCollectionEntry
-  editGroupActivity(clues: [GroupActivityClueInput!]!, courseId: String!, description: String, displayName: String!, endDate: Date!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomTimeLimit: Int, id: String!, isEscapeRoom: Boolean, multiplier: Int!, name: String!, stack: ElementStackInput!, startDate: Date!): ActivityInfo
+  editGroupActivity(clues: [GroupActivityClueInput!]!, courseId: String!, description: String, displayName: String!, endDate: Date!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomSessionClock: Boolean, escapeRoomTimeLimit: Int, id: String!, isEscapeRoom: Boolean, multiplier: Int!, name: String!, stack: ElementStackInput!, startDate: Date!): ActivityInfo
   editLiveQuiz(blocks: [ElementBlockInput!]!, courseId: String, defaultCorrectPoints: Int, defaultPoints: Int, description: String, displayName: String!, id: String!, isConfusionFeedbackEnabled: Boolean!, isGamificationEnabled: Boolean!, isLiveQAEnabled: Boolean!, isModerationEnabled: Boolean!, isPinProtected: Boolean!, maxBonusPoints: Int, multiplier: Int!, name: String!, timeToZeroBonus: Int): ActivityInfo
   editMicroLearning(courseId: String!, description: String, displayName: String!, endDate: Date!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomTimeLimit: Int, id: String!, isEscapeRoom: Boolean, multiplier: Int!, name: String!, stacks: [ElementStackInput!]!, startDate: Date!): ActivityInfo
   editPracticeQuiz(courseId: String!, description: String, displayName: String!, escapeRoomHintPenalty: Int, escapeRoomIntroText: String, escapeRoomRules: EscapeRoomRulesInput, escapeRoomTimeLimit: Int, id: String!, isEscapeRoom: Boolean, multiplier: Int!, name: String!, order: ElementOrderType!, resetTimeDays: Int!, stacks: [ElementStackInput!]!): ActivityInfo
@@ -3267,6 +3283,7 @@ type Mutation {
   setAiFeatures(costCenter: String, email: String!, enabled: Boolean!, tier: AiSubscriptionTier): Int
   setBetaEnrollment(enabled: Boolean!): BetaEnrollmentCapability!
   setChatAccountUsageBudgets(advancedBudgetCredits: Float!, baseBudgetCredits: Float!, ownerId: String!): ChatAccountUsageOverview
+  setEscapeRoomSessionPhase(groupActivityId: String!, phase: EscapeRoomSessionPhase!): EscapeRoomConfig
   setGeneratedElementDecision(input: SetGeneratedElementDecisionInput!): GeneratedElementDraft!
   setKbKnowledgeGraphEnabled(enabled: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
   setKbKnowledgeGraphImportedContent(included: Boolean!, kbId: ID!): KBKnowledgeGraphConfig!
@@ -3853,6 +3870,7 @@ type Query {
   escapeRoomHints(groupActivityId: String, liveQuizId: String, microLearningId: String, practiceQuizId: String): [EscapeRoomHint!]
   escapeRoomProgress(elementBlockId: Int, groupActivityId: String, liveQuizId: String, microLearningId: String, practiceQuizId: String): EscapeRoomProgress
   escapeRoomProjector(digest: String, elementBlockId: Int, groupActivityId: String, liveQuizId: String, microLearningId: String, practiceQuizId: String): EscapeRoomProjector!
+  escapeRoomSessionPhase(groupActivityId: String!, groupId: String!): EscapeRoomSessionPhase
   feedbacks(quizId: String!): [Feedback!]
   getActiveUserCourses(activityId: String, activityType: ActivityType): [Course!]
   getActivityAnalytics(activityId: String!): QuizAnalytics
