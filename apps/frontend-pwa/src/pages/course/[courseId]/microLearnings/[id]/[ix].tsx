@@ -8,6 +8,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { parseEmbedParam } from '@klicker-uzh/shared-components/src/utils/parseEmbedParam'
+import { getIndividualEscapeRoomStages } from '@lib/escapeRoomStages'
 import { Progress, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
@@ -75,6 +76,7 @@ function MicrolearningInstance() {
     isCompleted,
     isExpired,
     remainingSeconds,
+    lockoutRemaining,
     startAttempt,
     loading: attemptLoading,
   } = useEscapeRoom({
@@ -153,7 +155,13 @@ function MicrolearningInstance() {
     microLearning.escapeRoomConfig,
     escapeTotalStacks
   )
-  const escapeRequiredStacks = escapeTotalStacks - (escapeHasBonus ? 1 : 0)
+  const escapeStages = getIndividualEscapeRoomStages({
+    stacks: microLearning.stacks,
+    totalStages: escapeTotalStacks,
+    hasBonus: escapeHasBonus,
+    stageOutcomes: attempt?.stageOutcomes,
+  })
+  const escapeRequiredStacks = escapeStages.requiredCount
   const bonusStack =
     escapeHasBonus &&
     isCompleted &&
@@ -175,22 +183,26 @@ function MicrolearningInstance() {
       isCompleted={isCompleted && !bonusActive}
       isExpired={isExpired}
       remainingSeconds={remainingSeconds}
-      timeLimit={microLearning.escapeRoomConfig?.timeLimit ?? 3600}
-      hintPenalty={escapeRoomHintPenalty}
+      mode="microLearning"
+      title={microLearning.displayName}
+      rules={
+        microLearning.escapeRoomConfig ?? {
+          timeLimit: 3600,
+          hintPenalty: escapeRoomHintPenalty,
+        }
+      }
+      flush
+      exit={{
+        label: t('pwa.practiceQuiz.escapeRoomBackToCourse'),
+        onClick: () => router.push(courseId ? `/course/${courseId}` : '/'),
+      }}
       onStart={async () => {
         await startAttempt()
         await refetch()
       }}
       loading={attemptLoading}
       attempt={attempt}
-      clearedStacks={
-        microLearning.stacks?.filter(
-          (stack, stackIx) =>
-            stackIx < escapeRequiredStacks &&
-            (stack.isCorrect || isStageCleared(attempt, stack.id))
-        ).length ?? 0
-      }
-      totalStacks={escapeRequiredStacks}
+      stages={escapeStages}
       introText={microLearning.escapeRoomConfig?.introText}
       bonus={
         bonusStack
@@ -283,7 +295,11 @@ function MicrolearningInstance() {
             isMaxVisible
             formatter={(v) => v}
             value={ix + 1}
-            max={(microLearning?.stacks?.length ?? -1) + 1}
+            max={
+              isEscapeRoom
+                ? escapeTotalStacks
+                : (microLearning?.stacks?.length ?? -1) + 1
+            }
           />
           {previewMode ? (
             <PreviewMessage
@@ -331,6 +347,7 @@ function MicrolearningInstance() {
                     activityType: 'microLearning',
                     hintPenalty: escapeRoomHintPenalty,
                     onStateChanged: refetch,
+                    lockoutRemaining,
                     ...getEscapeRoomStageRules({
                       config: microLearning.escapeRoomConfig!,
                       attempt,
