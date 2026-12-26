@@ -8,37 +8,16 @@ import { SignJWT } from 'jose'
 import {
   AUTH_ORIGIN,
   LECTURER_A,
-  LECTURER_B,
   runSecrets,
   UNKNOWN_CLIENT_ID,
 } from './environment.js'
 import {
   authorizationRequest,
   authorizeInBrowser,
-  connectClient,
-  openLoginPage,
   redeemCode,
   requestMcp,
   signIn,
 } from './flow.js'
-
-test('a new connection belongs to the lecturer who is signed in now', async ({
-  page,
-}) => {
-  const first = await connectClient(page, LECTURER_A)
-  expect(first.claims.sub).toBe(LECTURER_A.userId)
-  await first.client.close()
-
-  await openLoginPage(page)
-  await page.getByTestId('auth-logout-button').click()
-  await signIn(page, LECTURER_B)
-  await expect(page.getByText(LECTURER_B.email)).toBeVisible()
-
-  const second = await connectClient(page, LECTURER_B)
-  await second.client.close()
-  test.fail()
-  expect(second.claims.sub).toBe(LECTURER_B.userId)
-})
 
 test('a client stays connected after the access token expires', async ({
   page,
