@@ -79,7 +79,10 @@ describe('issuePreviewResponseExampleReceipt', () => {
     vi.unstubAllEnvs()
   })
 
-  it('issues a receipt for a completed, grounded first answer', async () => {
+  it.each([
+    'tutor',
+    'writing-coach',
+  ])('issues a receipt for a grounded first %s answer', async (chatMode) => {
     const receipt = await issuePreviewResponseExampleReceipt({
       requestMessages: [userMessage('user-1', 'Why?')],
       responseMessage: assistantMessage(),
@@ -88,7 +91,7 @@ describe('issuePreviewResponseExampleReceipt', () => {
       ownerId: OWNER_ID,
       chatbotId: CHATBOT_ID,
       kbId: KB_ID,
-      chatMode: 'tutor',
+      chatMode,
     })
 
     expect(receipt).not.toBeNull()
@@ -110,7 +113,7 @@ describe('issuePreviewResponseExampleReceipt', () => {
       ownerId: OWNER_ID,
       chatbotId: CHATBOT_ID,
       kbId: KB_ID,
-      chatMode: 'tutor',
+      chatMode,
       evidenceReferences: [
         {
           citationIndex: 1,

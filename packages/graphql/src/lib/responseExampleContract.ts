@@ -54,6 +54,7 @@ export function extractChatbotModes(
     ['tutor', standard.tutorEnabled],
     ['explainer', standard.explainerEnabled],
     ['quizzer', standard.quizzerEnabled],
+    ['writing-coach', standard.writingCoachEnabled],
   ] as const) {
     if (enabled) modes.add(mode)
     else modes.delete(mode)
