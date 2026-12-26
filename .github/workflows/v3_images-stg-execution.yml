@@ -15,7 +15,7 @@ permissions:
 jobs:
   priority-route:
     if: vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
