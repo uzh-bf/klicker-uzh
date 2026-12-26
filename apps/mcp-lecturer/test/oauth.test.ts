@@ -93,7 +93,8 @@ function assistantToken() {
 
 function accessToken(
   claims: Record<string, unknown>,
-  key: jose.KeyLike = signingKey
+  key: jose.KeyLike = signingKey,
+  subject = 'synthetic-lecturer'
 ) {
   return new jose.SignJWT({
     client_id: 'https://client.example/metadata.json',
@@ -103,7 +104,7 @@ function accessToken(
     .setProtectedHeader({ alg: 'ES256', kid: 'k1', typ: 'at+jwt' })
     .setIssuer(issuer)
     .setAudience(resource as string)
-    .setSubject('synthetic-lecturer')
+    .setSubject(subject)
     .setIssuedAt()
     .setExpirationTime('5m')
     .sign(key)
@@ -239,6 +240,40 @@ describe('the address for external clients', () => {
       )
     } finally {
       await external.stop()
+    }
+  })
+})
+
+describe('request limits', () => {
+  it('counts each lecturer and each client, and nothing twice', async () => {
+    const limited = await startServer({
+      requestLimits: { perClient: 4, perLecturer: 2 },
+    })
+    try {
+      const status = async (sub: string, client_id: string) => {
+        const token = await accessToken({ client_id }, signingKey, sub)
+        return (await rpc('tools/list', {}, token, limited.base)).status
+      }
+      expect(await status('lecturer-1', 'client-1')).toBe(200)
+      expect(await status('lecturer-1', 'client-2')).toBe(200)
+      expect(await status('lecturer-1', 'client-1')).toBe(429)
+      expect(await status('lecturer-1', 'client-1')).toBe(429)
+
+      // The refused requests above did not count towards the client.
+      expect(await status('lecturer-2', 'client-1')).toBe(200)
+      expect(await status('lecturer-2', 'client-1')).toBe(200)
+      expect(await status('lecturer-3', 'client-1')).toBe(200)
+      const token = await accessToken(
+        { client_id: 'client-1' },
+        signingKey,
+        'lecturer-3'
+      )
+      const refused = await rpc('tools/list', {}, token, limited.base)
+      expect(refused.status).toBe(429)
+      expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0)
+      expect(await status('lecturer-3', 'client-2')).toBe(429)
+    } finally {
+      await limited.stop()
     }
   })
 })

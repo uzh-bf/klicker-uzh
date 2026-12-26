@@ -30,6 +30,12 @@ describe('package subpath exports', () => {
     expect(dataUse.isParticipantDataUseComplete).toBeTypeOf('function')
   })
 
+  it('loads the rate limiter through the public package path', async () => {
+    const rateLimiter = await import('@klicker-uzh/util/rate-limiter')
+
+    expect(rateLimiter.createRateLimiter).toBeTypeOf('function')
+  })
+
   it('loads response-example digest helpers through the public package path', async () => {
     const digest = await import('@klicker-uzh/util/response-example-digest')
 

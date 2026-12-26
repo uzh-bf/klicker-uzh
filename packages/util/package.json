@@ -73,6 +73,10 @@
       "types": "./dist/publicUrl.d.ts",
       "default": "./dist/publicUrl.js"
     },
+    "./rate-limiter": {
+      "types": "./dist/rateLimiter.d.ts",
+      "default": "./dist/rateLimiter.js"
+    },
     "./response-example-digest": {
       "types": "./dist/responseExampleDigest.d.ts",
       "default": "./dist/responseExampleDigest.js"
