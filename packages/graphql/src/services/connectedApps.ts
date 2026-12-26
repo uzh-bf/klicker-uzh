@@ -3,7 +3,6 @@
 // it carries the grant's id.
 
 import type * as DB from '@klicker-uzh/prisma/client'
-import type { ContextWithUser } from '../lib/context.js'
 
 export interface IConnectedApp {
   // Identifies the app: the URL of its metadata document, or the id of a
@@ -16,7 +15,7 @@ export interface IConnectedApp {
 
 type ConnectedAppsContext = {
   prisma: Pick<DB.PrismaClient, 'oAuthServerRecord'>
-  user: Pick<ContextWithUser['user'], 'sub' | 'scope'>
+  user: { sub: string; scope: DB.UserLoginScope }
 }
 
 // Only a personal Edu-ID login can connect an app, so a delegated login
