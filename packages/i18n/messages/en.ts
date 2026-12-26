@@ -1951,6 +1951,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'To permanently delete an activity, you need admin access.',
       batchMultiplierRequiresGamificationOrAssessment:
         'A multiplier can only be set for gamified activities or activities in assessment courses, as points can only be collected in these courses.',
+      batchAssessmentOnlyLiveQuiz:
+        'Only live quizzes can be assigned to assessment courses.',
       batchGroupActivityRequiresGroupsEnabled:
         'Group activities can only be assigned to courses where group formation is enabled.',
       batchAssessmentRemovalAdminOnly:

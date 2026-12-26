@@ -6,6 +6,7 @@ import {
   recomputeDerivedPermissions,
 } from '@klicker-uzh/util'
 import generatePassword from 'generate-password'
+import { GraphQLError } from 'graphql'
 import { POINTS_PER_GROUP_ACTIVITY_ELEMENT } from './groups.js'
 import { POINTS_PER_INSTANCE } from './stacks.js'
 
@@ -463,6 +464,18 @@ async function updateInstanceMultipliers(
   )
 }
 
+// assessment courses only support live quizzes
+export function assertNoAssessmentCourse(course: {
+  isAssessmentEnabled: boolean
+}) {
+  if (course.isAssessmentEnabled) {
+    throw new GraphQLError(
+      'Assessment courses only support live quiz activities',
+      { extensions: { code: 'ACTIVITY_TYPE_NOT_SUPPORTED_IN_ASSESSMENT' } }
+    )
+  }
+}
+
 export async function applyActivityBatchOperations(
   {
     activityIds,
@@ -599,8 +612,12 @@ export async function applyActivityBatchOperations(
     include: { blocks: { include: { elements: true } } },
   })
 
+  // assessment courses only support live quizzes, other activities are skipped
+  const updateOtherActivities =
+    !setLiveQuizPoints && !newCourse?.isAssessmentEnabled
+
   // fetch all practice quizzes that should be updated
-  const practiceQuizzes = !setLiveQuizPoints
+  const practiceQuizzes = updateOtherActivities
     ? await ctx.prisma.practiceQuiz.findMany({
         where: {
           id: { in: activityIds },
@@ -668,7 +685,7 @@ export async function applyActivityBatchOperations(
     : []
 
   // fetch all microlearnings that should be updated
-  const microLearnings = !setLiveQuizPoints
+  const microLearnings = updateOtherActivities
     ? await ctx.prisma.microLearning.findMany({
         where: {
           id: { in: activityIds },
@@ -726,7 +743,7 @@ export async function applyActivityBatchOperations(
 
   // fetch all group activities that should be updated
   const groupActivities =
-    !setLiveQuizPoints && (!newCourse || newCourse.isGroupCreationEnabled) // if the course is updated, group creation needs to be enabled
+    updateOtherActivities && (!newCourse || newCourse.isGroupCreationEnabled) // if the course is updated, group creation needs to be enabled
       ? await ctx.prisma.groupActivity.findMany({
           where: {
             id: { in: activityIds },

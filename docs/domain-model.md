@@ -77,6 +77,10 @@ Course-scoped analytics joins through that owner, which keeps course ownership
 consistent by construction. Participant live-quiz point totals retain the
 canonical fractional `REAL` values.
 
+### Activity types in assessment courses
+
+Assessment courses only support live quizzes. The server rejects practice quizzes, microlearnings and group activities when they are created or edited there (`packages/graphql/src/services/activities.ts:assertNoAssessmentCourse`), and the batch course change skips them.
+
 ### Assessment participant invitations
 
 `ParticipantInvitation` records the intention to admit one email address to one SSO course before a `Participation` necessarily exists (`packages/prisma/src/prisma/schema/participant.prisma:ParticipantInvitation`). Email and course are unique together; the optional `matriculationNumber` is administrative metadata. Its `InvitationStatus` lifecycle has two states: `PENDING` and `ACCEPTED`. An accepted row links a `Participant` and records `acceptedAt`; it is retained as the admission record.
