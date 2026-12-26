@@ -16,8 +16,10 @@ import {
   callTool,
   connectClient,
   connectWithToken,
+  openLoginPage,
   redeemCode,
   requestMcp,
+  signIn,
 } from './flow.js'
 
 test('publishes what a client needs to find the sign-in', async () => {
@@ -112,6 +114,23 @@ test('a lecturer reaches only their own courses', async ({ page }) => {
   expect(foreign).toHaveProperty('error')
   expect(JSON.stringify(foreign)).not.toContain(LECTURER_A.courseName)
   await client.close()
+})
+
+test('a new connection belongs to the lecturer who is signed in now', async ({
+  page,
+}) => {
+  const first = await connectClient(page, LECTURER_A)
+  expect(first.claims.sub).toBe(LECTURER_A.userId)
+  await first.client.close()
+
+  await openLoginPage(page)
+  await page.getByTestId('auth-logout-button').click()
+  await signIn(page, LECTURER_B)
+  await expect(page.getByText(LECTURER_B.email)).toBeVisible()
+
+  const second = await connectClient(page, LECTURER_B)
+  await second.client.close()
+  expect(second.claims.sub).toBe(LECTURER_B.userId)
 })
 
 test('a client with read access gets no drafting tools', async ({ page }) => {

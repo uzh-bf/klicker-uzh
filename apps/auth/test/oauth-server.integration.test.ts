@@ -188,8 +188,7 @@ function authorizeUrl(params: Record<string, string>) {
   return url.href
 }
 
-async function authorize(scope: string) {
-  const browser = createBrowser()
+async function authorize(scope: string, browser = createBrowser()) {
   const { verifier, challenge } = pkce()
   const start = await browser(
     authorizeUrl({
@@ -288,6 +287,25 @@ describe('authorization code flow', () => {
       'manage:read',
     ])
     expect(typeof payload.gid).toBe('string')
+  })
+
+  it('asks again for a second authorization in the same browser', async () => {
+    const browser = createBrowser()
+    await authorize('manage:read', browser)
+    const second = await browser(
+      authorizeUrl({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'manage:read',
+        resource: config.mcpResource,
+        code_challenge: pkce().challenge,
+        code_challenge_method: 'S256',
+      })
+    )
+    expect(second.headers.get('location')).toMatch(
+      /^\/oauth\/interaction\/[\w-]+$/
+    )
   })
 
   it('refuses a request without PKCE', async () => {

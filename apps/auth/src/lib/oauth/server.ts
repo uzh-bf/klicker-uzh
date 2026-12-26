@@ -45,6 +45,16 @@ export function toProviderUrl(url: string) {
   return null
 }
 
+function dropCookie(req: IncomingMessage, name: string) {
+  req.headers.cookie = req.headers.cookie
+    ?.split(';')
+    .filter((pair) => {
+      const cookieName = pair.split('=')[0]?.trim()
+      return cookieName !== name && cookieName !== `${name}.sig`
+    })
+    .join(';')
+}
+
 /**
  * Hands a request to the provider. The provider derives its route from the
  * URL with the mount path removed, and builds absolute URLs from the mount
@@ -60,6 +70,13 @@ export async function handleOAuthRequest(
     res.statusCode = 404
     res.end()
     return
+  }
+  // The lecturer's Klicker login is the only session that counts. The provider
+  // keeps one of its own, which outlives a Klicker logout, so a new
+  // authorization starts without it and always asks for the lecturer who is
+  // signed in now.
+  if (providerUrl.split('?')[0] === '/auth') {
+    dropCookie(req, provider.cookieName('session'))
   }
   req.originalUrl = `${OAUTH_MOUNT_PATH}${providerUrl}`
   req.url = providerUrl
