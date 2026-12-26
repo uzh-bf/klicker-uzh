@@ -51,3 +51,24 @@ export function createRequestLimiter(limits: RequestLimits) {
     )
   }
 }
+
+/**
+ * Refuses a JSON-RPC batch, which would run any number of tool calls as one
+ * counted request. MCP dropped batches with its 2025-06-18 revision.
+ */
+export async function refuseBatch(request: Request): Promise<Response | null> {
+  if (request.method !== 'POST') return null
+  const body = await request
+    .clone()
+    .json()
+    .catch(() => null)
+  if (!Array.isArray(body)) return null
+  return Response.json(
+    {
+      error: { code: -32600, message: 'Send one message per request' },
+      id: null,
+      jsonrpc: '2.0',
+    },
+    { status: 400 }
+  )
+}

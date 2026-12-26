@@ -21,7 +21,11 @@ import {
   insufficientScopeResponse,
   protectedResourceMetadata,
 } from './oauthResource.js'
-import { createRequestLimiter, type RequestLimits } from './rateLimits.js'
+import {
+  createRequestLimiter,
+  type RequestLimits,
+  refuseBatch,
+} from './rateLimits.js'
 import {
   choicesDraftSchema,
   courseGetSchema,
@@ -114,6 +118,15 @@ export function createLecturerMcpServer(
               errorCode: 'RATE_LIMITED',
             })
             throw limited
+          }
+          const batch = limitRequest ? await refuseBatch(request) : null
+          if (batch) {
+            writeAuditLog(session, {
+              event: 'mcp_request_refused',
+              outcome: 'error',
+              errorCode: 'BATCH',
+            })
+            throw batch
           }
           const stepUp = await insufficientScopeResponse(
             request,

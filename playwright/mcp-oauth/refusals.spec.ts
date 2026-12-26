@@ -10,6 +10,7 @@ import {
   LECTURER_A,
   LECTURER_B,
   MCP_INTERNAL_URL,
+  MCP_URL,
   runSecrets,
   UNKNOWN_CLIENT_ID,
 } from './environment.js'
@@ -61,6 +62,27 @@ test('limits the requests of one lecturer without affecting others', async () =>
 
   const other = await requestMcp(await signAccessToken(LECTURER_A))
   expect(other.status).toBe(200)
+})
+
+test('refuses several calls in one request, which would bypass the limit', async () => {
+  const call = {
+    jsonrpc: '2.0',
+    method: 'tools/call',
+    params: { arguments: {}, name: 'klicker_lecturer_course_list' },
+  }
+  const response = await fetch(MCP_URL, {
+    body: JSON.stringify([
+      { ...call, id: 1 },
+      { ...call, id: 2 },
+    ]),
+    headers: {
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${await signAccessToken(LECTURER_A)}`,
+      'content-type': 'application/json',
+    },
+    method: 'POST',
+  })
+  expect(response.status).toBe(400)
 })
 
 test('only the internal address takes the Manage assistant’s own tokens', async () => {
