@@ -15,6 +15,7 @@ import type {
   LiveQuizResponseInput,
   NumericalRestrictions,
 } from '@klicker-uzh/types'
+import { createHash } from 'crypto'
 import type { ChainableCommander } from 'ioredis'
 import {
   DEFAULT_CORRECT_POINTS,
@@ -22,6 +23,24 @@ import {
   MAX_BONUS_POINTS,
   TIME_TO_ZERO_BONUS,
 } from '../constants.js'
+
+// Answers that differ only in letter case count as one result, matching practice
+// quizzes and grading. The first submitted spelling is the one displayed.
+export function addFreeTextResult({
+  redisMulti,
+  instanceKey,
+  value,
+}: {
+  redisMulti: Pick<ChainableCommander, 'hincrby' | 'hsetnx'>
+  instanceKey: string
+  value: string
+}) {
+  const responseHash = createHash('md5')
+    .update(value.toLowerCase())
+    .digest('hex')
+  redisMulti.hincrby(`${instanceKey}:results`, responseHash, 1)
+  redisMulti.hsetnx(`${instanceKey}:responseHashes`, responseHash, value)
+}
 
 export function updateLeaderboards({
   redisMulti,

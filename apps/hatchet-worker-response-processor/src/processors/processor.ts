@@ -17,6 +17,7 @@ import { createHash } from 'crypto'
 import type { ChainableCommander } from 'ioredis'
 import { getRedis } from '../redis.js'
 import {
+  addFreeTextResult,
   getCaseStudyQuestionPoints,
   getChoicesQuestionPoints,
   getFreeTextQuestionPoints,
@@ -400,15 +401,11 @@ export async function processResponseMessage(
 
         // add the response to the aggregated results
         const cleanResponseValue = response.value.trim()
-        const MD5 = createHash('md5')
-        MD5.update(cleanResponseValue)
-        const responseHash = MD5.digest('hex')
-        redisMulti.hincrby(`${instanceKey}:results`, responseHash, 1)
-        redisMulti.hset(
-          `${instanceKey}:responseHashes`,
-          responseHash,
-          cleanResponseValue
-        )
+        addFreeTextResult({
+          redisMulti,
+          instanceKey,
+          value: cleanResponseValue,
+        })
         redisMulti.hincrby(`${instanceKey}:results`, 'participants', 1)
 
         // if the participant was logged in, award points (and xp if regular student acount was used)
