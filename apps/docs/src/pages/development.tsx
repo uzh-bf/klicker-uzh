@@ -1,171 +1,192 @@
 import Layout from '@theme/Layout'
-import { H1 } from '@uzh-bf/design-system'
 import RoadmapTile from '../components/development/RoadmapTile'
 
-const tileContent = [
-  {
-    title: 'Interaction',
-    content:
-      'New interaction modalities for virtual and physical classrooms improve interaction between lecturers and participants.',
-    useCases: [
-      {
-        content: 'Live Q&A',
-        href: '/use_cases/live_qa',
-        status: 'Released in v2.0 (HS21)',
-      },
-      {
-        content: 'Real-Time Feedback',
-        href: '/use_cases/real_time_feedback',
-        status: 'Released in v2.0 (HS21)',
-      },
-      {
-        content: 'Practice Quizzes and Microlearning',
-        href: 'https://community.klicker.uzh.ch/t/klickeruzh-v3-0-concept-and-request-for-feedback/79',
-        status: 'Released in v3.0 (HS23)',
-      },
-      {
-        content: 'Collaborative Question Creation',
-        status: 'Under Consideration',
-      },
-      { content: 'Poll-Based Experiments', status: 'Under Consideration' },
-    ],
-    tags: [{ text: 'Working On', color: 'orange' }],
-  },
-  {
-    title: 'Gamification and Engagement',
-    content:
-      'The incorporation of gamified interactions allows lecturers to increase engagement in their (virtual) classrooms.',
-    useCases: [
-      {
-        content: 'Gamified Live Quizzes',
-        href: 'https://community.klicker.uzh.ch/t/klickeruzh-v3-0-concept-and-request-for-feedback/79',
-        status: 'Released in v3.0 (HS23)',
-      },
-      {
-        content: 'Gamified Courses and Challenges',
-        href: 'https://community.klicker.uzh.ch/t/klickeruzh-v3-0-concept-and-request-for-feedback/79',
-        status: 'Released in v3.0 (HS23)',
-      },
-      {
-        content: 'Groups and Group Activities',
-        href: 'https://community.klicker.uzh.ch/t/klickeruzh-v3-1-release-information/310/2',
-        status: 'Released in v3.0/v3.1 (HS23/FS24)',
-      },
-      {
-        content: 'Randomized Group Formation',
-        href: 'https://www.gbl.uzh.ch/quartz/index',
-        status: 'Released in v3.2 (HS24)',
-      },
-      {
-        content: 'Synchronous Group Activities',
-        status: 'Under Consideration',
-      },
-    ],
-    tags: [{ text: 'Working On', color: 'orange' }],
-  },
-  {
-    title: 'Learning Analytics',
-    content:
-      'Analysis functionalities allow lecturers to evaluate their quizzes and questions in terms of different quality dimensions, as well as students to reflect on their learning progress.',
-    useCases: [
-      {
-        content: 'Learning Analytics for Lecturers',
-        status: 'Work in Progress',
-      },
-      {
-        content: 'Learning Analytics for Students',
-        status: 'Work in Progress',
-      },
-    ],
-    tags: [{ text: 'Working On', color: 'orange' }],
-  },
-  {
-    title: 'Integration with AI',
-    content:
-      'AI integrations will enable lecturers to draft contents faster. Students will be able to interact with AI-based chatbots as well as to get instant feedback on their answers in open-ended questions.',
-    useCases: [
-      {
-        content: 'Content Generation',
-        status: 'Work in Progress',
-      },
-      {
-        content: 'Formative Feedback',
-        status: 'Work in Progress',
-      },
-      {
-        content: 'Course Chatbots',
-        status: 'Work in Progress',
-      },
-    ],
-    tags: [{ text: 'Working On', color: 'orange' }],
-  },
-]
-
-const Development = () => {
+export default function Development() {
   return (
-    <Layout>
-      <div className="m-auto max-w-[1300px] p-8">
-        <div className="mb-4 flex h-12 flex-row items-end justify-between">
-          <H1>Get Involved - P-8 "Digital Skills"</H1>
-          <div className="hidden h-full flex-row gap-4 md:flex">
-            <img
-              src="/img/logos/logo_swissuniversities.png"
-              className="mr-8 h-full"
-            />
-            <img src="/img/logos/logo_uzh.jpeg" className="h-full" />
-          </div>
-        </div>
-
-        <div className="mb-8">
-          As part of a project backed by swissuniversities and the Teaching
-          Center at the Dept. of Finance (UZH), the KlickerUZH team will be
-          working on several interesting focus areas over the coming years. We
-          will be developing best practices and materials, as well as extending
-          KlickerUZH with capabilities that support each of these areas. <br />
-          This page and our official documentation will be continuously extended
-          with helpful resources. You can help shape KlickerUZH by joining our{' '}
-          <a href="https://community.klicker.uzh.ch/" target="_blank">
-            community
-          </a>
-          .
-          <div className="mt-4 block md:hidden">
-            <img
-              src="/img/logos/logo_swissuniversities.png"
-              className="mr-2 h-12"
-            />
-            <img src="/img/logos/logo_uzh.jpeg" className="h-12" />
-          </div>
-        </div>
-        <div className="mb-16 grid w-full grid-cols-1 justify-between gap-4 md:grid-cols-2 lg:gap-4 xl:grid-cols-4">
-          {tileContent.map((tile: any) => (
-            <RoadmapTile
-              title={tile.title}
-              content={tile.content}
-              useCases={tile.useCases}
-              tags={tile.tags}
-            />
-          ))}
-        </div>
-
-        <div>
-          <div className="mb-4 text-3xl font-bold">Feedback</div>
-          <p>
-            We welcome ideas, positive experiences, and problems. Share your
-            feedback on our{' '}
-            <a
-              href="https://klicker-uzh.feedback.df-app.ch/"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="text-primary-600 underline"
+    <Layout
+      title="Roadmap"
+      description="Find teaching tools, check who can use the AI features and suggest what KlickerUZH should support next."
+    >
+      <main>
+        <header className="bg-uzh-blue text-white">
+          <div className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
+            <h1 className="mb-5 text-4xl font-bold tracking-tight sm:text-6xl">
+              KlickerUZH roadmap
+            </h1>
+            <p className="mb-7 max-w-2xl text-lg leading-8">
+              Explore what you can use in your course, which tools need extra
+              access and what we’re working on next.
+            </p>
+            <nav
+              aria-label="Roadmap sections"
+              className="flex flex-wrap gap-x-6 gap-y-3 font-semibold"
             >
-              public feedback platform
+              <a
+                className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                href="#available"
+              >
+                Available now
+              </a>
+              <a
+                className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                href="#ai"
+              >
+                AI tools and access
+              </a>
+              <a
+                className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                href="#planned"
+              >
+                Planned work
+              </a>
+              <a
+                className="text-white underline underline-offset-4 hover:text-uzh-yellow"
+                href="#feedback"
+              >
+                Suggest an improvement
+              </a>
+            </nav>
+          </div>
+        </header>
+        <div className="mx-auto max-w-6xl space-y-12 px-6 py-12">
+          <section id="available">
+            <h2 className="mb-6 text-3xl font-bold text-uzh-darkgreen">
+              Available now
+            </h2>
+            <RoadmapTile
+              title="Live participation"
+              guide={{
+                href: '/tutorials/live_quiz/',
+                label: 'Run a Live Quiz',
+              }}
+            >
+              Ask a question, show the results and invite students to explain
+              their choices. With{' '}
+              <a href="/tutorials/live_qa/">Live Q&amp;A and Live Feedback</a>,
+              students can upvote questions and tell you how they find the pace.
+            </RoadmapTile>
+            <RoadmapTile
+              title="Independent practice"
+              guide={{
+                href: '/tutorials/practice_quiz/',
+                label: 'Set up a Practice Quiz',
+              }}
+            >
+              Reuse questions from your pool in quizzes students can repeat. For
+              a short activity with a deadline, try{' '}
+              <a href="/tutorials/microlearning/">Microlearning</a>.
+            </RoadmapTile>
+            <RoadmapTile
+              title="Group work"
+              guide={{
+                href: '/tutorials/group_activity/',
+                label: 'Create a Group Activity',
+              }}
+            >
+              Let students choose their groups or assign them at random. You can
+              add points and leaderboards to your course.
+            </RoadmapTile>
+          </section>
+          <section id="ai">
+            <h2 className="mb-6 text-3xl font-bold text-uzh-blue">
+              AI tools and access
+            </h2>
+            <RoadmapTile
+              title="Lecturer Assistant"
+              guide={{
+                href: '/tutorials/ai_assistant/',
+                label: 'Use the Assistant',
+              }}
+            >
+              Search your question pool, draft a question or improve feedback on
+              answer options. Catalyst lecturers can open the Assistant when
+              beta features are enabled.
+            </RoadmapTile>
+            <RoadmapTile
+              title="Course materials"
+              guide={{
+                href: '/tutorials/knowledge_bases/',
+                label: 'Build a knowledge base',
+              }}
+            >
+              A knowledge base lets a chatbot cite your materials. To create
+              one, you need Catalyst access, beta features enabled and AI
+              approval for your account.
+            </RoadmapTile>
+            <RoadmapTile
+              title="Question generation"
+              guide={{
+                href: '/tutorials/question_generation/',
+                label: 'Generate and review drafts',
+              }}
+            >
+              Generate questions or flashcards from a knowledge base and decide
+              which drafts to keep. We’re enabling this feature gradually for
+              accounts with AI approval.
+            </RoadmapTile>
+            <RoadmapTile
+              title="Course chatbots"
+              guide={{
+                href: '/tutorials/chatbot/',
+                label: 'Check access and set up a chatbot',
+              }}
+            >
+              Eligible course owners can choose learning modes and test a
+              chatbot privately. The KlickerUZH team reviews publication
+              requests before students can use the{' '}
+              <a href="/tutorials/course_ai_tutor/">course AI tutor</a>.
+            </RoadmapTile>
+          </section>
+          <section id="planned">
+            <h2 className="mb-6 text-3xl font-bold">Planned work</h2>
+            <RoadmapTile title="Learning analytics">
+              We’re exploring ways for students to track their progress and for
+              lecturers to see where a class needs more practice.
+            </RoadmapTile>
+            <RoadmapTile title="Feedback on written answers">
+              We’re investigating how AI could help students revise an
+              open-ended answer by pointing out gaps in their reasoning.
+            </RoadmapTile>
+            <RoadmapTile title="Ideas under consideration">
+              Other ideas include writing questions together, running
+              experiments with polls and solving group tasks during class.
+            </RoadmapTile>
+          </section>
+          <section id="feedback" className="bg-uzh-blue-20/35 p-7 sm:p-10">
+            <h2 className="mb-3 text-3xl font-bold">
+              What would help you teach?
+            </h2>
+            <p className="max-w-2xl leading-7">
+              Tell us what you tried and what you’d like to do differently.
+              Please leave out personal and course data.
+            </p>
+            <a
+              className="inline-flex rounded-md bg-uzh-blue px-5 py-3 font-semibold text-white hover:bg-uzh-blue-80 hover:text-white"
+              href="https://klicker-uzh.feedback.df-app.ch/"
+            >
+              Suggest an improvement or report a problem
             </a>
-            . Please do not include personal or course data.
-          </p>
+          </section>
+          <footer className="flex flex-wrap items-center gap-6 text-sm text-slate-600">
+            <img
+              src="/img/logos/logo_swissuniversities.png"
+              className="h-9"
+              alt="swissuniversities"
+            />
+            <img
+              src="/img/logos/logo_uzh.jpeg"
+              className="h-10"
+              alt="University of Zurich"
+            />
+            <p className="m-0 max-w-lg">
+              KlickerUZH received support from swissuniversities and the
+              Teaching Center at the University of Zurich’s Department of
+              Finance.
+            </p>
+            <p className="m-0">Reviewed December 2026</p>
+          </footer>
         </div>
-      </div>
+      </main>
     </Layout>
   )
 }
-
-export default Development

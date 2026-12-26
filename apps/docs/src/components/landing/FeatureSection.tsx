@@ -1,4 +1,4 @@
-import { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
@@ -30,34 +30,40 @@ function FeatureSection({ title, description, features }: FeatureSectionProps) {
         <p className="mt-6 text-lg text-gray-600">{description}</p>
       </div>
 
-      <div className="flex flex-row justify-between gap-8">
-        <dl className="max-w-xl flex-1 space-y-6 text-base text-gray-600 lg:max-w-none">
+      <div className="flex flex-col justify-between gap-8 sm:flex-row">
+        <div className="max-w-xl flex-1 space-y-6 text-base text-gray-600 lg:max-w-none">
           {features.map((feature, ix) => (
-            <div
+            <button
+              type="button"
+              aria-pressed={hoveredFeatureIx === ix}
+              onClick={() => setHoveredFeatureIx(ix)}
+              onFocus={() => setHoveredFeatureIx(ix)}
               key={feature.title}
+              onMouseEnter={() => setHoveredFeatureIx(ix)}
               className={twMerge(
-                'flex cursor-pointer flex-row items-center gap-6 p-6 pl-9',
+                'flex w-full cursor-pointer items-center gap-6 border-0 bg-transparent p-6 text-left text-base leading-7 text-gray-600 focus-visible:outline-2 focus-visible:outline-uzh-blue',
                 hoveredFeatureIx === ix && 'rounded-xl bg-gray-100'
               )}
-              onMouseEnter={() => setHoveredFeatureIx(ix)}
             >
               <FontAwesomeIcon
                 aria-hidden="true"
                 icon={feature.icon}
                 className="text-uzh-red-100 h-5 w-5"
               />
-              <div>
-                <dt className="font-semibold text-gray-900">{feature.title}</dt>
-                <dd className="ml-0 block">{feature.text}</dd>
-              </div>
-            </div>
+              <span>
+                <span className="block font-semibold text-gray-900">
+                  {feature.title}
+                </span>
+                {feature.text}
+              </span>
+            </button>
           ))}
-        </dl>
+        </div>
 
-        <div className="hidden flex-1 pt-4 sm:block">
+        <div className="flex-1 pt-4">
           <img
             src={features[hoveredFeatureIx].hoverImage ?? ''}
-            alt="Feature specific screenshot"
+            alt={features[hoveredFeatureIx].title}
             className="h-auto max-h-[400px] w-full object-contain"
           />
         </div>
