@@ -275,14 +275,24 @@ export const useSettingsStore = create<SettingsState>()(
 
       setExamWindow: (examWindow) => set(examWindowState(examWindow)),
 
-      // Refreshes only the exam window, for example once the first answer
-      // fixes a duration-based end. A failed refresh keeps the last window.
+      // Refreshes the exam window without touching the other settings. The
+      // server withholds the mode details before the opening, so they are taken
+      // over when the phase changes. A failed refresh keeps the last window.
       loadExamWindow: async (chatbotId: string) => {
         try {
           const response = await authedFetch(`/api/chatbots/${chatbotId}`)
           if (!response.ok) return
           const responseData = await response.json()
-          set(examWindowState(parseExamWindowPayload(responseData.examWindow)))
+          const examWindow = parseExamWindowPayload(responseData.examWindow)
+          const modeOptions = parseModeOptions(responseData.modeOptions)
+          set((state) => {
+            if (state.modeOptionsChatbotId !== chatbotId) return {}
+            const phaseChanged = state.examWindow?.phase !== examWindow?.phase
+            return {
+              ...examWindowState(examWindow),
+              ...(phaseChanged && modeOptions ? { modeOptions } : {}),
+            }
+          })
         } catch (error) {
           console.error('Error refreshing the exam window:', error)
         }

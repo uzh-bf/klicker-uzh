@@ -2,17 +2,21 @@ import { prisma } from '@klicker-uzh/prisma'
 import {
   type ExamWindow,
   hasExamWindow,
-  isExamRetryAdmissible,
+  resolveExamRetryEnd,
   resolveExamWindow,
 } from '@klicker-uzh/util/exam-window'
 import { NextResponse } from 'next/server'
 import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import type { ChatModeOptions } from '@/src/lib/config/modes'
 import type { ExamWindowPayload } from '@/src/lib/examWindow'
+import { storedMessageText } from '@/src/lib/server/storedMessageText'
 
 export type LoadedExamWindow = {
   window: ExamWindow
   payload: ExamWindowPayload
-  threadIds: string[]
+  retryUntil: Date | null
+  /** The question the latest answer belongs to. */
+  lastQuestionId: string | null
 }
 
 /**
@@ -47,6 +51,9 @@ export async function loadExamWindow(
   const [invitation, threads] = await Promise.all([
     prisma.participantInvitation.findFirst({
       where: { courseId: chatbot.courseId, participantId },
+      // A student can have accepted invitations for several email addresses;
+      // the longest allowance counts.
+      orderBy: { extraTimeMinutes: { sort: 'desc', nulls: 'last' } },
       select: { extraTimeMinutes: true },
     }),
     prisma.chatThread.findMany({
@@ -55,18 +62,25 @@ export async function loadExamWindow(
     }),
   ])
   const threadIds = threads.map((thread) => thread.id)
-  const firstQuestion =
+  const [firstQuestion, lastAnswer] =
     threadIds.length > 0
-      ? await prisma.chatMessage.findFirst({
-          where: {
-            threadId: { in: threadIds },
-            role: 'user',
-            lifecycleStatus: 'COMPLETED',
-          },
-          orderBy: { createdAt: 'asc' },
-          select: { createdAt: true },
-        })
-      : null
+      ? await Promise.all([
+          prisma.chatMessage.findFirst({
+            where: {
+              threadId: { in: threadIds },
+              role: 'user',
+              lifecycleStatus: 'COMPLETED',
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { createdAt: true },
+          }),
+          prisma.chatMessage.findFirst({
+            where: { threadId: { in: threadIds }, role: 'assistant' },
+            orderBy: { createdAt: 'desc' },
+            select: { lifecycleStatus: true, createdAt: true, parentId: true },
+          }),
+        ])
+      : [null, null]
 
   const extraTimeMinutes = invitation?.extraTimeMinutes ?? null
   const window = resolveExamWindow({
@@ -75,10 +89,15 @@ export async function loadExamWindow(
     startedAt: firstQuestion?.createdAt ?? null,
     now,
   })
+  const retryUntil = resolveExamRetryEnd(
+    window.endsAt,
+    lastAnswer?.lifecycleStatus === 'FAILED' ? lastAnswer.createdAt : null
+  )
 
   return {
     window,
-    threadIds,
+    retryUntil,
+    lastQuestionId: lastAnswer?.parentId ?? null,
     payload: {
       phase: window.phase,
       opensAt: window.opensAt?.toISOString() ?? null,
@@ -88,48 +107,51 @@ export async function loadExamWindow(
           ? null
           : settings.durationMinutes + Math.max(0, extraTimeMinutes ?? 0),
       started: firstQuestion !== null,
+      retryUntil: retryUntil?.toISOString() ?? null,
       serverNow: now.toISOString(),
     },
   }
 }
 
+async function isStoredQuestion(
+  messageId: string | null | undefined,
+  text: string
+): Promise<boolean> {
+  if (!messageId) return false
+  const question = await prisma.chatMessage.findFirst({
+    where: { id: messageId, role: 'user' },
+    select: { content: true },
+  })
+  return (
+    question !== null &&
+    storedMessageText(question.content).trim() === text.trim()
+  )
+}
+
 /**
  * Admission check for every participant write in the exam chat. Outside the
  * window it returns a 403 carrying the window, so the client can show it.
- * `allowRetry` admits the resend of a failed last answer shortly after the
- * end; only the chat turn passes it.
+ * `retryQuestion` is the text of the submitted question: shortly after the end
+ * the question of a failed last answer may be sent again, but no other one.
+ * Only the chat turn passes it.
  */
 export async function requireExamWindowOpen(
   chatbotId: string,
   participantId: string,
-  options: { allowRetry?: boolean; now?: Date } = {}
+  options: { retryQuestion?: string; now?: Date } = {}
 ): Promise<{ ok: true } | { response: NextResponse }> {
   const now = options.now ?? new Date()
   const loaded = await loadExamWindow(chatbotId, participantId, now)
   if (!loaded || loaded.window.phase === 'OPEN') return { ok: true }
 
   if (
-    options.allowRetry &&
+    options.retryQuestion !== undefined &&
     loaded.window.phase === 'CLOSED' &&
-    loaded.threadIds.length > 0
+    loaded.retryUntil &&
+    now < loaded.retryUntil &&
+    (await isStoredQuestion(loaded.lastQuestionId, options.retryQuestion))
   ) {
-    const lastAnswer = await prisma.chatMessage.findFirst({
-      where: { threadId: { in: loaded.threadIds }, role: 'assistant' },
-      orderBy: { createdAt: 'desc' },
-      select: { lifecycleStatus: true, createdAt: true },
-    })
-    if (
-      isExamRetryAdmissible({
-        window: loaded.window,
-        lastAnswerFailedAt:
-          lastAnswer?.lifecycleStatus === 'FAILED'
-            ? lastAnswer.createdAt
-            : null,
-        now,
-      })
-    ) {
-      return { ok: true }
-    }
+    return { ok: true }
   }
 
   const closed = loaded.window.phase === 'CLOSED'
@@ -143,4 +165,22 @@ export async function requireExamWindowOpen(
       { status: 403 }
     ),
   }
+}
+
+/**
+ * The mode options a participant may receive now. Before the opening, the
+ * welcome text, description and starters are withheld on the server, because
+ * they can reveal the scenario and would be readable in the page source.
+ */
+export function withholdModeDetailsBeforeExam(
+  modeOptions: ChatModeOptions,
+  examWindow: LoadedExamWindow | null
+): ChatModeOptions {
+  if (examWindow?.window.phase !== 'NOT_OPEN') return modeOptions
+  return Object.fromEntries(
+    Object.entries(modeOptions).map(([mode, { name }]) => [
+      mode,
+      { description: '', ...(name ? { name } : {}) },
+    ])
+  )
 }

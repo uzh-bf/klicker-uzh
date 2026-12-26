@@ -700,6 +700,9 @@ export default {
       examTimeLeftUntil: '{minutes} min left, until {time}',
       examEndingSoon:
         'Less than {minutes} min left. Finish your last question.',
+      examResend:
+        'The exam has ended, but your last answer failed. You can send that question once more until {time}.',
+      examResendAction: 'Send question again',
       examEnded:
         'The exam ended at {time}. You can still read your conversation.',
       modeUnavailable:

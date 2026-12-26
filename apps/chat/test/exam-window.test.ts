@@ -19,10 +19,14 @@ vi.mock('@klicker-uzh/prisma', () => ({
 import {
   EXAM_RETRY_GRACE_MS,
   type ExamWindowSettings,
-  isExamRetryAdmissible,
+  resolveExamRetryEnd,
   resolveExamWindow,
 } from '@klicker-uzh/util/exam-window'
-import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
+import {
+  loadExamWindow,
+  requireExamWindowOpen,
+  withholdModeDetailsBeforeExam,
+} from '@/src/lib/server/examWindowGuard'
 
 const at = (time: string) => new Date(`2027-01-15T${time}:00.000Z`)
 const minutes = (n: number) => n * 60_000
@@ -93,42 +97,17 @@ describe('resolveExamWindow', () => {
   })
 })
 
-describe('isExamRetryAdmissible', () => {
-  const closed = resolveExamWindow({
-    settings,
-    extraTimeMinutes: null,
-    startedAt: at('08:03'),
-    now: at('08:34'),
+describe('resolveExamRetryEnd', () => {
+  test('grants a short time for an answer that failed before the end', () => {
+    expect(resolveExamRetryEnd(at('08:33'), at('08:32'))).toEqual(
+      new Date(at('08:33').getTime() + EXAM_RETRY_GRACE_MS)
+    )
   })
 
-  test('admits a resend of an answer that failed before the end', () => {
-    expect(
-      isExamRetryAdmissible({
-        window: closed,
-        lastAnswerFailedAt: at('08:32'),
-        now: at('08:34'),
-      })
-    ).toBe(true)
-  })
-
-  test('rejects it once the grace has passed', () => {
-    expect(
-      isExamRetryAdmissible({
-        window: closed,
-        lastAnswerFailedAt: at('08:32'),
-        now: new Date(at('08:33').getTime() + EXAM_RETRY_GRACE_MS),
-      })
-    ).toBe(false)
-  })
-
-  test('rejects a new question after a completed answer', () => {
-    expect(
-      isExamRetryAdmissible({
-        window: closed,
-        lastAnswerFailedAt: null,
-        now: at('08:34'),
-      })
-    ).toBe(false)
+  test('grants nothing for a completed answer, a late failure or no end', () => {
+    expect(resolveExamRetryEnd(at('08:33'), null)).toBeNull()
+    expect(resolveExamRetryEnd(at('08:33'), at('08:33'))).toBeNull()
+    expect(resolveExamRetryEnd(null, at('08:32'))).toBeNull()
   })
 })
 
@@ -176,7 +155,7 @@ describe('requireExamWindowOpen', () => {
         createdAt: at('08:31'),
       })
     const result = await requireExamWindowOpen('chatbot-1', 'participant-1', {
-      allowRetry: true,
+      retryQuestion: 'Which discount?',
       now: at('08:34'),
     })
     expect('response' in result).toBe(true)
@@ -187,7 +166,28 @@ describe('requireExamWindowOpen', () => {
     })
   })
 
-  test('admits a resend of a failed last answer within the grace', async () => {
+  test('admits only the question of a failed last answer in the grace', async () => {
+    const send = (retryQuestion: string) => {
+      mocks.messageFindFirst
+        .mockResolvedValueOnce({ createdAt: at('08:03') })
+        .mockResolvedValueOnce({
+          lifecycleStatus: 'FAILED',
+          createdAt: at('08:32'),
+          parentId: 'question-9',
+        })
+        .mockResolvedValueOnce({
+          content: [{ type: 'text', text: 'Which discount?' }],
+        })
+      return requireExamWindowOpen('chatbot-1', 'participant-1', {
+        retryQuestion,
+        now: new Date(at('08:33').getTime() + minutes(1)),
+      })
+    }
+    expect(await send(' Which discount?\n')).toEqual({ ok: true })
+    expect('response' in (await send('And the delivery date?'))).toBe(true)
+  })
+
+  test('rejects the resend once the grace has passed', async () => {
     mocks.messageFindFirst
       .mockResolvedValueOnce({ createdAt: at('08:03') })
       .mockResolvedValueOnce({
@@ -195,10 +195,30 @@ describe('requireExamWindowOpen', () => {
         createdAt: at('08:32'),
       })
     const result = await requireExamWindowOpen('chatbot-1', 'participant-1', {
-      allowRetry: true,
-      now: new Date(at('08:33').getTime() + minutes(1)),
+      retryQuestion: 'Which discount?',
+      now: new Date(at('08:33').getTime() + EXAM_RETRY_GRACE_MS),
     })
-    expect(result).toEqual({ ok: true })
+    expect('response' in result).toBe(true)
+  })
+
+  test('withholds the mode details only before the opening', async () => {
+    const modes = {
+      cm_1: {
+        name: 'Meeting',
+        description: 'scenario',
+        welcomeMessage: 'scenario',
+        starterPrompts: ['scenario'],
+      },
+    }
+    const load = (time: string) =>
+      loadExamWindow('chatbot-1', 'participant-1', at(time))
+    expect(withholdModeDetailsBeforeExam(modes, await load('07:55'))).toEqual({
+      cm_1: { name: 'Meeting', description: '' },
+    })
+    expect(withholdModeDetailsBeforeExam(modes, await load('08:05'))).toEqual(
+      modes
+    )
+    expect(withholdModeDetailsBeforeExam(modes, null)).toEqual(modes)
   })
 
   test('applies the extra time from the participant invitation', async () => {

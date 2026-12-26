@@ -12,6 +12,8 @@ export type ExamWindowPayload = {
   durationMinutes: number | null
   /** Whether the first message already started the duration. */
   started: boolean
+  /** Until when a failed last answer may be resent after the end. */
+  retryUntil: string | null
   serverNow: string
 }
 
@@ -22,25 +24,28 @@ export const EXAM_ENDING_SOON_MINUTES = 5
  * The phase a participant sees now, from the window the server last sent.
  * `skewMs` is the server clock's offset from this browser, so the opening and
  * the end switch at the moments the server applies them. A window the server
- * already reported closed stays closed.
+ * already reported closed stays closed; `canResend` tells whether a failed last
+ * answer may still be sent again then.
  */
 export function readExamPhase(
   payload: ExamWindowPayload,
   skewMs: number,
   clientNow: Date
-): { phase: ExamWindowPhase; serverNow: Date } {
+): { phase: ExamWindowPhase; canResend: boolean; serverNow: Date } {
   const serverNow = new Date(clientNow.getTime() + skewMs)
   const now = serverNow.getTime()
   if (payload.opensAt && now < Date.parse(payload.opensAt)) {
-    return { phase: 'NOT_OPEN', serverNow }
+    return { phase: 'NOT_OPEN', canResend: false, serverNow }
   }
   if (
     payload.phase === 'CLOSED' ||
     (payload.endsAt && now >= Date.parse(payload.endsAt))
   ) {
-    return { phase: 'CLOSED', serverNow }
+    const canResend =
+      payload.retryUntil !== null && now < Date.parse(payload.retryUntil)
+    return { phase: 'CLOSED', canResend, serverNow }
   }
-  return { phase: 'OPEN', serverNow }
+  return { phase: 'OPEN', canResend: false, serverNow }
 }
 
 /** Whole minutes until `target`, rounded up; never negative. */
@@ -66,6 +71,7 @@ export function parseExamWindowPayload(
       candidate.phase !== 'CLOSED') ||
     !isTime(candidate.opensAt) ||
     !isTime(candidate.endsAt) ||
+    !isTime(candidate.retryUntil) ||
     typeof candidate.serverNow !== 'string' ||
     Number.isNaN(Date.parse(candidate.serverNow)) ||
     typeof candidate.started !== 'boolean' ||

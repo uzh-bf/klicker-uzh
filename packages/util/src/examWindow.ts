@@ -84,25 +84,16 @@ export function resolveExamWindow({
 }
 
 /**
- * After the personal end, a student whose last answer failed before that end
- * may resend it for a short while. New questions after a completed answer are
- * never admitted.
+ * Until when a student whose last answer failed before their personal end may
+ * resend it. Null when nothing may be resent: new questions after a completed
+ * answer are never admitted past the end.
  */
-export function isExamRetryAdmissible({
-  window,
-  lastAnswerFailedAt,
-  now,
-}: {
-  window: ExamWindow
+export function resolveExamRetryEnd(
+  endsAt: Date | null,
   lastAnswerFailedAt: Date | null
-  now: Date
-}): boolean {
-  if (window.phase !== 'CLOSED' || !window.endsAt || !lastAnswerFailedAt) {
-    return false
+): Date | null {
+  if (!endsAt || !lastAnswerFailedAt || lastAnswerFailedAt >= endsAt) {
+    return null
   }
-  const endMs = window.endsAt.getTime()
-  return (
-    lastAnswerFailedAt.getTime() < endMs &&
-    now.getTime() < endMs + EXAM_RETRY_GRACE_MS
-  )
+  return new Date(endsAt.getTime() + EXAM_RETRY_GRACE_MS)
 }
