@@ -484,7 +484,12 @@ function Index({ id }: { id: string }) {
       liveQuizId={id}
       className={{ body: 'p-0 px-4 pb-4' }}
     >
-      <LiveQuizSubscriber id={id} subscribeToMore={subscribeToMore} />
+      <LiveQuizSubscriber
+        id={id}
+        isAssessmentEnabled={isAssessmentEnabled}
+        refetch={refetch}
+        subscribeToMore={subscribeToMore}
+      />
       <DynamicAccountSelector
         isGamificationEnabled={isGamificationEnabled}
         quizId={id}
