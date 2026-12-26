@@ -8,13 +8,14 @@ import { describe, expect, test, vi } from 'vitest'
 const { mocks, stub } = await vi.hoisted(async () => {
   const { createElement } = await import('react')
   return {
-    mocks: { assessment: false },
+    mocks: { assessment: false, headerless: false },
     stub: (testId: string) => () =>
       createElement('div', { 'data-testid': testId }),
   }
 })
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/synthetic-chatbot',
   useParams: () => ({ chatbotId: 'synthetic-chatbot' }),
   useRouter: () => ({ push: () => {} }),
   useSearchParams: () => new URLSearchParams(),
@@ -27,7 +28,7 @@ vi.mock('../src/components/chat-ui-context', () => ({
   ChatUiProvider: ({ children }: { children: React.ReactNode }) => children,
   useChatUi: () => ({
     showSidebar: true,
-    headerless: false,
+    headerless: mocks.headerless,
     compact: false,
     assessment: mocks.assessment,
   }),
@@ -90,7 +91,7 @@ vi.mock('../src/app/RuntimeProvider', () => ({
   RuntimeProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
 
-import { AssistantLayout } from '../src/components/assistant'
+import { Assistant, AssistantLayout } from '../src/components/assistant'
 
 function render() {
   return renderToStaticMarkup(
@@ -111,12 +112,42 @@ describe('chat layout sidebar', () => {
     expect(markup).toContain('aria-label="chat.sidebar.openSidebar"')
   })
 
-  test('shows neither the sidebar nor its toggle in the exam chat', () => {
+  test.each([
+    false,
+    true,
+  ])('keeps data-use settings accessible in exam chat (headerless=%s)', (headerless) => {
+    vi.stubGlobal('React', React)
+    mocks.headerless = headerless
     mocks.assessment = true
     const markup = render()
     expect(markup).not.toContain('data-testid="app-sidebar"')
     expect(markup).not.toContain('aria-label="chat.sidebar.openSidebar"')
     expect(markup).toContain('data-testid="thread"')
-    expect(markup).toContain('Synthetic chatbot')
+    expect(markup).toContain('data-cy="chat-data-use-settings-toggle"')
   })
+})
+
+test('an incomplete assessment account gets the data disclosure before the chatbot opens', () => {
+  vi.stubGlobal('React', React)
+  const markup = renderToStaticMarkup(
+    React.createElement(Assistant, {
+      chatbot: { id: 'synthetic-chatbot', name: 'Synthetic chatbot' },
+      initialModeOptions: {},
+      knowledgeGraphVisible: false,
+      assessment: true,
+      isGuest: false,
+      pwaUrl: '/',
+      dataUseState: {
+        complete: false,
+        dataUseRevision: 0,
+        researchConsent: true,
+        researchChoiceRecorded: false,
+        learningAnalyticsConsent: false,
+        learningAnalyticsChoiceRecorded: false,
+      },
+    })
+  )
+  expect(markup).toContain('data-cy="participant-data-disclosure-data-storage"')
+  expect(markup).toContain('data-cy="chat-data-use-submit"')
+  expect(markup).not.toContain('data-testid="thread"')
 })
