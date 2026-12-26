@@ -1,3 +1,4 @@
+import { useApolloClient } from '@apollo/client'
 import { faFileLines, faUpload } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Button, H2, UserNotification } from '@uzh-bf/design-system'
@@ -10,6 +11,7 @@ import {
 } from './extractCourseProfile'
 
 interface CourseProfileUploadProps {
+  courseId: string
   extracting: boolean
   setExtracting: (extracting: boolean) => void
   onExtracted: (
@@ -19,11 +21,13 @@ interface CourseProfileUploadProps {
 }
 
 function CourseProfileUpload({
+  courseId,
   extracting,
   setExtracting,
   onExtracted,
 }: CourseProfileUploadProps) {
   const t = useTranslations('manage.courseProfile')
+  const client = useApolloClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [pastedText, setPastedText] = useState('')
   const [error, setError] = useState<CourseProfileExtractionError | null>(null)
@@ -31,7 +35,12 @@ function CourseProfileUpload({
   const extract = async (document: Blob, fileName: string | null) => {
     setExtracting(true)
     setError(null)
-    const result = await extractCourseProfile(document, fileName ?? 'text.txt')
+    const result = await extractCourseProfile(
+      client,
+      courseId,
+      document,
+      fileName ?? 'text.txt'
+    )
     setExtracting(false)
     if (result.ok) {
       setPastedText('')

@@ -43,7 +43,12 @@ import {
   CourseDeletionRequestPayload,
   CourseDuplicationStatus,
 } from './course.js'
-import { CourseProfile, CourseProfileContentInput } from './courseProfile.js'
+import {
+  CourseDocumentFormat,
+  CourseProfile,
+  CourseProfileContentInput,
+  CourseProfileExtraction,
+} from './courseProfile.js'
 import {
   Element,
   ElementInstance,
@@ -1607,6 +1612,25 @@ export const Mutation = builder.mutationType({
           async (_, args, ctx) => {
             return await CourseService.updateCourseSettings(args, ctx)
           }
+        ),
+      }),
+
+      extractCourseProfile: t.withAuth(asUserFullAccess).field({
+        nullable: true,
+        type: CourseProfileExtraction,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          document: t.arg.string({
+            required: true,
+            description: 'The content of the file, encoded as base64.',
+          }),
+          format: t.arg({ type: CourseDocumentFormat, required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.WRITE,
+          async (_, args, ctx) =>
+            CourseProfileService.extractCourseProfile(args, ctx)
         ),
       }),
 

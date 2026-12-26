@@ -1,11 +1,13 @@
 import {
   COURSE_PROFILE_GRADED_WORK_RULES,
   type CourseProfileContent as CourseProfileContentShape,
+  type CourseProfileExtraction as CourseProfileExtractionShape,
   type CourseProfileGoal as CourseProfileGoalShape,
   type CourseProfileNote as CourseProfileNoteShape,
   type CourseProfileTopic as CourseProfileTopicShape,
 } from '@klicker-uzh/types'
 import builder from '../builder.js'
+import { COURSE_DOCUMENT_FORMATS } from '../services/courseProfileExtraction.js'
 import type { ICourseProfile } from '../services/courseProfiles.js'
 import { ElementGenerationBloomLevel } from './elementGeneration.js'
 
@@ -82,6 +84,25 @@ export const CourseProfile = builder
         nullable: true,
       }),
       publishedAt: t.expose('publishedAt', { type: 'Date', nullable: true }),
+    }),
+  })
+
+export const CourseDocumentFormat = builder.enumType('CourseDocumentFormat', {
+  values: COURSE_DOCUMENT_FORMATS,
+})
+
+export const CourseProfileExtraction = builder
+  .objectRef<CourseProfileExtractionShape>('CourseProfileExtraction')
+  .implement({
+    fields: (t) => ({
+      profile: t.field({
+        type: CourseProfileContent,
+        resolve: ({ profile }) => ({ ...profile, sourceFileName: null }),
+      }),
+      unsupported: t.exposeStringList('unsupported', {
+        description:
+          'Goal and topic ids, or field names, whose supporting passage was not found in the document.',
+      }),
     }),
   })
 

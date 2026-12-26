@@ -1,0 +1,18 @@
+#import "./FCourseProfileData.graphql"
+
+mutation ExtractCourseProfile(
+  $courseId: String!
+  $document: String!
+  $format: CourseDocumentFormat!
+) {
+  extractCourseProfile(
+    courseId: $courseId
+    document: $document
+    format: $format
+  ) {
+    profile {
+      ...CourseProfileContentData
+    }
+    unsupported
+  }
+}

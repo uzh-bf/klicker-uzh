@@ -1,9 +1,21 @@
 import { Prisma } from '@klicker-uzh/prisma/client'
-import type { CourseProfileContent } from '@klicker-uzh/types'
+import type {
+  CourseProfileContent,
+  CourseProfileExtraction,
+} from '@klicker-uzh/types'
 import { parseCourseProfileContent } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import type { ContextWithUser } from '../lib/context.js'
 import { assertManageAiEnabled } from '../lib/manageAiFeatureGate.js'
+import {
+  type CourseDocumentFormat,
+  extractCourseProfile as extractFromDocument,
+  readCourseDocument,
+} from './courseProfileExtraction.js'
+
+const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+const MAX_EXTRACTIONS_PER_WINDOW = 10
+const EXTRACTION_WINDOW_SECONDS = 10 * 60
 
 export interface ICourseProfile {
   courseId: string
@@ -86,6 +98,53 @@ export async function saveCourseProfile(
   })
   if (!profile) throw conflict()
   return profile
+}
+
+function documentError(code: string) {
+  return new GraphQLError('The course document could not be processed', {
+    extensions: { code: `COURSE_DOCUMENT_${code}` },
+  })
+}
+
+/** Every extraction costs a model call, so each lecturer gets a limited number. */
+async function assertExtractionAllowed(ctx: ContextWithUser) {
+  const key = `course-profile-extractions:${ctx.user.sub}`
+  await ctx.redisExec.set(key, 0, 'EX', EXTRACTION_WINDOW_SECONDS, 'NX')
+  if ((await ctx.redisExec.incr(key)) > MAX_EXTRACTIONS_PER_WINDOW) {
+    throw documentError('RATE_LIMITED')
+  }
+}
+
+/**
+ * Proposes a course profile from an uploaded document. Neither the document nor
+ * the proposal is stored: the lecturer reviews the proposal and saves it.
+ */
+export async function extractCourseProfile(
+  { document, format }: { document: string; format: CourseDocumentFormat },
+  ctx: ContextWithUser
+): Promise<CourseProfileExtraction> {
+  await assertManageAiEnabled(ctx)
+
+  if (Buffer.byteLength(document, 'base64') > MAX_DOCUMENT_BYTES) {
+    throw documentError('TOO_LARGE')
+  }
+  await assertExtractionAllowed(ctx)
+
+  const read = await readCourseDocument(
+    new Uint8Array(Buffer.from(document, 'base64')),
+    format
+  )
+  if (!read.ok) throw documentError(read.error)
+
+  try {
+    return await extractFromDocument(read.document)
+  } catch (error) {
+    // Only the error name: provider errors can repeat the document.
+    console.error('Course profile extraction failed', {
+      error: error instanceof Error ? error.name : 'unknown',
+    })
+    throw documentError('EXTRACTION_FAILED')
+  }
 }
 
 /**

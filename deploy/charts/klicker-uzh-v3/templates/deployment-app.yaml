@@ -409,6 +409,13 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+            # Only the model key, not the other values of the chat secret.
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "chart.fullname" . }}-secret-chat
+                  key: OPENAI_API_KEY
+                  optional: true
           envFrom:
             - configMapRef:
                 name: {{ include "chart.fullname" . }}-config-global

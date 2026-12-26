@@ -20,7 +20,7 @@ tags:
 > framing is obsolete. Staged doc/skill changes for that exploration:
 > `project/plans_future/2026-07-07-wiki-skills-migration-roadmap.md`.
 
-**This app is an island — do not apply the pages-router conventions here.** It is the only Next.js **app-router** app (port 3004), talks to the backend's Prisma models directly through its own API route handlers; LTI account login and Manage proposals call persisted backend GraphQL operations, uses **zustand** for client state (nowhere else in the repo), and renders chat via **assistant-ui** (`@assistant-ui/react`) over the Vercel AI SDK (`@ai-sdk/*`). The current runtime keeps the app's `useChatResponse` transport adapter after the U5 `useAISDKRuntime` spike gate was not verifiable without a live model key. Domain models live in `packages/prisma` `chat.prisma` (chatbots, threads, messages, credits as `Decimal(18,6)`).
+**This app is an island in its frontend conventions — do not apply the pages-router conventions here.** It is not a second backend: its route handlers own the chat turn and nothing else, and all other domain logic belongs in the GraphQL services, even when it calls a model ([Where logic lives](./architecture-overview.md#where-logic-lives)). It is the only Next.js **app-router** app (port 3004), talks to the backend's Prisma models directly through its own API route handlers; LTI account login and Manage proposals call persisted backend GraphQL operations, uses **zustand** for client state (nowhere else in the repo), and renders chat via **assistant-ui** (`@assistant-ui/react`) over the Vercel AI SDK (`@ai-sdk/*`). The current runtime keeps the app's `useChatResponse` transport adapter after the U5 `useAISDKRuntime` spike gate was not verifiable without a live model key. Domain models live in `packages/prisma` `chat.prisma` (chatbots, threads, messages, credits as `Decimal(18,6)`).
 
 The app runs Next.js 16 / React 19 and uses Turbopack for development, test, and production builds (`apps/chat/package.json:scripts`). Control, manage, and PWA production builds retain Webpack for service-worker compatibility. The chat production image copies the Next standalone server from `.next/standalone` and starts `apps/chat/server.js` (`apps/chat/Dockerfile`). Verify that path with a production build and container smoke test; a successful source build alone does not prove the runtime copy layout.
 
@@ -288,14 +288,6 @@ drafts must keep every option-feedback pair consistent with the stem and answer
 key. The live evaluator measures these behaviors through E3 grounding and E4
 proposal-quality judge cases; the current DeepEval 4.1.5 / `gpt-5.6-luna`
 baseline is recorded in `apps/chat/evaluation/manage-assistant/README.md`.
-
-### Course profile extraction
-
-`POST /api/manage/course-profile/extract` turns an uploaded syllabus (PDF or plain text as the raw request body) into a proposal for the [course profile](./domain-model.md#course-profile). It is the one chat route that the Manage app calls cross-origin with the lecturer's cookie, so it answers CORS only for `APP_ORIGIN_MANAGE` and refuses every other `Origin`. It needs the assistant gate and the `aiFeaturesEnabled` approval, and it is stateless: neither document nor proposal is stored, traced or logged.
-
-The model must support every entry with a word-for-word quote. The server looks the quote up in the page text, takes the page number from there, and reports entries without a match as unsupported (`src/services/courseProfileExtraction.ts:buildCourseProfileExtraction`). Never show a page number that the model claims itself. Scanned PDFs without a text layer are rejected.
-
-PDFs often store table cells in an arbitrary order, so a week plan read in text order separates a week from its topic. The model therefore gets each page with its text placed by position. Quotes are checked against both the positioned and the plain text, because a passage can be contiguous in only one of them.
 
 ## Student practice MCP (`apps/mcp-student`)
 

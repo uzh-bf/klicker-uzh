@@ -5,7 +5,9 @@ import { recomputeDerivedPermissions } from '@klicker-uzh/util'
 import type { EventEmitter } from 'events'
 import type { ContextWithUser } from '../src/lib/context.js'
 import { duplicateCourse } from '../src/services/courseDuplication.js'
+import { extractCourseProfile as extractFromDocument } from '../src/services/courseProfileExtraction.js'
 import {
+  extractCourseProfile,
   getCourseProfile,
   saveCourseProfile,
 } from '../src/services/courseProfiles.js'
@@ -16,6 +18,13 @@ import {
   testCleanup,
   testInitialization,
 } from './helpers.js'
+
+vi.mock('../src/services/courseProfileExtraction.js', async (original) => ({
+  ...(await original<
+    typeof import('../src/services/courseProfileExtraction.js')
+  >()),
+  extractCourseProfile: vi.fn(),
+}))
 
 function content(goal: string): CourseProfileContent {
   return {
@@ -118,6 +127,69 @@ describe('Course profile', () => {
 
     await expect(save('First', 0, false)).rejects.toMatchObject({
       extensions: { code: 'AI_BETA_ACCESS_REQUIRED' },
+    })
+  })
+
+  describe('extraction', () => {
+    const extract = (text = 'Learning goals') =>
+      extractCourseProfile(
+        { document: Buffer.from(text).toString('base64'), format: 'TEXT' },
+        owner
+      )
+    const refused = (code: string) => ({ extensions: { code } })
+
+    beforeEach(async () => {
+      await owner.redisExec.del(`course-profile-extractions:${owner.user.sub}`)
+      vi.mocked(extractFromDocument)
+        .mockReset()
+        .mockResolvedValue({ profile: content('Goal'), unsupported: [] })
+    })
+
+    it('decodes the document and stores nothing', async () => {
+      await expect(extract('Lernziele für Ökonomie')).resolves.toMatchObject({
+        unsupported: [],
+      })
+      expect(vi.mocked(extractFromDocument).mock.calls[0]?.[0].pages).toEqual([
+        'Lernziele für Ökonomie',
+      ])
+      expect(await getCourseProfile({ courseId }, owner)).toBeNull()
+    })
+
+    it('calls no model without the AI entitlement or for a large file', async () => {
+      await expect(
+        extract('x'.repeat(5 * 1024 * 1024 + 1))
+      ).rejects.toMatchObject(refused('COURSE_DOCUMENT_TOO_LARGE'))
+      await prisma.user.update({
+        where: { id: owner.user.sub },
+        data: { aiFeaturesEnabled: false },
+      })
+      await expect(extract()).rejects.toMatchObject(
+        refused('AI_BETA_ACCESS_REQUIRED')
+      )
+      expect(extractFromDocument).not.toHaveBeenCalled()
+    })
+
+    it('limits how often a lecturer can call the model', async () => {
+      for (let ix = 0; ix < 10; ix++) await extract()
+
+      await expect(extract()).rejects.toMatchObject(
+        refused('COURSE_DOCUMENT_RATE_LIMITED')
+      )
+      expect(extractFromDocument).toHaveBeenCalledTimes(10)
+    })
+
+    it('does not expose or log provider error details', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(extractFromDocument).mockRejectedValue(
+        new Error('secret syllabus')
+      )
+
+      const error = await extract().catch((thrown) => thrown)
+      expect(error).toMatchObject(refused('COURSE_DOCUMENT_EXTRACTION_FAILED'))
+      expect(JSON.stringify([error, log.mock.calls])).not.toContain(
+        'secret syllabus'
+      )
+      log.mockRestore()
     })
   })
 

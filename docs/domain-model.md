@@ -229,7 +229,10 @@ Lecturer-facing metrics are derived from these rows rather than stored counters.
 
 - **Draft and published:** `saveCourseProfile` replaces the whole content, either as `draft` or as `published`, and publishing clears the draft. Every save is fenced by `version`; an expected version of 0 means that no profile exists yet. Reading and saving need WRITE on the course, and saving also needs the Manage AI entitlement.
 - **Graded-work rule:** every value restricts the standard behavior and none loosens it, so a wrong extraction cannot make a chatbot more permissive. Keep that property when adding values.
-- **Extraction** runs in the chat app, the only app with model access, and stores nothing. The editor merges a proposal field by field, so goals and exam rules can come from separate documents. A proposal never replaces a filled field on its own, because a general document is often vaguer than a specific one; see [Chat platform](./chat-platform.md#course-profile-extraction).
+- **Extraction:** `extractCourseProfile` turns an uploaded syllabus (PDF or plain text) into a proposal. It has the same permission and entitlement checks as saving. It stores nothing, and neither the document nor provider errors are logged or traced. The backend needs `OPENAI_BASE_URL` and `OPENAI_API_KEY` for it; without the key only this mutation fails.
+- **Page references:** the model must support every entry with a word-for-word quote. The service looks the quote up in the page text, takes the page number from there, and reports entries without a match as unsupported (`courseProfileExtraction.ts:buildCourseProfileExtraction`). Never show a page number that the model claims itself. Scanned PDFs without a text layer are rejected.
+- **Tables:** PDFs often store table cells in an arbitrary order, so a week plan read in text order separates a week from its topic. The model therefore gets each page with its text placed by position. Quotes are checked against both the positioned and the plain text, because a passage can be contiguous in only one of them.
+- **Several documents:** the editor merges a proposal field by field, so goals and exam rules can come from separate documents. A proposal never replaces a filled field on its own, because a general document is often vaguer than a specific one.
 
 ## Course deletion
 

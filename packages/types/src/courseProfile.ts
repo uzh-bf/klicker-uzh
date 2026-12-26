@@ -65,7 +65,7 @@ export type CourseProfileContent = {
   sourceFileName: string | null
 }
 
-/** Response of the extraction route in the chat app. */
+/** A profile proposed from an uploaded document, for the lecturer to review. */
 export type CourseProfileExtraction = {
   profile: Omit<CourseProfileContent, 'sourceFileName'>
   /**

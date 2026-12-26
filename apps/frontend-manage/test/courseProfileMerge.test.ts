@@ -7,7 +7,7 @@ import type {
 import {
   applyProposal,
   mergeExtraction,
-} from '../src/components/courses/profile/extractCourseProfile.ts'
+} from '../src/components/courses/profile/courseProfileMerge.ts'
 
 const STANDARD = 'STANDARD' as CourseProfileGradedWorkRule
 const NO_HELP = 'NO_HELP' as CourseProfileGradedWorkRule

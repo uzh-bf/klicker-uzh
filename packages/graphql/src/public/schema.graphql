@@ -1291,6 +1291,11 @@ type CourseDeletionRequestPayload {
   courseId: ID!
 }
 
+enum CourseDocumentFormat {
+  PDF
+  TEXT
+}
+
 enum CourseDuplicationJobStatus {
   COMPLETED
   FAILED
@@ -1372,6 +1377,14 @@ input CourseProfileContentInput {
   gradedWorkRule: CourseProfileGradedWorkRule!
   sourceFileName: String
   topics: [CourseProfileTopicInput!]!
+}
+
+type CourseProfileExtraction {
+  profile: CourseProfileContent!
+  """
+  Goal and topic ids, or field names, whose supporting passage was not found in the document.
+  """
+  unsupported: [String!]!
 }
 
 type CourseProfileGoal {
@@ -3060,6 +3073,12 @@ type Mutation {
   ensureParticipation(courseId: String!): Boolean!
   extendGroupActivity(endDate: Date!, id: String!): GroupActivity
   extendMicroLearning(endDate: Date!, id: String!): MicroLearning
+  extractCourseProfile(
+    courseId: String!
+    """The content of the file, encoded as base64."""
+    document: String!
+    format: CourseDocumentFormat!
+  ): CourseProfileExtraction
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean

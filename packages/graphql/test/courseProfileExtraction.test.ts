@@ -1,12 +1,11 @@
 import { COURSE_PROFILE_MAX_GOALS } from '@klicker-uzh/types'
 import { MockLanguageModelV4 } from 'ai/test'
-import { describe, expect, test } from 'vitest'
 import {
   buildCourseProfileExtraction,
   type CourseProfileProposal,
   extractCourseProfile,
   readCourseDocument,
-} from '@/src/services/courseProfileExtraction'
+} from '../src/services/courseProfileExtraction.js'
 
 const proposal: CourseProfileProposal = {
   goals: [
@@ -145,7 +144,7 @@ describe('course profile extraction', () => {
   test('reads a PDF page by page', async () => {
     const read = await readCourseDocument(
       pdf(['Learning goals', 'Exam format']),
-      'application/pdf'
+      'PDF'
     )
 
     expect(read).toEqual({
@@ -163,7 +162,7 @@ describe('course profile extraction', () => {
     const table =
       'Bonds and interest rates) Tj 0 -40 Td (Portfolio theory) Tj ' +
       '-40 40 Td (W1) Tj 0 -40 Td (W2'
-    const read = await readCourseDocument(pdf([table]), 'application/pdf')
+    const read = await readCourseDocument(pdf([table]), 'PDF')
 
     if (!read.ok) throw new Error(read.error)
     expect(read.document.layout?.[0]?.split('\n')).toEqual([
@@ -191,12 +190,12 @@ describe('course profile extraction', () => {
   })
 
   test.each([
-    ['a scanned PDF', pdf(['']), 'application/pdf', 'NO_TEXT'],
-    ['a long PDF', pdf(Array(61).fill('x')), 'application/pdf', 'TOO_LONG'],
-    ['a broken PDF', new Uint8Array([1, 2]), 'application/pdf', 'UNREADABLE'],
-    ['binary text', new Uint8Array([0xff]), 'text/plain', 'UNREADABLE'],
-  ] as const)('rejects %s', async (_, bytes, mediaType, error) => {
-    await expect(readCourseDocument(bytes, mediaType)).resolves.toEqual({
+    ['a scanned PDF', pdf(['']), 'PDF', 'NO_TEXT'],
+    ['a long PDF', pdf(Array(61).fill('x')), 'PDF', 'TOO_LONG'],
+    ['a broken PDF', new Uint8Array([1, 2]), 'PDF', 'UNREADABLE'],
+    ['binary text', new Uint8Array([0xff]), 'TEXT', 'UNREADABLE'],
+  ] as const)('rejects %s', async (_, bytes, format, error) => {
+    await expect(readCourseDocument(bytes, format)).resolves.toEqual({
       ok: false,
       error,
     })
@@ -222,7 +221,7 @@ describe('course profile extraction', () => {
       },
     })
 
-    const { profile } = await extractCourseProfile(document, { model })
+    const { profile } = await extractCourseProfile(document, model)
 
     expect(profile.goals[0]?.sourcePage).toBe(2)
     const [system, user] = model.doGenerateCalls[0]!.prompt

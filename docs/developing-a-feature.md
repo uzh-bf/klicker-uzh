@@ -13,7 +13,7 @@ tags:
 
 ## The lifecycle
 
-1. **Design first.** Nail the domain vocabulary ([Domain Model](./domain-model.md)): which activity type, which user population, gamification impact, which auth layer guards it, what i18n strings and test level it needs.
+1. **Design first.** Decide where the logic lives: in a backend service, unless it is part of a chat turn ([Where logic lives](./architecture-overview.md#where-logic-lives)). Nail the domain vocabulary ([Domain Model](./domain-model.md)): which activity type, which user population, gamification impact, which auth layer guards it, what i18n strings and test level it needs.
 2. **Schema/data change** (only if needed): edit the split Prisma schema, then migrate → sync → generate ([Data & Migrations](./data-and-migrations.md)). Update seeds if e2e needs the fixture — remember the three seed paths are independent.
 3. **Shared types**: extend `packages/types` when frontend and backend share a shape.
 4. **API**: Pothos object/field in `packages/graphql/src/schema/`, logic in `services/`, three-layer auth (`t.withAuth` + `withPermission`) ([GraphQL API Layer](./graphql-api-layer.md)).

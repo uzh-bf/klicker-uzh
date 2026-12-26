@@ -28,7 +28,7 @@ import {
   describeField,
   mergeExtraction,
   type PendingProposal,
-} from './extractCourseProfile'
+} from './courseProfileMerge'
 
 const EMPTY_CONTENT: CourseProfileContentInput = {
   goals: [],
@@ -308,13 +308,14 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
   return (
     <div className="flex flex-col gap-6 pb-20">
       <CourseProfileUpload
+        courseId={courseId}
         extracting={extracting}
         setExtracting={setExtracting}
         onExtracted={(result, fileName) => {
           const merged = mergeExtraction(
             { content, unsupported },
             {
-              content: result.profile,
+              content: toInput(result.profile),
               unsupported: result.unsupported,
               fileName,
             }
