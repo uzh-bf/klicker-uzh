@@ -9,6 +9,14 @@ import type { JWK } from 'oidc-provider'
 // (src/pages/api/oauth/[...oidc].ts). The issuer URL must end in it.
 export const OAUTH_MOUNT_PATH = '/api/oauth'
 
+export interface StaticClient {
+  clientId: string
+  clientName: string
+  clientSecret: string
+  redirectUris: string[]
+  authMethod: 'client_secret_basic' | 'client_secret_post'
+}
+
 export interface OAuthServerConfig {
   // Issuer URL, also the mount point of the provider routes in this app.
   issuer: string
@@ -23,6 +31,9 @@ export interface OAuthServerConfig {
   // Hosts whose Client ID Metadata Documents are accepted. Empty means that no
   // external client can connect.
   clientMetadataHosts: string[]
+  // Clients registered by hand, for software that cannot identify itself with
+  // a metadata document, such as an MCP gateway.
+  staticClients: StaticClient[]
   // Confidential client the lecturer MCP server uses for token exchange.
   exchangeClient: { clientId: string; clientSecret: string }
   // Confidential client the Manage assistant (apps/chat) uses to exchange a
@@ -80,6 +91,76 @@ function hostList(env: NodeJS.ProcessEnv, name: string): string[] {
     }
   }
   return hosts
+}
+
+function isStaticClientRedirect(value: unknown): value is string {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false
+  const { hash, hostname, protocol } = new URL(value)
+  const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1'
+  return (
+    !hash && (protocol === 'https:' || (protocol === 'http:' && isLocalhost))
+  )
+}
+
+// OAUTH_STATIC_CLIENTS is a JSON array of client metadata with the field names
+// of RFC 7591. Errors name the entry, never its content, which holds a secret.
+function staticClients(
+  env: NodeJS.ProcessEnv,
+  reservedIds: string[]
+): StaticClient[] {
+  const name = 'OAUTH_STATIC_CLIENTS'
+  const value = env[name]?.trim()
+  if (!value) return []
+
+  let entries: unknown
+  try {
+    entries = JSON.parse(value)
+  } catch {
+    throw new OAuthServerConfigError(`${name} is not valid JSON`)
+  }
+  if (!Array.isArray(entries)) {
+    throw new OAuthServerConfigError(`${name} must be a JSON array`)
+  }
+
+  const usedIds = new Set(reservedIds)
+  return entries.map((entry: Record<string, unknown> | null, index) => {
+    const fail = (reason: string) =>
+      new OAuthServerConfigError(`${name}[${index}]: ${reason}`)
+    const {
+      client_id: clientId,
+      client_name: clientName,
+      client_secret: clientSecret,
+      redirect_uris: redirectUris,
+      token_endpoint_auth_method: authMethod = 'client_secret_basic',
+    } = entry ?? {}
+
+    // A URL as id would be indistinguishable from a metadata document.
+    if (typeof clientId !== 'string' || !/^[\w.-]+$/.test(clientId)) {
+      throw fail('client_id must consist of letters, digits, ".", "_" and "-"')
+    }
+    if (usedIds.has(clientId)) throw fail('client_id is already in use')
+    usedIds.add(clientId)
+    if (typeof clientName !== 'string' || !clientName.trim()) {
+      throw fail('client_name is missing')
+    }
+    if (typeof clientSecret !== 'string' || clientSecret.length < 32) {
+      throw fail('client_secret needs at least 32 characters')
+    }
+    if (
+      !Array.isArray(redirectUris) ||
+      redirectUris.length === 0 ||
+      !redirectUris.every(isStaticClientRedirect)
+    ) {
+      throw fail('redirect_uris must list https URLs without a fragment')
+    }
+    if (
+      authMethod !== 'client_secret_basic' &&
+      authMethod !== 'client_secret_post'
+    ) {
+      throw fail('token_endpoint_auth_method is not supported')
+    }
+    return { authMethod, clientId, clientName, clientSecret, redirectUris }
+  })
 }
 
 /** Whether the client is identified by a document on an accepted host. */
@@ -176,6 +257,10 @@ export function readOAuthServerConfig(
     signingKey: { ...signingKey, alg: 'ES256', use: 'sig' },
     cookieKeys,
     clientMetadataHosts: hostList(env, 'OAUTH_CLIENT_METADATA_HOSTS'),
+    staticClients: staticClients(env, [
+      exchangeClientId,
+      ...(assistantClient ? [assistantClient.clientId] : []),
+    ]),
     exchangeClient: { clientId: exchangeClientId, clientSecret },
     ...(assistantClient ? { assistantClient } : {}),
     backendTokenSecret: required(env, 'APP_SECRET'),

@@ -1,7 +1,10 @@
 import { createServer } from 'node:net'
 import * as jose from 'jose'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LECTURER_MCP_TOKEN_PURPOSE } from '../src/auth.js'
+import {
+  type AccessTokenKeys,
+  LECTURER_MCP_TOKEN_PURPOSE,
+} from '../src/auth.js'
 import { signLecturerJwt } from '../src/jwt.js'
 import { createLecturerMcpServer } from '../src/server.js'
 import type { LecturerReadService } from '../src/service.js'
@@ -25,7 +28,7 @@ async function freePort(): Promise<number> {
 }
 
 let base: string
-let resource: string
+let resource: string | undefined
 let signingKey: jose.KeyLike
 let otherKey: jose.KeyLike
 let stop: () => Promise<void>
@@ -37,15 +40,15 @@ const settings = {
   mcpEndpoint: '/mcp' as const,
 }
 
-beforeAll(async () => {
-  const port = await freePort()
-  base = `http://127.0.0.1:${port}`
-  resource = `${base}/mcp`
-  const pair = await jose.generateKeyPair('ES256')
-  signingKey = pair.privateKey
-  otherKey = (await jose.generateKeyPair('ES256')).privateKey
-  const publicJwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1' }
+let localKeys: AccessTokenKeys
 
+async function startServer(
+  options: Parameters<typeof createLecturerMcpServer>[2] = {}
+) {
+  const port = await freePort()
+  const origin = `http://127.0.0.1:${port}`
+  // Every server is an address of the same resource.
+  resource ??= `${origin}/mcp`
   const server = createLecturerMcpServer(
     {
       ...settings,
@@ -53,18 +56,40 @@ beforeAll(async () => {
       port,
     },
     {} as LecturerReadService,
-    { accessTokenKeys: jose.createLocalJWKSet({ keys: [publicJwk] }) }
+    { accessTokenKeys: localKeys, ...options }
   )
   await server.start({
     httpStream: { endpoint: '/mcp', host: '127.0.0.1', port },
     transportType: 'httpStream',
   })
-  stop = () => server.stop()
+  return { base: origin, stop: () => server.stop() }
+}
+
+beforeAll(async () => {
+  const pair = await jose.generateKeyPair('ES256')
+  signingKey = pair.privateKey
+  otherKey = (await jose.generateKeyPair('ES256')).privateKey
+  const publicJwk = { ...(await jose.exportJWK(pair.publicKey)), kid: 'k1' }
+  localKeys = jose.createLocalJWKSet({ keys: [publicJwk] })
+  ;({ base, stop } = await startServer())
 })
 
 afterAll(async () => {
   await stop()
 })
+
+function assistantToken() {
+  return signLecturerJwt(
+    {
+      purpose: LECTURER_MCP_TOKEN_PURPOSE,
+      role: 'USER',
+      scope: 'manage:read',
+      sub: 'synthetic-lecturer',
+    },
+    settings.jwtSecret,
+    { expiresIn: '5m', issuer: settings.jwtIssuer }
+  )
+}
 
 function accessToken(
   claims: Record<string, unknown>,
@@ -77,7 +102,7 @@ function accessToken(
   })
     .setProtectedHeader({ alg: 'ES256', kid: 'k1', typ: 'at+jwt' })
     .setIssuer(issuer)
-    .setAudience(resource)
+    .setAudience(resource as string)
     .setSubject('synthetic-lecturer')
     .setIssuedAt()
     .setExpirationTime('5m')
@@ -88,11 +113,12 @@ let nextId = 1
 async function rpc(
   method: string,
   params: Record<string, unknown>,
-  token: string | null
+  token: string | null,
+  origin = base
 ) {
   const name =
     method === 'tools/call' ? (params.name as string | undefined) : undefined
-  return fetch(`${base}/mcp`, {
+  return fetch(`${origin}/mcp`, {
     body: JSON.stringify({
       id: nextId++,
       jsonrpc: '2.0',
@@ -162,7 +188,7 @@ describe('lecturer MCP as an OAuth protected resource', () => {
     const otherIssuer = await new jose.SignJWT({ scope: 'manage:read' })
       .setProtectedHeader({ alg: 'ES256', kid: 'k1', typ: 'at+jwt' })
       .setIssuer('https://evil.example')
-      .setAudience(resource)
+      .setAudience(resource as string)
       .setSubject('synthetic-lecturer')
       .setExpirationTime('5m')
       .sign(signingKey)
@@ -193,16 +219,43 @@ describe('lecturer MCP as an OAuth protected resource', () => {
   })
 
   it('still accepts the Manage assistant token', async () => {
-    const token = await signLecturerJwt(
-      {
-        purpose: LECTURER_MCP_TOKEN_PURPOSE,
-        role: 'USER',
-        scope: 'manage:read',
-        sub: 'synthetic-lecturer',
-      },
-      settings.jwtSecret,
-      { expiresIn: '5m', issuer: settings.jwtIssuer }
-    )
+    const token = await assistantToken()
     expect((await rpc('tools/list', {}, token)).status).toBe(200)
+  })
+})
+
+describe('the address for external clients', () => {
+  it('accepts access tokens and refuses the Manage assistant token', async () => {
+    const external = await startServer({ accessTokensOnly: true })
+    try {
+      const list = (token: string) =>
+        rpc('tools/list', {}, token, external.base)
+      expect((await list(await accessToken({}))).status).toBe(200)
+
+      const refused = await list(await assistantToken())
+      expect(refused.status).toBe(401)
+      expect(refused.headers.get('www-authenticate')).toContain(
+        'resource_metadata='
+      )
+    } finally {
+      await external.stop()
+    }
+  })
+})
+
+describe('when the signing keys cannot be loaded', () => {
+  it('fails instead of calling the token invalid', async () => {
+    const unavailable = await startServer({
+      accessTokenKeys: async () => {
+        throw new jose.errors.JWKSTimeout()
+      },
+    })
+    try {
+      const token = await accessToken({})
+      const response = await rpc('tools/list', {}, token, unavailable.base)
+      expect(response.status).toBeGreaterThanOrEqual(500)
+    } finally {
+      await unavailable.stop()
+    }
   })
 })

@@ -12,6 +12,12 @@ spec:
       targetPort: http
       protocol: TCP
       name: http
+    {{- if .Values.mcpLecturer.public.url }}
+    - port: {{ .Values.mcpLecturer.public.port }}
+      targetPort: http-public
+      protocol: TCP
+      name: http-public
+    {{- end }}
   selector:
     {{- include "chart.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: mcp-lecturer

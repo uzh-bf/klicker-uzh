@@ -56,6 +56,55 @@ describe('client allowlist', () => {
   })
 })
 
+describe('pre-registered clients', () => {
+  const client = {
+    client_id: 'gateway',
+    client_name: 'Example gateway',
+    client_secret: 'c'.repeat(32),
+    redirect_uris: ['https://gateway.example/callback'],
+  }
+  const read = (...clients: unknown[]) =>
+    readOAuthServerConfig({
+      ...enabledEnv,
+      OAUTH_STATIC_CLIENTS: JSON.stringify(clients),
+    })?.staticClients
+
+  it('reads a client', () => {
+    expect(read(client)).toEqual([
+      {
+        authMethod: 'client_secret_basic',
+        clientId: 'gateway',
+        clientName: 'Example gateway',
+        clientSecret: 'c'.repeat(32),
+        redirectUris: ['https://gateway.example/callback'],
+      },
+    ])
+  })
+
+  it.each([
+    ['a URL as id', { client_id: 'https://claude.ai/metadata' }],
+    ['the id of an internal client', { client_id: 'mcp-lecturer' }],
+    ['no name', { client_name: undefined }],
+    ['a short secret', { client_secret: 'short-secret' }],
+    ['an http callback', { redirect_uris: ['http://gateway.example/cb'] }],
+    ['no callback', { redirect_uris: [] }],
+    ['no authentication', { token_endpoint_auth_method: 'none' }],
+  ])('refuses %s', (_name, change) => {
+    expect(() => read({ ...client, ...change })).toThrow(
+      /OAUTH_STATIC_CLIENTS\[0\]/
+    )
+  })
+
+  it('refuses two clients with one id and keeps secrets out of errors', () => {
+    expect(() => read(client, client)).toThrow(/OAUTH_STATIC_CLIENTS\[1\]/)
+    expect(() => read({ ...client, client_secret: 'short-secret' })).toThrow(
+      expect.not.objectContaining({
+        message: expect.stringContaining('short-secret'),
+      })
+    )
+  })
+})
+
 describe('describeRedirect', () => {
   it('names the host, or the scheme of an app', () => {
     expect(describeRedirect('https://claude.ai/callback')).toEqual({

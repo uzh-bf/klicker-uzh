@@ -191,6 +191,15 @@ auth:
 
   replicaCount: 1
 
+  # OAuth server for external MCP clients, on once mcpLecturer.public.url is
+  # set. Before that, the auth secret must hold OAUTH_SIGNING_JWK,
+  # OAUTH_COOKIE_KEYS and OAUTH_MCP_LECTURER_CLIENT_SECRET. Clients registered by
+  # hand go into OAUTH_STATIC_CLIENTS there (docs/auth-model.md).
+  oauth:
+    # Exact host names whose Client ID Metadata Documents are accepted, for
+    # example claude.ai. Empty accepts none.
+    clientMetadataHosts: []
+
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/auth
     pullPolicy: Always
@@ -456,6 +465,23 @@ mcpLecturer:
   podSecurityContext: {}
 
   securityContext: {}
+
+  # Public address for external MCP clients, which sign in through the auth
+  # app (docs/auth-model.md). Empty keeps the service internal and the OAuth
+  # server off. See auth.oauth for the secrets this needs.
+  public:
+    # Canonical URL including a path, for example https://mcp.example.org/lecturer
+    url: ''
+    port: 7082
+    ingress:
+      className: ''
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt
+        nginx.ingress.kubernetes.io/proxy-body-size: 1m
+      # Shared by all MCP servers on the hostname; empty means
+      # <fullname>-mcp-tls. cert-manager ties the certificate to one ingress,
+      # so only one ingress on the hostname may carry the issuer annotation.
+      tlsSecretName: ''
 
 frontendPWA:
   priorityClassName: production-workload

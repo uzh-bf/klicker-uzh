@@ -298,8 +298,12 @@ export async function signAccessToken(
 }
 
 /** Sends `tools/list` without an MCP client, to see the plain HTTP answer. */
-export function requestMcp(token?: string, body?: Record<string, unknown>) {
-  return fetch(MCP_URL, {
+export function requestMcp(
+  token?: string,
+  body?: Record<string, unknown>,
+  url = MCP_URL
+) {
+  return fetch(url, {
     body: JSON.stringify({
       id: 1,
       jsonrpc: '2.0',

@@ -74,7 +74,11 @@ async function signProposalToken(
 export function createLecturerMcpServer(
   settings: RuntimeSettings,
   service: LecturerReadService,
-  options: { accessTokenKeys?: AccessTokenKeys } = {}
+  options: {
+    accessTokenKeys?: AccessTokenKeys
+    /** Refuses every token that the authorization server did not issue. */
+    accessTokensOnly?: boolean
+  } = {}
 ): ViteMCP<LecturerMcpSession> {
   const { oauth } = settings
   const verifyAccessToken = oauth
@@ -103,6 +107,7 @@ export function createLecturerMcpServer(
           if (stepUp) throw stepUp
           return session
         }
+        if (options.accessTokensOnly) return null
         return await verifyLecturerSession(token, settings)
       } catch (error) {
         if (error instanceof LecturerMcpAuthError) return null

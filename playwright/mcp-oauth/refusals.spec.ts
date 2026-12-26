@@ -1,11 +1,14 @@
 import { prisma } from '@klicker-uzh/prisma'
 import { expect, test } from '@playwright/test'
+import { SignJWT } from 'jose'
 import {
+  AUTH_ORIGIN,
   CLAUDE_CODE_CLIENT_ID,
   EXCHANGE_CLIENT_ID,
   ISSUER,
   LECTURER_A,
   LECTURER_B,
+  MCP_INTERNAL_URL,
   runSecrets,
   UNKNOWN_CLIENT_ID,
 } from './environment.js'
@@ -42,6 +45,23 @@ test.describe('the MCP server', () => {
       )
     })
   }
+})
+
+test('only the internal address takes the Manage assistant’s own tokens', async () => {
+  const token = await new SignJWT({
+    purpose: 'lecturer-mcp',
+    role: 'USER',
+    scope: 'manage:read',
+  })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setIssuer(AUTH_ORIGIN)
+    .setSubject(LECTURER_A.userId)
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(new TextEncoder().encode(runSecrets().app))
+  const internal = await requestMcp(token, undefined, MCP_INTERNAL_URL)
+  expect(internal.status).toBe(200)
+  expect((await requestMcp(token)).status).toBe(401)
 })
 
 test.describe('the authorization server', () => {

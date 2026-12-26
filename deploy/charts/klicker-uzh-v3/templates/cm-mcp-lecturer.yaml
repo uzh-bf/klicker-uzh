@@ -10,4 +10,10 @@ data:
   MCP_LECTURER_HOST: "0.0.0.0"
   MCP_LECTURER_PATH: {{ .Values.mcpLecturer.path | quote }}
   MCP_LECTURER_PORT: {{ .Values.mcpLecturer.service.port | quote }}
+  {{- if .Values.mcpLecturer.public.url }}
+  MCP_LECTURER_OAUTH_ISSUER: {{ printf "%s/api/oauth" .Values.global.appOrigins.auth | quote }}
+  MCP_LECTURER_OAUTH_RESOURCE: {{ .Values.mcpLecturer.public.url | quote }}
+  MCP_LECTURER_OAUTH_JWKS_URL: {{ printf "http://%s-auth:%v/api/oauth/jwks" (include "chart.fullname" .) .Values.auth.service.port | quote }}
+  MCP_LECTURER_PUBLIC_PORT: {{ .Values.mcpLecturer.public.port | quote }}
+  {{- end }}
 {{- end }}
