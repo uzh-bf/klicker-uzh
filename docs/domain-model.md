@@ -41,6 +41,20 @@ recorded them.
 `researchConsent = true` allows a future research export to include all stored
 canonical data for that participant; `false` excludes all of it. Returning to
 `true` makes all stored canonical data eligible for future exports again.
+
+For assessment CSV and research JSON downloads, `RELEASED` records the
+server's authorization to send the specific artifact identified by the receipt
+hash. The transaction must commit before the first byte leaves the service.
+A client disconnect before commitment cancels the release. After commitment,
+an interrupted transfer may have disclosed part of the file. The server logs
+that interruption separately and keeps the receipt. Neither a receipt nor an
+HTTP finish event proves the browser saved the file.
+
+Research responses use fresh keys per export for participants, activities,
+element instances, selection items and case study identifiers. A selection
+and a case study referencing the same collection item share its export key.
+Free text may contain identifying information.
+
 `learningAnalyticsConsent = true` allows eligible individual learning analytics
 to include all stored activity history after a course has been recomputed
 strictly after the current choice; `false` excludes individual learning
