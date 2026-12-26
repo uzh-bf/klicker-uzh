@@ -131,6 +131,10 @@ export function parseJsonToolResult<T = unknown>(result: unknown): T {
       )?.text
 
     if (typeof text === 'string') {
+      // A tool error result carries a plain-text message, not JSON.
+      if (record.isError === true) {
+        throw new Error(`tool returned error: ${text}`)
+      }
       const parsed = JSON.parse(text) as unknown
       const parsedRecord = asRecord(parsed)
       if (parsedRecord?.error) {

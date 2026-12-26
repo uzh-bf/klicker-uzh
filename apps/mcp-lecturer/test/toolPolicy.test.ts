@@ -98,9 +98,8 @@ describe('lecturer MCP tool policy', () => {
     expect(READ_ONLY).not.toHaveProperty('title')
   })
 
-  // fastmcp evaluates canAccess when it builds the session and only registers
-  // the tools that pass, so a rejected tool is unknown to that session rather
-  // than merely hidden from tools/list.
+  // The server evaluates canAccess per request: a rejected tool is left out of
+  // tools/list and answered as unknown when called by name.
   it('gates every tool on the scopes its policy declares', () => {
     const readOnlySession: LecturerMcpSession = {
       bearerToken: 'token',
@@ -119,6 +118,7 @@ describe('lecturer MCP tool policy', () => {
 
       expect(canAccess(readOnlySession)).toBe(!needsDraft)
       expect(canAccess(fullSession)).toBe(true)
+      expect(canAccess(undefined)).toBe(false)
     }
   })
 })
