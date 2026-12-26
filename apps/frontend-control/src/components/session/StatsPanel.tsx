@@ -43,14 +43,18 @@ function Kpi({
 }) {
   return (
     <div className={twMerge(cardClass, 'min-w-0 p-3.5')} data-cy={dataCy}>
-      <div className="text-ctrl-muted flex items-center gap-1.5 text-[13px] font-semibold">
-        {live && <LiveDot className="h-1.5 w-1.5" />}
-        <span className="truncate">{label}</span>
+      <div className="text-ctrl-muted flex items-start gap-1.5 text-[0.8125rem] font-semibold">
+        {live && <LiveDot className="mt-1.5 h-1.5 w-1.5" />}
+        <span className="min-w-0 leading-snug [overflow-wrap:anywhere]">
+          {label}
+        </span>
       </div>
-      <div className="text-ctrl-ink mt-1 text-[28px] leading-[1.1] font-bold tabular-nums">
+      <div className="text-ctrl-ink mt-1 text-[1.75rem] leading-[1.1] font-bold tabular-nums">
         {value}
       </div>
-      <div className="text-ctrl-muted truncate text-[13px]">{sub}</div>
+      <div className="text-ctrl-muted text-[0.8125rem] leading-snug [overflow-wrap:anywhere]">
+        {sub}
+      </div>
     </div>
   )
 }
@@ -175,10 +179,10 @@ function StatsPanel({
                 className="border-ctrl-hair border-b px-4 py-3 last:border-b-0"
                 data-cy={`stats-block-${block.order + 1}`}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <b
                     className={twMerge(
-                      'text-ctrl-ink flex-1 text-[15px]',
+                      'text-ctrl-ink min-w-0 flex-1 text-[0.9375rem] leading-snug [overflow-wrap:anywhere]',
                       scheduled && 'text-ctrl-muted'
                     )}
                   >
@@ -189,7 +193,7 @@ function StatsPanel({
                   <span
                     className={twMerge(
                       'rounded px-1.5 py-0.5 text-xs font-semibold',
-                      active && 'bg-uzh-blue-20 text-uzh-blue',
+                      active && 'bg-ctrl-hair text-ctrl-accent',
                       block.status === ElementBlockStatus.Executed &&
                         'bg-ctrl-good-bg text-ctrl-good',
                       scheduled && 'bg-ctrl-hair text-ctrl-muted'
@@ -197,24 +201,27 @@ function StatsPanel({
                   >
                     {statusLabel(block.status)}
                   </span>
-                  <span className="text-ctrl-ink min-w-12 text-right text-[15px] font-bold tabular-nums">
+                  <span className="text-ctrl-ink ml-auto min-w-12 text-right text-[0.9375rem] font-bold tabular-nums">
                     {scheduled ? '—' : participants}
                   </span>
                 </div>
                 {!scheduled && (
                   <>
-                    <div className="bg-ctrl-hair mt-2 h-1.5 overflow-hidden rounded-sm">
+                    <div
+                      aria-hidden="true"
+                      className="bg-ctrl-hair mt-2 h-1.5 overflow-hidden rounded-sm"
+                    >
                       <div
                         className={twMerge(
                           'h-full transition-[width] duration-500',
-                          active ? 'bg-uzh-blue' : 'bg-ctrl-good'
+                          active ? 'bg-ctrl-accent' : 'bg-ctrl-good'
                         )}
                         style={{
                           width: `${(participants / maxParticipants) * 100}%`,
                         }}
                       />
                     </div>
-                    <div className="text-ctrl-muted mt-1 text-[13px]">
+                    <div className="text-ctrl-muted mt-1 text-[0.8125rem] leading-snug [overflow-wrap:anywhere]">
                       {t('control.liveQuiz.statsBlockDetail', {
                         participants,
                         votes: votes?.votes ?? 0,
