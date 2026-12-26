@@ -913,6 +913,7 @@ const courseDuplicationInclude = {
     where: { isDeleted: false },
     include: {
       directPermissions: true,
+      escapeRoomConfig: true,
       stacks: {
         include: {
           elements: true,
@@ -927,6 +928,7 @@ const courseDuplicationInclude = {
       blocks: {
         include: {
           elements: true,
+          escapeRoomConfig: true,
         },
       },
     },
@@ -935,6 +937,7 @@ const courseDuplicationInclude = {
     where: { isDeleted: false },
     include: {
       directPermissions: true,
+      escapeRoomConfig: true,
       stacks: {
         include: {
           elements: true,
@@ -946,6 +949,7 @@ const courseDuplicationInclude = {
     where: { isDeleted: false },
     include: {
       directPermissions: true,
+      escapeRoomConfig: true,
       stacks: {
         include: {
           elements: true,
@@ -985,6 +989,26 @@ function getDuplicatedActivityElements(
     existingInstanceId: element.id,
     duplicateInstance: true,
   }))
+}
+
+// The copy keeps the escape room settings, but not the state of a session that
+// ran in the source course.
+function getDuplicatedEscapeRoomSettings(config: DB.EscapeRoomConfig | null) {
+  if (!config) return {}
+  return {
+    isEscapeRoom: true,
+    escapeRoomTimeLimit: config.timeLimit,
+    escapeRoomHintPenalty: config.hintPenalty,
+    escapeRoomIntroText: config.introText,
+    escapeRoomRules: {
+      hintPenalties: config.hintPenalties,
+      wrongAnswerPenalty: config.wrongAnswerPenalty,
+      maxWrongAttempts: config.maxWrongAttempts,
+      revealPenalty: config.revealPenalty,
+      skipPenalty: config.skipPenalty,
+      bonusSeconds: config.bonusSeconds,
+    },
+  }
 }
 
 export function applyCourseStartDelta(date: Date, deltaCourseStart: number) {
@@ -1142,6 +1166,7 @@ async function copyCourseLiveQuizzes({
           timeLimit: block.timeLimit,
           randomSelection: block.randomSelection,
           elements: getDuplicatedActivityElements(block.elements),
+          ...getDuplicatedEscapeRoomSettings(block.escapeRoomConfig),
         })),
         courseId: newCourseId,
         multiplier: oldLiveQuiz.pointsMultiplier,
@@ -1199,6 +1224,7 @@ async function copyCoursePracticeQuizzes({
         multiplier: oldPracticeQuiz.pointsMultiplier,
         order: oldPracticeQuiz.orderType,
         resetTimeDays: oldPracticeQuiz.resetTimeDays,
+        ...getDuplicatedEscapeRoomSettings(oldPracticeQuiz.escapeRoomConfig),
       },
       ctx,
       prisma
@@ -1250,6 +1276,7 @@ async function copyCourseMicroLearnings({
           oldMicroLearning.scheduledEndAt,
           deltaCourseStart
         ),
+        ...getDuplicatedEscapeRoomSettings(oldMicroLearning.escapeRoomConfig),
       },
       ctx,
       prisma
@@ -1310,6 +1337,8 @@ async function copyCourseGroupActivities({
           oldGroupActivity.scheduledEndAt,
           deltaCourseStart
         ),
+        ...getDuplicatedEscapeRoomSettings(oldGroupActivity.escapeRoomConfig),
+        escapeRoomSessionClock: oldGroupActivity.escapeRoomConfig?.sessionClock,
       },
       ctx,
       prisma
