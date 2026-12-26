@@ -1,8 +1,9 @@
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { RESPONSE_EXAMPLE_RECEIPT_MAX_TOKEN_CHARACTERS } from '@klicker-uzh/util/response-example-receipt'
 import { cookies } from 'next/headers'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { readBoundedJson } from '@/src/lib/server/manageChatRequest'
 import { withOwnerPreviewAuth } from '@/src/lib/server/ownerPreviewAuth'
 import { getRequiredManageOrigin } from '@/src/services/manageProposals'
@@ -77,7 +78,9 @@ export async function POST(
   }
 
   const cookieStore = await cookies()
-  const sessionToken = cookieStore.get('next-auth.session-token')?.value
+  const sessionToken = cookieStore.get(
+    cookieName(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)
+  )?.value
   if (!sessionToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

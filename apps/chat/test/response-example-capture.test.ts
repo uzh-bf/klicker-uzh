@@ -172,6 +172,31 @@ describe('POST owner-preview response-example capture', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('uses only the preview manager session for capture and forwarding', async () => {
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'trial')
+    const sessions = new Map([['next-auth.session-token', 'other-session']])
+    routeMocks.cookies.mockResolvedValue({
+      get: (name: string) => ({ value: sessions.get(name) }),
+    })
+    const params = Promise.resolve({ chatbotId: CHATBOT_ID })
+    expect((await POST(captureRequest(), { params })).status).toBe(401)
+    expect(fetch).not.toHaveBeenCalled()
+
+    const scoped = 'klicker-trial.next-auth.session-token'
+    sessions.set(scoped, 'preview-session')
+    expect((await POST(captureRequest(), { params })).status).toBe(200)
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.test/api/graphql',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          authorization: 'Bearer preview-session',
+          cookie: `${scoped}=preview-session`,
+        }),
+      })
+    )
   })
 
   it('enforces owner authorization before reading the body', async () => {
