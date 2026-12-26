@@ -53,6 +53,9 @@ CREATE TABLE "CourseArtifactReply" (
 -- CreateIndex
 CREATE INDEX "CourseArtifact_courseId_idx" ON "CourseArtifact"("courseId");
 
+-- An artifact is in a course only once, unless it was withdrawn.
+CREATE UNIQUE INDEX "CourseArtifact_active_artifact_key" ON "CourseArtifact"("courseId", "artifactId") WHERE "withdrawnAt" IS NULL;
+
 -- CreateIndex
 CREATE INDEX "CourseArtifactWork_participantId_idx" ON "CourseArtifactWork"("participantId");
 

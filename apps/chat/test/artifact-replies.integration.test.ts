@@ -86,6 +86,7 @@ describePostgres('AI replies inside artifacts', () => {
           deploymentId: 'auto',
           name: 'Auto',
           usageClass: 'BASE',
+          usesResponsesApi: true,
           maxOutputTokens: 4096,
           cost: { input: 100, output: 1000 },
         },
@@ -244,6 +245,44 @@ describePostgres('AI replies inside artifacts', () => {
     ).toEqual(['auto', 'gpt-6-luna'])
   })
 
+  test('sees credits that another reply spent just before', async () => {
+    const { CreditsService } = await import('../src/services/credits')
+    const read = CreditsService.getUserCredits.bind(CreditsService)
+    let claimed = 0
+    const spy = vi
+      .spyOn(CreditsService, 'getUserCredits')
+      .mockImplementation(async (...args) => {
+        claimed = await prisma.courseArtifactReply.count({
+          where: { participantId: PARTICIPANT_ID, finishedAt: null },
+        })
+        return read(...args)
+      })
+    await reply()
+    spy.mockRestore()
+    // the balance is read only while no other reply can be running
+    expect(claimed).toBe(1)
+  })
+
+  test('keeps no claim when there is no model to answer', async () => {
+    await prisma.user.update({
+      where: { id: OWNER_ID },
+      data: { aiFeaturesEnabled: false },
+    })
+    try {
+      expect(await reply()).toEqual({ refusal: 'unavailable' })
+      expect(
+        await prisma.courseArtifactReply.count({
+          where: { participantId: PARTICIPANT_ID },
+        })
+      ).toBe(0)
+    } finally {
+      await prisma.user.update({
+        where: { id: OWNER_ID },
+        data: { aiFeaturesEnabled: true },
+      })
+    }
+  })
+
   test('stops a page that asks in a loop', async () => {
     await prisma.courseArtifactReply.createMany({
       data: Array.from({ length: 40 }, () => ({
@@ -259,7 +298,12 @@ describePostgres('AI replies inside artifacts', () => {
   })
 
   test('stores the charge but not the conversation', async () => {
+    vi.stubEnv('CHAT_OPENAI_STORE_RESPONSES', 'true')
     await reply()
+    vi.stubEnv('CHAT_OPENAI_STORE_RESPONSES', 'false')
+    expect(generateText.mock.calls[0]![0].providerOptions.openai).toMatchObject(
+      { store: false }
+    )
     const { replies } = await readState()
     expect(JSON.stringify(replies)).not.toMatch(/synthetic/)
     expect(

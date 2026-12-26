@@ -1,11 +1,11 @@
-import type { CourseArtifact, Prisma } from '@klicker-uzh/prisma/client'
+import { type CourseArtifact, Prisma } from '@klicker-uzh/prisma/client'
+import { signJWT } from '@klicker-uzh/util'
 import {
   ArtifactServiceError,
   courseArtifactVisibleTo,
   createArtifactServiceClient,
   isArtifactServiceConfigured,
 } from '@klicker-uzh/util/artifact-service'
-import { signJWT } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
 import type { ContextWithUser } from '../lib/context.js'
 import { getParticipantCourseChatbots } from './chatbots.js'
@@ -25,6 +25,17 @@ function artifactError(message: string, code: string) {
 
 const notFound = () =>
   artifactError('Artifact not found.', 'ARTIFACT_NOT_FOUND')
+
+const alreadyAdded = () =>
+  artifactError(
+    'This artifact is already part of the course.',
+    'ARTIFACT_ALREADY_ADDED'
+  )
+
+/** Without its settings the feature is off, also for links saved earlier. */
+function checkFeature() {
+  if (!isArtifactServiceConfigured()) throw notFound()
+}
 
 /** Refusals of the service keep their code, so that clients can explain them. */
 async function callService<T>(call: Promise<T>): Promise<T> {
@@ -95,6 +106,7 @@ export async function getCourseArtifacts(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
+  if (!isArtifactServiceConfigured()) return []
   const artifacts = await ctx.prisma.courseArtifact.findMany({
     where: { courseId },
     include: lecturerInclude,
@@ -107,6 +119,7 @@ async function findCourseArtifact(
   { courseId, id }: { courseId: string; id: string },
   ctx: ContextWithUser
 ) {
+  checkFeature()
   const artifact = await ctx.prisma.courseArtifact.findFirst({
     where: { id, courseId },
   })
@@ -128,6 +141,7 @@ export async function addCourseArtifact(
   args: AddCourseArtifactArgs,
   ctx: ContextWithUser
 ) {
+  checkFeature()
   const { courseId } = args
   const title = checkText(args.title, MAX_TITLE_LENGTH)
   const instructions = checkText(args.instructions, MAX_INSTRUCTIONS_LENGTH)
@@ -160,29 +174,35 @@ export async function addCourseArtifact(
     where: { courseId, artifactId: source.artifactId, withdrawnAt: null },
     select: { id: true },
   })
-  if (existing)
-    throw artifactError(
-      'This artifact is already part of the course.',
-      'ARTIFACT_ALREADY_ADDED'
-    )
+  if (existing) throw alreadyAdded()
 
   const deployment = await callService(
     service.publishInCourse(source.artifactId, source.revisionId)
   )
-  const created = await ctx.prisma.courseArtifact.create({
-    data: {
-      courseId,
-      title,
-      instructions,
-      artifactId: source.artifactId,
-      revisionId: deployment.revisionId,
-      deploymentId: deployment.id,
-      isHandInEnabled: args.isHandInEnabled,
-      handInDeadline: args.isHandInEnabled ? args.handInDeadline : null,
-      addedById: ctx.user.sub,
-    },
-    include: lecturerInclude,
-  })
+  const created = await ctx.prisma.courseArtifact
+    .create({
+      data: {
+        courseId,
+        title,
+        instructions,
+        artifactId: source.artifactId,
+        revisionId: deployment.revisionId,
+        deploymentId: deployment.id,
+        isHandInEnabled: args.isHandInEnabled,
+        handInDeadline: args.isHandInEnabled ? args.handInDeadline : null,
+        addedById: ctx.user.sub,
+      },
+      include: lecturerInclude,
+    })
+    .catch((error) => {
+      // another lecturer added it in the meantime
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        throw alreadyAdded()
+      throw error
+    })
   return toLecturerArtifact(created)
 }
 
@@ -257,6 +277,7 @@ export async function getCourseArtifactHandIns(
   { courseId, id }: { courseId: string; id: string },
   ctx: ContextWithUser
 ) {
+  if (!isArtifactServiceConfigured()) return []
   return ctx.prisma.courseArtifactWork.findMany({
     where: {
       handedInAt: { not: null },
@@ -271,6 +292,7 @@ export async function openCourseArtifactHandIn(
   { courseId, handInId }: { courseId: string; handInId: string },
   ctx: ContextWithUser
 ) {
+  checkFeature()
   const work = await ctx.prisma.courseArtifactWork.findFirst({
     where: { id: handInId, courseArtifact: { courseId } },
     select: { handedInRevisionId: true },
@@ -291,6 +313,7 @@ export async function reviewCourseArtifactHandIn(
   },
   ctx: ContextWithUser
 ) {
+  checkFeature()
   const feedback = checkText(args.feedback, MAX_FEEDBACK_LENGTH)
   const points = args.points ?? null
   if (
@@ -403,6 +426,7 @@ export async function getParticipantCourseArtifacts(
 }
 
 async function findParticipantArtifact(id: string, ctx: ContextWithUser) {
+  checkFeature()
   const artifact = await ctx.prisma.courseArtifact.findFirst({
     where: { id, ...courseArtifactVisibleTo(ctx.user.sub) },
     select: participantSelect(ctx.user.sub),

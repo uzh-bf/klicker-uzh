@@ -107,6 +107,8 @@ model CourseArtifact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // A partial unique index in the migration allows an artifact only once per
+  // course while it is not withdrawn. Prisma cannot express it here.
   @@index([courseId])
 }
 

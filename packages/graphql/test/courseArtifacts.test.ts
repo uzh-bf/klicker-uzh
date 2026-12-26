@@ -197,6 +197,74 @@ describe('Artifacts in courses', () => {
     ).rejects.toMatchObject(code('ARTIFACT_ASSESSMENT_COURSE'))
   })
 
+  it('adds an artifact once when two lecturers add it at the same time', async () => {
+    const artifactId = service.create()
+    const { id: courseId } = await seedCourse({}, lecturer)
+    const input = {
+      courseId,
+      title: 'Bond',
+      artifactId,
+      isHandInEnabled: false,
+    }
+    const results = await Promise.allSettled([
+      CourseArtifacts.addCourseArtifact(input, lecturer),
+      CourseArtifacts.addCourseArtifact(input, lecturer),
+    ])
+    expect(results.filter(({ status }) => status === 'rejected')).toMatchObject(
+      [{ reason: code('ARTIFACT_ALREADY_ADDED') }]
+    )
+
+    const [added] = await prisma.courseArtifact.findMany({
+      where: { courseId },
+    })
+    await CourseArtifacts.withdrawCourseArtifact(
+      { courseId, id: added!.id },
+      lecturer
+    )
+    await expect(
+      CourseArtifacts.addCourseArtifact(input, lecturer)
+    ).resolves.toMatchObject({ artifactId })
+  })
+
+  it('is off for saved links too once its settings are removed', async () => {
+    const { courseId, id } = await addArtifact()
+    const participant = await student(courseId)
+    await CourseArtifacts.remixCourseArtifact({ id }, participant)
+    await CourseArtifacts.handInCourseArtifact({ id }, participant)
+    const work = await prisma.courseArtifactWork.findFirstOrThrow()
+    const url = process.env.ARTIFACT_SERVICE_URL
+    vi.stubEnv('ARTIFACT_SERVICE_URL', '')
+    try {
+      for (const list of [
+        CourseArtifacts.getCourseArtifacts({ courseId }, lecturer),
+        CourseArtifacts.getCourseArtifactHandIns({ courseId, id }, lecturer),
+        CourseArtifacts.getParticipantCourseArtifacts(
+          { courseId },
+          participant
+        ),
+      ])
+        await expect(list).resolves.toEqual([])
+      const review = {
+        courseId,
+        handInId: work.id,
+        revisionId: work.handedInRevisionId!,
+      }
+      const reply = { id, requestId: randomUUID(), messages: [] }
+      for (const attempt of [
+        () => CourseArtifacts.getParticipantCourseArtifact({ id }, participant),
+        () => CourseArtifacts.replyInCourseArtifact(reply, participant),
+        () => CourseArtifacts.reviewCourseArtifactHandIn(review, lecturer),
+        () =>
+          CourseArtifacts.withdrawCourseArtifact({ courseId, id }, lecturer),
+      ])
+        await expect(attempt()).rejects.toMatchObject(
+          code('ARTIFACT_NOT_FOUND')
+        )
+    } finally {
+      vi.stubEnv('ARTIFACT_SERVICE_URL', url)
+    }
+  })
+
   it('shows an artifact to every participant of the course and nobody else', async () => {
     const { courseId, id } = await addArtifact()
     const offLeaderboard = await student(courseId, false)

@@ -3,7 +3,7 @@
 import { ARTIFACT_UPDATED_MESSAGE_TYPE } from '@klicker-uzh/types'
 import { CheckIcon, LoaderCircleIcon, TriangleAlertIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { type FC, useEffect } from 'react'
+import { useEffect } from 'react'
 import { asChangeArtifactResult } from '@/src/lib/courseArtifact'
 import { useChatContextStore } from '@/src/stores/chatContextStore'
 
@@ -11,10 +11,13 @@ import { useChatContextStore } from '@/src/stores/chatContextStore'
  * Reports a change of the student's artifact and asks the page around the chat
  * to show it.
  */
-export const ArtifactUpdateCard: FC<{
+export function ArtifactUpdateCard({
+  result,
+  isRunning,
+}: {
   result: unknown
   isRunning: boolean
-}> = ({ result, isRunning }) => {
+}) {
   const t = useTranslations()
   const parentOrigin = useChatContextStore((state) => state.parentOrigin)
   const change = asChangeArtifactResult(result)

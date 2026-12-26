@@ -14,7 +14,6 @@ import {
   getParticipantFallbackModelId,
 } from '@/src/lib/server/chatModelRegistry'
 import { calcCost } from '@/src/lib/server/modelCost'
-import { getOpenAIResponsesStore } from '@/src/lib/server/openaiResponsesOptions'
 import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
 import { withTransaction } from '../utils/transactions'
 import {
@@ -181,14 +180,25 @@ export async function replyInArtifact({
   participantId: string
   request: ArtifactReplyRequest
 }): Promise<ArtifactReplyResult> {
-  const modelConfig = await selectModel(chatbot, participantId)
-  if (!modelConfig) return { refusal: 'unavailable' }
   const { requestId, courseArtifactId } = request
   const refusal = await claimReply(
     { requestId, courseArtifactId, chatbotId: chatbot.id, participantId },
     new Date()
   )
   if (refusal) return { refusal }
+
+  // Only now is every earlier reply of this participant charged.
+  let modelConfig: ChatModelConfig | null = null
+  try {
+    modelConfig = await selectModel(chatbot, participantId)
+  } finally {
+    if (!modelConfig)
+      await withTransaction((tx) =>
+        tx.courseArtifactReply.deleteMany({ where: { id: requestId } })
+      )
+  }
+  if (!modelConfig) return { refusal: 'unavailable' }
+  const { usageClass } = modelConfig
 
   const finish = (creditsUsed: Prisma.Decimal | null) =>
     withTransaction(async (tx) => {
@@ -200,7 +210,7 @@ export async function replyInArtifact({
       if (count === 0 || !creditsUsed) return
       await chargeUsage(tx, {
         ownerId: chatbot.ownerId,
-        usageClass: modelConfig.usageClass,
+        usageClass,
         participantId,
         chatbotId: chatbot.id,
         credits: creditsUsed,
@@ -221,7 +231,8 @@ export async function replyInArtifact({
       providerOptions: {
         openai: {
           ...(modelConfig.usesResponsesApi && {
-            store: getOpenAIResponsesStore(),
+            // students are told that nobody stores the conversation
+            store: false,
           }),
           ...(modelConfig.supportsReasoning &&
             effort && { forceReasoning: true, reasoningEffort: effort }),
