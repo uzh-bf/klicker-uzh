@@ -1,6 +1,8 @@
 import type { PrismaClient } from '@klicker-uzh/prisma/client'
 import * as DB from '@klicker-uzh/prisma/client'
+import { processElementData } from '@klicker-uzh/util'
 import { describe, expect, it, vi } from 'vitest'
+import { cancelLiveQuiz } from '../src/services/liveQuizzes.js'
 import {
   activateLiveQuizBlock,
   courseId,
@@ -38,6 +40,7 @@ describe('LiveQuiz block attempt start/reset contract', () => {
       active: false,
     })
     const publish = vi.fn()
+    const del = vi.fn().mockResolvedValue(0)
     const redisPipeline = {
       hmset: vi.fn().mockReturnThis(),
       exec: vi.fn().mockResolvedValue([]),
@@ -48,7 +51,7 @@ describe('LiveQuiz block attempt start/reset contract', () => {
       {
         ...lecturerCtx,
         pubSub: { ...lecturerCtx.pubSub, publish } as any,
-        redisExec: { pipeline: () => redisPipeline } as any,
+        redisExec: { pipeline: () => redisPipeline, del } as any,
       }
     )
 
@@ -62,6 +65,42 @@ describe('LiveQuiz block attempt start/reset contract', () => {
         }),
       })
     )
+    // a gate left over from an earlier run would reject every answer
+    expect(del).toHaveBeenCalledWith(
+      `escape-room:liveQuizBlock:${block.id}:closing`,
+      `escape-room:liveQuizBlock:${block.id}:pending-events`
+    )
+  })
+
+  it('lets a participant start again after the quiz was aborted', async () => {
+    const { liveQuiz, block } = await seedEscapeRoomLiveQuiz()
+    // aborting resets the results from the element data of each instance
+    await prisma.elementInstance.updateMany({
+      where: { elementBlockId: block.id },
+      data: { elementData: processElementData(scElement) as any },
+    })
+    const participant = await seedParticipant('live-abort-restart')
+    await startEscapeRoomAttempt(
+      { elementBlockId: block.id },
+      participantCtx(participant.id)
+    )
+
+    await cancelLiveQuiz(
+      { id: liveQuiz.id },
+      {
+        ...lecturerCtx,
+        redisExec: {
+          keys: vi.fn().mockResolvedValue([]),
+          multi: () => ({ exec: vi.fn().mockResolvedValue([]) }),
+        } as any,
+      }
+    )
+
+    expect(
+      await prisma.escapeRoomAttempt.count({
+        where: { elementBlockId: block.id },
+      })
+    ).toBe(0)
   })
 
   it('returns no locked question content and only the current live escape stage', async () => {

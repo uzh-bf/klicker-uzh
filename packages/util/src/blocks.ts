@@ -304,7 +304,10 @@ export async function getCachedBlockResults({
         assessments,
         total: parseInt(results.participants),
       } as ElementResultsCaseStudy
-    } else if (instance.elementType === DB.ElementType.CONTENT) {
+    } else if (
+      instance.elementType === DB.ElementType.CONTENT ||
+      instance.elementType === DB.ElementType.QR_SCAN
+    ) {
       anonymousResults = {
         total: parseInt(results.participants),
       } as ElementResultsChoices

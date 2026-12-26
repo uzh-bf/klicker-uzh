@@ -146,12 +146,12 @@ const info = {
   sessionBlockId: '7',
   type: 'SC',
   choiceCount: '2',
-  solutions: '[]',
+  solutions: '[0]',
   escapeRoomLockoutSeconds: '5',
 }
 
 const payload = {
-  response: { choices: [] },
+  response: { choices: [{ ix: 0, selected: true }] },
   liveQuizId: 'quiz-1',
   instanceId: 11,
 }
@@ -557,6 +557,9 @@ describe('response-api escape-room validation', () => {
 
   it.each([
     ['choice', 'SC', { choices: '0' }],
+    ['empty choice', 'SC', { choices: [] }],
+    ['incomplete KPRIM', 'KPRIM', { choices: [{ ix: 0, selected: true }] }],
+    ['blank numerical', 'NUMERICAL', { value: ' ' }],
     ['choice entry', 'SC', { choices: [{ ix: '0', selected: true }] }],
     ['numerical', 'NUMERICAL', { value: 1 }],
     ['free-text', 'FREE_TEXT', { value: 1 }],

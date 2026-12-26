@@ -88,6 +88,22 @@ describe('escape response worker deduplication', () => {
     expect(redis.values.has(`response-message:${messageId}:lock`)).toBe(false)
   })
 
+  it('clears the pending block event of a finally rejected response', async () => {
+    const messageId = 'escape:attempt-1:11'
+    const pendingKey = 'escape-room:liveQuizBlock:7:pending-events'
+    const redis = redisMock()
+
+    await expect(
+      withEscapeResponseDedup({
+        messageId,
+        redis,
+        pendingEventKey: pendingKey,
+        process: vi.fn().mockResolvedValue({ status: 400 }),
+      })
+    ).resolves.toEqual({ status: 400 })
+    expect(redis.zrem).toHaveBeenCalledWith(pendingKey, messageId)
+  })
+
   it('passes the done key into successful atomic processing', async () => {
     const messageId = 'escape:attempt-1:11'
     const redis = redisMock()

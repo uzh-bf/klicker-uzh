@@ -22,6 +22,7 @@ import {
   type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
+  resetEscapeRoomResponseGate,
   signJWT,
   updateLiveQuizBlockResultsFromCache,
 } from '@klicker-uzh/util'
@@ -1347,6 +1348,9 @@ export async function activateLiveQuizBlock(
   }
 
   const isEscapeRoomBlock = !!updatedQuiz.activeBlock?.escapeRoomConfig
+  if (isEscapeRoomBlock) {
+    await resetEscapeRoomResponseGate({ redis: ctx.redisExec, blockId })
+  }
 
   // update the quiz with an updated version through the corresponding subscription
   ctx.pubSub.publish('runningLiveQuizUpdated', {
@@ -2451,6 +2455,11 @@ export async function cancelLiveQuiz(
           activeBlock: true,
           blocks: { include: { elements: true, activeInLiveQuiz: true } },
         },
+      }),
+
+      // attempts of the aborted run would keep their players from joining again
+      ctx.prisma.escapeRoomAttempt.deleteMany({
+        where: { elementBlockId: { in: quiz.blocks.map((block) => block.id) } },
       }),
 
       ...instances.map((instance) => {
