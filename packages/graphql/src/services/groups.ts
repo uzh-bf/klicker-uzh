@@ -879,7 +879,7 @@ function validateGroupEscapeRoomComposition({
   const existingInstances = [...persistentInstances, ...duplicationInstances]
   const answerableSources = stack.elements.flatMap((entry) => {
     const source =
-      entry.existingInstanceId !== null
+      typeof entry.existingInstanceId === 'number'
         ? existingInstances.find(
             (instance) => instance.id === entry.existingInstanceId
           )
@@ -1677,6 +1677,8 @@ export async function submitGroupActivityDecisions(
   if (
     !groupActivityInstance ||
     groupActivityInstance.group.participants.length === 0 ||
+    groupActivityInstance.group.courseId !==
+      groupActivityInstance.groupActivity.courseId ||
     !!groupActivityInstance.decisionsSubmittedAt ||
     groupActivityInstance.groupActivity.status === DB.PublicationStatus.DRAFT ||
     groupActivityInstance.groupActivity.status ===
@@ -2477,15 +2479,17 @@ export async function getGradingGroupActivity(
 
   if (!groupActivity) return null
 
-  const canResetEscapeRoom = await checkAccess(
-    [
-      {
-        groupActivityId: id,
-        minimumPermissionLevel: DB.PermissionLevel.WRITE,
-      },
-    ],
-    ctx
-  )
+  const canResetEscapeRoom =
+    groupActivity.status === DB.PublicationStatus.PUBLISHED &&
+    (await checkAccess(
+      [
+        {
+          groupActivityId: id,
+          minimumPermissionLevel: DB.PermissionLevel.WRITE,
+        },
+      ],
+      ctx
+    ))
 
   const mappedInstances = groupActivity?.activityInstances.map((instance) => ({
     ...instance,

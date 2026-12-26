@@ -838,7 +838,19 @@ export async function resetEscapeRoomAttempt(
             },
           })
           break
-        case 'groupActivity':
+        case 'groupActivity': {
+          // After the end, the group could not start again, and points from a
+          // finished grading would stay with it.
+          const activity = await tx.groupActivity.findUnique({
+            where: { id: activityReference.id },
+            select: { status: true },
+          })
+          if (activity?.status !== DB.PublicationStatus.PUBLISHED) {
+            throw new GraphQLError(
+              'A group can only be reset while the group activity is running',
+              { extensions: { code: 'BAD_USER_INPUT' } }
+            )
+          }
           await tx.escapeRoomAttempt.deleteMany({ where: attemptWhere })
           await tx.groupActivityInstance.deleteMany({
             where: {
@@ -847,6 +859,7 @@ export async function resetEscapeRoomAttempt(
             },
           })
           break
+        }
       }
     })
   } finally {

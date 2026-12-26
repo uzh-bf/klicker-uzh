@@ -192,6 +192,30 @@ describe('resetEscapeRoomAttempt - lecturer-only reset (B2)', () => {
       })
     ).not.toBeNull()
 
+    // graded results must survive, the group could not start again anyway
+    await prisma.groupActivity.update({
+      where: { id: fixture.groupActivity.id },
+      data: { status: DB.PublicationStatus.GRADED },
+    })
+    await expect(
+      resetEscapeRoomAttempt(
+        {
+          groupActivityId: fixture.groupActivity.id,
+          groupId: fixture.group.id,
+        },
+        lecturerCtx
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } })
+    expect(
+      await prisma.groupActivityInstance.findUnique({
+        where: { id: fixture.activityInstance.id },
+      })
+    ).not.toBeNull()
+    await prisma.groupActivity.update({
+      where: { id: fixture.groupActivity.id },
+      data: { status: DB.PublicationStatus.PUBLISHED },
+    })
+
     await expect(
       resetEscapeRoomAttempt(
         {
