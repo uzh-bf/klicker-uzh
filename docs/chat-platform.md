@@ -289,6 +289,12 @@ key. The live evaluator measures these behaviors through E3 grounding and E4
 proposal-quality judge cases; the current DeepEval 4.1.5 / `gpt-5.6-luna`
 baseline is recorded in `apps/chat/evaluation/manage-assistant/README.md`.
 
+### One-shot suggestions for Manage pages
+
+`POST /api/manage/suggestions` answers single AI requests from Manage pages outside the assistant panel. The Manage app calls it cross-origin with the lecturer's cookie, so it answers CORS only for `APP_ORIGIN_MANAGE` and refuses every other `Origin`. It uses the assistant gate (`getManageAssistantCapability`) and its own rate limit per lecturer. Pages show the entry point only when `useManageAssistantAvailable()` is true.
+
+The `task` field of the request selects the kind of suggestion; `packages/types/src/manageSuggestions.ts` holds the contract. `question` proposes distractors, answer feedback and an explanation for a choice question. The endpoint is stateless and has no tools: nothing is stored, traced or logged, and the lecturer accepts each proposal in the form. Never apply a suggestion without that step. The correctness of options comes from the lecturer, so a request without a sample solution is not offered.
+
 ## Student practice MCP (`apps/mcp-student`)
 
 Participant practice questions reach the chat through a second FastMCP server, not through the chat's own Prisma access. `apps/mcp-student` (default port 7080, `/mcp`) authenticates a **participant** JWT minted by `mintParticipantMcpJwt` (`src/lib/server/mcpAuthMint.ts`) and reads element data through the persisted GraphQL client rather than Prisma (`apps/mcp-student/src/graphqlClient.ts`).
