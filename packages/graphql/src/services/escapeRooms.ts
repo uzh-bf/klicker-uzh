@@ -51,7 +51,13 @@ export async function releaseEscapeRoomLifecycleClaim(
   claimKey: string,
   claimToken: string
 ) {
-  await ctx.redisExec.eval(RELEASE_ESCAPE_ROOM_CLAIM, 1, claimKey, claimToken)
+  try {
+    await ctx.redisExec.eval(RELEASE_ESCAPE_ROOM_CLAIM, 1, claimKey, claimToken)
+  } catch (error) {
+    // The change is already stored, so it must not be reported as failed. The
+    // claim expires on its own.
+    console.error('Failed to release an escape room claim:', error)
+  }
 }
 
 export function validateEscapeRoomConfig({
