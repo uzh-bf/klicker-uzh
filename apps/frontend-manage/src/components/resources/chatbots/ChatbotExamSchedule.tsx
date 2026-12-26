@@ -108,9 +108,9 @@ function ChatbotExamSchedule({
           closesAt: Yup.string().test(
             'afterOpening',
             t('manage.resources.chatbotExamScheduleCloseAfterOpen'),
-            function (value) {
+            (value, context) => {
               const opensAt = fromZonedInputValue(
-                (this.parent as ScheduleValues).opensAt ?? ''
+                (context.parent as ScheduleValues).opensAt ?? ''
               )
               const closesAt = fromZonedInputValue(value ?? '')
               return !opensAt || !closesAt || closesAt > opensAt
