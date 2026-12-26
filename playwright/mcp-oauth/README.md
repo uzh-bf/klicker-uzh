@@ -1,0 +1,48 @@
+# External MCP client sign-in tests
+
+Checks that an external MCP client can sign a lecturer in and use the lecturer
+MCP server, and that everything else is refused.
+
+## What runs
+
+`globalSetup.ts` starts, on fixed local ports:
+
+- a mock Edu-ID (`mockEduId.ts`, port 4312) whose login page lists two seeded
+  lecturers,
+- the production build of `apps/auth` (port 3010) with the OAuth server on, and
+- the built `apps/mcp-lecturer` (port 7081) as its protected resource.
+
+It generates the signing key and all secrets for each run and gives the second lecturer an
+Edu-ID account and a course. The tests drive the browser with Playwright and
+the protocol with the official MCP client.
+
+The authorization server fetches client metadata documents only over https from
+public addresses. `clientDocuments.mjs` is preloaded into the auth app and
+answers those requests instead, with copies of the two documents Claude
+publishes. If Claude changes them, update the copies.
+
+## Specs
+
+- `connect.spec.ts`: discovery, the hosted Claude callback, Claude Code's
+  loopback callback on any port, tools, scopes and course access.
+- `refusals.spec.ts`: wrong audience, expiry, issuer and type, missing PKCE,
+  other redirect URIs, reused codes and revoked grants.
+- `known-gaps.spec.ts`: requirements that are not met yet, as expected
+  failures. Remove a test's `test.fail()` with the fix.
+
+## Run it
+
+You need PostgreSQL with the disposable `klicker_test` database, migrated and
+seeded as in `.github/workflows/test-mcp-oauth.yml`. The setup refuses any
+other database. From the repository root:
+
+```bash
+pnpm --filter '@klicker-uzh/auth^...' run build
+pnpm --filter @klicker-uzh/mcp-lecturer run build
+pnpm --filter @klicker-uzh/auth run build:test
+DATABASE_URL=postgresql://klicker_test:klicker@localhost:5432/klicker_test \
+  pnpm --filter @klicker-uzh/playwright run e2e:mcp-oauth
+```
+
+Set `MCP_OAUTH_E2E_CHROMIUM` to use an installed Chromium instead of
+Playwright's own. Server logs are in `test-results/mcp-oauth-logs`.
