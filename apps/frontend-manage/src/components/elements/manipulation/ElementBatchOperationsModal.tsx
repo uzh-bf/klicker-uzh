@@ -21,6 +21,7 @@ import ElementBatchSharingCard from './batchOperations/ElementBatchSharingCard'
 import ElementInstanceUpdatesCard from './batchOperations/ElementInstanceUpdatesCard'
 import ElementMultiplierCard from './batchOperations/ElementMultiplierCard'
 import ElementStatusCard from './batchOperations/ElementStatusCard'
+import ElementTagsCard from './batchOperations/ElementTagsCard'
 import SelectedElementsList from './batchOperations/SelectedElementsList'
 import {
   type ElementBatchExecutionResult,
@@ -342,6 +343,12 @@ function ElementBatchOperationsModal({
                       setSelectedActions={setSelectedActions}
                     />
                   </div>
+                  <ElementTagsCard
+                    disabled={isSubmitting}
+                    selectedElements={selectionSnapshot}
+                    selectedActions={selectedActions}
+                    setSelectedActions={setSelectedActions}
+                  />
                   {userData?.userProfile?.privatePreview ? (
                     <>
                       <ElementBatchSharingCard disabled={isSubmitting} />
