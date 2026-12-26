@@ -11,6 +11,7 @@ vi.mock('next-intl', () => ({
 }))
 
 vi.mock('@assistant-ui/react', () => ({
+  ComposerPrimitive: {},
   useAui: () => ({}),
   useAuiState: () => false,
 }))
@@ -22,6 +23,7 @@ vi.mock('../src/components/chat-ui-context', () => ({
 import {
   ExamWindowStatus,
   type ExamWindowView,
+  resendQuestionText,
 } from '../src/components/exam-window-status'
 import {
   type ExamWindowPayload,
@@ -38,6 +40,7 @@ const payload: ExamWindowPayload = {
   durationMinutes: 30,
   started: true,
   retryUntil: null,
+  retryQuestionId: null,
   serverNow: at('08:10').toISOString(),
 }
 
@@ -66,6 +69,23 @@ describe('a failed last answer', () => {
     })
     expect(readExamPhase(failed, 0, at('08:35')).canResend).toBe(false)
     expect(readExamPhase(payload, 0, at('08:34')).canResend).toBe(false)
+  })
+})
+
+describe('resendQuestionText', () => {
+  test('picks the failed question, not a later rejected one', () => {
+    const message = (id: string, role: string, text: string) => ({
+      id,
+      role,
+      content: [{ type: 'text', text }],
+    })
+    const messages = [
+      message('q1', 'user', 'Failed question'),
+      message('a1', 'assistant', ''),
+      message('q2', 'user', 'Rejected question'),
+    ]
+    expect(resendQuestionText(messages, 'q1')).toBe('Failed question')
+    expect(resendQuestionText(messages, null)).toBe('Rejected question')
   })
 })
 

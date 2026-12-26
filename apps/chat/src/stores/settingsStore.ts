@@ -1,6 +1,7 @@
 'use client'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { authedFetch } from '../lib/client/authedFetch'
 import {
   ANSWER_STYLES,
   ANSWER_TONES,
@@ -9,19 +10,18 @@ import {
   DEFAULT_ANSWER_STYLE,
   DEFAULT_ANSWER_TONE,
 } from '../lib/config/answerStyles'
-import { authedFetch } from '../lib/client/authedFetch'
 import { DEFAULT_MODE_DESCRIPTIONS } from '../lib/config/mode-descriptions'
-import {
-  type ExamWindowPayload,
-  parseExamWindowPayload,
-} from '../lib/examWindow'
-import { type ModelID, type ModelOption } from '../lib/config/models'
+import type { ModelID, ModelOption } from '../lib/config/models'
 import {
   type ChatModeOptions,
   parseModeOptions,
   resolveSelectedMode,
 } from '../lib/config/modes'
-import { type ReasoningEffort } from '../lib/config/reasoning'
+import type { ReasoningEffort } from '../lib/config/reasoning'
+import {
+  type ExamWindowPayload,
+  parseExamWindowPayload,
+} from '../lib/examWindow'
 
 export interface ModeOption {
   name: string
@@ -113,7 +113,7 @@ interface SettingsState {
     initialModeOptions?: ChatModeOptions
   ) => Promise<void>
   loadCredits: (chatbotId: string) => Promise<void>
-  setExamWindow: (examWindow: ExamWindowPayload | null) => void
+  setExamWindow: (chatbotId: string, examWindow: ExamWindowPayload) => void
   loadExamWindow: (chatbotId: string) => Promise<void>
   decrementCredits: (amount: number) => void
   resetCredits: () => void
@@ -141,6 +141,23 @@ function examWindowState(examWindow: ExamWindowPayload | null) {
       ? Date.parse(examWindow.serverNow) - Date.now()
       : 0,
   }
+}
+
+/**
+ * Whether a window response still applies: it is for the shown chatbot, and
+ * no response the server sent later has arrived before it.
+ */
+function acceptsExamWindow(
+  state: SettingsState,
+  chatbotId: string,
+  examWindow: ExamWindowPayload | null
+): boolean {
+  if (state.modeOptionsChatbotId !== chatbotId) return false
+  return (
+    !examWindow ||
+    !state.examWindow ||
+    Date.parse(examWindow.serverNow) >= Date.parse(state.examWindow.serverNow)
+  )
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -273,7 +290,12 @@ export const useSettingsStore = create<SettingsState>()(
         }
       },
 
-      setExamWindow: (examWindow) => set(examWindowState(examWindow)),
+      setExamWindow: (chatbotId, examWindow) =>
+        set((state) =>
+          acceptsExamWindow(state, chatbotId, examWindow)
+            ? examWindowState(examWindow)
+            : {}
+        ),
 
       // Refreshes the exam window without touching the other settings. The
       // server withholds the mode details before the opening, so they are taken
@@ -286,7 +308,7 @@ export const useSettingsStore = create<SettingsState>()(
           const examWindow = parseExamWindowPayload(responseData.examWindow)
           const modeOptions = parseModeOptions(responseData.modeOptions)
           set((state) => {
-            if (state.modeOptionsChatbotId !== chatbotId) return {}
+            if (!acceptsExamWindow(state, chatbotId, examWindow)) return {}
             const phaseChanged = state.examWindow?.phase !== examWindow?.phase
             return {
               ...examWindowState(examWindow),

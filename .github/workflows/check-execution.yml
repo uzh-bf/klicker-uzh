@@ -15,11 +15,10 @@ env:
   TURBO_REMOTE_ONLY: true
 permissions:
   contents: read
-  checks: read
 jobs:
   priority-route:
     if: vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
@@ -45,29 +44,16 @@ jobs:
       - name: Route priority validation
         id: route
         uses: ./.ci-priority/.github/actions/priority-ci-route
-  select:
+  check:
+    name: ${{ (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'check' || 'check (priority not admitted)' }}
     needs: priority-route
     if: "!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')"
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Check for changes
-        id: check
-        uses: ./.github/actions/changed-paths
-        with:
-          pattern: .
-          prior-check-name: check
-  check-suite:
-    needs:
-      - select
-      - priority-route
-    if: "!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && (needs.priority-route.outputs.admitted != 'true' || needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt)) && needs.select.outputs.should_run == 'true'"
-    runs-on: ${{ needs.priority-route.outputs.runner_build || 'ubuntu-latest' }}
+    runs-on: ${{ needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt) && needs.priority-route.outputs.runner_build || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.priority-route.outputs.admitted == 'true' && fromJSON(needs.priority-route.outputs.job_timeout || '60') || 360 }}
     steps:
+      - name: Reject a stale paid preparation
+        if: needs.priority-route.outputs.admitted == 'true' && needs.priority-route.outputs.run_attempt != format('{0}', github.run_attempt)
+        run: exit 1
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -281,7 +267,6 @@ jobs:
         timeout-minutes: 25
         if: steps.ocr_engine.outputs.should_run != 'false'
         run: node .github/scripts/install-patched-ocr.cjs "${RUNNER_TEMP}/patched-ocr"
-
       - name: Qualify the pinned draft review engine
         timeout-minutes: 25
         if: steps.ocr_engine.outputs.should_run != 'false'
@@ -390,52 +375,6 @@ jobs:
         continue-on-error: true
         shell: bash
         run: pnpm run knip
-  check:
-    name: ${{ (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'check' || 'check (priority not admitted)' }}
-    needs:
-      - select
-      - check-suite
-      - priority-route
-    if: always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Report required status
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          FILTER_RESULT: ${{ needs.select.result }}
-          SHOULD_RUN: ${{ needs.select.outputs.should_run }}
-          TEST_RESULT: ${{ needs.check-suite.result }}
-          REF_NAME: ${{ github.ref_name }}
-          REF: ${{ github.ref }}
-          SHA: ${{ github.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          REPOSITORY: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          WORKFLOW_PATH: .github/workflows/check.yml
-          TERMINAL_JOB: check
-          EVIDENCE_PATH: required-ci-evidence.json
-          SELECTION_JOB: select
-          SELECTION_JOB_RESULT: ${{ needs.select.result }}
-          SUITE_JOB: check-suite
-          SUITE_JOB_RESULT: ${{ needs.check-suite.result }}
-        run: node .github/scripts/required-ci-status.cjs report
-      - name: Upload required CI evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: required-ci-evidence
-          path: required-ci-evidence.json
-          if-no-files-found: error
-          retention-days: 7
       - id: priority_result
         if: always()
         env:

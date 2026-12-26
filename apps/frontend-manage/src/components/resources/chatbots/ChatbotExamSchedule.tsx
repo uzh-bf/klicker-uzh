@@ -14,6 +14,8 @@ import { Field, Form, Formik } from 'formik'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import * as Yup from 'yup'
+import { NavigationStateReporter } from './ChatbotAuthoring'
+import type { ChatbotNavigationState } from './chatbotWorkspace'
 import {
   EXAM_TIME_ZONE,
   fromZonedInputValue,
@@ -43,10 +45,12 @@ function ChatbotExamSchedule({
   chatbotId,
   schedule,
   onChanged,
+  onNavigationStateChange,
 }: {
   chatbotId: string
   schedule: ExamSchedule
   onChanged?: () => void
+  onNavigationStateChange: (state: ChatbotNavigationState) => void
 }) {
   const t = useTranslations()
   const [extendMinutes, setExtendMinutes] = useState<string>('5')
@@ -77,6 +81,12 @@ function ChatbotExamSchedule({
     }
   }
 
+  const initialValues: ScheduleValues = {
+    opensAt: toZonedInputValue(schedule.opensAt),
+    closesAt: toZonedInputValue(schedule.closesAt),
+    durationMinutes: schedule.durationMinutes ?? '',
+  }
+
   const extendValue = Number(extendMinutes)
   const extendValid =
     Number.isInteger(extendValue) && extendValue >= 1 && extendValue <= 240
@@ -101,19 +111,15 @@ function ChatbotExamSchedule({
 
       <Formik<ScheduleValues>
         enableReinitialize
-        initialValues={{
-          opensAt: toZonedInputValue(schedule.opensAt),
-          closesAt: toZonedInputValue(schedule.closesAt),
-          durationMinutes: schedule.durationMinutes ?? '',
-        }}
+        initialValues={initialValues}
         validationSchema={Yup.object({
           opensAt: Yup.string(),
           closesAt: Yup.string().test(
             'afterOpening',
             t('manage.resources.chatbotExamScheduleCloseAfterOpen'),
-            function (value) {
+            (value, context) => {
               const opensAt = fromZonedInputValue(
-                (this.parent as ScheduleValues).opensAt ?? ''
+                (context.parent as ScheduleValues).opensAt ?? ''
               )
               const closesAt = fromZonedInputValue(value ?? '')
               return !opensAt || !closesAt || closesAt > opensAt
@@ -130,15 +136,24 @@ function ChatbotExamSchedule({
         onSubmit={async (values) => {
           setError(null)
           try {
+            // Only edited fields are sent: the server keeps the others, with
+            // their exact time and any change made elsewhere since.
             await updateSchedule({
               variables: {
                 chatbotId,
-                opensAt: fromZonedInputValue(values.opensAt),
-                closesAt: fromZonedInputValue(values.closesAt),
-                durationMinutes:
-                  values.durationMinutes === ''
-                    ? null
-                    : Number(values.durationMinutes),
+                ...(values.opensAt !== initialValues.opensAt && {
+                  opensAt: fromZonedInputValue(values.opensAt),
+                }),
+                ...(values.closesAt !== initialValues.closesAt && {
+                  closesAt: fromZonedInputValue(values.closesAt),
+                }),
+                ...(values.durationMinutes !==
+                  initialValues.durationMinutes && {
+                  durationMinutes:
+                    values.durationMinutes === ''
+                      ? null
+                      : Number(values.durationMinutes),
+                }),
               },
             })
             onChanged?.()
@@ -149,6 +164,11 @@ function ChatbotExamSchedule({
       >
         {({ isValid, dirty, errors }) => (
           <Form className="flex flex-wrap items-end gap-4">
+            <NavigationStateReporter
+              dirty={dirty}
+              pending={saving || adjusting}
+              onChange={onNavigationStateChange}
+            />
             {(['opensAt', 'closesAt'] as const).map((name) => (
               <label
                 key={name}
@@ -184,7 +204,7 @@ function ChatbotExamSchedule({
               type="submit"
               primary
               loading={saving}
-              disabled={!isValid || !dirty}
+              disabled={!isValid || !dirty || adjusting}
               data={{ cy: 'chatbot-exam-schedule-save' }}
             >
               {t('shared.generic.save')}
@@ -210,6 +230,7 @@ function ChatbotExamSchedule({
         <Button
           onClick={() => void adjust(ChatbotExamScheduleAction.OpenNow)}
           loading={adjusting}
+          disabled={saving}
           data={{ cy: 'chatbot-exam-open-now' }}
         >
           {t('manage.resources.chatbotExamOpenNow')}
@@ -217,6 +238,7 @@ function ChatbotExamSchedule({
         <Button
           onClick={() => void adjust(ChatbotExamScheduleAction.CloseNow)}
           loading={adjusting}
+          disabled={saving}
           data={{ cy: 'chatbot-exam-close-now' }}
         >
           {t('manage.resources.chatbotExamCloseNow')}
@@ -234,7 +256,7 @@ function ChatbotExamSchedule({
         <Button
           onClick={() => void adjust(ChatbotExamScheduleAction.Extend)}
           loading={adjusting}
-          disabled={!extendValid || !hasEnd}
+          disabled={!extendValid || !hasEnd || saving}
           data={{ cy: 'chatbot-exam-extend' }}
         >
           {t('manage.resources.chatbotExamExtend')}

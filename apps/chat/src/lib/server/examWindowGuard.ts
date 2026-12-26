@@ -89,6 +89,7 @@ export async function loadExamWindow(
     startedAt: firstQuestion?.createdAt ?? null,
     now,
   })
+  const lastQuestionId = lastAnswer?.parentId ?? null
   const retryUntil = resolveExamRetryEnd(
     window.endsAt,
     lastAnswer?.lifecycleStatus === 'FAILED' ? lastAnswer.createdAt : null
@@ -97,7 +98,7 @@ export async function loadExamWindow(
   return {
     window,
     retryUntil,
-    lastQuestionId: lastAnswer?.parentId ?? null,
+    lastQuestionId,
     payload: {
       phase: window.phase,
       opensAt: window.opensAt?.toISOString() ?? null,
@@ -108,6 +109,7 @@ export async function loadExamWindow(
           : settings.durationMinutes + Math.max(0, extraTimeMinutes ?? 0),
       started: firstQuestion !== null,
       retryUntil: retryUntil?.toISOString() ?? null,
+      retryQuestionId: retryUntil ? lastQuestionId : null,
       serverNow: now.toISOString(),
     },
   }

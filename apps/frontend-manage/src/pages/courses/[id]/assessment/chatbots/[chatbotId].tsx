@@ -17,6 +17,7 @@ import ChatbotExamStudentsTable from '../../../../../components/courses/chatbotE
 import Layout from '../../../../../components/Layout'
 import ChatbotExamSchedule from '../../../../../components/resources/chatbots/ChatbotExamSchedule'
 import { EXAM_TIME_ZONE } from '../../../../../components/resources/chatbots/examScheduleTime'
+import useChatbotNavigationGuard from '../../../../../components/resources/chatbots/useChatbotNavigationGuard'
 
 const POLL_INTERVAL_SECONDS = 15
 
@@ -43,6 +44,17 @@ function ChatbotExam() {
       pollInterval: POLL_INTERVAL_SECONDS * 1000,
     }
   )
+
+  const [scheduleState, setScheduleState] = useState({
+    dirty: false,
+    pending: false,
+  })
+  useChatbotNavigationGuard({
+    router,
+    state: scheduleState,
+    discardMessage: t('manage.resources.chatbotDiscardChangesConfirmation'),
+    pendingMessage: t('manage.resources.chatbotNavigationPending'),
+  })
 
   // A failed refresh keeps the last known state on screen.
   const lastMonitor = (data ?? previousData)?.chatbotExamMonitor
@@ -143,6 +155,7 @@ function ChatbotExam() {
             chatbotId={monitor.id}
             schedule={monitor.schedule}
             onChanged={() => void refetch()}
+            onNavigationStateChange={setScheduleState}
           />
         </details>
 
