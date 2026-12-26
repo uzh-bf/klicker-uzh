@@ -136,3 +136,28 @@ export async function isChatbotGraphRetrievalEnabled(
     return false
   }
 }
+
+/**
+ * Personal flashcard generation is targeted at the participant and chatbot.
+ * Any initialization or evaluation error denies.
+ */
+export async function isPersonalCardGenerationEnabled({
+  participantId,
+  chatbotId,
+}: {
+  participantId: string
+  chatbotId: string
+}): Promise<boolean> {
+  try {
+    const flags = getFeatureFlagClient()
+    await flags.initialize()
+    return flags.isEnabled('personal-card-generation', {
+      id: participantId,
+      actorType: 'participant',
+      role: 'PARTICIPANT',
+      chatbotId,
+    })
+  } catch {
+    return false
+  }
+}

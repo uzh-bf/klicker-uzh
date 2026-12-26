@@ -49,6 +49,7 @@ model PersonalElement {
   updatedAt DateTime @updatedAt
 
   @@unique([participantId, courseId, candidateId])
+  @@index([courseId])
   @@index([participantId, courseId, nextDueAt])
 }
 
@@ -70,8 +71,8 @@ model CardGenerationLease {
   updatedAt DateTime @updatedAt
 
   @@unique([participantId, planMessageId, planToolCallId])
-  @@index([planMessageId])
   @@index([leaseExpiresAt])
+  @@index([planMessageId])
 }
 
 model PersonalElementDiscard {
@@ -89,4 +90,5 @@ model PersonalElementDiscard {
   updatedAt DateTime @updatedAt
 
   @@unique([participantId, courseId, candidateId])
+  @@index([courseId])
 }

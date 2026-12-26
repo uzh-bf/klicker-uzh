@@ -14,6 +14,7 @@ import {
 } from '@langfuse/tracing'
 import {
   consumeStream,
+  createUIMessageStreamResponse,
   generateText,
   isStepCount,
   type ModelMessage,
@@ -103,6 +104,8 @@ import {
   mapAssistantStepContent,
   withEmptyResponseError,
 } from '@/src/lib/server/persistedAssistantContent'
+import { createCardGeneration } from '@/src/lib/server/personalElements/cardGeneration'
+import { createSettledFinish } from '@/src/lib/server/personalElements/settledFinishStream'
 import { buildPromptCacheRequest } from '@/src/lib/server/promptCacheIdentity'
 import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
 import {
@@ -708,6 +711,13 @@ export async function POST(
       .max(MAX_VISUAL_REVIEW_PAGES)
       .optional()
       .default([]),
+    // A card plan the student accepted, named by its persisted tool call.
+    approvedPlan: z
+      .object({
+        messageId: z.string().guid(),
+        toolCallId: z.string().min(1).max(128),
+      })
+      .optional(),
   })
   let parsed: z.infer<typeof bodySchema>
   try {
@@ -733,6 +743,7 @@ export async function POST(
     images,
     documentPages,
     chatContext: rawChatContext,
+    approvedPlan,
   } = parsed
 
   const assessment = isAssessmentMode()
@@ -1361,6 +1372,20 @@ export async function POST(
     }
   }
 
+  const cardPlanHistory = approvedPlan
+    ? await prisma.chatMessage.findMany({
+        where: { threadId: owningThread.id },
+        select: {
+          id: true,
+          parentId: true,
+          role: true,
+          content: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+    : []
+
   // Taken before the claim, so preparation and streaming share one bound.
   const turnDeadlineSeconds = assessment
     ? ASSESSMENT_TURN_DEADLINE_SECONDS
@@ -1457,6 +1482,7 @@ export async function POST(
   }
 
   let providerStreamStarted = false
+  let abortCardLease = async () => {}
   let mcpToolsHandle: MCPToolsHandle | undefined
   const closeMcpTools = async () => {
     const activeHandle = mcpToolsHandle
@@ -1771,7 +1797,7 @@ export async function POST(
     const toolNames = Object.keys(chatTools)
     // The calculator is added after the system prompt inputs are fixed, so
     // course grounding and citation rules still see only course tools.
-    const modelTools = {
+    let modelTools: ToolSet = {
       ...withCalculatorTool(selectedMode, chatTools),
       ...explanationTools,
       ...feedbackTools,
@@ -1841,7 +1867,6 @@ export async function POST(
       elearningContextPrompt,
       practiceCandidatePrompt,
     ]
-    const effectiveSystemPrompt = stableSections.filter(Boolean).join('\n\n')
 
     // track partial content for cancelled streams
     let partialContent = ''
@@ -1912,6 +1937,53 @@ export async function POST(
         : undefined
 
     const { model, routing } = getChatModel(chatbot, selectedModelConfig)
+    const cardGeneration = await createCardGeneration({
+      prisma,
+      participantId,
+      chatbotId,
+      courseId: chatbot.courseId,
+      threadId: owningThread.id,
+      activeBranchLeafId: parentId ?? null,
+      attemptParentMessageId: userMessageId,
+      assistantMessageId,
+      assistantMessageAlreadyCreated: true,
+      threadHistory: cardPlanHistory,
+      acceptedPlanReference: approvedPlan,
+      baseTools: chatTools,
+      // Cards need the standard modes' retrieve-first step, and a custom
+      // persona keeps its role. The generation lease is tied to the attempt
+      // that this turn claimed, so without one a plan could not be accepted.
+      offered:
+        !assessment &&
+        Boolean(lifecycleAttemptId) &&
+        Object.hasOwn(DEFAULT_PROMPT, selectedMode),
+      model,
+      latestUserContent:
+        lastMessage?.role === 'user' ? lastMessage.content : '',
+      hasGenerationCredits: async () =>
+        (await CreditsService.getUserCredits(participantId, chatbotId))
+          .current > 0,
+      calculateNestedCost: (usage) =>
+        calcCost(
+          selectedModelConfig.cost,
+          usage.inputTokens ?? 0,
+          usage.outputTokens ?? 0
+        ),
+    })
+    if (!cardGeneration.ok) {
+      await closeMcpTools()
+      await failOrDiscardUnstartedClaim('card-generation.setup')
+      return NextResponse.json(
+        { error: cardGeneration.error },
+        { status: cardGeneration.status }
+      )
+    }
+    abortCardLease = cardGeneration.abortLease
+    modelTools = { ...modelTools, ...cardGeneration.tools }
+    stableSections.push(cardGeneration.instructions)
+    turnContextSections.push(cardGeneration.turnContext)
+    const settledFinish = cardGeneration.active ? createSettledFinish() : null
+    const effectiveSystemPrompt = stableSections.filter(Boolean).join('\n\n')
     const promptCacheRequest =
       routing.source === 'default'
         ? await buildPromptCacheRequest({
@@ -2158,6 +2230,7 @@ export async function POST(
       courseImageVisionEnabled: imageVisionEnabled,
       toolNames,
       practiceCandidateCount,
+      cardGenerationActive: cardGeneration.active,
       hasResponseExampleSkill: Boolean(
         responseExampleTools[RESPONSE_EXAMPLE_SEARCH_TOOL_NAME]
       ),
@@ -2397,6 +2470,7 @@ export async function POST(
           // outer request failure path performs — or the retry cannot reclaim
           // the turn.
           await closeMcpTools()
+          await abortCardLease()
           await failOrDiscardUnstartedClaim('persist.userMessage')
           return NextResponse.json(
             {
@@ -2463,7 +2537,7 @@ export async function POST(
       rawCreditsUsed: number | null
       phase: 'complete' | 'abort'
       emptyResponse?: boolean
-    }) => {
+    }): Promise<boolean> => {
       try {
         await finalizeChatTurn({
           ownerId: chatbot.ownerId,
@@ -2492,6 +2566,7 @@ export async function POST(
           reasoningContent,
           rawCreditsUsed,
         })
+        return true
       } catch (error) {
         console.error(
           'Failed to finalize assistant message and account usage:',
@@ -2508,7 +2583,39 @@ export async function POST(
           partialContent,
           servedModelId
         )
+        return false
       }
+    }
+
+    // Returns why a generated or revised card could not be kept, or null.
+    const settleCards = async (
+      assistantMessagePersisted: boolean,
+      assistantMessageContent: unknown
+    ): Promise<string | null> => {
+      const settlement = { assistantMessagePersisted, assistantMessageContent }
+      const revision = await cardGeneration.settleRevision(settlement)
+      if (revision.status === 'failed') {
+        return `Personal card revision failed: ${revision.reason}`
+      }
+
+      const lease = await cardGeneration.settleLease(settlement)
+      if (
+        lease.status !== 'lost' &&
+        lease.status !== 'failed' &&
+        lease.status !== 'aborted'
+      ) {
+        return null
+      }
+      await prisma.chatMessage.deleteMany({
+        where: {
+          id: assistantMessageId,
+          threadId: owningThread.id,
+          role: 'assistant',
+        },
+      })
+      return `Card generation could not be settled: ${
+        lease.status === 'aborted' ? lease.reason : lease.status
+      }`
     }
 
     const emitFinalOnce = (
@@ -2582,7 +2689,10 @@ export async function POST(
     // closing text need more than the usual five. An explanation call is one
     // step, because its writer repairs drafts inside the tool. One more step
     // is added for the text-only answer, so it never takes a tool call's slot.
-    const maxSteps = (explanationToolActive || feedbackToolActive ? 7 : 5) + 1
+    const maxSteps =
+      (explanationToolActive || feedbackToolActive ? 7 : 5) +
+      1 +
+      cardGeneration.extraSteps
 
     const startStream = () => {
       providerStreamStarted = true
@@ -2645,12 +2755,23 @@ export async function POST(
           initialMessages,
           responseMessages,
         }) => {
+          const isLastStep = stepNumber === maxSteps - 1
+          const cardStep = isLastStep
+            ? null
+            : cardGeneration.prepareStep({ stepNumber, steps })
+          const hiddenToolNames = new Set<string>(
+            cardGeneration.forcedOnlyToolNames
+          )
+          if (explanationToolActive && !explanationAttemptsLeft(steps)) {
+            hiddenToolNames.add(SHOW_EXPLANATION_TOOL_NAME)
+          }
+          if (feedbackToolActive && !feedbackAttemptsLeft(steps)) {
+            hiddenToolNames.add(SHOW_FEEDBACK_TOOL_NAME)
+          }
           const prepared = {
             // The last allowed step must write the answer. Without this, a turn
             // that spends every step on tool calls ends with no text at all.
-            ...(stepNumber === maxSteps - 1
-              ? { toolChoice: 'none' as const }
-              : {}),
+            ...(isLastStep ? { toolChoice: 'none' as const } : {}),
             // Standard platform modes retrieve first, so the answer is grounded
             // before it is written. Custom modes keep the retrieval tool offered
             // but choose for themselves, so attaching a knowledge base never
@@ -2665,20 +2786,14 @@ export async function POST(
                   },
                 }
               : {}),
-            ...((explanationToolActive && !explanationAttemptsLeft(steps)) ||
-            (feedbackToolActive && !feedbackAttemptsLeft(steps))
+            ...(hiddenToolNames.size > 0
               ? {
                   activeTools: Object.keys(modelTools).filter(
-                    (name) =>
-                      !(
-                        (name === SHOW_EXPLANATION_TOOL_NAME &&
-                          !explanationAttemptsLeft(steps)) ||
-                        (name === SHOW_FEEDBACK_TOOL_NAME &&
-                          !feedbackAttemptsLeft(steps))
-                      )
+                    (name) => !hiddenToolNames.has(name)
                   ),
                 }
               : {}),
+            ...cardStep,
             messages: [
               ...initialMessages,
               ...(docQueryToolName && stepNumber > 0
@@ -2695,7 +2810,7 @@ export async function POST(
                 .then(({ messages }) => ({ ...prepared, messages }))
             : prepared
         },
-        stopWhen: isStepCount(maxSteps),
+        stopWhen: [isStepCount(maxSteps), ...cardGeneration.stopWhen],
         // A provider's canned, unbilled refusal is replaced with a neutral
         // platform line, so no mode shows it and a persona keeps its role.
         experimental_transform: providerRefusalTransform(
@@ -2773,6 +2888,7 @@ export async function POST(
               // field; null means not-applicable on a cancelled turn.
               reasoningTokensIncludedInOutput: null,
             })
+            settledFinish?.settle({ status: 'aborted' })
             return
           }
           const computedRawCreditsUsed = result.usage
@@ -2782,7 +2898,8 @@ export async function POST(
                 result.usage.outputTokens || 0
               ) +
               imageDescriptionCost +
-              explanationWriterCost
+              explanationWriterCost +
+              cardGeneration.getNestedGenerationCost()
             : null
           const { rawCreditsUsed, creditsUsed } = normalizeCredits(
             computedRawCreditsUsed,
@@ -2829,13 +2946,44 @@ export async function POST(
           servedModelId = readServedModelId(result) ?? servedModelId
           const completedContent = mapAssistantStepContent(result.steps)
           const emptyResponse = !hasMeaningfulAssistantContent(completedContent)
-          await finalizeAssistantLifecycle({
-            content: withEmptyResponseError(completedContent),
+          const persistedContent = withEmptyResponseError(completedContent)
+          const persisted = await finalizeAssistantLifecycle({
+            content: persistedContent,
             reasoningContent: finishedReasoningContent,
             rawCreditsUsed,
             phase: 'complete',
             emptyResponse,
           })
+
+          const cardFailure = await settleCards(persisted, persistedContent)
+          if (cardFailure) {
+            firstError =
+              firstError ?? serializeStreamError(new Error(cardFailure))
+            emitFinalOnce('error', {
+              elapsedMsFromStreamStart: Date.now() - streamStartedAtMs,
+              classification: 'unknown',
+              reason: cardFailure,
+            })
+            finishLangfuseTrace('error', { stage: 'card-settlement' })
+          }
+          settledFinish?.settle(
+            firstError
+              ? { status: 'error' }
+              : {
+                  status: 'success',
+                  finishReason: result.finishReason,
+                  messageMetadata: {
+                    finishReason: result.finishReason,
+                    chatMode: selectedMode,
+                    modelId: selectedModelConfig.id,
+                    reasoningEffort: appliedReasoningEffort,
+                    reasoningContent: showReasoning
+                      ? assistantReasoningContent
+                      : null,
+                    creditsUsed,
+                  },
+                }
+          )
 
           if (!firstError) {
             emitFinalOnce(emptyResponse ? 'error' : 'success', {
@@ -2860,6 +3008,7 @@ export async function POST(
         onAbort: async (steps) => {
           await closeMcpTools()
           sawAbort = true
+          await abortCardLease()
           let rawCreditsUsed: number | null = null
           if (steps && Array.isArray(steps.steps)) {
             let totalCost = 0
@@ -2877,11 +3026,12 @@ export async function POST(
               }
             }
 
-            // Writer drafts are charged even when the turn stopped before
-            // finishing a step of its own.
-            if (hasUsage || explanationWriterCost > 0) {
-              rawCreditsUsed =
-                totalCost + imageDescriptionCost + explanationWriterCost
+            // Writer drafts and generated cards are charged even when the turn
+            // stopped before finishing a step of its own.
+            const nestedCost =
+              explanationWriterCost + cardGeneration.getNestedGenerationCost()
+            if (hasUsage || nestedCost > 0) {
+              rawCreditsUsed = totalCost + imageDescriptionCost + nestedCost
             }
           }
           const { rawCreditsUsed: normalizedRawCreditsUsed, creditsUsed } =
@@ -2946,6 +3096,7 @@ export async function POST(
             reasoningLength: partialReasoningContent.length,
             stepsCount: Array.isArray(steps?.steps) ? steps.steps.length : 0,
           })
+          settledFinish?.settle({ status: 'aborted' })
         },
 
         onStepEnd: async (step) => {
@@ -2981,6 +3132,7 @@ export async function POST(
         },
 
         onError: async (error) => {
+          await abortCardLease()
           await closeMcpTools()
           const serializedError = serializeStreamError(error)
           firstError = firstError ?? serializedError
@@ -3010,6 +3162,7 @@ export async function POST(
           finishLangfuseTrace('error', {
             errorClassification: classification.classification,
           })
+          settledFinish?.settle({ status: 'error' })
           await failAssistantClaim(
             'stream.error',
             partialContent,
@@ -3078,9 +3231,8 @@ export async function POST(
       elapsedMsFromRequestStart: Date.now() - requestStartedAtMs,
     })
 
-    const response = result.toUIMessageStreamResponse({
+    const streamOptions: Parameters<typeof result.toUIMessageStream>[0] = {
       sendReasoning: showReasoning,
-      consumeSseStream: consumeStream,
       onError: (error) => {
         void closeMcpTools()
         const serializedError = serializeStreamError(error)
@@ -3122,7 +3274,8 @@ export async function POST(
               part.totalUsage.outputTokens || 0
             ) +
             imageDescriptionCost +
-            explanationWriterCost
+            explanationWriterCost +
+            cardGeneration.getNestedGenerationCost()
           : null
         const { creditsUsed } = normalizeCredits(
           computedRawCreditsUsed,
@@ -3138,11 +3291,23 @@ export async function POST(
           creditsUsed,
         }
       },
-    })
+    }
+    const response = settledFinish
+      ? createUIMessageStreamResponse({
+          stream: settledFinish.gate(
+            result.toUIMessageStream({ ...streamOptions, sendFinish: false })
+          ),
+          consumeSseStream: consumeStream,
+        })
+      : result.toUIMessageStreamResponse({
+          ...streamOptions,
+          consumeSseStream: consumeStream,
+        })
     // Assessment answers can reason silently past the ingress idle timeout;
     // SSE comments keep the connection open without changing the message.
     return assessment ? withSseKeepaliveResponse(response) : response
   } catch (error) {
+    await abortCardLease()
     await closeMcpTools()
     finishLangfuseTrace('error', { stage: 'request' })
     if (providerStreamStarted) await failAssistantClaim('request')

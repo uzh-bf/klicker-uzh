@@ -170,7 +170,10 @@ export function findLocalMcpDocuments(documents, query) {
 }
 
 export function toLocalMcpDocumentSource(document) {
+  // Card generation cites chunks by a stable id.
+  const chunkId = (page) => `local-${document.title}-${page}`
   const firstChunk = {
+    chunk_id: chunkId(document.page),
     content: document.content,
     page_number: document.page,
   }
@@ -186,6 +189,7 @@ export function toLocalMcpDocumentSource(document) {
     ? [
         { ...firstChunk, labeled_page_number: String(document.page) },
         {
+          chunk_id: chunkId(document.page + 1),
           content: document.continuation,
           page_number: document.page + 1,
           labeled_page_number: String(document.page + 1),

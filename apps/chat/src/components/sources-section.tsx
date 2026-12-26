@@ -24,6 +24,7 @@ import {
   partitionSources,
   useMessageSourcesContext,
 } from './message-sources-context'
+import { SourceActionLinks } from './source-action-links'
 import { SourcePreviewContent } from './source-preview-content'
 import { SourceRow } from './source-row'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
@@ -107,7 +108,7 @@ function SourceCard({
           </span>
         )}
       </span>
-      {href && (
+      {(href || source.elementReference) && (
         <ExternalLinkIcon
           aria-hidden="true"
           className="text-muted-foreground mt-0.5 size-3 shrink-0"
@@ -125,11 +126,19 @@ function SourceCard({
       // stay visible even though the card itself isn't a link. All cards use
       // the same passive tooltip for their source details.
       'border-border bg-background focus-visible:ring-ring flex h-full min-w-0 items-start gap-2 rounded-lg border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1',
-      href && 'hover:bg-accent hover:text-accent-foreground'
+      href &&
+        !source.elementReference &&
+        'hover:bg-accent hover:text-accent-foreground'
     ),
   }
 
-  const card = href ? (
+  const card = source.elementReference ? (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: Citation navigation focuses this passive source summary before the participant chooses a locator action.
+    <div {...sharedProps} tabIndex={0}>
+      {inner}
+      <SourceActionLinks source={source.elementReference} />
+    </div>
+  ) : href ? (
     <a {...sharedProps} href={href} target="_blank" rel="noopener noreferrer">
       {inner}
       {/* `target="_blank"` is otherwise only signalled visually (the

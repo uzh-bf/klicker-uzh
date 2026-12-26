@@ -1,3 +1,4 @@
+import type { ElementSourceReference } from '@klicker-uzh/types'
 import type { VideoFrame } from './videoFrames'
 
 export type ChatSourceType = 'document' | 'link' | 'video' | 'image'
@@ -30,5 +31,6 @@ export interface ChatSource {
   citedStartSecs?: number[]
   url?: string
   excerpt?: string
+  elementReference?: ElementSourceReference
   videoFrame?: VideoFrame
 }
