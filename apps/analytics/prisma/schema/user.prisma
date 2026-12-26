@@ -142,6 +142,7 @@ model User {
   competencyTrees            CompetencyTree[]
   answerCollections          AnswerCollection[]
   chatbots                   Chatbot[]
+  chatbotExamScheduleChanges ChatbotExamScheduleChange[]
   chatAccountUsages          ChatAccountUsage[]
   chatbotDisclaimers         ChatbotDisclaimer[]
   kbs                        KB[]

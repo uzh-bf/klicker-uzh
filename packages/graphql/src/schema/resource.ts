@@ -13,7 +13,10 @@ import type {
   ChatAccountUsageLane,
   ChatAccountUsageOverview,
 } from '../services/chatAccountUsage.js'
-import type { ChatbotRevisionSaveInput as ChatbotRevisionSaveInputShape } from '../services/chatbots.js'
+import type {
+  ChatbotExamScheduleShape,
+  ChatbotRevisionSaveInput as ChatbotRevisionSaveInputShape,
+} from '../services/chatbots.js'
 import type { KBMetrics } from '../services/knowledge.js'
 import { CourseListEntryRef, type ICourseListEntry } from './course.js'
 import { PermissionLevel, SharingType } from './sharing.js'
@@ -512,6 +515,7 @@ export interface IChatbot {
   updatedAt?: Date | null
   usageSummary?: IChatbotUsageSummary | null
   disclaimerSummary?: IChatbotDisclaimerSummary | null
+  examSchedule?: ChatbotExamScheduleShape | null
   mcpConfigurations?: IChatbotMcpConfigurationSummary[]
   enabledKnowledgeBase?: IChatbotKnowledgeBaseSummary | null
   enabledKnowledgeBases?: IChatbotKnowledgeBaseSummary[]
@@ -638,6 +642,23 @@ export const ChatbotMcpConfigurationSummary =
     }),
   })
 
+export const ChatbotExamScheduleRef =
+  builder.objectRef<ChatbotExamScheduleShape>('ChatbotExamSchedule')
+export const ChatbotExamSchedule = ChatbotExamScheduleRef.implement({
+  fields: (t) => ({
+    // The chatbot id, so the schedule normalizes in client caches.
+    id: t.exposeID('id'),
+    opensAt: t.expose('opensAt', { type: 'Date', nullable: true }),
+    closesAt: t.expose('closesAt', { type: 'Date', nullable: true }),
+    durationMinutes: t.exposeInt('durationMinutes', { nullable: true }),
+  }),
+})
+
+export const ChatbotExamScheduleAction = builder.enumType(
+  'ChatbotExamScheduleAction',
+  { values: ['OPEN_NOW', 'CLOSE_NOW', 'EXTEND'] as const }
+)
+
 export const ChatbotRef = builder.objectRef<IChatbot>('Chatbot')
 export const Chatbot = ChatbotRef.implement({
   fields: (t) => ({
@@ -700,6 +721,12 @@ export const Chatbot = ChatbotRef.implement({
       type: ChatbotUsageSummaryRef,
       nullable: true,
       resolve: (chatbot) => chatbot.usageSummary ?? null,
+    }),
+    // Exam window; null for chatbots outside assessment courses.
+    examSchedule: t.field({
+      type: ChatbotExamScheduleRef,
+      nullable: true,
+      resolve: (chatbot) => chatbot.examSchedule ?? null,
     }),
     disclaimerSummary: t.field({
       type: ChatbotDisclaimerSummaryRef,
