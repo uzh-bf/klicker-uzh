@@ -248,6 +248,16 @@ model Chatbot {
   revisionVersion               Int          @default(0)
   creditResetPeriodChangedAt    DateTime?
 
+  // Exam window of an assessment-course chatbot, enforced by the exam chat on
+  // every write request. All null means no window: the bot is open whenever
+  // it is published. These are operational settings outside the revision and
+  // approval flow, so the owner can change them on exam day.
+  examOpensAt         DateTime?
+  examClosesAt        DateTime?
+  // Minutes from a student's first message until their personal end.
+  examDurationMinutes Int?
+  examScheduleChanges ChatbotExamScheduleChange[]
+
   // Relations
   mcpConfigurations ChatbotMCPConfig[]
   knowledgeBases    KBChatbot[]
@@ -388,4 +398,23 @@ model ChatbotDisclaimer {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// One change to a chatbot's exam window, kept as part of the exam record.
+model ChatbotExamScheduleChange {
+  id String @id @default(uuid()) @db.Uuid
+
+  chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  chatbotId String  @db.Uuid
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  userId String? @db.Uuid
+
+  // { opensAt, closesAt, durationMinutes } before and after the change
+  previous Json
+  next     Json
+
+  createdAt DateTime @default(now())
+
+  @@index([chatbotId, createdAt])
 }

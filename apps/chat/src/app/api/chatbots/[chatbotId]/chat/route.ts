@@ -47,6 +47,7 @@ import {
   answerToneSchema,
 } from '@/src/lib/server/answerStyleInstructions'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 import { withCalculatorTool } from '@/src/lib/server/calculatorTool'
 import { sanitizeChatLogContext } from '@/src/lib/server/chatLogging'
 import { getChatModel } from '@/src/lib/server/chatModelProvider'
@@ -720,6 +721,18 @@ async function handlePOST(
     )
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }
+
+  // Exam window: no turn before the opening or after the student's personal
+  // end. A turn admitted here runs to completion even past the end.
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    participantId,
+    { retryQuestion: parsed.messages.at(-1)?.content ?? '' }
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
+  }
+
   // Assessment turns replace the client's history with the stored one after
   // the claim, so this binding is reassigned.
   let { messages } = parsed
