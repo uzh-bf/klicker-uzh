@@ -1,5 +1,6 @@
 import prisma from '@klicker-uzh/prisma'
 import { getRuntimeSettings } from './config.js'
+import { EXTERNAL_REQUEST_LIMITS } from './rateLimits.js'
 import { createLecturerMcpServer } from './server.js'
 import { createLecturerReadService } from './service.js'
 
@@ -28,7 +29,7 @@ const publicServer = publicEndpoint
   ? createLecturerMcpServer(
       { ...settings, mcpEndpoint: publicEndpoint.endpoint },
       service,
-      { accessTokensOnly: true }
+      { accessTokensOnly: true, requestLimits: EXTERNAL_REQUEST_LIMITS }
     )
   : null
 

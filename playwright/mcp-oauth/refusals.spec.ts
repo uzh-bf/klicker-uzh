@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { prisma } from '@klicker-uzh/prisma'
 import { expect, test } from '@playwright/test'
 import { SignJWT } from 'jose'
@@ -45,6 +46,21 @@ test.describe('the MCP server', () => {
       )
     })
   }
+})
+
+test('limits the requests of one lecturer without affecting others', async () => {
+  // Not a real account, so the other tests keep their allowance.
+  const busy = { ...LECTURER_A, userId: randomUUID() }
+  const token = await signAccessToken(busy)
+  const responses = await Promise.all(
+    Array.from({ length: 125 }, () => requestMcp(token))
+  )
+  const refused = responses.filter(({ status }) => status === 429)
+  expect(refused).toHaveLength(5)
+  expect(Number(refused[0]?.headers.get('retry-after'))).toBeGreaterThan(0)
+
+  const other = await requestMcp(await signAccessToken(LECTURER_A))
+  expect(other.status).toBe(200)
 })
 
 test('only the internal address takes the Manage assistant’s own tokens', async () => {

@@ -20,6 +20,7 @@ import {
   insufficientScopeResponse,
   protectedResourceMetadata,
 } from './oauthResource.js'
+import { createRequestLimiter, type RequestLimits } from './rateLimits.js'
 import {
   choicesDraftSchema,
   courseGetSchema,
@@ -78,11 +79,16 @@ export function createLecturerMcpServer(
     accessTokenKeys?: AccessTokenKeys
     /** Refuses every token that the authorization server did not issue. */
     accessTokensOnly?: boolean
+    /** Limits on requests with an access token; absent means none. */
+    requestLimits?: RequestLimits
   } = {}
 ): ViteMCP<LecturerMcpSession> {
   const { oauth } = settings
   const verifyAccessToken = oauth
     ? createAccessTokenVerifier(oauth, options.accessTokenKeys)
+    : null
+  const limitRequest = options.requestLimits
+    ? createRequestLimiter(options.requestLimits)
     : null
 
   const server = new ViteMCP<LecturerMcpSession>({
@@ -99,6 +105,8 @@ export function createLecturerMcpServer(
         // Manage assistant still sends its own HS256 token.
         if (verifyAccessToken && oauth && isAccessTokenFormat(token)) {
           const session = await verifyAccessToken(token)
+          const limited = limitRequest?.(session)
+          if (limited) throw limited
           const stepUp = await insufficientScopeResponse(
             request,
             session,
