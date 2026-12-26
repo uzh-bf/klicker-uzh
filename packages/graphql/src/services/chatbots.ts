@@ -464,6 +464,7 @@ const chatbotOwnerSelect = {
   revisionStatus: true,
   revisionVersion: true,
   creditResetPeriodChangedAt: true,
+  unreviewedSince: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ChatbotSelect
@@ -498,6 +499,7 @@ type ChatbotWithOwnerCourse = {
   revisionVersion: number
   disclaimerId: string | null
   creditResetPeriodChangedAt: Date | null
+  unreviewedSince?: Date | null
   course: { id: string; name: string } | null
 }
 
@@ -1712,6 +1714,58 @@ function parseRevisionCustomModeConfig(
   }
 }
 
+// A revision whose participants can reach only base-class models carries no
+// paid-model cost, so where the deployment enables it, it goes live on
+// submission and an administrator reviews it afterwards. A chatbot whose last
+// review was a rejection keeps prior review.
+function qualifiesForDirectPublication(
+  chatbot: ChatbotRevisionRecord,
+  revision: ChatbotAuthoringRevision
+) {
+  if (
+    process.env.CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED !== 'true' ||
+    chatbot.status === DB.ChatbotStatus.REJECTED ||
+    chatbot.revisionStatus === DB.ChatbotStatus.REJECTED
+  ) {
+    return false
+  }
+  const modelById = new Map(
+    getChatModelRegistry().map((model) => [model.id, model])
+  )
+  return (
+    revision.allowedModelIds.length > 0 &&
+    revision.allowedModelIds.every(
+      (modelId) => modelById.get(modelId)?.usageClass === 'BASE'
+    )
+  )
+}
+
+function isAwaitingPostReview(chatbot: ChatbotRevisionRecord) {
+  return (
+    chatbot.status === DB.ChatbotStatus.PUBLISHED &&
+    chatbot.revisionStatus !== DB.ChatbotStatus.PENDING_APPROVAL &&
+    chatbot.unreviewedSince !== null &&
+    chatbot.unreviewedSince !== undefined
+  )
+}
+
+function activatedRevisionData(
+  chatbot: ChatbotRevisionRecord,
+  revision: ChatbotAuthoringRevision
+): Prisma.ChatbotUncheckedUpdateInput {
+  const periodChanged = revision.creditResetPeriod !== chatbot.creditResetPeriod
+  return {
+    ...revisionLiveData(revision),
+    draftConfig: Prisma.JsonNull,
+    revisionStatus: null,
+    revisionVersion: { increment: 1 },
+    reviewComment: null,
+    status: DB.ChatbotStatus.PUBLISHED,
+    publishedAt: chatbot.publishedAt ?? new Date(),
+    ...(periodChanged ? { creditResetPeriodChangedAt: new Date() } : {}),
+  }
+}
+
 export async function submitChatbotRevision(
   args: RevisionExpectedArgs & {
     useCase: string
@@ -1767,6 +1821,18 @@ export async function submitChatbotRevision(
         `Cannot submit revision from status ${currentStatus}`,
         'CHATBOT_NOT_EDITABLE'
       )
+    }
+
+    if (qualifiesForDirectPublication(chatbot, completeRevision)) {
+      const published = await tx.chatbot.update({
+        where: { id: chatbot.id },
+        data: {
+          ...activatedRevisionData(chatbot, completeRevision),
+          unreviewedSince: chatbot.unreviewedSince ?? new Date(),
+        },
+        select: chatbotRevisionSelect,
+      })
+      return shapeChatbotResponse(published as ChatbotRevisionRecord)
     }
 
     return await saveRevisionSnapshot(
@@ -1834,7 +1900,9 @@ export async function rejectChatbotRevision(
     if (!comment) {
       throw chatbotError('Review comment must not be empty', 'BAD_USER_INPUT')
     }
+    const postReview = isAwaitingPostReview(chatbot)
     if (
+      !postReview &&
       chatbot.revisionStatus !== DB.ChatbotStatus.PENDING_APPROVAL &&
       !isLegacyPendingRevision(chatbot)
     ) {
@@ -1855,10 +1923,13 @@ export async function rejectChatbotRevision(
         revisionStatus: DB.ChatbotStatus.REJECTED,
         revisionVersion: { increment: 1 },
         reviewComment: comment,
+        // Rejecting a configuration that is already live takes it offline;
+        // the owner edits it and resubmits it for prior review.
         status:
-          chatbot.status === DB.ChatbotStatus.PENDING_APPROVAL
+          postReview || chatbot.status === DB.ChatbotStatus.PENDING_APPROVAL
             ? DB.ChatbotStatus.REJECTED
             : chatbot.status,
+        ...(postReview ? { unreviewedSince: null } : {}),
       },
     })
     const shaped = await readChatbotRevision(tx, saved.id)
@@ -1885,6 +1956,20 @@ export async function approveChatbotRevision(
       )
     }
     const legacyPending = isLegacyPendingRevision(chatbot)
+    if (isAwaitingPostReview(chatbot)) {
+      // The live configuration went out without prior review; approving it
+      // only records the review and leaves the live configuration as it is.
+      assertExpectedRevisionVersion(
+        chatbot.revisionVersion,
+        args.expectedRevisionVersion
+      )
+      const reviewed = await tx.chatbot.update({
+        where: { id: chatbot.id },
+        data: { unreviewedSince: null, revisionVersion: { increment: 1 } },
+        select: chatbotRevisionSelect,
+      })
+      return shapeChatbotResponse(reviewed as ChatbotRevisionRecord)
+    }
     if (
       chatbot.revisionStatus !== DB.ChatbotStatus.PENDING_APPROVAL &&
       !legacyPending
@@ -1924,17 +2009,9 @@ export async function approveChatbotRevision(
       chatbot.knowledgeGraphRetrievalEnabled,
       completeRevision.knowledgeGraphRetrievalEnabled
     )
-    const periodChanged =
-      completeRevision.creditResetPeriod !== chatbot.creditResetPeriod
     const updateData: Prisma.ChatbotUncheckedUpdateInput = {
-      ...revisionLiveData(completeRevision),
-      draftConfig: Prisma.JsonNull,
-      revisionStatus: null,
-      revisionVersion: { increment: 1 },
-      reviewComment: null,
-      status: DB.ChatbotStatus.PUBLISHED,
-      publishedAt: chatbot.publishedAt ?? new Date(),
-      ...(periodChanged ? { creditResetPeriodChangedAt: new Date() } : {}),
+      ...activatedRevisionData(chatbot, completeRevision),
+      unreviewedSince: null,
     }
 
     const updated = await tx.chatbot.update({
@@ -1965,6 +2042,10 @@ export async function getPendingChatbotPublications(ctx: ContextWithUser) {
       status: { not: DB.ChatbotStatus.PAUSED },
       OR: [
         { revisionStatus: DB.ChatbotStatus.PENDING_APPROVAL },
+        {
+          status: DB.ChatbotStatus.PUBLISHED,
+          unreviewedSince: { not: null },
+        },
         {
           status: DB.ChatbotStatus.PENDING_APPROVAL,
           revisionStatus: null,
@@ -2002,7 +2083,13 @@ export async function getPendingChatbotPublications(ctx: ContextWithUser) {
       ownerPublishingEnabled: owner.aiFeaturesEnabled,
       disclaimerTitle: disclaimer?.title ?? null,
       disclaimerIntroText: disclaimer?.introText ?? null,
-      chatbot: shapeChatbotResponse(chatbot),
+      // A live chatbot awaiting review afterwards is reviewed as it is served,
+      // not as the owner's unsubmitted draft.
+      chatbot: shapeChatbotResponse(
+        chatbot.revisionStatus === DB.ChatbotStatus.PENDING_APPROVAL
+          ? chatbot
+          : { ...chatbot, draftConfig: null }
+      ),
       tools: mcpConfigurations.map((config) => ({
         serverName: config.mcpServer.name,
         chatMode: config.chatMode,

@@ -429,8 +429,9 @@ still be prepared without it.
 
 An account with no configured base budget receives the default
 `DEFAULT_BASE_CHAT_BUDGET_CREDITS` (`packages/util/src/chatUsage.ts`) for the
-current Zurich month. The grant happens in two places: enabling the account's AI
-entitlement grants it, and
+current Zurich month. The grant happens in three places: enabling the account's
+AI entitlement grants it, the first finalized base turn of an account without any
+base row grants it so that base spend is recorded per account, and
 `packages/prisma-data/src/scripts/2026-09-14_backfill_chat_base_budget.ts`
 grants it to accounts that were entitled before that grant existed. The backfill
 only ever creates missing rows, only for the current month, and only when the
@@ -795,8 +796,20 @@ with the completed message and account usage, so a failed debit rolls back the
 other two writes and a duplicate completion cannot debit twice. At zero
 participant credits, the route switches from any effective model to GPT-6
 Luna and clamps its effective usage class to `BASE` before enforcement; Luna is
-therefore charged only through its `BASE` account lane and the participant
-allowance. This fallback intentionally does not require the chatbot allow-list
+therefore charged only through its `BASE` account lane. Turns answered by the
+base fallback model do not spend participant credits (`finalizeChatTurn`
+receives `chargeParticipantCredits: false`), so credits are reserved for other
+models; the exam chat always charges its exam model.
+
+Because the base fallback has no credit limit, a fair-use throttle bounds it
+per participant (`apps/chat/src/services/fairUse.ts`). It counts the
+participant's persisted user messages across all chatbots in a rolling hour and
+day and answers a base-fallback turn above the limit with `429`,
+`CHAT_FAIR_USE_LIMIT_REACHED` and `retryAfterSeconds`. Counting in Postgres keeps
+the limit shared across pods without a Redis connection in the chat pod. Limits
+come from `chat.fairUse.hourlyTurns` and `chat.fairUse.dailyTurns`
+(`CHAT_FAIR_USE_HOURLY_TURNS`, `CHAT_FAIR_USE_DAILY_TURNS`); unset disables the
+window, which is the chart default. This fallback intentionally does not require the chatbot allow-list
 to contain Luna. New browser sessions start with Auto Mode. Saved unavailable selections use
 the server-provided automatic model; an explicitly selected available Luna is
 preserved. Local seeded chatbots offer Auto, GPT-6 Luna, and GPT-6 Sol. GPT-5.5 is retired
@@ -1110,6 +1123,17 @@ or `rejectChatbotRevision`. Rejection requires a reason and leaves a published
 chatbot's live configuration available. After either attempt the UI reloads the
 queue without retrying the mutation, since another admin or an uncertain response
 may have changed its state.
+
+Where `chat.baseDirectPublicationEnabled` sets
+`CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED` on backend-graphql, a submitted
+revision whose allowed models are all `BASE` class goes live on submission
+instead of waiting for review, because it carries no paid-model cost. Submission
+stamps `Chatbot.unreviewedSince`, and the queue lists such live chatbots with
+their live configuration until an administrator reviews them afterwards.
+Approving one only clears the marker. Rejecting one takes it offline
+(`REJECTED`), and a chatbot whose last review was a rejection always waits for
+review again. Revisions that allow an `ADVANCED` model keep review before
+activation (ADR 0043).
 
 The owner-facing GraphQL contract lives in
 `packages/graphql/src/services/chatbots.ts`. Catalyst or full-access lecturers

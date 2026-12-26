@@ -247,6 +247,9 @@ model Chatbot {
   revisionStatus                ChatbotStatus?
   revisionVersion               Int          @default(0)
   creditResetPeriodChangedAt    DateTime?
+  // Set when a revision that allows only base-class models went live without
+  // prior review; cleared once an administrator has reviewed it afterwards.
+  unreviewedSince               DateTime?
 
   // Relations
   mcpConfigurations ChatbotMCPConfig[]

@@ -850,6 +850,8 @@ export default {
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
       turnInProgress:
         'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
+      fairUseLimit:
+        'Du hast das Fair-Use-Limit für das kostenlose Modell erreicht. In etwa {minutes} Minuten kannst Du wieder Nachrichten senden.',
       connectionInterrupted:
         'Verbindung unterbrochen — die Antwort ist möglicherweise unvollständig.',
       truncated:
@@ -2719,6 +2721,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Die Freigabe veröffentlicht diesen Chatbot sofort für Teilnehmende seines Kurses. Die Nutzungsbudgets des Kontos bleiben unverändert.',
       chatbotApprove: 'Freigeben und veröffentlichen',
       chatbotPublished: '«{name}» wurde veröffentlicht.',
+      chatbotLiveAwaitingReview: 'Live, nachträgliche Prüfung',
+      chatbotPostReviewConsequence:
+        'Dieser Chatbot ist bereits live und nutzt nur Basismodelle. Die Bestätigung hält die Prüfung fest. Eine Ablehnung nimmt ihn offline, bis der Besitzer ihn erneut einreicht.',
+      chatbotConfirmReview: 'Prüfung bestätigen',
+      chatbotReviewConfirmed: '«{name}» wurde geprüft.',
       chatbotApprovalError:
         'Die Veröffentlichung konnte nicht bestätigt werden. Die Antragsliste wurde aktualisiert; prüfen Sie den aktuellen Status vor einem erneuten Versuch.',
       pageName: 'Admin-Panel',
@@ -5907,6 +5914,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       resubmitChatbotPublication: 'Erneut zur Prüfung einreichen',
       chatbotPublicationSubmitted:
         'Der Veröffentlichungsantrag wurde zur Prüfung eingereicht.',
+      chatbotPublicationPublishedReviewAfterwards:
+        'Dieser Chatbot ist veröffentlicht. Er nutzt nur Basismodelle, ist darum sofort verfügbar und wird vom Team nachträglich geprüft. Seine Veröffentlichungsangaben sind schreibgeschützt.',
       chatbotPublicationRequestError:
         'Der Veröffentlichungsantrag konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.',
       chatbotPublicationDisclaimerRequired:

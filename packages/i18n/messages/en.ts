@@ -828,6 +828,8 @@ export default {
         "I'm sorry, something went wrong while processing your request. Please try again.",
       turnInProgress:
         'The previous answer is still being finished. Wait a moment, then send your message again.',
+      fairUseLimit:
+        'You have reached the fair-use limit for the free model. You can send more messages in about {minutes} minutes.',
       connectionInterrupted:
         'Connection interrupted — response may be incomplete.',
       truncated:
@@ -2670,6 +2672,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Approving publishes this chatbot immediately for participants in its course. Account usage budgets remain unchanged.',
       chatbotApprove: 'Approve and publish',
       chatbotPublished: '“{name}” has been published.',
+      chatbotLiveAwaitingReview: 'Live, review afterwards',
+      chatbotPostReviewConsequence:
+        'This chatbot is already live and uses base models only. Confirming records the review. Rejecting takes it offline until the owner resubmits it.',
+      chatbotConfirmReview: 'Confirm review',
+      chatbotReviewConfirmed: '“{name}” has been reviewed.',
       chatbotApprovalError:
         'Publication could not be confirmed. The request list has been refreshed; check the current status before trying again.',
       pageName: 'Admin Panel',
@@ -5761,6 +5768,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       requestChatbotPublication: 'Request publication',
       resubmitChatbotPublication: 'Resubmit for approval',
       chatbotPublicationSubmitted: 'Publication request submitted for review.',
+      chatbotPublicationPublishedReviewAfterwards:
+        'This chatbot is published. It uses only base models, so it went live right away and the team reviews it afterwards. Its publication details are read-only.',
       chatbotPublicationRequestError:
         'Could not submit the publication request. Please try again.',
       chatbotPublicationDisclaimerRequired:

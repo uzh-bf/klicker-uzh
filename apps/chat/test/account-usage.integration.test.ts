@@ -322,7 +322,7 @@ describePostgres('account usage PostgreSQL integration', () => {
     expect(usage.usedCredits.toString()).toBe('0')
   })
 
-  test('persists reliable usage without an account row when enforcement is disabled', async () => {
+  test('records base usage under the default base grant when no base row exists', async () => {
     const messageId = randomUUID()
     await prisma.chatAccountUsage.deleteMany({
       where: { ownerId: OWNER_ID, usageClass: 'BASE' },
@@ -338,11 +338,12 @@ describePostgres('account usage PostgreSQL integration', () => {
     })
     expect(message.lifecycleStatus).toBe('COMPLETED')
     expect(message.creditsUsed?.toString()).toBe('0.25')
-    expect(
-      await prisma.chatAccountUsage.count({
-        where: { ownerId: OWNER_ID, usageClass: 'BASE' },
-      })
-    ).toBe(0)
+    const usage = await prisma.chatAccountUsage.findMany({
+      where: { ownerId: OWNER_ID, usageClass: 'BASE' },
+    })
+    expect(usage).toHaveLength(1)
+    expect(usage[0]?.usedCredits.toString()).toBe('0.25')
+    expect(usage[0]?.budgetCredits.greaterThan(0)).toBe(true)
   })
 
   test.each(

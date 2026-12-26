@@ -1,6 +1,7 @@
 import { getEffectiveChatAccountUsage, prisma } from '@klicker-uzh/prisma'
 import { type ChatUsageClass, Prisma } from '@klicker-uzh/prisma/client'
 import {
+  DEFAULT_BASE_CHAT_BUDGET_CREDITS,
   getZurichMonthStart,
   isChatUsageClassEntitled,
 } from '@klicker-uzh/util'
@@ -69,6 +70,12 @@ export type FinalizeChatTurnInput = {
   reasoningEffort: string | null
   reasoningContent: string | null
   rawCreditsUsed: number | null
+  /**
+   * Whether the turn spends the participant's chatbot credits. The free base
+   * fallback (GPT-6 Luna) does not; credits are reserved for other models.
+   * Defaults to true.
+   */
+  chargeParticipantCredits?: boolean
   now?: Date
 }
 
@@ -689,7 +696,16 @@ export async function finalizeChatTurn(
         throw new Error('Chat account usage is not configured')
       }
 
-      if (effectiveUsage) {
+      // An account without any base row gets the default base grant that
+      // enabling AI features seeds, so base spend is still recorded per
+      // account. Cost-carrying classes keep requiring a configured budget.
+      const budgetCredits =
+        effectiveUsage?.budgetCredits ??
+        (input.usageClass === 'BASE'
+          ? new Prisma.Decimal(DEFAULT_BASE_CHAT_BUDGET_CREDITS)
+          : null)
+
+      if (budgetCredits) {
         await tx.chatAccountUsage.upsert({
           where: {
             ownerId_usageClass_monthStart: {
@@ -702,7 +718,7 @@ export async function finalizeChatTurn(
             ownerId: input.ownerId,
             usageClass: input.usageClass,
             monthStart,
-            budgetCredits: effectiveUsage.budgetCredits,
+            budgetCredits,
             usedCredits: credits,
           },
           update: {
@@ -712,7 +728,11 @@ export async function finalizeChatTurn(
       }
     }
 
-    if (credits !== null && credits.greaterThan(0)) {
+    if (
+      input.chargeParticipantCredits !== false &&
+      credits !== null &&
+      credits.greaterThan(0)
+    ) {
       await CreditsService.decrementCreditsInTransaction(
         tx,
         input.participantId,

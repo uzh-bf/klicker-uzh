@@ -787,6 +787,7 @@ type Chatbot {
   revisionVersion: Int!
   standardModeConfig: ChatbotStandardModeConfig
   status: ChatbotStatus!
+  unreviewedSince: Date
   updatedAt: Date
   usageSummary: ChatbotUsageSummary
   writingCoachUnavailableReason: String @deprecated(reason: "Writing Coach availability no longer depends on tool bindings.")

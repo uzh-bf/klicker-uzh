@@ -160,7 +160,11 @@ function ChatbotPublicationReadOnly({ chatbot }: { chatbot: RevisionChatbot }) {
         stateDescription = t('manage.resources.chatbotPublicationPaused')
         break
       case ChatbotStatus.Published:
-        stateDescription = t('manage.resources.chatbotPublicationPublished')
+        // A chatbot with base models only can go live before the team has
+        // reviewed it; the review follows afterwards.
+        stateDescription = chatbot.unreviewedSince
+          ? t('manage.resources.chatbotPublicationPublishedReviewAfterwards')
+          : t('manage.resources.chatbotPublicationPublished')
         break
       default:
         stateDescription = t('manage.resources.chatbotPublicationReadonly')
