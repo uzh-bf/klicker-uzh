@@ -29,6 +29,11 @@ publishes. If Claude changes them, update the copies.
 - `refusals.spec.ts`: wrong audience, expiry, issuer and type, missing PKCE,
   other redirect URIs, reused codes, revoked grants, clients that are not on
   the allowlist, delegated logins and the Manage assistant's own tokens.
+- `bifrost.spec.ts`: two lecturers behind one open-source Bifrost gateway,
+  which is registered as a static client. Each signs in through Bifrost's link
+  and sees only their own courses, access renews, and a disconnected lecturer
+  has to sign in again. It runs when `MCP_OAUTH_E2E_BIFROST` names the Bifrost
+  binary (`/app/main` in the image that the workflow pins); CI always runs it.
 
 A requirement that is not met yet belongs in a test with `test.fail()` right
 before the expectation that cannot pass. The fix removes the `test.fail()`.

@@ -98,6 +98,17 @@ jobs:
       - name: Install Chromium
         run: pnpm --filter @klicker-uzh/playwright exec playwright install --with-deps --only-shell chromium
 
+      # The release's binary is static, so it runs without its container and
+      # reaches the servers on localhost.
+      - name: Get the open-source Bifrost gateway
+        run: |
+          container=$(docker create "$IMAGE")
+          docker cp "$container:/app/main" "$RUNNER_TEMP/bifrost"
+          docker rm "$container"
+          echo "MCP_OAUTH_E2E_BIFROST=$RUNNER_TEMP/bifrost" >> "$GITHUB_ENV"
+        env:
+          IMAGE: maximhq/bifrost:v1.6.11@sha256:ef8e686b3588884066ec3d0e57f3fc15136b11047ad94678adefe5a9573539af
+
       - name: Check the suite's types
         run: pnpm --filter @klicker-uzh/playwright run check
 
