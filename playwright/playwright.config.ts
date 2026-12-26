@@ -5,6 +5,8 @@ assertPlaywrightHostBoundary()
 
 const isCI = !!process.env.CI
 const isReleaseMatrix = process.env.PLAYWRIGHT_RELEASE_MATRIX === 'true'
+const browserExecutablePath = process.env.PLAYWRIGHT_BROWSER_EXECUTABLE_PATH
+const hostResolverRules = process.env.PLAYWRIGHT_HOST_RESOLVER_RULES
 
 // URL defaults mirror cypress.config.ts env block
 const baseURL =
@@ -68,7 +70,15 @@ export default defineConfig({
         // so it must not live in the shared `use` block. Firefox/WebKit get
         // their locale from the shared `locale: 'en-US'` alone.
         launchOptions: {
-          args: ['--lang=en-US'],
+          args: [
+            '--lang=en-US',
+            ...(hostResolverRules
+              ? [`--host-resolver-rules=${hostResolverRules}`]
+              : []),
+          ],
+          ...(browserExecutablePath
+            ? { executablePath: browserExecutablePath }
+            : {}),
         },
       },
     },
