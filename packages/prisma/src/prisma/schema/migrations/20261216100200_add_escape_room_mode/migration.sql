@@ -74,6 +74,18 @@ CREATE UNIQUE INDEX "EscapeRoomAttempt_groupId_groupActivityId_key" ON "public".
 -- CreateIndex
 CREATE UNIQUE INDEX "EscapeRoomAttempt_participantId_elementBlockId_key" ON "public"."EscapeRoomAttempt"("participantId", "elementBlockId");
 
+-- CreateIndex
+CREATE INDEX "EscapeRoomAttempt_practiceQuizId_idx" ON "public"."EscapeRoomAttempt"("practiceQuizId");
+
+-- CreateIndex
+CREATE INDEX "EscapeRoomAttempt_microLearningId_idx" ON "public"."EscapeRoomAttempt"("microLearningId");
+
+-- CreateIndex
+CREATE INDEX "EscapeRoomAttempt_groupActivityId_idx" ON "public"."EscapeRoomAttempt"("groupActivityId");
+
+-- CreateIndex
+CREATE INDEX "EscapeRoomAttempt_elementBlockId_idx" ON "public"."EscapeRoomAttempt"("elementBlockId");
+
 -- AddForeignKey
 ALTER TABLE "public"."EscapeRoomAttempt" ADD CONSTRAINT "EscapeRoomAttempt_participantId_fkey" FOREIGN KEY ("participantId") REFERENCES "public"."Participant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

@@ -43,6 +43,13 @@ export function isValidEscapeRoomResponseShape(
     return false
   }
 
+  if (response.type === DB.ElementType.CONTENT) {
+    return response.contentReponse === true
+  }
+  if (response.type === DB.ElementType.FLASHCARD) {
+    return !!response.flashcardResponse
+  }
+
   if (response.type === DB.ElementType.QR_SCAN) {
     return (
       typeof response.qrScanResponse === 'string' &&
@@ -114,12 +121,16 @@ export function isValidEscapeRoomResponseShape(
     const allowedIds = elementData.options.answerCollection?.entries.map(
       (entry) => entry.id
     )
+    // Inputs that were left open are submitted as -1 or left out.
+    const selectedIds = responseIds?.filter((id) => id !== -1)
     return !!(
       responseIds &&
+      selectedIds &&
       allowedIds &&
-      responseIds.length === elementData.options.numberOfInputs &&
-      new Set(responseIds).size === responseIds.length &&
-      responseIds.every((id) => allowedIds.includes(id))
+      responseIds.length <= elementData.options.numberOfInputs &&
+      selectedIds.length > 0 &&
+      new Set(selectedIds).size === selectedIds.length &&
+      selectedIds.every((id) => allowedIds.includes(id))
     )
   }
 

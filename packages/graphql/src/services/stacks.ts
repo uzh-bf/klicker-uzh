@@ -2652,7 +2652,11 @@ export async function respondToQuestion(
     const effectiveEvaluation =
       existingInstance.elementType === DB.ElementType.QR_SCAN
         ? {
-            score: correctness === 1 ? POINTS_PER_INSTANCE : 0,
+            score:
+              correctness === 1
+                ? POINTS_PER_INSTANCE *
+                  (updatedInstance.options.pointsMultiplier ?? 1)
+                : 0,
             xp: 0,
             percentile: correctness ?? 0,
             pointsMultiplier: updatedInstance.options.pointsMultiplier ?? 1,

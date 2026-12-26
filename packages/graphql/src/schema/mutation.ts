@@ -4383,7 +4383,7 @@ export const Mutation = builder.mutationType({
         },
       }),
 
-      resetEscapeRoomAttempt: t.withAuth({ authenticated: true }).boolean({
+      resetEscapeRoomAttempt: t.withAuth(asUserFullAccess).boolean({
         args: {
           practiceQuizId: t.arg.string({ required: false }),
           microLearningId: t.arg.string({ required: false }),

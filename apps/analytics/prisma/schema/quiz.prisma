@@ -541,4 +541,8 @@ model EscapeRoomAttempt {
   @@unique([participantId, microLearningId])
   @@unique([groupId, groupActivityId])
   @@unique([participantId, elementBlockId])
+  @@index([practiceQuizId])
+  @@index([microLearningId])
+  @@index([groupActivityId])
+  @@index([elementBlockId])
 }

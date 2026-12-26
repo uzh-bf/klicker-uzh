@@ -2,6 +2,8 @@ import * as DB from '@klicker-uzh/prisma/client'
 import { StackFeedbackStatus, isEscapeRoomExpired } from '@klicker-uzh/types'
 import type { GraphQLObjectType } from 'graphql'
 import { describe, expect, it, vi } from 'vitest'
+import { getCoursePracticeQuiz } from '../src/services/courses.js'
+import { getBookmarkedElementStacks } from '../src/services/participants.js'
 import {
   QR_SCAN_CODE,
   TEST_PREFIX,
@@ -383,7 +385,7 @@ describe('respondToElementStack - QR scan grading', () => {
         },
         participantCtx(participant.id)
       )
-    ).rejects.toThrow('Invalid QR scan response')
+    ).rejects.toThrow('must exactly match')
 
     await respondToElementStack(
       {
@@ -482,6 +484,65 @@ describe('respondToElementStack - sequential answer gating', () => {
     ).rejects.toThrow(
       'You must answer all preceding questions correctly before attempting this step'
     )
+  })
+
+  it('does not grade a stack whose answer is missing', async () => {
+    const quiz = await seedEscapeRoomQuiz(1)
+    const participant = await seedParticipant('missing-answer')
+    const ctx = participantCtx(participant.id)
+    await startEscapeRoomAttempt({ practiceQuizId: quiz.id }, ctx)
+    const stack = quiz.stacks[0]!
+
+    await expect(
+      respondToElementStack(
+        {
+          stackId: stack.id,
+          courseId,
+          responses: [
+            { instanceId: stack.elements[0]!.id, type: DB.ElementType.SC },
+          ],
+          stackAnswerTime: 10,
+        },
+        ctx
+      )
+    ).rejects.toThrow('must exactly match')
+    // a rejected answer costs nothing
+    const attempt = await prisma.escapeRoomAttempt.findFirstOrThrow({
+      where: { practiceQuizId: quiz.id, participantId: participant.id },
+    })
+    expect(attempt.lockoutUntil).toBeNull()
+  })
+
+  it('keeps escape room stages out of the practice pool and bookmarks', async () => {
+    const quiz = await seedEscapeRoomQuiz(1)
+    const regularQuiz = await seedEscapeRoomQuiz(1)
+    await prisma.escapeRoomConfig.delete({
+      where: { practiceQuizId: regularQuiz.id },
+    })
+    const lockedId = quiz.stacks[0]!.id
+    const regularId = regularQuiz.stacks[0]!.id
+    const connectStacks = { connect: [{ id: lockedId }, { id: regularId }] }
+    await prisma.course.update({
+      where: { id: courseId },
+      data: { elementStacks: connectStacks },
+    })
+    const participant = await seedParticipant('practice-pool')
+    await prisma.participation.update({
+      where: {
+        courseId_participantId: { courseId, participantId: participant.id },
+      },
+      data: { bookmarkedElementStacks: connectStacks },
+    })
+    const ctx = participantCtx(participant.id)
+
+    const pool = await getCoursePracticeQuiz({ courseId }, ctx)
+    const bookmarks = await getBookmarkedElementStacks({ courseId }, ctx)
+
+    for (const stacks of [pool!.stacks, bookmarks]) {
+      const ids = stacks.map(({ id }) => id)
+      expect(ids).toContain(regularId)
+      expect(ids).not.toContain(lockedId)
+    }
   })
 
   it('allows answering the first stack of a fresh attempt', async () => {
