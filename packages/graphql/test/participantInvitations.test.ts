@@ -585,6 +585,25 @@ describe('Assessment participant invitation management', () => {
     expect(await storedMinutes()).toEqual([null, null])
   })
 
+  it('marks test accounts on import and leaves the mark when it is omitted', async () => {
+    const course = await createAssessmentCourse()
+    const email = 'staff@example.org'
+    const importRow = async (isTestAccount?: boolean | null) => {
+      await createAssessmentParticipantInvitations(
+        { courseId: course.id, invitations: [{ email, isTestAccount }] },
+        lecturerCtx
+      )
+      return await prisma.participantInvitation.findFirstOrThrow({
+        where: { courseId: course.id, email },
+      })
+    }
+
+    expect(await importRow()).toMatchObject({ isTestAccount: false })
+    expect(await importRow(true)).toMatchObject({ isTestAccount: true })
+    expect(await importRow(null)).toMatchObject({ isTestAccount: true })
+    expect(await importRow(false)).toMatchObject({ isTestAccount: false })
+  })
+
   it('keeps concurrent auto-accept imports idempotent', async () => {
     const course = await createAssessmentCourse()
     const email = `concurrent-auto-accept-${randomUUID()}@example.org`

@@ -1,0 +1,6 @@
+query QGetAssessmentCourseChatbots($courseId: String!) {
+  assessmentCourseChatbots(courseId: $courseId) {
+    id
+    name
+  }
+}

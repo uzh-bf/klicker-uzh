@@ -31,6 +31,7 @@ export const AssessmentParticipantInvitationInput = builder.inputType(
       email: t.string({ required: true }),
       matriculationNumber: t.string({ required: false }),
       extraTimeMinutes: t.int({ required: false }),
+      isTestAccount: t.boolean({ required: false }),
     }),
   }
 )
@@ -51,6 +52,7 @@ export const AssessmentParticipantInvitation =
       invitedAt: t.expose('invitedAt', { type: 'Date' }),
       acceptedAt: t.expose('acceptedAt', { type: 'Date', nullable: true }),
       extraTimeMinutes: t.exposeInt('extraTimeMinutes', { nullable: true }),
+      isTestAccount: t.exposeBoolean('isTestAccount'),
     }),
   })
 

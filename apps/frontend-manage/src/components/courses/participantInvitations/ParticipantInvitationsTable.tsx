@@ -4,9 +4,10 @@ import {
   AssessmentParticipantInvitationStatus,
   DeletePendingAssessmentParticipantInvitationDocument,
   GetAssessmentParticipantInvitationsDocument,
-  MSetAssessmentParticipantInvitationExtraTimeDocument,
   type GetAssessmentParticipantInvitationsQuery,
   type GetAssessmentParticipantInvitationsQueryVariables,
+  MSetAssessmentParticipantInvitationExtraTimeDocument,
+  MSetAssessmentParticipantInvitationTestAccountDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Badge,
@@ -108,6 +109,51 @@ function ExtraTimeCell({
   )
 }
 
+/** Marks staff who try out the exam, so the exam page leaves them out. */
+function TestAccountCell({
+  courseId,
+  invitation,
+}: {
+  courseId: string
+  invitation: Invitation
+}) {
+  const t = useTranslations()
+  const [setTestAccount, { loading }] = useMutation(
+    MSetAssessmentParticipantInvitationTestAccountDocument
+  )
+
+  async function save(isTestAccount: boolean) {
+    try {
+      const result = await setTestAccount({
+        variables: { courseId, invitationId: invitation.id, isTestAccount },
+      })
+      if (!result.data?.setAssessmentParticipantInvitationTestAccount) {
+        throw new Error('Test account update returned no result')
+      }
+    } catch (error) {
+      console.error(error)
+      toast({
+        type: 'error',
+        message: t('manage.assessment.invitationTestAccountFailed'),
+      })
+    }
+  }
+
+  return (
+    <input
+      type="checkbox"
+      checked={invitation.isTestAccount}
+      disabled={loading}
+      onChange={(event) => void save(event.target.checked)}
+      aria-label={t('manage.assessment.invitationTestAccountLabel', {
+        email: invitation.email,
+      })}
+      className="h-5 w-5"
+      data-cy={`assessment-invitation-test-account-${invitation.id}`}
+    />
+  )
+}
+
 function ParticipantInvitationsTable({
   courseId,
   invitations,
@@ -185,6 +231,9 @@ function ParticipantInvitationsTable({
               <ShadcnTableHead>
                 {t('manage.assessment.invitationExtraTime')}
               </ShadcnTableHead>
+              <ShadcnTableHead>
+                {t('manage.assessment.invitationTestAccount')}
+              </ShadcnTableHead>
               <ShadcnTableHead className="w-20 text-right">
                 <span className="sr-only">
                   {t('manage.assessment.invitationActions')}
@@ -234,6 +283,12 @@ function ParticipantInvitationsTable({
                       invitation={invitation}
                     />
                   </ShadcnTableCell>
+                  <ShadcnTableCell>
+                    <TestAccountCell
+                      courseId={courseId}
+                      invitation={invitation}
+                    />
+                  </ShadcnTableCell>
                   <ShadcnTableCell className="text-right">
                     {invitation.status ===
                     AssessmentParticipantInvitationStatus.Pending ? (
@@ -260,7 +315,7 @@ function ParticipantInvitationsTable({
             ) : (
               <ShadcnTableRow>
                 <ShadcnTableCell
-                  colSpan={6}
+                  colSpan={7}
                   className="h-28 text-center text-slate-600"
                   data-cy="assessment-invitations-empty"
                 >

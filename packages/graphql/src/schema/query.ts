@@ -8,6 +8,7 @@ import * as ActivityService from '../services/activities.js'
 import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
+import * as ChatbotExamMonitorService from '../services/chatbotExamMonitor.js'
 import * as ChatbotsService from '../services/chatbots.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
@@ -50,6 +51,10 @@ import {
   StudentAssessmentResults,
 } from './assessment.js'
 import { asChatbotAuthor } from './authScopes.js'
+import {
+  AssessmentCourseChatbot,
+  ChatbotExamMonitor,
+} from './chatbotExamMonitor.js'
 import {
   AssessmentParticipant,
   Course,
@@ -1123,6 +1128,33 @@ export const Query = builder.queryType({
               ctx
             )
           }
+        ),
+      }),
+
+      assessmentCourseChatbots: t.withAuth(asUser).field({
+        nullable: true,
+        type: [AssessmentCourseChatbot],
+        args: { courseId: t.arg.string({ required: true }) },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.ADMIN,
+          async (_, args, ctx) =>
+            ChatbotExamMonitorService.getAssessmentCourseChatbots(args, ctx)
+        ),
+      }),
+
+      chatbotExamMonitor: t.withAuth(asUser).field({
+        nullable: true,
+        type: ChatbotExamMonitor,
+        args: {
+          courseId: t.arg.string({ required: true }),
+          chatbotId: t.arg.string({ required: true }),
+        },
+        resolve: withPermission(
+          (args) => ({ courseId: args.courseId }),
+          DB.PermissionLevel.ADMIN,
+          async (_, args, ctx) =>
+            ChatbotExamMonitorService.getChatbotExamMonitor(args, ctx)
         ),
       }),
 

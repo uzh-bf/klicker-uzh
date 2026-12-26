@@ -12,6 +12,9 @@ model ParticipantInvitation {
   // Extra exam time in minutes, added to the end of every exam chatbot window
   // in the course. Only the minutes are stored, never a reason.
   extraTimeMinutes    Int?
+  // Staff who try out the exam: they can use the chatbot but are left out of
+  // the exam monitor's counts. Set by hand, never guessed from the address.
+  isTestAccount       Boolean          @default(false)
 
   course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   courseId String @db.Uuid

@@ -1,0 +1,12 @@
+fragment FChatbotExamStudent on ChatbotExamStudent {
+  key
+  participantId
+  email
+  matriculationNumber
+  state
+  problem
+  questionCount
+  startedAt
+  lastQuestionAt
+  endsAt
+}

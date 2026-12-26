@@ -21,7 +21,7 @@ import {
   type ExamWindowSettings,
   resolveExamRetryEnd,
   resolveExamWindow,
-} from '@/src/lib/examWindow'
+} from '@klicker-uzh/util/exam-window'
 import {
   loadExamWindow,
   requireExamWindowOpen,

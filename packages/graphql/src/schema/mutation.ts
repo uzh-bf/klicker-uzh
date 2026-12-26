@@ -1628,7 +1628,7 @@ export const Mutation = builder.mutationType({
           ChatbotsService.saveChatbotRevision(args, ctx),
       }),
 
-      updateChatbotExamSchedule: t.withAuth(asChatbotAuthor).field({
+      updateChatbotExamSchedule: t.withAuth(asUserFullAccess).field({
         nullable: true,
         type: ChatbotExamSchedule,
         args: {
@@ -1641,7 +1641,7 @@ export const Mutation = builder.mutationType({
           ChatbotsService.updateChatbotExamSchedule(args, ctx),
       }),
 
-      adjustChatbotExamSchedule: t.withAuth(asChatbotAuthor).field({
+      adjustChatbotExamSchedule: t.withAuth(asUserFullAccess).field({
         nullable: true,
         type: ChatbotExamSchedule,
         args: {
@@ -1929,6 +1929,28 @@ export const Mutation = builder.mutationType({
             DB.PermissionLevel.ADMIN,
             async (_, args, ctx) => {
               return await ParticipantInvitationService.setAssessmentParticipantInvitationExtraTime(
+                args,
+                ctx
+              )
+            }
+          ),
+        }),
+
+      setAssessmentParticipantInvitationTestAccount: t
+        .withAuth(asUserFullAccess)
+        .field({
+          nullable: true,
+          type: AssessmentParticipantInvitation,
+          args: {
+            courseId: t.arg.string({ required: true }),
+            invitationId: t.arg.int({ required: true }),
+            isTestAccount: t.arg.boolean({ required: true }),
+          },
+          resolve: withPermission(
+            (args) => ({ courseId: args.courseId }),
+            DB.PermissionLevel.ADMIN,
+            async (_, args, ctx) => {
+              return await ParticipantInvitationService.setAssessmentParticipantInvitationTestAccount(
                 args,
                 ctx
               )

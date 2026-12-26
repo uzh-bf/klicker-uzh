@@ -40,6 +40,7 @@ import {
   normalizeAndValidateCreditPolicy,
 } from './chatbotCreditPolicy.js'
 import { getKbMetricsMap } from './knowledge.js'
+import { checkAccess } from './sharing.js'
 
 const chatModelSchema = z
   .object({
@@ -2450,8 +2451,9 @@ function validateExamSchedule(columns: ExamScheduleColumns) {
 }
 
 /**
- * Locks the owner's assessment chatbot, applies `change` to its exam window,
- * validates the result and records the change. Only chatbots of
+ * Locks the assessment chatbot, applies `change` to its exam window, validates
+ * the result and records the change. The chatbot owner and every admin of its
+ * course may do this, so a colleague can run the exam. Only chatbots of
  * assessment-enabled courses have a window; the revision and approval flow
  * does not cover it, so it can change while the bot is published.
  */
@@ -2463,15 +2465,29 @@ async function changeExamSchedule(
   return await ctx.prisma.$transaction(async (tx) => {
     await lockChatbotRevision(tx, chatbotId)
     const chatbot = await tx.chatbot.findFirst({
-      where: { id: chatbotId, ownerId: ctx.user.sub },
+      where: { id: chatbotId },
       select: {
+        ownerId: true,
+        courseId: true,
         examOpensAt: true,
         examClosesAt: true,
         examDurationMinutes: true,
         course: { select: { isAssessmentEnabled: true } },
       },
     })
-    if (!chatbot) {
+    const mayChange =
+      chatbot !== null &&
+      (chatbot.ownerId === ctx.user.sub ||
+        (await checkAccess(
+          [
+            {
+              courseId: chatbot.courseId,
+              minimumPermissionLevel: DB.PermissionLevel.ADMIN,
+            },
+          ],
+          { ...ctx, prisma: tx }
+        )))
+    if (!chatbot || !mayChange) {
       throw chatbotError('Chatbot not found', 'CHATBOT_NOT_FOUND')
     }
     if (!chatbot.course.isAssessmentEnabled) {

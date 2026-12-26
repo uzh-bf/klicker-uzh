@@ -2709,7 +2709,7 @@ test.describe('Part 4b: Assessment participant invitations', () => {
       const downloadPath = await download.path()
       if (!downloadPath) throw new Error('CSV template download has no path')
       expect(await readFile(downloadPath, 'utf8')).toBe(
-        'email,matriculationNumber,extraTimeMinutes\r\n'
+        'email,matriculationNumber,extraTimeMinutes,isTestAccount\r\n'
       )
 
       const acceptedRow = page.getByRole('row').filter({

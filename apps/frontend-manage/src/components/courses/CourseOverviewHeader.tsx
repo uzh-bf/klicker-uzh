@@ -7,6 +7,7 @@ import {
   faLink,
   faMessage,
   faPencil,
+  faRobot,
   faShare,
   faUserPlus,
 } from '@fortawesome/free-solid-svg-icons'
@@ -16,6 +17,7 @@ import {
   type Course,
   GetSingleCourseDocument,
   ObjectType,
+  QGetAssessmentCourseChatbotsDocument,
   UpdateCourseSettingsDocument,
   UserProfileDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -84,6 +86,14 @@ function CourseOverviewHeader({
     fetchPolicy: 'cache-only',
   })
   const user = dataUser?.userProfile
+  const { data: dataChatbots } = useQuery(
+    QGetAssessmentCourseChatbotsDocument,
+    {
+      variables: { courseId: course.id },
+      skip: !course.isAssessmentEnabled || !course.isManager,
+    }
+  )
+  const examChatbots = dataChatbots?.assessmentCourseChatbots ?? []
 
   const ltiDropdownItems = [
     getLTIAccessLink({
@@ -200,6 +210,29 @@ function CourseOverviewHeader({
             ),
             onClick: () => setCorrectionsModal(true),
             data: { cy: 'assessment-course-point-corrections' },
+          },
+        ]
+      : []),
+    ...(examChatbots.length > 0
+      ? [
+          {
+            id: 'assessment-course-chatbot-exams',
+            type: 'submenu' as const,
+            label: courseActionMenuLabel(
+              <FontAwesomeIcon icon={faRobot} className="h-4 w-4" />,
+              t('manage.chatbotExam.menuLabel')
+            ),
+            data: { cy: 'assessment-course-chatbot-exams' },
+            items: examChatbots.map((chatbot) => ({
+              id: chatbot.id,
+              label: chatbot.name,
+              onClick: () => {
+                router.push(
+                  `/courses/${course.id}/assessment/chatbots/${chatbot.id}`
+                )
+              },
+              data: { cy: `assessment-course-chatbot-exam-${chatbot.name}` },
+            })),
           },
         ]
       : []),
