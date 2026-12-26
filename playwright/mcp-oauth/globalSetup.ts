@@ -11,6 +11,8 @@ import { exportJWK, generateKeyPair } from 'jose'
 import {
   AUTH_ORIGIN,
   AUTH_PORT,
+  BIFROST_CLIENT_ID,
+  BIFROST_ORIGIN,
   EDUID_CLIENT_ID,
   EDUID_ISSUER,
   EXCHANGE_CLIENT_ID,
@@ -123,6 +125,7 @@ export default async function globalSetup() {
   const randomSecret = () => randomBytes(32).toString('hex')
   const secrets: RunSecrets = {
     app: randomSecret(),
+    bifrost: randomSecret(),
     cookies: randomSecret(),
     eduId: randomSecret(),
     exchange: randomSecret(),
@@ -169,6 +172,15 @@ export default async function globalSetup() {
         OAUTH_MCP_LECTURER_RESOURCE: MCP_URL,
         OAUTH_SIGNING_JWK: secrets.signingJwk,
         OAUTH_CLIENT_METADATA_HOSTS: 'claude.ai',
+        OAUTH_STATIC_CLIENTS: JSON.stringify([
+          {
+            client_id: BIFROST_CLIENT_ID,
+            client_name: 'Bifrost',
+            client_secret: secrets.bifrost,
+            redirect_uris: [`${BIFROST_ORIGIN}/api/oauth/callback`],
+            token_endpoint_auth_method: 'client_secret_post',
+          },
+        ]),
         OAUTH_COOKIE_KEYS: secrets.cookies,
         OAUTH_MCP_LECTURER_CLIENT_ID: EXCHANGE_CLIENT_ID,
         OAUTH_MCP_LECTURER_CLIENT_SECRET: secrets.exchange,
