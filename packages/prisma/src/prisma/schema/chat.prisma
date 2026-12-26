@@ -259,6 +259,7 @@ model Chatbot {
   // Minutes from a student's first message until their personal end.
   examDurationMinutes Int?
   examScheduleChanges ChatbotExamScheduleChange[]
+  conversationResets  ChatConversationReset[]
 
   // Relations
   mcpConfigurations ChatbotMCPConfig[]
@@ -419,4 +420,45 @@ model ChatbotExamScheduleChange {
   createdAt DateTime @default(now())
 
   @@index([chatbotId, createdAt])
+}
+
+enum ChatConversationResetMode {
+  LAST_QUESTIONS
+  START_OVER
+}
+
+// One reset of a student's exam conversation. It keeps a copy of everything
+// the reset deleted, because removed answers stay part of the exam record.
+model ChatConversationReset {
+  id String @id @default(uuid()) @db.Uuid
+
+  chatbot   Chatbot @relation(fields: [chatbotId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  chatbotId String  @db.Uuid
+
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  participantId String      @db.Uuid
+
+  // The lecturer who reset the conversation
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  userId String? @db.Uuid
+
+  threadId         String                    @db.Uuid
+  mode             ChatConversationResetMode
+  removedQuestions Int
+  reason           String
+  // Minutes added to the student's extra time together with the reset
+  extraMinutes     Int                       @default(0)
+
+  // First completed question before and after; null when the clock starts
+  // again with the next question
+  startedAtBefore DateTime?
+  startedAtAfter  DateTime?
+
+  // Full ChatMessage rows with their attachments, oldest first
+  removedMessages Json
+
+  createdAt DateTime @default(now())
+
+  @@index([chatbotId, participantId, createdAt])
+  @@index([participantId])
 }

@@ -2913,6 +2913,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       columnStart: 'Start',
       columnLastQuestion: 'Last question',
       columnEnd: 'Personal end',
+      columnActions: 'Actions',
       states: {
         NEEDS_HELP: 'Needs help',
         NO_ACCESS: 'No access yet',
@@ -2928,11 +2929,57 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         OVERDUE: 'The latest answer has been running for over 150 seconds.',
       },
       hints: {
-        NEEDS_HELP: 'Ask the student to reload the page and send again.',
+        NEEDS_HELP:
+          'Ask the student to reload the page and send again. If that does not help, reset the conversation.',
         NO_ACCESS:
           'Check the address. Invite the UZH affiliation address of the student.',
         NOT_OPENED: 'Ask the student to open the exam link.',
         QUIET: 'No question for over 5 minutes. Check on the student.',
+      },
+      reset: {
+        open: 'Reset',
+        title: 'Reset conversation: {student}',
+        description:
+          'Use this only when reloading the page and sending again did not help. The removed messages are kept in the exam record. This cannot be undone here.',
+        answerRunning:
+          'An answer is still being written. Wait until it is finished, or up to 150 seconds, then open this again.',
+        mode: 'What should be removed?',
+        modes: {
+          LAST_QUESTIONS: 'The last questions',
+          START_OVER: 'Start over',
+        },
+        modeHints: {
+          LAST_QUESTIONS: 'The start time of the student stays the same.',
+          START_OVER:
+            'Everything is removed. The time starts again with the next question, but the closing time still applies.',
+        },
+        questionCount: 'Number of questions (of {total})',
+        removed: 'These questions and their answers are removed',
+        outcomes: {
+          ANSWERED: 'Answered',
+          RUNNING: 'Answer in progress',
+          NONE: 'No answer',
+          FAILED: 'Answer failed',
+          INTERRUPTED: 'Answer cut off',
+          OVERDUE: 'Answer never finished',
+        },
+        extraMinutes: 'Extra minutes (optional, up to {max})',
+        end: 'Personal end: {before} before, {after} after the reset.',
+        endRestarts:
+          'Personal end: {before} before, {after} after the reset if the student continues now.',
+        noEnd: 'This exam has no end time.',
+        endPassed:
+          'This end has already passed. Without extra minutes the student cannot continue.',
+        reason: 'Reason',
+        reasonHint:
+          'Describe the technical problem. Do not enter health information.',
+        confirm: 'Remove {count, plural, one {# question} other {# questions}}',
+        done: 'The conversation was reset. Ask the student to reload the chat page now.',
+        changed:
+          'The conversation changed in the meantime, so nothing was removed. Check the questions below and confirm again.',
+        failed: 'The conversation could not be reset. Nothing was removed.',
+        loadingError:
+          'The conversation could not be loaded. A reset needs a login with full access.',
       },
     },
     assessment: {

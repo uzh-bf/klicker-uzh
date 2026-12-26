@@ -362,6 +362,76 @@ test.describe('Exam conversation', () => {
     }
   })
 
+  test('a student continues after the lecturer reset the failed question', async ({
+    page,
+    browser,
+    examChat,
+  }) => {
+    await acceptExamDisclaimer(EXAM_PARTICIPANT_ID)
+    await setExamSession(page, EXAM_PARTICIPANT_ID)
+    await openExam(page, examChat.url)
+    await send(page, 'What is the regional headcount?')
+    await expect(
+      page.getByTestId('chat-assistant-message-content')
+    ).toContainText(`${MOCK_ANSWER_PREFIX} What is the regional headcount?`, {
+      timeout: 20_000,
+    })
+    await send(page, 'Explain the cost structure [[mock:drop]]')
+    await expect(page.getByTestId('chat-message-error')).toBeVisible({
+      timeout: 20_000,
+    })
+    const { threads: threadsBefore } = await getExamMessages()
+
+    const lecturer = await browser.newPage()
+    try {
+      await loginLecturer(lecturer)
+      await lecturer.goto(examMonitorUrl())
+      await lecturer
+        .getByTestId('chatbot-exam-reset-playwright-exam-student@example.org')
+        .click()
+      const removed = lecturer.getByTestId('chatbot-exam-reset-removed')
+      await expect(removed.getByRole('listitem')).toHaveCount(1)
+      await expect(removed).toContainText('Explain the cost structure')
+      const confirm = lecturer.getByTestId('chatbot-exam-reset-confirm')
+      await expect(confirm).toBeDisabled()
+      await lecturer
+        .getByTestId('chatbot-exam-reset-reason')
+        .fill('The answer failed')
+      await confirm.click()
+      await expect(
+        lecturer.getByTestId('chatbot-exam-reset-done')
+      ).toBeVisible()
+    } finally {
+      await lecturer.close()
+    }
+
+    await page.reload()
+    await expect(page.getByTestId('chat-user-message')).toHaveCount(1)
+    await expect(page.getByTestId('chat-message-error')).toHaveCount(0)
+    await clearModelRequests()
+    await send(page, 'And the budget?')
+    await expect(
+      page.getByTestId('chat-assistant-message-content').last()
+    ).toContainText(`${MOCK_ANSWER_PREFIX} And the budget?`, {
+      timeout: 20_000,
+    })
+
+    // The conversation goes on in the same thread, and the model no longer
+    // sees the removed question.
+    const { threads, messages } = await getExamMessages()
+    expect(threads.map(({ id }) => id)).toEqual(
+      threadsBefore.map(({ id }) => id)
+    )
+    expect(
+      messages
+        .filter(({ role }) => role === 'user')
+        .map((m) => storedText(m.content))
+    ).toEqual(['What is the regional headcount?', 'And the budget?'])
+    const calls = JSON.stringify(await getModelRequests())
+    expect(calls).toContain('What is the regional headcount?')
+    expect(calls).not.toContain('Explain the cost structure')
+  })
+
   test('the server refuses edits, regenerated answers and attachments', async ({
     request,
     examChat,

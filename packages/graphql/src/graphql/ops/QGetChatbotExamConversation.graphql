@@ -1,0 +1,23 @@
+query QGetChatbotExamConversation(
+  $courseId: String!
+  $chatbotId: String!
+  $participantId: String!
+) {
+  chatbotExamConversation(
+    courseId: $courseId
+    chatbotId: $chatbotId
+    participantId: $participantId
+  ) {
+    version
+    answerRunning
+    startedAt
+    extraTimeMinutes
+    maxExtraMinutes
+    questions {
+      id
+      askedAt
+      outcome
+      preview
+    }
+  }
+}

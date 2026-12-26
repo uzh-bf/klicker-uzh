@@ -1,0 +1,23 @@
+mutation MResetChatbotExamConversation(
+  $courseId: String!
+  $chatbotId: String!
+  $participantId: String!
+  $mode: ChatConversationResetMode!
+  $questions: Int
+  $version: String!
+  $reason: String!
+  $extraMinutes: Int
+) {
+  resetChatbotExamConversation(
+    courseId: $courseId
+    chatbotId: $chatbotId
+    participantId: $participantId
+    mode: $mode
+    questions: $questions
+    version: $version
+    reason: $reason
+    extraMinutes: $extraMinutes
+  ) {
+    id
+  }
+}
