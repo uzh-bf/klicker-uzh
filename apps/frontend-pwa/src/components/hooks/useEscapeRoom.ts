@@ -256,20 +256,24 @@ export function useEscapeRoom({
       )
       setRemainingSeconds(remaining)
       setExpiresInSeconds(expiresIn)
-      // the lockout comes from the same server snapshot, never the device clock
-      setLockoutRemaining(
-        isGroup && typeof attempt.lockoutRemainingSeconds === 'number'
-          ? Math.max(0, Math.ceil(attempt.lockoutRemainingSeconds - elapsed))
-          : getEscapeRoomLockoutRemainingSeconds({
-              lockoutUntil: attempt.lockoutUntil,
-              startedAt: attempt.startedAt,
-              timeLimit: attempt.timeLimit,
-              remainingSeconds: attempt.remainingSeconds,
-              lockoutSeconds: activity?.escapeRoomConfig?.lockoutSeconds ?? 0,
-              receivedAtMs: receivedAt,
-              nowMs: performance.now(),
-            })
-      )
+      // The lockout comes from the same server snapshot, never the device clock.
+      // The bonus answer is accepted during a lockout.
+      let lockout = 0
+      if (attempt.status === EscapeRoomStatus.InProgress) {
+        lockout =
+          isGroup && typeof attempt.lockoutRemainingSeconds === 'number'
+            ? Math.max(0, Math.ceil(attempt.lockoutRemainingSeconds - elapsed))
+            : getEscapeRoomLockoutRemainingSeconds({
+                lockoutUntil: attempt.lockoutUntil,
+                startedAt: attempt.startedAt,
+                timeLimit: attempt.timeLimit,
+                remainingSeconds: attempt.remainingSeconds,
+                lockoutSeconds: activity?.escapeRoomConfig?.lockoutSeconds ?? 0,
+                receivedAtMs: receivedAt,
+                nowMs: performance.now(),
+              })
+      }
+      setLockoutRemaining(lockout)
 
       // On local expiry, refetch ONCE to sync the server-side status; without
       // the guard this fired every second while status stayed InProgress.
