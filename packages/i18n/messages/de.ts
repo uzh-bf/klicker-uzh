@@ -3187,6 +3187,16 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       ACTIVATION: 'Aktivierung',
       lastUsed: 'zuletzt genutzt: {date}',
       lastUsedNever: 'zuletzt genutzt: Nie',
+      connectedApps: 'Verbundene Apps',
+      connectedAppsDescription:
+        'Diese Apps können Ihr KlickerUZH-Konto verwenden. Sie haben jeder davon nach der Anmeldung mit Edu-ID den Zugriff erlaubt.',
+      connectedAppDates:
+        'Verbunden am {connectedAt}, zuletzt aktiv am {lastActiveAt}, Zugriff endet am {expiresAt}',
+      disconnectApp: 'Trennen',
+      disconnectAppTitle: '{name} trennen?',
+      disconnectAppDescription:
+        'Die App verliert innerhalb von 15 Minuten den Zugriff auf Ihr Konto. Um sie wieder zu verwenden, müssen Sie sie erneut verbinden.',
+      disconnectAppFailed: 'Die App konnte nicht getrennt werden.',
       createDelegatedLogin: 'Delegierten Login erstellen',
       delegatedLoginDescription:
         'Um sich einzuloggen, nutzen Sie den Shortname Ihres Haupt-Accounts und das generierte Passwort des delegierten Logins.',

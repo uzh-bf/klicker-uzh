@@ -9,6 +9,7 @@ import * as AnalyticsService from '../services/analytics.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
 import * as ChatAccountUsageService from '../services/chatAccountUsage.js'
 import * as ChatbotsService from '../services/chatbots.js'
+import * as ConnectedAppsService from '../services/connectedApps.js'
 import * as CourseDuplicationService from '../services/courseDuplication.js'
 import * as CourseService from '../services/courses.js'
 import * as ElementGenerationService from '../services/elementGeneration.js'
@@ -161,6 +162,7 @@ import {
 } from './template.js'
 import {
   BetaEnrollmentCapability,
+  ConnectedApp,
   MediaFile,
   User,
   UserInfo,
@@ -1318,6 +1320,14 @@ export const Query = builder.queryType({
         type: [UserLogin],
         resolve: async (_, __, ctx) => {
           return await AccountService.getUserLogins(ctx)
+        },
+      }),
+
+      connectedApps: t.withAuth(asUser).field({
+        nullable: true,
+        type: [ConnectedApp],
+        resolve: async (_, __, ctx) => {
+          return await ConnectedAppsService.getConnectedApps(ctx)
         },
       }),
 

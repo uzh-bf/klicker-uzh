@@ -1,0 +1,8 @@
+query GetConnectedApps {
+  connectedApps {
+    clientId
+    connectedAt
+    lastActiveAt
+    expiresAt
+  }
+}

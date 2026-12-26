@@ -3,6 +3,10 @@ import type { AddressInfo } from 'node:net'
 import { prisma } from '@klicker-uzh/prisma'
 import { expect, test } from '@playwright/test'
 import {
+  disconnectApp,
+  getConnectedApps,
+} from '../../packages/graphql/src/services/connectedApps.js'
+import {
   AUTH_ORIGIN,
   CLAUDE_CLIENT_ID,
   CLAUDE_CODE_CLIENT_ID,
@@ -193,6 +197,36 @@ test('a client renews an expired token without the lecturer', async ({
   provider.saveTokens({ ...tokens, access_token: expired })
   await expect(reconnectClient(provider)).rejects.toThrow()
   expect(provider.authorizationUrl).toBeDefined()
+})
+
+test('an app the lecturer disconnects cannot renew its access', async ({
+  page,
+}) => {
+  const { client, provider, tokens } = await connectClient(page, LECTURER_B, {
+    // An app that no other test connects for this lecturer.
+    clientId: CLAUDE_CODE_CLIENT_ID,
+    redirectUri: 'http://localhost:4999/callback',
+  })
+  await client.close()
+
+  // What the connected apps section of the settings page in Manage calls.
+  const manage = {
+    prisma,
+    user: { sub: LECTURER_B.userId, scope: 'ACCOUNT_OWNER' as const },
+  }
+  expect(await getConnectedApps(manage)).toContainEqual(
+    expect.objectContaining({ clientId: CLAUDE_CODE_CLIENT_ID })
+  )
+  await disconnectApp({ clientId: CLAUDE_CODE_CLIENT_ID }, manage)
+  expect(await getConnectedApps(manage)).not.toContainEqual(
+    expect.objectContaining({ clientId: CLAUDE_CODE_CLIENT_ID })
+  )
+
+  const expired = await signAccessToken(LECTURER_B, {
+    expiresAt: Math.floor(Date.now() / 1000) - 60,
+  })
+  provider.saveTokens({ ...tokens, access_token: expired })
+  await expect(reconnectClient(provider)).rejects.toThrow()
 })
 
 test('a refresh token works once and is not stored in plain text', async ({

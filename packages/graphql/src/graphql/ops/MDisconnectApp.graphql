@@ -1,0 +1,3 @@
+mutation DisconnectApp($clientId: String!) {
+  disconnectApp(clientId: $clientId)
+}

@@ -1130,6 +1130,13 @@ type ConfusionTimestep {
   speed: Int!
 }
 
+type ConnectedApp {
+  clientId: String!
+  connectedAt: Date!
+  expiresAt: Date
+  lastActiveAt: Date!
+}
+
 type ContentActivityEvaluationData {
   content: String!
   explanation: String
@@ -2970,6 +2977,7 @@ type Mutation {
   deleteUserLogin(id: String!): UserLogin
   demoteGroupAdminToMember(adminId: String!, groupId: Int!): Boolean!
   detachKbFromChatbot(chatbotId: ID!, kbId: ID!): Boolean!
+  disconnectApp(clientId: String!): String
   duplicateAnswerCollection(id: Int!): AnswerCollection
   duplicateGeneratedElementDraft(input: GeneratedElementDraftInput!): GeneratedElementDraft!
   editActivityTemplate(activityId: String!, activityType: ActivityType!, description: String!, instructions: String!, name: String!, templateId: String!): Boolean!
@@ -3580,6 +3588,7 @@ type Query {
   checkTemplateInfoAvailable(activityId: String!, activityType: ActivityType!): ActivityTemplateInfo
   checkValidCoursePin(pin: Int!): String
   cockpitQuiz(id: String!): LiveQuiz
+  connectedApps: [ConnectedApp!]
   controlCourse(id: String!): Course
   controlCourses: [Course!]
   controlLiveQuiz(id: String!): LiveQuiz
