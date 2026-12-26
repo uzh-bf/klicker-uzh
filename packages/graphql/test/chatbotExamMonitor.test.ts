@@ -300,6 +300,38 @@ describe('Integration tests for the exam monitor', () => {
     expect(JSON.stringify(monitor)).not.toContain('Synthetic secret text')
   })
 
+  it('merges several invitations of one student like the chat does', async () => {
+    const exam = await seedExam()
+    const student = await addStudent(exam, 'first', {
+      extraTimeMinutes: 5,
+      messages: [{ role: 'user', secondsAgo: 60 }],
+    })
+    await prisma.participantInvitation.create({
+      data: {
+        courseId: exam.courseId,
+        email: 'other-address@example.org',
+        status: InvitationStatus.ACCEPTED,
+        participantId: student.id,
+        extraTimeMinutes: 15,
+      },
+    })
+    const read = async () =>
+      await getChatbotExamMonitor({ ...exam, now }, ownerCtx)
+
+    // The longest extra time counts: 30 plus 15 minutes.
+    expect((await read()).students).toMatchObject([
+      { endsAt: ago(60 - 45 * 60) },
+    ])
+
+    await prisma.participantInvitation.update({
+      where: {
+        email_courseId: { email: 'first@example.org', courseId: exam.courseId },
+      },
+      data: { isTestAccount: true },
+    })
+    expect(await read()).toMatchObject({ students: [], studentCount: 0 })
+  })
+
   it('serves course admins and nobody below them', async () => {
     const exam = await seedExam()
     await prisma.derivedPermission.createMany({

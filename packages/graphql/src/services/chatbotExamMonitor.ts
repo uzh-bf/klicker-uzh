@@ -115,8 +115,8 @@ export function resolveAnswerProblem(
 
 /**
  * The one state a student is shown in; the first matching rule wins. A problem
- * counts until the resend limit after the personal end, because until then the
- * student can still get an answer.
+ * counts until the resend limit after the personal end, so an answer that
+ * fails in the last minute is still seen.
  */
 export function resolveStudentState({
   enrolled,
@@ -327,7 +327,12 @@ export async function getChatbotExamMonitor(
           extraTimeMinutes: true,
           isTestAccount: true,
         },
-        orderBy: { id: 'asc' },
+        // Of several invitations of one student, the chat applies the longest
+        // extra time, so that one comes first.
+        orderBy: [
+          { extraTimeMinutes: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
       }),
       ctx.prisma.participation.findMany({
         where: { courseId },
@@ -368,6 +373,13 @@ export async function getChatbotExamMonitor(
       invitationByParticipant.set(invitation.participantId, invitation)
     }
   }
+  const testParticipants = new Set(
+    invitations.flatMap((invitation) =>
+      invitation.isTestAccount && invitation.participantId
+        ? [invitation.participantId]
+        : []
+    )
+  )
 
   const toStudent = (
     participantId: string | null,
@@ -399,7 +411,9 @@ export async function getChatbotExamMonitor(
       participantId,
       email: invitation?.email ?? fallbackEmail,
       matriculationNumber: invitation?.matriculationNumber ?? null,
-      isTestAccount: invitation?.isTestAccount ?? false,
+      isTestAccount:
+        invitation?.isTestAccount === true ||
+        (participantId !== null && testParticipants.has(participantId)),
       state,
       problem: state === 'NEEDS_HELP' ? problem : null,
       questionCount: conversation?.questionCount ?? 0,
