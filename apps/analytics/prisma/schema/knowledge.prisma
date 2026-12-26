@@ -133,6 +133,10 @@ model KB {
 
   // graph generation is opt-in per KB; the lecturer-level preview flag is a separate gate
   knowledgeGraphEnabled Boolean @default(false)
+  // Whether the next lecturer-requested graph build also reads recordings and
+  // documents an operator imported outside the resource list. It takes effect
+  // only through that build, so switching it never makes a graph stale.
+  graphIncludesImportedContent Boolean @default(false)
   // Optional per-KB storage capacity in MiB; null uses the shared default.
   storageLimitMiB Int?
 
@@ -355,6 +359,10 @@ model KBGraphBuildSource {
   contentSha256 String
   sourceUrl     String?
   blobName      String?
+  // A text file exported from operator-imported content. It has no KBResource;
+  // `resourceId` is then derived from the KB and the source identity, and the
+  // KB's content digest reads these entries from the build it is compared with.
+  isImported    Boolean        @default(false)
 
   build   KBGraphBuild @relation(fields: [buildId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   buildId String       @db.Uuid

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { getChatbotOr404, withChatbotAuth } from '@/src/lib/server/apiGuards'
 import { resolveEffectiveChatModeOptions } from '@/src/lib/server/effectiveChatModes'
+import { loadExamWindow } from '@/src/lib/server/examWindowGuard'
 
 /**
  * Retrieves model details for a specific chatbot.
@@ -40,7 +41,10 @@ export async function GET(
     }
 
     const { mcpConfigurations, ...chatbot } = chatbotResult.chatbot
+    // Only the exam chat sends a window, and only for a chatbot that has one.
+    const examWindow = await loadExamWindow(chatbotId, authResult.participantId)
     return NextResponse.json({
+      ...(examWindow ? { examWindow: examWindow.payload } : {}),
       modelSelection: chatbot.modelSelection,
       answerPreferencesEnabled: chatbot.answerPreferencesEnabled,
       modeOptions: resolveEffectiveChatModeOptions(

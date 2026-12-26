@@ -62,7 +62,15 @@ The terminal condition is the source cleanup committed, reviewed, relevant check
 
 ## Progress
 
-Current continuation: the approved Chat-first rollout remains the root outcome. The bounded correction cycle preserves the USD60 ceiling, original cutoff, UZH-only access, synthetic data and exact cleanup. First useful acceptance remains authenticated Chat with a real synthetic MCP turn and persisted reload; full quiz and forge-command acceptance follow. Source and image success do not qualify that boundary.
+### December 26 source review
+
+The current milestone is source readiness for [the preview draft](https://github.com/uzh-bf/klicker-uzh/pull/6720). Live Railway setup and qualification are separate. The earlier rollout notes below describe previous work and do not authorize another live run.
+
+The integration with `v3-ai` at `3fac6836e5` keeps the LTI audience check and uses the configured cookie namespace for Klicker launches. Express now forwards unexpected JWT middleware errors to its error handler. A synthetic request reproduced the rejected promise and passed after the correction. The integrated commit still needs hosted checks and final review.
+
+### Earlier rollout
+
+Previous continuation: the approved Chat-first rollout remains the root outcome. The bounded correction cycle preserves the USD60 ceiling, original cutoff, UZH-only access, synthetic data and exact cleanup. First useful acceptance remains authenticated Chat with a real synthetic MCP turn and persisted reload; full quiz and forge-command acceptance follow. Source and image success do not qualify that boundary.
 
 The latest candidate passed required hosted checks and native image preparation, but application initialization refused at the database freshness check. All owned workloads were removed. Main owns the source correction and native integration; the bounded test owner updates only the existing bootstrap tests. Opus recommends a separate `klicker_bootstrap` maintenance database and creating absent application/shadow databases from `template0`. Preserve the strict session check on those newly created databases, the advisory lock, restricted credentials and refusal of retained targets. This replaces observation of a provider-created application database with creation by construction; it needs no extra privileges or provider-specific production code.
 

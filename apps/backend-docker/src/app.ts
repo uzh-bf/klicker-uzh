@@ -149,7 +149,9 @@ function prepareApp({
   registerKBHttpRoutes(app, { prisma })
 
   app.use(cookieParser())
-  app.use(jwtMiddleware)
+  app.use((req, res, next) => {
+    void jwtMiddleware(req, res, next).catch(next)
+  })
 
   const yogaApp = createYoga({
     schema,

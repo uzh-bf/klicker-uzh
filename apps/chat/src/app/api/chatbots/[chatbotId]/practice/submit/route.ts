@@ -1,4 +1,5 @@
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 import {
   StudentPracticeMcpToolError,
   statusForStudentPracticeMcpError,
@@ -43,6 +44,13 @@ export async function POST(
   const authResult = await withChatbotAuth(req, chatbotId)
   if ('response' in authResult) {
     return authResult.response
+  }
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    authResult.participantId
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
   }
 
   let body: unknown

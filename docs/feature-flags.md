@@ -428,10 +428,11 @@ the preference into a process-wide cache. See
 
 `FULL_ACCESS` and `ACCOUNT_OWNER` sessions may read and edit the preference
 through the enrollment capability. That capability returns unknown membership
-for weaker scopes without a database read. Catalyst is
-required to opt in; full-access opt-out remains possible without Catalyst.
-The API's `signupAvailable` field is a Catalyst-eligibility compatibility
-signal, not a GrowthBook enrollment switch.
+for weaker scopes without a database read. Neither opting in nor opting out
+requires Catalyst. The preference alone grants no AI access: AI features keep
+their own Catalyst or `User.aiFeaturesEnabled` checks. The API's
+`signupAvailable` field is always `true` and remains for loaded clients; it is
+not a GrowthBook enrollment switch.
 
 The backend passes the trusted preference to the read-only GrowthBook `ai-beta`
 evaluation with the existing stable actor id, `actorType: user`, role, and
