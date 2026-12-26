@@ -13,12 +13,14 @@ import { createHash, randomBytes } from 'crypto'
 import { GraphQLError } from 'graphql'
 import { z } from 'zod'
 import type { ContextWithUser } from '../lib/context.js'
+import { sleep } from '../lib/util.js'
 import { calculateAssessmentCourseScores } from './assessmentScores.js'
 
 const MINIMUM_COMPARISON_COHORT_SIZE = 10
 const MINIMUM_HISTOGRAM_BIN_SIZE = 3
 const HISTOGRAM_BASE_BIN_COUNT = 10
-const TRANSACTION_RETRY_LIMIT = 3
+const TRANSACTION_RETRY_LIMIT = 5
+const TRANSACTION_RETRY_BASE_DELAY_MS = 50
 const TRANSACTION_MAX_WAIT_MS = 5_000
 const TRANSACTION_TIMEOUT_MS = 15_000
 
@@ -670,6 +672,24 @@ function isPrismaError(error: unknown, code: 'P2002' | 'P2034') {
   )
 }
 
+// PostgreSQL can report a serialization conflict only when the transaction
+// commits. Prisma does not map that case to P2034 and throws the error of its
+// driver adapter instead.
+function isWriteConflict(error: unknown) {
+  return (
+    isPrismaError(error, 'P2034') ||
+    (error instanceof Error &&
+      error.name === 'DriverAdapterError' &&
+      error.message === 'TransactionWriteConflict')
+  )
+}
+
+// The random pause keeps transactions that conflicted with each other from
+// restarting at the same moment.
+async function waitBeforeRetry(attempt: number) {
+  await sleep(Math.random() * TRANSACTION_RETRY_BASE_DELAY_MS * 2 ** attempt)
+}
+
 async function getEquivalentActiveRecord({
   courseId,
   participantId,
@@ -719,10 +739,8 @@ async function getEquivalentActiveRecordWithRetry(params: {
     try {
       return await getEquivalentActiveRecord(params)
     } catch (error) {
-      if (
-        isPrismaError(error, 'P2034') &&
-        attempt < TRANSACTION_RETRY_LIMIT - 1
-      ) {
+      if (isWriteConflict(error) && attempt < TRANSACTION_RETRY_LIMIT - 1) {
+        await waitBeforeRetry(attempt)
         continue
       }
       throw error
@@ -755,10 +773,8 @@ export async function issueAssessmentReport(
         }
       )
     } catch (error) {
-      if (
-        isPrismaError(error, 'P2034') &&
-        attempt < TRANSACTION_RETRY_LIMIT - 1
-      ) {
+      if (isWriteConflict(error) && attempt < TRANSACTION_RETRY_LIMIT - 1) {
+        await waitBeforeRetry(attempt)
         continue
       }
       if (isPrismaError(error, 'P2002')) {

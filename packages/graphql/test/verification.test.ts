@@ -16,7 +16,7 @@ import {
   processElementData,
   recomputeDerivedPermissions,
 } from '@klicker-uzh/util'
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { schema } from '../src/index.js'
 import type { Context, ContextWithUser } from '../src/lib/context.js'
 import {
@@ -576,6 +576,28 @@ describe('assessment report credential services', () => {
         },
       })
     ).toBe(1)
+  })
+
+  it('retries a write conflict that is only reported on commit', async () => {
+    const fixture = await createFixture()
+    const conflict = Object.assign(new Error('TransactionWriteConflict'), {
+      name: 'DriverAdapterError',
+    })
+    const transaction = vi
+      .fn(prisma.$transaction.bind(prisma))
+      .mockRejectedValueOnce(conflict)
+    const ctx = {
+      ...fixture.participantCtx,
+      prisma: new Proxy(prisma, {
+        get: (target, key) =>
+          key === '$transaction' ? transaction : Reflect.get(target, key),
+      }),
+    }
+
+    await expect(
+      issueAssessmentReport({ courseId: fixture.course.id }, ctx)
+    ).resolves.toMatchObject({ status: CredentialStatus.ACTIVE })
+    expect(transaction).toHaveBeenCalledTimes(2)
   })
 
   it('does not add a provider-specific scope gate to issuance', async () => {
