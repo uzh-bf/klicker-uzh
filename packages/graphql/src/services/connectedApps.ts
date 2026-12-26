@@ -101,5 +101,15 @@ export async function disconnectApp(
       ],
     },
   })
+  // Belongs to the audit log of the authorization server (apps/auth).
+  console.log(
+    JSON.stringify({
+      ts: new Date().toISOString(),
+      event: 'oauth_app_disconnected',
+      service: 'backend',
+      subjectId: ctx.user.sub,
+      clientId,
+    })
+  )
   return clientId
 }

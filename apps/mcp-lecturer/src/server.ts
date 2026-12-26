@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ViteMCP } from '@vitemcp/server'
 import { z } from 'zod'
+import { writeAuditLog } from './auditLog.js'
 import {
   type AccessTokenKeys,
   bearerTokenFromHeaders,
@@ -106,13 +107,27 @@ export function createLecturerMcpServer(
         if (verifyAccessToken && oauth && isAccessTokenFormat(token)) {
           const session = await verifyAccessToken(token)
           const limited = limitRequest?.(session)
-          if (limited) throw limited
+          if (limited) {
+            writeAuditLog(session, {
+              event: 'mcp_request_refused',
+              outcome: 'error',
+              errorCode: 'RATE_LIMITED',
+            })
+            throw limited
+          }
           const stepUp = await insufficientScopeResponse(
             request,
             session,
             oauth
           )
-          if (stepUp) throw stepUp
+          if (stepUp) {
+            writeAuditLog(session, {
+              event: 'mcp_request_refused',
+              outcome: 'error',
+              errorCode: 'INSUFFICIENT_SCOPE',
+            })
+            throw stepUp
+          }
           return session
         }
         if (options.accessTokensOnly) return null
