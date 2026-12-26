@@ -391,6 +391,10 @@ export async function resetChatbotExamConversation(
     }
 
     if (addedMinutes > 0) {
+      // Another reset or the invitations table may change the same minutes.
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "ParticipantInvitation" WHERE "courseId" = ${args.courseId}::uuid AND "participantId" = ${args.participantId}::uuid FOR UPDATE`
+      )
       const invitation = await findAppliedInvitation(tx, args)
       const extraTimeMinutes =
         (invitation?.extraTimeMinutes ?? 0) + addedMinutes

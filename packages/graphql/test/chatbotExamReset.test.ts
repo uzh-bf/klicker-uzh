@@ -353,6 +353,61 @@ describe('Integration tests for the exam reset', () => {
     expect(await prisma.chatConversationReset.count()).toBe(0)
   })
 
+  it('adds the minutes of two resets that run at the same time', async () => {
+    const { args } = await seedConversation()
+    const otherChatbot = await prisma.chatbot.create({
+      data: {
+        name: 'Second exam bot',
+        courseId: args.courseId,
+        ownerId: ownerCtx.user.sub,
+        threads: {
+          create: {
+            participantId: args.participantId,
+            messages: { create: { role: 'user', content: [] } },
+          },
+        },
+      },
+    })
+    const invitation = await prisma.participantInvitation.findFirstOrThrow()
+
+    let resets!: Promise<unknown>
+    // Both resets reach the invitation before either can change it.
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "ParticipantInvitation" WHERE "id" = ${invitation.id} FOR UPDATE`
+      )
+      resets = Promise.all(
+        [args.chatbotId, otherChatbot.id].map(async (chatbotId) => {
+          const target = { ...args, chatbotId }
+          const { version } = await getChatbotExamConversation(target, ownerCtx)
+          await resetChatbotExamConversation(
+            {
+              ...target,
+              mode: START_OVER,
+              version,
+              reason: 'Parallel',
+              extraMinutes: 30,
+            },
+            ownerCtx
+          )
+        })
+      )
+      await expect
+        .poll(
+          async () =>
+            await prisma.$queryRaw`SELECT DISTINCT "pid" FROM pg_locks WHERE NOT "granted"`
+        )
+        .toHaveLength(2)
+    })
+    await resets
+
+    expect(
+      await prisma.participantInvitation.findFirst({
+        select: { extraTimeMinutes: true },
+      })
+    ).toEqual({ extraTimeMinutes: 70 })
+  })
+
   it('changes nothing when the input does not fit', async () => {
     const { args, threadId } = await seedConversation({ invited: false })
     const { version, maxExtraMinutes } = await getChatbotExamConversation(
@@ -423,6 +478,20 @@ describe('Integration tests for the exam reset', () => {
       expect(await run(ctx, read)).toEqual({ result: null })
       expect(await run(ctx, reset)).toEqual({ result: null })
     }
+    expect(await messagesOf(threadId)).toHaveLength(4)
+
+    // Admin rights on one course do not reach the chatbot of another.
+    const other = await seedCourse({ isAssessmentEnabled: true }, adminCtx)
+    const mixed = { ...args, courseId: other.id }
+    await expect(
+      getChatbotExamConversation(mixed, adminCtx)
+    ).rejects.toMatchObject({ extensions: { code: 'CHATBOT_NOT_FOUND' } })
+    await expect(
+      resetChatbotExamConversation(
+        { ...mixed, mode: START_OVER, version, reason: 'Test' },
+        adminCtx
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'CHATBOT_NOT_FOUND' } })
     expect(await messagesOf(threadId)).toHaveLength(4)
 
     expect(await run(adminCtx, read)).toEqual({ result: { version } })
