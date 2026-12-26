@@ -42,9 +42,11 @@ type ScheduleValues = {
 function ChatbotExamSchedule({
   chatbotId,
   schedule,
+  onChanged,
 }: {
   chatbotId: string
   schedule: ExamSchedule
+  onChanged?: () => void
 }) {
   const t = useTranslations()
   const [extendMinutes, setExtendMinutes] = useState<string>('5')
@@ -69,6 +71,7 @@ function ChatbotExamSchedule({
               : undefined,
         },
       })
+      onChanged?.()
     } catch {
       setError(t('manage.resources.chatbotExamScheduleError'))
     }
@@ -138,6 +141,7 @@ function ChatbotExamSchedule({
                     : Number(values.durationMinutes),
               },
             })
+            onChanged?.()
           } catch {
             setError(t('manage.resources.chatbotExamScheduleError'))
           }

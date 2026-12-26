@@ -2853,6 +2853,78 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       batchDeletionFailed:
         'The selected activities could not be deleted. Please check your permissions and try again.',
     },
+    chatbotExam: {
+      menuLabel: 'Chatbot exam',
+      title: 'Exam: {name}',
+      backToCourse: 'Back to course',
+      loadingError:
+        'The exam page could not be loaded. Check your permissions and try again.',
+      updateFailed:
+        'The live view could not be updated. It shows the state at {time} and keeps trying.',
+      updatedAt: 'Updated at {time}, refreshes every {seconds} seconds',
+      notPublished:
+        'This chatbot is not published, so students cannot open it.',
+      health: {
+        NO_ANSWERS: 'No answers in the last 5 minutes',
+        NORMAL: 'Running normally',
+        SLOW: 'Answers are slow or single answers failed',
+        DISRUPTED: 'Disrupted',
+      },
+      healthSummary:
+        'Last 5 minutes: {completed, plural, one {# answer} other {# answers}}, {failed} failed, {interrupted} interrupted.',
+      healthP95: '95% of answers arrived within {seconds} seconds.',
+      fallback:
+        'If this lasts, switch to the agreed fallback: written questions with the invigilator. Contact support at {email}.',
+      technicalDetails: 'Technical details',
+      medianSeconds: 'Median answer time',
+      p95Seconds: '95th percentile',
+      secondsValue: '{seconds} s',
+      runningAnswers: 'Answers in progress',
+      overdueAnswers: 'In progress for over 150 s',
+      servedModels: 'Answered by',
+      servedModelValue:
+        '{model} ({answers, plural, one {# answer} other {# answers}})',
+      unknownModel: 'not recorded',
+      window:
+        'Exam window: opens {opensAt}, closes {closesAt}{hasDuration, select, true {, {minutes} min per student} other {}}. Change',
+      windowNotSet: 'not set',
+      students: 'Students',
+      studentsStarted: '{started} of {total} started',
+      noStudents: 'No students have been invited yet.',
+      testAccounts: 'Test accounts',
+      testAccountsDescription: 'Not included in the counts above.',
+      unusedInvitations: 'Second invitations, unused',
+      unusedInvitationsDescription:
+        'These students are already enrolled through another invitation with the same matriculation number. They are not absent.',
+      columnStudent: 'Student',
+      columnMatriculationNumber: 'Matriculation number',
+      columnState: 'State',
+      columnQuestions: 'Questions',
+      columnStart: 'Start',
+      columnLastQuestion: 'Last question',
+      columnEnd: 'Personal end',
+      states: {
+        NEEDS_HELP: 'Needs help',
+        NO_ACCESS: 'No access yet',
+        NOT_OPENED: 'Not opened yet',
+        QUIET: 'Quiet',
+        READY: 'Ready',
+        WRITING: 'Writing',
+        FINISHED: 'Finished',
+      },
+      problems: {
+        FAILED: 'The latest answer failed.',
+        INTERRUPTED: 'The latest answer was cut off.',
+        OVERDUE: 'The latest answer has been running for over 150 seconds.',
+      },
+      hints: {
+        NEEDS_HELP: 'Ask the student to reload the page and send again.',
+        NO_ACCESS:
+          'Check the address. Invite the UZH affiliation address of the student.',
+        NOT_OPENED: 'Ask the student to open the exam link.',
+        QUIET: 'No question for over 5 minutes. Check on the student.',
+      },
+    },
     assessment: {
       assessmentResults: 'Assessment Results',
       participantInvitations: 'Participant invitations',
@@ -2867,7 +2939,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationDownloadTemplate: 'Download CSV template',
       invitationCsvPrompt: 'Select a participant CSV file',
       invitationCsvHeaders:
-        'Required headers: email and matriculationNumber (comma or semicolon separated). Optional: extraTimeMinutes for extra exam time; an empty cell keeps the current value, 0 removes it.',
+        'Required headers: email and matriculationNumber (comma or semicolon separated). Optional: extraTimeMinutes for extra exam time; an empty cell keeps the current value, 0 removes it. Optional: isTestAccount (yes or no) for staff who only try out the exam.',
       invitationCsvReady:
         '{count, plural, one {# row ready to import} other {# rows ready to import}}',
       invitationSelectCsv: 'Select CSV file',
@@ -2876,9 +2948,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationCsvMissingHeaders:
         'The CSV must contain email and matriculationNumber columns.',
       invitationCsvInvalidHeaders:
-        'The CSV must contain exactly one email column and one matriculationNumber column, and at most one extraTimeMinutes column.',
+        'The CSV must contain exactly one email column and one matriculationNumber column, and at most one extraTimeMinutes and one isTestAccount column.',
       invitationCsvInvalidExtraTime:
         'The extra time for {email} must be a whole number of minutes from 0 to {max}.',
+      invitationCsvInvalidTestAccount:
+        'The test account value for {email} must be yes or no.',
       invitationCsvInvalidRows:
         'Every CSV row must contain the same number of columns as the header.',
       invitationCsvEmpty: 'The CSV does not contain any participant rows.',
@@ -2908,6 +2982,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationExtraTimeInvalid:
         'Enter whole minutes between 0 and {max}, or leave the field empty.',
       invitationExtraTimeFailed: 'The extra time could not be saved.',
+      invitationTestAccount: 'Test account',
+      invitationTestAccountLabel: '{email} is a test account',
+      invitationTestAccountFailed: 'The test account mark could not be saved.',
       invitationActions: 'Actions',
       invitationStatusPending: 'Pending',
       invitationStatusAccepted: 'Accepted',
