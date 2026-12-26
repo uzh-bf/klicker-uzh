@@ -12,6 +12,7 @@ import {
 } from '../lib/attachments/documentText'
 import { authedFetch } from '../lib/client/authedFetch'
 import type { ReasoningEffort } from '../lib/config/reasoning'
+import { parseExamWindowPayload } from '../lib/examWindow'
 import { historyTextFromParts } from '../lib/feedback'
 import { readHandoffSource } from '../lib/handoff'
 import {
@@ -335,6 +336,12 @@ export function useChatResponse(
             const errorPayload = await response.json()
             errorCode =
               typeof errorPayload?.code === 'string' ? errorPayload.code : null
+            // The exam chat sends the window with a rejection outside it, so
+            // the composer switches to the opening or end right away.
+            const examWindow = parseExamWindowPayload(errorPayload?.examWindow)
+            if (examWindow) {
+              useSettingsStore.getState().setExamWindow(examWindow)
+            }
             if (errorPayload?.error) {
               errorDetail = `${errorPayload.error}`
             } else if (errorPayload?.message) {
@@ -380,7 +387,11 @@ export function useChatResponse(
                   message:
                     errorCode === 'CHAT_TURN_IN_PROGRESS'
                       ? t('chat.response.turnInProgress')
-                      : t('chat.response.genericError'),
+                      : errorCode === 'EXAM_NOT_OPEN'
+                        ? t('chat.response.examNotOpen')
+                        : errorCode === 'EXAM_CLOSED'
+                          ? t('chat.response.examClosed')
+                          : t('chat.response.genericError'),
                 },
               },
             ],

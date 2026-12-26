@@ -1,11 +1,12 @@
 import { prisma } from '@klicker-uzh/prisma'
 import { NextResponse } from 'next/server'
 import { isAssessmentMode } from '@/src/lib/assessmentMode'
+import type { ChatModeOptions } from '@/src/lib/config/modes'
 import {
   type ExamWindow,
   type ExamWindowPayload,
   hasExamWindow,
-  isExamRetryAdmissible,
+  resolveExamRetryEnd,
   resolveExamWindow,
 } from '@/src/lib/examWindow'
 import { storedMessageText } from '@/src/lib/server/storedMessageText'
@@ -13,7 +14,9 @@ import { storedMessageText } from '@/src/lib/server/storedMessageText'
 export type LoadedExamWindow = {
   window: ExamWindow
   payload: ExamWindowPayload
-  threadIds: string[]
+  retryUntil: Date | null
+  /** The question the latest answer belongs to. */
+  lastQuestionId: string | null
 }
 
 /**
@@ -59,18 +62,25 @@ export async function loadExamWindow(
     }),
   ])
   const threadIds = threads.map((thread) => thread.id)
-  const firstQuestion =
+  const [firstQuestion, lastAnswer] =
     threadIds.length > 0
-      ? await prisma.chatMessage.findFirst({
-          where: {
-            threadId: { in: threadIds },
-            role: 'user',
-            lifecycleStatus: 'COMPLETED',
-          },
-          orderBy: { createdAt: 'asc' },
-          select: { createdAt: true },
-        })
-      : null
+      ? await Promise.all([
+          prisma.chatMessage.findFirst({
+            where: {
+              threadId: { in: threadIds },
+              role: 'user',
+              lifecycleStatus: 'COMPLETED',
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { createdAt: true },
+          }),
+          prisma.chatMessage.findFirst({
+            where: { threadId: { in: threadIds }, role: 'assistant' },
+            orderBy: { createdAt: 'desc' },
+            select: { lifecycleStatus: true, createdAt: true, parentId: true },
+          }),
+        ])
+      : [null, null]
 
   const extraTimeMinutes = invitation?.extraTimeMinutes ?? null
   const window = resolveExamWindow({
@@ -79,10 +89,15 @@ export async function loadExamWindow(
     startedAt: firstQuestion?.createdAt ?? null,
     now,
   })
+  const retryUntil = resolveExamRetryEnd(
+    window.endsAt,
+    lastAnswer?.lifecycleStatus === 'FAILED' ? lastAnswer.createdAt : null
+  )
 
   return {
     window,
-    threadIds,
+    retryUntil,
+    lastQuestionId: lastAnswer?.parentId ?? null,
     payload: {
       phase: window.phase,
       opensAt: window.opensAt?.toISOString() ?? null,
@@ -91,6 +106,8 @@ export async function loadExamWindow(
         settings.durationMinutes === null
           ? null
           : settings.durationMinutes + Math.max(0, extraTimeMinutes ?? 0),
+      started: firstQuestion !== null,
+      retryUntil: retryUntil?.toISOString() ?? null,
       serverNow: now.toISOString(),
     },
   }
@@ -130,25 +147,11 @@ export async function requireExamWindowOpen(
   if (
     options.retryQuestion !== undefined &&
     loaded.window.phase === 'CLOSED' &&
-    loaded.threadIds.length > 0
+    loaded.retryUntil &&
+    now < loaded.retryUntil &&
+    (await isStoredQuestion(loaded.lastQuestionId, options.retryQuestion))
   ) {
-    const lastAnswer = await prisma.chatMessage.findFirst({
-      where: { threadId: { in: loaded.threadIds }, role: 'assistant' },
-      orderBy: { createdAt: 'desc' },
-      select: { lifecycleStatus: true, createdAt: true, parentId: true },
-    })
-    const admissible = isExamRetryAdmissible({
-      window: loaded.window,
-      lastAnswerFailedAt:
-        lastAnswer?.lifecycleStatus === 'FAILED' ? lastAnswer.createdAt : null,
-      now,
-    })
-    if (
-      admissible &&
-      (await isStoredQuestion(lastAnswer?.parentId, options.retryQuestion))
-    ) {
-      return { ok: true }
-    }
+    return { ok: true }
   }
 
   const closed = loaded.window.phase === 'CLOSED'
@@ -162,4 +165,22 @@ export async function requireExamWindowOpen(
       { status: 403 }
     ),
   }
+}
+
+/**
+ * The mode options a participant may receive now. Before the opening, the
+ * welcome text, description and starters are withheld on the server, because
+ * they can reveal the scenario and would be readable in the page source.
+ */
+export function withholdModeDetailsBeforeExam(
+  modeOptions: ChatModeOptions,
+  examWindow: LoadedExamWindow | null
+): ChatModeOptions {
+  if (examWindow?.window.phase !== 'NOT_OPEN') return modeOptions
+  return Object.fromEntries(
+    Object.entries(modeOptions).map(([mode, { name }]) => [
+      mode,
+      { description: '', ...(name ? { name } : {}) },
+    ])
+  )
 }

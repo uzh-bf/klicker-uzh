@@ -1,0 +1,18 @@
+mutation MUpdateChatbotExamSchedule(
+  $chatbotId: String!
+  $opensAt: Date
+  $closesAt: Date
+  $durationMinutes: Int
+) {
+  updateChatbotExamSchedule(
+    chatbotId: $chatbotId
+    opensAt: $opensAt
+    closesAt: $closesAt
+    durationMinutes: $durationMinutes
+  ) {
+    id
+    opensAt
+    closesAt
+    durationMinutes
+  }
+}

@@ -46,6 +46,13 @@ import {
 } from 'react'
 import { twMerge } from 'tailwind-merge'
 import LearningContextCard from '@/src/components/learning-context-card'
+import {
+  ExamResendButton,
+  ExamWindowStatus,
+  useExamDetailsHidden,
+  useExamWindow,
+  useExamWindowRefresh,
+} from '@/src/components/exam-window-status'
 import { ModeSessionStatus } from '@/src/components/mode-session-status'
 import { useMessageSources } from '@/src/hooks/useMessageSources'
 import {
@@ -372,6 +379,11 @@ export const Thread: FC<ThreadProps> = ({
   )
   const showHistoryRail = !embedded && historyEntries.length > 0
   const hasAvailableMode = useHasAvailableChatMode()
+  // Exam chat: outside the window the status replaces the composer; the
+  // server rejects any question sent anyway.
+  const examWindow = useExamWindow()
+  useExamWindowRefresh(examWindow?.phase ?? null)
+  const examBlocked = examWindow !== null && examWindow.phase !== 'OPEN'
 
   return (
     <ThreadPrimitive.Root
@@ -474,7 +486,12 @@ export const Thread: FC<ThreadProps> = ({
       >
         <div className="from-background bg-linear-to-t pointer-events-none absolute inset-x-0 bottom-full h-12 to-transparent" />
         {!embedded && <ThreadScrollToBottom />}
-        {hasAvailableMode ? (
+        {examBlocked && examWindow ? (
+          <>
+            <ExamWindowStatus view={examWindow} prominent />
+            {examWindow.canResend && hasAvailableMode && <ExamResendButton />}
+          </>
+        ) : hasAvailableMode ? (
           <Composer
             maxImageAttachments={maxImageAttachments}
             allowDocumentAttachments={allowDocumentAttachments}
@@ -488,8 +505,9 @@ export const Thread: FC<ThreadProps> = ({
             {t('chat.composer.modeUnavailable')}
           </p>
         )}
+        {examWindow && !examBlocked && <ExamWindowStatus view={examWindow} />}
         {hasAvailableMode && <ModeSessionStatus />}
-        {hasAvailableMode && <ComposerHint />}
+        {hasAvailableMode && !examBlocked && <ComposerHint />}
       </div>
     </ThreadPrimitive.Root>
   )
@@ -702,8 +720,11 @@ const ThreadWelcome: FC<{
   const modeDescription = activeMode
     ? getModeDescription(t, activeMode, modeOptions)
     : null
+  // Before an exam opens, the mode's welcome, description and starters stay
+  // hidden: they can reveal the scenario.
+  const examDetailsHidden = useExamDetailsHidden()
   const customModeWelcome =
-    !welcomeMessage && !isKnownMode(activeMode)
+    !welcomeMessage && !isKnownMode(activeMode) && !examDetailsHidden
       ? modeOptions[activeMode]?.welcomeMessage
       : undefined
   return (
@@ -783,7 +804,7 @@ const ThreadWelcome: FC<{
                 >
                   {t('chat.thread.welcomeTo', { chatbot: chatbotName })}
                 </p>
-                {isKnownMode(activeMode) && (
+                {isKnownMode(activeMode) && !examDetailsHidden && (
                   <p
                     className={twMerge(
                       'text-muted-foreground animate-in fade-in slide-in-from-bottom-2 mt-1 text-base text-pretty delay-100 duration-300 motion-reduce:animate-none',
@@ -795,32 +816,35 @@ const ThreadWelcome: FC<{
                 )}
               </>
             )}
-            {!welcomeMessage && !embedded && modeLabel && (
-              <div
-                data-cy="chat-welcome-mode"
-                className={twMerge(
-                  'border-border bg-muted/60 text-foreground animate-in fade-in slide-in-from-bottom-2 mt-5 max-w-md rounded-xl border px-4 py-3 text-left text-sm shadow-sm delay-150 duration-300 motion-reduce:animate-none',
-                  compact && 'mt-3 py-2'
-                )}
-              >
-                <p className="font-medium">
-                  {t('chat.thread.welcomeMode', { mode: modeLabel })}
-                </p>
-                {Object.keys(modeOptions).length > 1 && (
-                  <div className="mt-3 flex justify-center">
-                    <ModeSwitcher
-                      modeOptions={modeOptions}
-                      testIdPrefix="chat-welcome-mode"
-                    />
-                  </div>
-                )}
-                {modeDescription ? (
-                  <p className="text-muted-foreground mt-1 text-pretty">
-                    {modeDescription}
+            {!welcomeMessage &&
+              !embedded &&
+              modeLabel &&
+              !examDetailsHidden && (
+                <div
+                  data-cy="chat-welcome-mode"
+                  className={twMerge(
+                    'border-border bg-muted/60 text-foreground animate-in fade-in slide-in-from-bottom-2 mt-5 max-w-md rounded-xl border px-4 py-3 text-left text-sm shadow-sm delay-150 duration-300 motion-reduce:animate-none',
+                    compact && 'mt-3 py-2'
+                  )}
+                >
+                  <p className="font-medium">
+                    {t('chat.thread.welcomeMode', { mode: modeLabel })}
                   </p>
-                ) : null}
-              </div>
-            )}
+                  {Object.keys(modeOptions).length > 1 && (
+                    <div className="mt-3 flex justify-center">
+                      <ModeSwitcher
+                        modeOptions={modeOptions}
+                        testIdPrefix="chat-welcome-mode"
+                      />
+                    </div>
+                  )}
+                  {modeDescription ? (
+                    <p className="text-muted-foreground mt-1 text-pretty">
+                      {modeDescription}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             {contextLabel && (
               <p className="text-muted-foreground mt-1 max-w-xs text-xs">
                 {contextLabel}
@@ -834,11 +858,13 @@ const ThreadWelcome: FC<{
             )}
           </div>
         </div>
-        <ThreadWelcomeSuggestions
-          suggestions={suggestions}
-          initialModeOptions={initialModeOptions}
-          initialModeOptionsAreFallback={initialModeOptionsAreFallback}
-        />
+        {!examDetailsHidden && (
+          <ThreadWelcomeSuggestions
+            suggestions={suggestions}
+            initialModeOptions={initialModeOptions}
+            initialModeOptionsAreFallback={initialModeOptionsAreFallback}
+          />
+        )}
       </div>
     </AuiIf>
   )

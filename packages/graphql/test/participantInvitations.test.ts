@@ -300,7 +300,9 @@ describe('Assessment participant invitation management', () => {
     const result = await createAssessmentParticipantInvitations(
       {
         courseId: course.id,
-        invitations: [{ email, matriculationNumber: '99-999-999' }],
+        invitations: [
+          { email, matriculationNumber: '99-999-999', extraTimeMinutes: 8 },
+        ],
       },
       lecturerCtx
     )
@@ -313,6 +315,7 @@ describe('Assessment participant invitation management', () => {
     ).resolves.toMatchObject({
       participantId: participant.id,
       matriculationNumber: '99-999-999',
+      extraTimeMinutes: 8,
       status: InvitationStatus.ACCEPTED,
     })
     await expect(
@@ -522,6 +525,64 @@ describe('Assessment participant invitation management', () => {
     await expect(
       prisma.participantInvitation.findUnique({ where: { id: invitation.id } })
     ).resolves.toMatchObject({ matriculationNumber: 'immutable-number' })
+  })
+
+  it('imports extra time and only changes it when a value is given', async () => {
+    const course = await createAssessmentCourse()
+    const participant = await prisma.participant.create({
+      data: { username: `extra-time-${randomUUID()}`, password: 'not-used' },
+    })
+    const accepted = await prisma.participantInvitation.create({
+      data: {
+        courseId: course.id,
+        email: 'extra-accepted@example.org',
+        status: InvitationStatus.ACCEPTED,
+        participantId: participant.id,
+        acceptedAt: new Date(),
+      },
+    })
+    const importRows = (extraTimeMinutes?: number | null) =>
+      createAssessmentParticipantInvitations(
+        {
+          courseId: course.id,
+          invitations: ['extra-new@example.org', accepted.email].map(
+            (email) => ({ email, extraTimeMinutes })
+          ),
+        },
+        lecturerCtx
+      )
+    const storedMinutes = async () =>
+      (
+        await prisma.participantInvitation.findMany({
+          where: { courseId: course.id },
+          orderBy: { email: 'asc' },
+        })
+      ).map((invitation) => invitation.extraTimeMinutes)
+
+    expect((await importRows(8)).results.map((row) => row.status)).toEqual([
+      'created',
+      'duplicate_updated',
+    ])
+    expect(await storedMinutes()).toEqual([8, 8])
+
+    for (const untouched of [undefined, null, 8]) {
+      expect(
+        (await importRows(untouched)).results.map((row) => row.status)
+      ).toEqual(['duplicate', 'duplicate'])
+      expect(await storedMinutes()).toEqual([8, 8])
+    }
+
+    expect(await importRows(241)).toMatchObject({
+      errors: 2,
+      results: [
+        { errorCode: 'invalid_extra_time' },
+        { errorCode: 'invalid_extra_time' },
+      ],
+    })
+    expect(await storedMinutes()).toEqual([8, 8])
+
+    await importRows(0)
+    expect(await storedMinutes()).toEqual([null, null])
   })
 
   it('keeps concurrent auto-accept imports idempotent', async () => {

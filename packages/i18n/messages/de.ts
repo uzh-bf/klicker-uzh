@@ -710,6 +710,21 @@ export default {
       meetingClockNotStarted: 'Die Uhr startet mit Deiner ersten Nachricht',
       meetingClockElapsed: '{minutes} Min. seit Deiner ersten Nachricht',
       meetingClockTime: '{time} Uhr (Zürcher Zeit)',
+      examOpensAt: 'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit).',
+      examOpensOn:
+        'Die Prüfung beginnt am {date} um {time} Uhr (Zürcher Zeit).',
+      examOpensIn:
+        'Die Prüfung beginnt um {time} Uhr (Zürcher Zeit), in {minutes} Min.',
+      examDuration: 'Du hast {minutes} Min. ab Deiner ersten Frage.',
+      examTimeLeft: 'Noch {minutes} Min.',
+      examTimeLeftUntil: 'Noch {minutes} Min., bis {time} Uhr',
+      examEndingSoon:
+        'Weniger als {minutes} Min. übrig. Schliesse Deine letzte Frage ab.',
+      examResend:
+        'Die Prüfung ist zu Ende, aber Deine letzte Antwort ist fehlgeschlagen. Du kannst diese Frage bis {time} Uhr noch einmal senden.',
+      examResendAction: 'Frage nochmals senden',
+      examEnded:
+        'Die Prüfung ist um {time} Uhr zu Ende gegangen. Du kannst Dein Gespräch weiterhin lesen.',
       modeUnavailable:
         'Für diesen Chatbot ist derzeit kein Chatmodus verfügbar. Wende Dich bitte an Deine Dozierenden.',
       send: 'Nachricht senden',
@@ -848,6 +863,10 @@ export default {
         'Der Server konnte leider nicht erreicht werden. Bitte überprüfe Deine Verbindung und versuche es erneut.',
       genericError:
         'Es ist leider ein Fehler beim Verarbeiten Deiner Anfrage aufgetreten. Bitte versuche es erneut.',
+      examNotOpen:
+        'Die Prüfung hat noch nicht begonnen. Deine Nachricht wurde nicht gesendet.',
+      examClosed:
+        'Die Prüfung ist zu Ende. Deine Nachricht wurde nicht gesendet.',
       turnInProgress:
         'Die vorherige Antwort wird noch abgeschlossen. Warte einen Moment und sende Deine Nachricht dann erneut.',
       connectionInterrupted:
@@ -2912,7 +2931,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationDownloadTemplate: 'CSV-Vorlage herunterladen',
       invitationCsvPrompt: 'CSV-Datei mit Teilnehmenden auswählen',
       invitationCsvHeaders:
-        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen).',
+        'Erforderliche Spalten: email und matriculationNumber (Komma oder Semikolon als Trennzeichen). Optional: extraTimeMinutes für zusätzliche Prüfungszeit; eine leere Zelle behält den aktuellen Wert, 0 entfernt ihn.',
       invitationCsvReady:
         '{count, plural, one {# Zeile ist für den Import bereit} other {# Zeilen sind für den Import bereit}}',
       invitationSelectCsv: 'CSV-Datei auswählen',
@@ -2921,7 +2940,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationCsvMissingHeaders:
         'Die CSV-Datei muss die Spalten email und matriculationNumber enthalten.',
       invitationCsvInvalidHeaders:
-        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte enthalten.',
+        'Die CSV-Datei muss genau eine email-Spalte und eine matriculationNumber-Spalte sowie höchstens eine extraTimeMinutes-Spalte enthalten.',
+      invitationCsvInvalidExtraTime:
+        'Die Zusatzzeit für {email} muss eine ganze Zahl von 0 bis {max} Minuten sein.',
       invitationCsvInvalidRows:
         'Jede CSV-Zeile muss gleich viele Spalten wie die Kopfzeile enthalten.',
       invitationCsvEmpty: 'Die CSV-Datei enthält keine Teilnehmendenzeilen.',
@@ -2946,6 +2967,13 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       invitationMatriculationNumber: 'Matrikelnummer',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Eingeladen',
+      invitationExtraTime: 'Zusatzzeit (Min.)',
+      invitationExtraTimeLabel:
+        'Zusätzliche Prüfungszeit in Minuten für {email}',
+      invitationExtraTimeInvalid:
+        'Ganze Minuten zwischen 0 und {max} eingeben oder das Feld leer lassen.',
+      invitationExtraTimeFailed:
+        'Die Zusatzzeit konnte nicht gespeichert werden.',
       invitationActions: 'Aktionen',
       invitationStatusPending: 'Ausstehend',
       invitationStatusAccepted: 'Angenommen',
@@ -5582,6 +5610,26 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotUnsubmittedSections:
         'Gespeichert, aber noch nicht eingereicht: {sections}.',
       chatbotUsageNoneYet: 'Noch keine',
+      chatbotExamScheduleTitle: 'Prüfungsfenster',
+      chatbotExamScheduleDescription:
+        'Studierende können nur schreiben, solange die Prüfung offen ist. Die Dauer zählt ab ihrer ersten Nachricht, endet aber spätestens zur Schlusszeit. Zusatzzeit aus den Einladungen kommt zu beidem hinzu. Die Einstellungen gelten sofort und brauchen keine neue Revision.',
+      chatbotExamOpensAt: 'Öffnet um ({timeZone})',
+      chatbotExamClosesAt: 'Schliesst um ({timeZone})',
+      chatbotExamDuration: 'Dauer (Min.)',
+      chatbotExamDurationTooltip:
+        'Schreibzeit pro Person, gezählt ab der ersten Nachricht.',
+      chatbotExamScheduleCloseAfterOpen:
+        'Die Schlusszeit muss nach der Öffnungszeit liegen.',
+      chatbotExamOpenNow: 'Jetzt öffnen',
+      chatbotExamCloseNow: 'Jetzt schliessen',
+      chatbotExamExtendMinutes: 'Minuten',
+      chatbotExamExtend: 'Für alle verlängern',
+      chatbotExamNoEndWarning:
+        'Ohne Schliesszeit oder Dauer endet die Prüfung nicht von selbst, und Zusatzzeit für einzelne Studierende wirkt erst, wenn Sie «Jetzt schliessen» wählen.',
+      chatbotExamControlsHint:
+        'Jetzt schliessen behält die Zusatzzeit jeder Person. Verlängern addiert die Minuten zur Schlusszeit und zur Dauer.',
+      chatbotExamScheduleError:
+        'Das Prüfungsfenster konnte nicht geändert werden.',
       chatbotUsageCreditsValue: 'USD {current} von USD {total}',
       chatbotUsageStudentInformationValue:
         '{accepted} akzeptiert, {declined} abgelehnt, {pending} noch offen',

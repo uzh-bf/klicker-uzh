@@ -30,6 +30,7 @@ export const AssessmentParticipantInvitationInput = builder.inputType(
     fields: (t) => ({
       email: t.string({ required: true }),
       matriculationNumber: t.string({ required: false }),
+      extraTimeMinutes: t.int({ required: false }),
     }),
   }
 )

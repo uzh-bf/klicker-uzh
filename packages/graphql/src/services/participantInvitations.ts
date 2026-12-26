@@ -19,11 +19,12 @@ import type { ContextWithUser } from '../lib/context.js'
 const invitationEmailSchema = z.string().email()
 const invitationTransactionRetryLimit = 3
 type InvitationTransactionErrorCode = 'P2002' | 'P2034'
-type InvitationResultErrorCode = 'invalid_email'
+type InvitationResultErrorCode = 'invalid_email' | 'invalid_extra_time'
 
 export const MAX_PARTICIPANT_INVITATION_IMPORT_SIZE = 200
 export const DEFAULT_PARTICIPANT_INVITATION_PAGE_SIZE = 50
 export const MAX_PARTICIPANT_INVITATION_PAGE_SIZE = 50
+export const MAX_EXTRA_TIME_MINUTES = 4 * 60
 
 export interface InvitationResult {
   email: string
@@ -51,6 +52,11 @@ export interface CreateInvitationsResponse {
 export interface CreateParticipantInvitationInput {
   email: string
   matriculationNumber?: string | null
+  /**
+   * Extra exam time in minutes. Zero clears it; null or undefined leaves the
+   * value of an existing invitation untouched.
+   */
+  extraTimeMinutes?: number | null
 }
 
 export function deduplicateParticipantInvitationInputs(
@@ -172,10 +178,27 @@ export async function createParticipantInvitations(
       continue
     }
 
+    const extraTimeMinutes = invitationInput.extraTimeMinutes ?? null
+    if (
+      extraTimeMinutes !== null &&
+      (!Number.isInteger(extraTimeMinutes) ||
+        extraTimeMinutes < 0 ||
+        extraTimeMinutes > MAX_EXTRA_TIME_MINUTES)
+    ) {
+      results.push({
+        email: normalizedEmail,
+        status: 'error',
+        errorCode: 'invalid_extra_time',
+        error: `Extra time must be between 0 and ${MAX_EXTRA_TIME_MINUTES} minutes`,
+      })
+      continue
+    }
+
     const existingResult = await recordExistingInvitationIfPresent(
       normalizedEmail,
       courseId,
       normalizedMatriculationNumber,
+      extraTimeMinutes,
       prismaClient
     )
 
@@ -198,6 +221,7 @@ export async function createParticipantInvitations(
           courseId,
           participantId,
           normalizedMatriculationNumber,
+          extraTimeMinutes,
           emailMode,
           prismaClient
         )
@@ -221,6 +245,7 @@ export async function createParticipantInvitations(
         normalizedEmail,
         courseId,
         normalizedMatriculationNumber,
+        extraTimeMinutes,
         prismaClient
       )
     )
@@ -248,6 +273,7 @@ async function recordExistingInvitationIfPresent(
   normalizedEmail: string,
   courseId: string,
   matriculationNumber: string | null,
+  extraTimeMinutes: number | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult | null> {
   const existingInvitation =
@@ -278,6 +304,7 @@ async function recordExistingInvitationIfPresent(
       currentInvitation,
       normalizedEmail,
       matriculationNumber,
+      extraTimeMinutes,
       tx
     )
   })
@@ -287,6 +314,7 @@ async function createOrRecordPendingInvitation(
   normalizedEmail: string,
   courseId: string,
   matriculationNumber: string | null,
+  extraTimeMinutes: number | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult> {
   return withSerializableInvitationTransaction(
@@ -306,6 +334,7 @@ async function createOrRecordPendingInvitation(
           existingInvitation,
           normalizedEmail,
           matriculationNumber,
+          extraTimeMinutes,
           tx
         )
 
@@ -318,6 +347,7 @@ async function createOrRecordPendingInvitation(
           courseId,
           status: InvitationStatus.PENDING,
           matriculationNumber,
+          extraTimeMinutes: extraTimeMinutes || null,
         },
       })
 
@@ -335,8 +365,24 @@ async function recordDuplicateInvitation(
   existingInvitation: ParticipantInvitation,
   normalizedEmail: string,
   normalizedMatriculationNumber: string | null,
+  extraTimeMinutes: number | null,
   prismaClient: Pick<PrismaClient, 'participantInvitation'>
 ): Promise<InvitationResult | null> {
+  // Unlike the matriculation number, extra time also changes on accepted
+  // invitations: it is often granted after the student first signed in.
+  const extraTimeUpdated =
+    extraTimeMinutes !== null &&
+    existingInvitation.extraTimeMinutes !== (extraTimeMinutes || null)
+
+  if (extraTimeUpdated) {
+    const updateResult = await prismaClient.participantInvitation.updateMany({
+      where: { id: existingInvitation.id },
+      data: { extraTimeMinutes: extraTimeMinutes || null },
+    })
+
+    if (updateResult.count === 0) return null
+  }
+
   const matriculationUpdated =
     existingInvitation.status === InvitationStatus.PENDING &&
     normalizedMatriculationNumber != null &&
@@ -362,7 +408,7 @@ async function recordDuplicateInvitation(
 
       return {
         email: normalizedEmail,
-        status: 'duplicate',
+        status: extraTimeUpdated ? 'duplicate_updated' : 'duplicate',
         invitationId: existingInvitation.id,
       }
     }
@@ -370,7 +416,10 @@ async function recordDuplicateInvitation(
 
   return {
     email: normalizedEmail,
-    status: matriculationUpdated ? 'duplicate_updated' : 'duplicate',
+    status:
+      matriculationUpdated || extraTimeUpdated
+        ? 'duplicate_updated'
+        : 'duplicate',
     invitationId: existingInvitation.id,
   }
 }
@@ -413,6 +462,7 @@ async function autoAcceptInvitation(
   courseId: string,
   participantId: string,
   matriculationNumber: string | null,
+  extraTimeMinutes: number | null,
   emailMode: InvitationEmailMode,
   prismaClient: PrismaClient
 ): Promise<number | null> {
@@ -436,6 +486,7 @@ async function autoAcceptInvitation(
         participantId,
         acceptedAt: new Date(),
         matriculationNumber,
+        extraTimeMinutes: extraTimeMinutes || null,
       },
     })
 
@@ -534,8 +585,6 @@ export async function createAssessmentParticipantInvitations(
 
   return createParticipantInvitations(courseId, invitations, {}, ctx.prisma)
 }
-
-export const MAX_EXTRA_TIME_MINUTES = 4 * 60
 
 /**
  * Sets or clears a student's extra exam time. It works on any invitation, so
