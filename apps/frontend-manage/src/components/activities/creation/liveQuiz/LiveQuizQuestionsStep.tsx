@@ -22,6 +22,13 @@ interface LiveQuizQuestionsStepProps extends LiveQuizWizardStepProps {
   onDisabledReasonChange: (reason?: string) => void
 }
 
+// Rules about a whole block (e.g. an escape room without a course) report a
+// plain message instead of errors per field.
+function getBlockRuleError(errors: unknown): string | undefined {
+  if (!Array.isArray(errors)) return undefined
+  return errors.find((error) => typeof error === 'string')
+}
+
 function LiveQuizQuestionsStep({
   editMode,
   formRef,
@@ -140,7 +147,7 @@ function LiveQuizQuestionsStep({
                 values.blocks.length > 0 &&
                 values.blocks.some((block) => block.elements.length === 0)
                   ? t('manage.activityWizard.minOneElementPerBlock')
-                  : undefined
+                  : getBlockRuleError(errors.blocks)
               }
               onDisabledReasonChange={onDisabledReasonChange}
               onPrevStep={() => onPrevStep!(values)}

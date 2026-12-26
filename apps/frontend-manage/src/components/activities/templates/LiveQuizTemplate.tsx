@@ -496,6 +496,20 @@ function LiveQuizTemplate({ template }: { template: ActivityTemplate }) {
                   return
                 }
 
+                if (
+                  quizData.courseId === 'no-course-selected' &&
+                  quizData.blocks?.some((block) => block.isEscapeRoom)
+                ) {
+                  toast({
+                    type: 'error',
+                    message: t(
+                      'manage.activityWizard.escapeRoomCourseRequired'
+                    ),
+                    options: { duration: 6000 },
+                  })
+                  return
+                }
+
                 try {
                   const processedBlocks =
                     await processLiveQuizTemplateBlocksData({

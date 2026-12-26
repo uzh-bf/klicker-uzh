@@ -1450,6 +1450,10 @@ enum ElementBatchSharingTargetError {
 
 type ElementBlock {
   elements: [ElementInstance!]
+  escapeRoomAttempts: [EscapeRoomAttempt!]
+  escapeRoomClearedInstances: Int
+  escapeRoomConfig: EscapeRoomConfig
+  escapeRoomTotalInstances: Int
   execution: Int
   expiresAt: Date
   id: Int!
@@ -1462,6 +1466,10 @@ type ElementBlock {
 
 input ElementBlockInput {
   elements: [ElementInstanceInput!]!
+  escapeRoomHintPenalty: Int
+  escapeRoomIntroText: String
+  escapeRoomTimeLimit: Int
+  isEscapeRoom: Boolean
   order: Int!
   randomSelection: Int
   timeLimit: Int
@@ -1893,6 +1901,7 @@ enum ElementType {
 
 type EscapeRoomAttempt {
   completedAt: Date
+  elementBlockId: Int
   expiresInSeconds: Int!
   groupActivityId: String
   groupId: String
@@ -1927,6 +1936,7 @@ type EscapeRoomAttemptProgress {
 }
 
 type EscapeRoomConfig {
+  elementBlockId: Int
   groupActivityId: String
   hintPenalty: Int!
   id: String!
@@ -2855,6 +2865,7 @@ type LiveQuiz {
   availableFrom: Date
   beforeFirstBlock: Boolean
   blocks: [ElementBlock!]
+  canResetEscapeRoom: Boolean
   confusionFeedbacks: [ConfusionTimestep!]
   confusionSummary: ConfusionSummary
   course: Course
@@ -3136,11 +3147,11 @@ type Mutation {
   requestCatalogObject(catalogCollectionId: String, objectId: String!, objectType: ObjectType!, requestedPermissionLevel: PermissionLevel): Boolean!
   requestCatalystAccess(institution: String!, useCase: String!): Boolean!
   requestCourseDeletion(deleteDraftActivities: Boolean, id: String!): CourseDeletionRequestPayload
-  requestEscapeRoomHint(groupActivityId: String, groupId: String, instanceId: Int!, microLearningId: String, practiceQuizId: String): EscapeRoomHintResult
+  requestEscapeRoomHint(elementBlockId: Int, groupActivityId: String, groupId: String, instanceId: Int!, microLearningId: String, practiceQuizId: String): EscapeRoomHintResult
   requestKbFileReplacement(contentType: String!, fileName: String!, kbId: ID!, resourceId: ID!, sizeBytes: Int!): KBFileUpload!
   requestKbFileUpload(contentType: String!, fileName: String!, kbId: ID!, sizeBytes: Int!): KBFileUpload!
   resetAssessmentLiveQuiz(id: String!): ActivityInfo
-  resetEscapeRoomAttempt(groupActivityId: String, groupId: String, microLearningId: String, participantId: String, practiceQuizId: String): Boolean!
+  resetEscapeRoomAttempt(elementBlockId: Int, groupActivityId: String, groupId: String, microLearningId: String, participantId: String, practiceQuizId: String): Boolean!
   resolveActivityLogEntry(id: Int!): ActivityLogEntry
   resolveFeedback(id: Int!, isResolved: Boolean!, liveQuizId: String!): Feedback
   respondToElementStack(courseId: String!, responses: [StackResponseInput!]!, stackAnswerTime: Int!, stackId: Int!): StackFeedback
@@ -3167,7 +3178,7 @@ type Mutation {
   shareObject(objectId: String!, objectType: ObjectType!, permissionLevel: PermissionLevel!, propagation: Boolean!, shortnameOrEmail: String, userGroupId: Int): PermissionInfo
   startCourseDuplication(color: String, description: String, displayName: String!, duplicateGroupActivities: Boolean, duplicateLiveQuizzes: Boolean, duplicateMicrolearnings: Boolean, duplicatePracticeQuizzes: Boolean, endDate: Date!, groupDeadlineDate: Date!, isGamificationEnabled: Boolean, isGroupCreationEnabled: Boolean!, language: LocaleType!, maxGroupSize: Int!, name: String!, notificationEmail: String, preferredGroupSize: Int!, sourceCourseId: String!, startDate: Date!): CourseDuplicationStatus
   startElementGeneration(input: StartElementGenerationInput!): ElementGenerationBuild!
-  startEscapeRoomAttempt(groupActivityId: String, groupId: String, microLearningId: String, practiceQuizId: String): EscapeRoomAttempt
+  startEscapeRoomAttempt(elementBlockId: Int, groupActivityId: String, groupId: String, microLearningId: String, practiceQuizId: String): EscapeRoomAttempt
   startGroupActivity(activityId: String!, groupId: String!): GroupActivityDetails
   startLiveQuiz(id: String!): LiveQuizMeta
   submitChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!, expectedStudentCount: Int!, useCase: String!): Chatbot
@@ -3739,8 +3750,8 @@ type Query {
   elementGenerationCapabilities: ElementGenerationCapabilities!
   elementGenerationSources: [ElementGenerationSource!]!
   endedLiveQuizzesCourse(courseId: String!): [LiveQuizSelectionItem!]
-  escapeRoomHints(groupActivityId: String, microLearningId: String, practiceQuizId: String): [EscapeRoomHint!]
-  escapeRoomProgress(groupActivityId: String, microLearningId: String, practiceQuizId: String): EscapeRoomProgress
+  escapeRoomHints(groupActivityId: String, liveQuizId: String, microLearningId: String, practiceQuizId: String): [EscapeRoomHint!]
+  escapeRoomProgress(elementBlockId: Int, groupActivityId: String, liveQuizId: String, microLearningId: String, practiceQuizId: String): EscapeRoomProgress
   feedbacks(quizId: String!): [Feedback!]
   getActiveUserCourses(activityId: String, activityType: ActivityType): [Course!]
   getActivityAnalytics(activityId: String!): QuizAnalytics
@@ -4331,6 +4342,11 @@ input TemplateBlockElementInput {
 
 input TemplateBlockInput {
   elements: [TemplateBlockElementInput!]!
+  escapeRoomHintPenalty: Int
+  escapeRoomIntroText: String
+  escapeRoomLockoutSeconds: Int
+  escapeRoomTimeLimit: Int
+  isEscapeRoom: Boolean
   order: Int!
   timeLimit: Int
 }
