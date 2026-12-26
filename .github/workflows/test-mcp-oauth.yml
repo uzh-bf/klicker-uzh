@@ -106,6 +106,10 @@ jobs:
         env:
           DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
 
+      - name: Show the servers' logs
+        if: failure()
+        run: tail -n 100 playwright/test-results/mcp-oauth-logs/*.log || true
+
       - name: Upload server logs and screenshots
         if: failure()
         uses: actions/upload-artifact@v4
