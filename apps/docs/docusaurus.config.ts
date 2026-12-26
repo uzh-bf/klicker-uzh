@@ -6,7 +6,7 @@ import 'katex/contrib/mhchem'
 
 const config: Config = {
   future: {
-    experimental_faster: false,
+    faster: false,
   },
   trailingSlash: true,
   title: 'KlickerUZH',
@@ -24,7 +24,7 @@ const config: Config = {
     repoUrl: 'https://github.com/uzh-bf/klicker-uzh',
   },
   onBrokenLinks: 'log',
-  onBrokenMarkdownLinks: 'log',
+  markdown: { hooks: { onBrokenMarkdownLinks: 'log' } },
   presets: [
     [
       '@docusaurus/preset-classic',
@@ -100,9 +100,9 @@ const config: Config = {
       jsLoader: '/matomo.js',
     },
     announcementBar: {
-      id: 'release_v3',
+      id: 'course_ai_guides',
       content:
-        'We are offering introductory courses at UZH. For more details see <a target="_blank" href="https://community.klicker.uzh.ch/t/2024-01-10-2024-02-08-klickeruzh-v3-0-introduction-and-didactic-use-cases/257">the following page</a>.',
+        '<a href="/development/#ai">Explore AI tools for your course and check access</a>',
       backgroundColor: '#fafbfc',
       textColor: '#091E42',
       isCloseable: false,
@@ -178,7 +178,7 @@ const config: Config = {
         // },
         {
           href: 'https://manage.klicker.uzh.ch',
-          label: 'Login',
+          label: 'Lecturer sign-in',
           position: 'right',
         },
         {

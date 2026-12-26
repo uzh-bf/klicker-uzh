@@ -17,7 +17,8 @@
 /* docusaurus theming */
 :root {
   @apply font-sans;
-  --ifm-color-primary: #dc6027;
+  --ifm-color-primary: #0028a5;
+  --ifm-link-hover-color: #002084;
   --ifm-color-primary-dark: rgb(33, 175, 144);
   --ifm-color-primary-darker: rgb(31, 165, 136);
   --ifm-color-primary-darkest: rgb(26, 136, 112);
@@ -184,6 +185,12 @@
   --animate-fade-out: fade-out 0.2s ease;
 }
 
+.markdown a,
+article p a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 /* base styling for apps from design system */
 @layer base {
   html {
@@ -311,4 +318,11 @@
       height: 0;
     }
   }
+}
+
+/* Keep long display equations scrollable without widening the page. */
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
 }

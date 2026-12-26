@@ -5,7 +5,7 @@ import { ThemeClassNames } from '@docusaurus/theme-common'
 import DocSidebar from '@theme/DocSidebar'
 import Layout from '@theme/Layout'
 import { twMerge } from 'tailwind-merge'
-import { USE_CASES, USE_CASE_CATEGORIES } from '../../constants'
+import { USE_CASE_CATEGORIES, USE_CASES } from '../../constants'
 
 // Generate sidebar items for a use case
 const getUseCaseItems = (slug: string) => {
@@ -37,14 +37,21 @@ const getUseCaseItems = (slug: string) => {
 
 interface UseCaseLayoutProps {
   path: string
+  title: string
+  description?: string
   children: React.ReactNode
 }
 
-function UseCaseLayout({ path, children }: UseCaseLayoutProps) {
+function UseCaseLayout({
+  path,
+  title,
+  description,
+  children,
+}: UseCaseLayoutProps) {
   // Generate sidebar structure
   const sidebar = [
     { type: 'link', href: '/use_cases', label: 'Overview' },
-    ...Object.entries(USE_CASE_CATEGORIES).flatMap(([categoryId, category]) => [
+    ...Object.values(USE_CASE_CATEGORIES).flatMap((category) => [
       {
         type: 'html',
         value: `<div class="menu__list-item p-2 font-semibold uppercase text-sm tracking-wider text-primary mt-4">${category.title}</div>`,
@@ -61,7 +68,7 @@ function UseCaseLayout({ path, children }: UseCaseLayoutProps) {
   ]
 
   return (
-    <Layout>
+    <Layout title={title} description={description}>
       <div className={twMerge(DocPageStyles.docPage, 'flex flex-row')}>
         <aside
           className={twMerge(
