@@ -1,6 +1,7 @@
 import { useApolloClient } from '@apollo/client'
 import { faFileLines, faUpload } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH } from '@klicker-uzh/types'
 import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { type ChangeEvent, useRef, useState } from 'react'
@@ -16,7 +17,7 @@ interface CourseProfileUploadProps {
   setExtracting: (extracting: boolean) => void
   onExtracted: (
     result: Extract<CourseProfileExtractionResult, { ok: true }>,
-    fileName: string | null
+    documentName: string | null
   ) => void
 }
 
@@ -30,21 +31,26 @@ function CourseProfileUpload({
   const client = useApolloClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [pastedText, setPastedText] = useState('')
+  const [pastedName, setPastedName] = useState('')
   const [error, setError] = useState<CourseProfileExtractionError | null>(null)
 
-  const extract = async (document: Blob, fileName: string | null) => {
+  const extract = async (
+    document: File | string,
+    documentName: string | null
+  ) => {
     setExtracting(true)
     setError(null)
     const result = await extractCourseProfile(
       client,
       courseId,
       document,
-      fileName ?? 'text.txt'
+      documentName
     )
     setExtracting(false)
     if (result.ok) {
       setPastedText('')
-      onExtracted(result, fileName)
+      setPastedName('')
+      onExtracted(result, documentName)
     } else {
       setError(result.error)
     }
@@ -120,8 +126,20 @@ function CourseProfileUpload({
           className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2"
           data-cy="course-profile-paste-input"
         />
+        <label className="my-2 block">
+          <span className="mb-1 block text-slate-700">{t('pasteName')}</span>
+          <input
+            type="text"
+            value={pastedName}
+            onChange={(event) => setPastedName(event.target.value)}
+            maxLength={COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH}
+            placeholder={t('pasteNamePlaceholder')}
+            className="w-full max-w-md rounded-md border border-slate-300 px-3 py-2"
+            data-cy="course-profile-paste-name"
+          />
+        </label>
         <Button
-          onClick={() => extract(new Blob([pastedText]), null)}
+          onClick={() => extract(pastedText, pastedName.trim() || null)}
           disabled={extracting || pastedText.trim().length === 0}
           data={{ cy: 'course-profile-paste-submit' }}
         >

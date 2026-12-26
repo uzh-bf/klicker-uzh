@@ -33,7 +33,7 @@ const document = {
     'Zielgruppe: Bachelorstudierende im 3. Semester',
     'Die Studierenden bewerten Kapital-\nmarktinstrumente.\nWoche 1: Einführung',
   ],
-  paginated: true,
+  citedBy: 'page' as const,
 }
 
 /** A minimal PDF with one line of text per page. */
@@ -68,40 +68,50 @@ function pdf(lines: string[]) {
 }
 
 describe('course profile extraction', () => {
-  test('locates quotes across line breaks and reports unsupported proposals', () => {
-    const { profile, unsupported } = buildCourseProfileExtraction(
+  test('locates quotes across line breaks and marks unsupported proposals', () => {
+    const profile = buildCourseProfileExtraction(
       proposal,
-      document
+      document,
+      'syllabus.pdf'
     )
 
-    expect(profile.goals.map((goal) => goal.sourcePage)).toEqual([2, null])
+    const cited = { documentName: 'syllabus.pdf', line: null }
+    const found = (page: number) => ({ ...cited, page, status: 'FOUND' })
+    const notFound = { ...cited, page: null, status: 'NOT_FOUND' }
+    expect(profile.goals.map((goal) => goal.source)).toEqual([
+      found(2),
+      notFound,
+    ])
     expect(profile.goals.map((goal) => goal.module)).toEqual([
       'Kapitalmarkt',
       null,
     ])
-    expect(profile.audience?.sourcePage).toBe(1)
+    expect(profile.audience?.source).toEqual(found(1))
     // "Woche 1" is too short to prove anything.
-    expect(profile.topics[0]?.sourcePage).toBeNull()
-    expect(unsupported).toEqual([
-      profile.goals[1]?.id,
-      profile.topics[0]?.id,
-      'gradedWorkRule',
-    ])
+    expect(profile.topics[0]?.source).toEqual(notFound)
+    expect(profile.gradedWorkSource).toEqual(notFound)
   })
 
-  test('gives no page for plain text but still checks the quote', () => {
-    const { profile, unsupported } = buildCourseProfileExtraction(proposal, {
-      pages: [document.pages.join('\n')],
-      paginated: false,
-    })
+  test('cites a text file by line and pasted text without a place', () => {
+    const cite = (citedBy: 'line' | null) =>
+      buildCourseProfileExtraction(
+        proposal,
+        { pages: [document.pages.join('\n\n')], citedBy },
+        null
+      ).goals[0]?.source
 
-    expect(profile.goals[0]?.sourcePage).toBeNull()
-    expect(unsupported).not.toContain(profile.goals[0]?.id)
+    // The passage starts on the third line and ends on the fourth.
+    expect(cite('line')).toMatchObject({ page: null, line: 3, status: 'FOUND' })
+    expect(cite(null)).toMatchObject({
+      page: null,
+      line: null,
+      status: 'FOUND',
+    })
   })
 
   test('checks the parts of a quote that spans table cells one by one', () => {
     const topic = (quote: string) => ({ period: null, title: 'Topic', quote })
-    const { profile, unsupported } = buildCourseProfileExtraction(
+    const profile = buildCourseProfileExtraction(
       {
         ...proposal,
         goals: [],
@@ -114,16 +124,19 @@ describe('course profile extraction', () => {
       },
       {
         pages: ['Portfolio theory 2h Module 3 Capital markets 4h'],
-        paginated: true,
-      }
+        citedBy: 'page',
+      },
+      null
     )
 
-    expect(profile.topics[0]?.sourcePage).toBe(1)
-    expect(unsupported).toEqual([profile.topics[1]?.id])
+    expect(profile.topics.map(({ source }) => source?.status)).toEqual([
+      'FOUND',
+      'NOT_FOUND',
+    ])
   })
 
   test('cuts proposals to the limits of a profile', () => {
-    const { profile } = buildCourseProfileExtraction(
+    const profile = buildCourseProfileExtraction(
       {
         ...proposal,
         goals: Array.from({ length: COURSE_PROFILE_MAX_GOALS + 1 }, () => ({
@@ -133,7 +146,8 @@ describe('course profile extraction', () => {
           quote: null,
         })),
       },
-      document
+      document,
+      null
     )
 
     expect(profile.goals).toHaveLength(COURSE_PROFILE_MAX_GOALS)
@@ -152,7 +166,7 @@ describe('course profile extraction', () => {
       document: {
         pages: ['Learning goals', 'Exam format'],
         layout: ['Learning goals', 'Exam format'],
-        paginated: true,
+        citedBy: 'page',
       },
     })
   })
@@ -170,7 +184,7 @@ describe('course profile extraction', () => {
       expect.stringMatching(/^W2 {2,}Portfolio theory$/),
     ])
 
-    const { unsupported } = buildCourseProfileExtraction(
+    const { topics } = buildCourseProfileExtraction(
       {
         ...proposal,
         goals: [],
@@ -184,9 +198,10 @@ describe('course profile extraction', () => {
         audience: null,
         gradedWork: { rule: 'STANDARD', quote: null },
       },
-      read.document
+      read.document,
+      null
     )
-    expect(unsupported).toEqual([])
+    expect(topics[0]?.source).toMatchObject({ page: 1, status: 'FOUND' })
   })
 
   test.each([
@@ -221,9 +236,9 @@ describe('course profile extraction', () => {
       },
     })
 
-    const { profile } = await extractCourseProfile(document, model)
+    const profile = await extractCourseProfile(document, 'a.pdf', model)
 
-    expect(profile.goals[0]?.sourcePage).toBe(2)
+    expect(profile.goals[0]?.source?.page).toBe(2)
     const [system, user] = model.doGenerateCalls[0]!.prompt
     expect(system?.role).toBe('system')
     expect(JSON.stringify(system)).not.toContain('Bachelorstudierende')

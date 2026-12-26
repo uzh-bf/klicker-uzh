@@ -1292,6 +1292,7 @@ type CourseDeletionRequestPayload {
 }
 
 enum CourseDocumentFormat {
+  PASTED_TEXT
   PDF
   TEXT
 }
@@ -1366,7 +1367,7 @@ type CourseProfileContent {
   examFormat: CourseProfileNote
   goals: [CourseProfileGoal!]!
   gradedWorkRule: CourseProfileGradedWorkRule!
-  sourceFileName: String
+  gradedWorkSource: CourseProfileSource
   topics: [CourseProfileTopic!]!
 }
 
@@ -1375,23 +1376,15 @@ input CourseProfileContentInput {
   examFormat: CourseProfileNoteInput
   goals: [CourseProfileGoalInput!]!
   gradedWorkRule: CourseProfileGradedWorkRule!
-  sourceFileName: String
+  gradedWorkSource: CourseProfileSourceInput
   topics: [CourseProfileTopicInput!]!
-}
-
-type CourseProfileExtraction {
-  profile: CourseProfileContent!
-  """
-  Goal and topic ids, or field names, whose supporting passage was not found in the document.
-  """
-  unsupported: [String!]!
 }
 
 type CourseProfileGoal {
   bloomLevel: ElementGenerationBloomLevel
   id: ID!
   module: String
-  sourcePage: Int
+  source: CourseProfileSource
   text: String!
 }
 
@@ -1399,7 +1392,7 @@ input CourseProfileGoalInput {
   bloomLevel: ElementGenerationBloomLevel
   id: String!
   module: String
-  sourcePage: Int
+  source: CourseProfileSourceInput
   text: String!
 }
 
@@ -1410,26 +1403,46 @@ enum CourseProfileGradedWorkRule {
 }
 
 type CourseProfileNote {
-  sourcePage: Int
+  source: CourseProfileSource
   text: String!
 }
 
 input CourseProfileNoteInput {
-  sourcePage: Int
+  source: CourseProfileSourceInput
   text: String!
+}
+
+type CourseProfileSource {
+  documentName: String
+  line: Int
+  page: Int
+  status: CourseProfileSourceStatus!
+}
+
+input CourseProfileSourceInput {
+  documentName: String
+  line: Int
+  page: Int
+  status: CourseProfileSourceStatus!
+}
+
+enum CourseProfileSourceStatus {
+  EDITED
+  FOUND
+  NOT_FOUND
 }
 
 type CourseProfileTopic {
   id: ID!
   period: String
-  sourcePage: Int
+  source: CourseProfileSource
   title: String!
 }
 
 input CourseProfileTopicInput {
   id: String!
   period: String
-  sourcePage: Int
+  source: CourseProfileSourceInput
   title: String!
 }
 
@@ -3077,8 +3090,10 @@ type Mutation {
     courseId: String!
     """The content of the file, encoded as base64."""
     document: String!
+    """The name that the entries cite as their source."""
+    documentName: String
     format: CourseDocumentFormat!
-  ): CourseProfileExtraction
+  ): CourseProfileContent
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean

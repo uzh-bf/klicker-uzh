@@ -46,8 +46,8 @@ import {
 import {
   CourseDocumentFormat,
   CourseProfile,
+  CourseProfileContent,
   CourseProfileContentInput,
-  CourseProfileExtraction,
 } from './courseProfile.js'
 import {
   Element,
@@ -1617,7 +1617,7 @@ export const Mutation = builder.mutationType({
 
       extractCourseProfile: t.withAuth(asUserFullAccess).field({
         nullable: true,
-        type: CourseProfileExtraction,
+        type: CourseProfileContent,
         args: {
           courseId: t.arg.string({ required: true }),
           document: t.arg.string({
@@ -1625,6 +1625,10 @@ export const Mutation = builder.mutationType({
             description: 'The content of the file, encoded as base64.',
           }),
           format: t.arg({ type: CourseDocumentFormat, required: true }),
+          documentName: t.arg.string({
+            required: false,
+            description: 'The name that the entries cite as their source.',
+          }),
         },
         resolve: withPermission(
           (args) => ({ courseId: args.courseId }),

@@ -23,8 +23,6 @@ export type CourseProfileExtractionResult =
   | {
       ok: true
       profile: CourseProfileContentDataFragment
-      /** Ids or field names of proposals without a passage in the document. */
-      unsupported: string[]
     }
   | { ok: false; error: CourseProfileExtractionError }
 
@@ -59,24 +57,32 @@ function toError(error: unknown): CourseProfileExtractionError {
 export async function extractCourseProfile(
   client: ApolloClient<object>,
   courseId: string,
-  document: Blob,
-  fileName: string
+  document: File | string,
+  /** The name that the entries cite; pasted text can have none. */
+  documentName: string | null
 ): Promise<CourseProfileExtractionResult> {
-  const format = formatOf(fileName)
+  const format =
+    typeof document === 'string'
+      ? CourseDocumentFormat.PastedText
+      : formatOf(document.name)
   if (!format) return { ok: false, error: 'UNSUPPORTED_TYPE' }
-  if (document.size > MAX_FILE_BYTES) return { ok: false, error: 'TOO_LARGE' }
+  const content = new Blob([document])
+  if (content.size > MAX_FILE_BYTES) return { ok: false, error: 'TOO_LARGE' }
 
   try {
     const { data } = await client.mutate({
       mutation: ExtractCourseProfileDocument,
-      variables: { courseId, document: await toBase64(document), format },
+      variables: {
+        courseId,
+        document: await toBase64(content),
+        format,
+        documentName,
+      },
       // A proposal is not course data until the lecturer saves it.
       fetchPolicy: 'no-cache',
     })
-    const extraction = data?.extractCourseProfile
-    return extraction
-      ? { ok: true, ...extraction }
-      : { ok: false, error: 'FAILED' }
+    const profile = data?.extractCourseProfile
+    return profile ? { ok: true, profile } : { ok: false, error: 'FAILED' }
   } catch (error) {
     return { ok: false, error: toError(error) }
   }

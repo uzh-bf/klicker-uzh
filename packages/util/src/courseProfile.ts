@@ -1,19 +1,21 @@
 import {
   COURSE_PROFILE_BLOOM_LEVELS,
+  COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH,
   COURSE_PROFILE_GOAL_MAX_LENGTH,
   COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH,
   COURSE_PROFILE_GRADED_WORK_RULES,
   COURSE_PROFILE_MAX_GOALS,
   COURSE_PROFILE_MAX_TOPICS,
   COURSE_PROFILE_NOTE_MAX_LENGTH,
+  COURSE_PROFILE_SOURCE_STATUSES,
   COURSE_PROFILE_TOPIC_MAX_LENGTH,
   COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH,
   type CourseProfileContent,
   type CourseProfileNote,
+  type CourseProfileSource,
 } from '@klicker-uzh/types'
 
 const ID_MAX_LENGTH = 64
-const FILE_NAME_MAX_LENGTH = 255
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -35,7 +37,7 @@ function parseRequiredText(value: unknown, field: string, maxLength: number) {
   return text
 }
 
-function parsePage(value: unknown, field: string) {
+function parsePosition(value: unknown, field: string) {
   if (value === undefined || value === null) return null
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new Error(`${field} must be a positive integer or null`)
@@ -50,6 +52,28 @@ function parseEnum<T extends string>(
 ): T {
   if (!allowed.includes(value as T)) throw new Error(`${field} is invalid`)
   return value as T
+}
+
+function parseSource(
+  value: unknown,
+  field: string
+): CourseProfileSource | null {
+  if (value === undefined || value === null) return null
+  if (!isRecord(value)) throw new Error(`${field} must be an object or null`)
+  return {
+    documentName: parseText(
+      value.documentName,
+      `${field}.documentName`,
+      COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH
+    ),
+    page: parsePosition(value.page, `${field}.page`),
+    line: parsePosition(value.line, `${field}.line`),
+    status: parseEnum(
+      value.status,
+      `${field}.status`,
+      COURSE_PROFILE_SOURCE_STATUSES
+    ),
+  }
 }
 
 function parseItems<T extends { id: string }>(
@@ -84,7 +108,7 @@ function parseNote(value: unknown, field: string): CourseProfileNote | null {
   if (text === null) return null
   return {
     text,
-    sourcePage: parsePage(value.sourcePage, `${field}.sourcePage`),
+    source: parseSource(value.source, `${field}.source`),
   }
 }
 
@@ -94,6 +118,11 @@ export function parseCourseProfileContent(
 ): CourseProfileContent {
   if (!isRecord(value)) throw new Error('Course profile must be an object')
 
+  const gradedWorkRule = parseEnum(
+    value.gradedWorkRule,
+    'gradedWorkRule',
+    COURSE_PROFILE_GRADED_WORK_RULES
+  )
   return {
     goals: parseItems(
       value.goals,
@@ -118,7 +147,7 @@ export function parseCourseProfileContent(
                 `${field}.bloomLevel`,
                 COURSE_PROFILE_BLOOM_LEVELS
               ),
-        sourcePage: parsePage(goal.sourcePage, `${field}.sourcePage`),
+        source: parseSource(goal.source, `${field}.source`),
       })
     ),
     topics: parseItems(
@@ -136,20 +165,15 @@ export function parseCourseProfileContent(
           `${field}.title`,
           COURSE_PROFILE_TOPIC_MAX_LENGTH
         ),
-        sourcePage: parsePage(topic.sourcePage, `${field}.sourcePage`),
+        source: parseSource(topic.source, `${field}.source`),
       })
     ),
     audience: parseNote(value.audience, 'audience'),
     examFormat: parseNote(value.examFormat, 'examFormat'),
-    gradedWorkRule: parseEnum(
-      value.gradedWorkRule,
-      'gradedWorkRule',
-      COURSE_PROFILE_GRADED_WORK_RULES
-    ),
-    sourceFileName: parseText(
-      value.sourceFileName,
-      'sourceFileName',
-      FILE_NAME_MAX_LENGTH
-    ),
+    gradedWorkRule,
+    gradedWorkSource:
+      gradedWorkRule === 'STANDARD'
+        ? null
+        : parseSource(value.gradedWorkSource, 'gradedWorkSource'),
   }
 }

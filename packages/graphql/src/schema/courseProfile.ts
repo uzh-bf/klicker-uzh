@@ -1,9 +1,10 @@
 import {
   COURSE_PROFILE_GRADED_WORK_RULES,
+  COURSE_PROFILE_SOURCE_STATUSES,
   type CourseProfileContent as CourseProfileContentShape,
-  type CourseProfileExtraction as CourseProfileExtractionShape,
   type CourseProfileGoal as CourseProfileGoalShape,
   type CourseProfileNote as CourseProfileNoteShape,
+  type CourseProfileSource as CourseProfileSourceShape,
   type CourseProfileTopic as CourseProfileTopicShape,
 } from '@klicker-uzh/types'
 import builder from '../builder.js'
@@ -16,6 +17,22 @@ export const CourseProfileGradedWorkRule = builder.enumType(
   { values: COURSE_PROFILE_GRADED_WORK_RULES }
 )
 
+export const CourseProfileSourceStatus = builder.enumType(
+  'CourseProfileSourceStatus',
+  { values: COURSE_PROFILE_SOURCE_STATUSES }
+)
+
+const CourseProfileSource = builder
+  .objectRef<CourseProfileSourceShape>('CourseProfileSource')
+  .implement({
+    fields: (t) => ({
+      documentName: t.exposeString('documentName', { nullable: true }),
+      page: t.exposeInt('page', { nullable: true }),
+      line: t.exposeInt('line', { nullable: true }),
+      status: t.expose('status', { type: CourseProfileSourceStatus }),
+    }),
+  })
+
 const CourseProfileGoal = builder
   .objectRef<CourseProfileGoalShape>('CourseProfileGoal')
   .implement({
@@ -27,7 +44,7 @@ const CourseProfileGoal = builder
         type: ElementGenerationBloomLevel,
         nullable: true,
       }),
-      sourcePage: t.exposeInt('sourcePage', { nullable: true }),
+      source: t.expose('source', { type: CourseProfileSource, nullable: true }),
     }),
   })
 
@@ -38,7 +55,7 @@ const CourseProfileTopic = builder
       id: t.exposeID('id'),
       period: t.exposeString('period', { nullable: true }),
       title: t.exposeString('title'),
-      sourcePage: t.exposeInt('sourcePage', { nullable: true }),
+      source: t.expose('source', { type: CourseProfileSource, nullable: true }),
     }),
   })
 
@@ -47,11 +64,11 @@ const CourseProfileNote = builder
   .implement({
     fields: (t) => ({
       text: t.exposeString('text'),
-      sourcePage: t.exposeInt('sourcePage', { nullable: true }),
+      source: t.expose('source', { type: CourseProfileSource, nullable: true }),
     }),
   })
 
-const CourseProfileContent = builder
+export const CourseProfileContent = builder
   .objectRef<CourseProfileContentShape>('CourseProfileContent')
   .implement({
     fields: (t) => ({
@@ -68,7 +85,10 @@ const CourseProfileContent = builder
       gradedWorkRule: t.expose('gradedWorkRule', {
         type: CourseProfileGradedWorkRule,
       }),
-      sourceFileName: t.exposeString('sourceFileName', { nullable: true }),
+      gradedWorkSource: t.expose('gradedWorkSource', {
+        type: CourseProfileSource,
+        nullable: true,
+      }),
     }),
   })
 
@@ -91,20 +111,14 @@ export const CourseDocumentFormat = builder.enumType('CourseDocumentFormat', {
   values: COURSE_DOCUMENT_FORMATS,
 })
 
-export const CourseProfileExtraction = builder
-  .objectRef<CourseProfileExtractionShape>('CourseProfileExtraction')
-  .implement({
-    fields: (t) => ({
-      profile: t.field({
-        type: CourseProfileContent,
-        resolve: ({ profile }) => ({ ...profile, sourceFileName: null }),
-      }),
-      unsupported: t.exposeStringList('unsupported', {
-        description:
-          'Goal and topic ids, or field names, whose supporting passage was not found in the document.',
-      }),
-    }),
-  })
+const CourseProfileSourceInput = builder.inputType('CourseProfileSourceInput', {
+  fields: (t) => ({
+    documentName: t.string({ required: false }),
+    page: t.int({ required: false }),
+    line: t.int({ required: false }),
+    status: t.field({ type: CourseProfileSourceStatus, required: true }),
+  }),
+})
 
 const CourseProfileGoalInput = builder.inputType('CourseProfileGoalInput', {
   fields: (t) => ({
@@ -112,7 +126,7 @@ const CourseProfileGoalInput = builder.inputType('CourseProfileGoalInput', {
     module: t.string({ required: false }),
     text: t.string({ required: true }),
     bloomLevel: t.field({ type: ElementGenerationBloomLevel, required: false }),
-    sourcePage: t.int({ required: false }),
+    source: t.field({ type: CourseProfileSourceInput, required: false }),
   }),
 })
 
@@ -121,14 +135,14 @@ const CourseProfileTopicInput = builder.inputType('CourseProfileTopicInput', {
     id: t.string({ required: true }),
     period: t.string({ required: false }),
     title: t.string({ required: true }),
-    sourcePage: t.int({ required: false }),
+    source: t.field({ type: CourseProfileSourceInput, required: false }),
   }),
 })
 
 const CourseProfileNoteInput = builder.inputType('CourseProfileNoteInput', {
   fields: (t) => ({
     text: t.string({ required: true }),
-    sourcePage: t.int({ required: false }),
+    source: t.field({ type: CourseProfileSourceInput, required: false }),
   }),
 })
 
@@ -144,7 +158,10 @@ export const CourseProfileContentInput = builder.inputType(
         type: CourseProfileGradedWorkRule,
         required: true,
       }),
-      sourceFileName: t.string({ required: false }),
+      gradedWorkSource: t.field({
+        type: CourseProfileSourceInput,
+        required: false,
+      }),
     }),
   }
 )

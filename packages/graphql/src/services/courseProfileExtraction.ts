@@ -11,8 +11,9 @@ import {
   COURSE_PROFILE_NOTE_MAX_LENGTH,
   COURSE_PROFILE_TOPIC_MAX_LENGTH,
   COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH,
-  type CourseProfileExtraction,
+  type CourseProfileContent,
   type CourseProfileNote,
+  type CourseProfileSource,
 } from '@klicker-uzh/types'
 import { CHAT_BASE_MODEL_ID } from '@klicker-uzh/util'
 import { generateText, type LanguageModel, tool } from 'ai'
@@ -28,7 +29,7 @@ const MAX_OUTPUT_TOKENS = 32_000
 // message and not a dropped connection.
 const EXTRACTION_TIMEOUT_MS = 110_000
 
-export const COURSE_DOCUMENT_FORMATS = ['PDF', 'TEXT'] as const
+export const COURSE_DOCUMENT_FORMATS = ['PDF', 'TEXT', 'PASTED_TEXT'] as const
 export type CourseDocumentFormat = (typeof COURSE_DOCUMENT_FORMATS)[number]
 
 export type CourseDocumentError = 'UNREADABLE' | 'NO_TEXT' | 'TOO_LONG'
@@ -37,8 +38,8 @@ export type CourseDocument = {
   pages: string[]
   /** The same pages with every text at its place, so that tables stay readable. */
   layout?: string[]
-  /** Plain text has no pages that a lecturer could look up. */
-  paginated: boolean
+  /** How a lecturer can look up a passage; pasted text has no stable places. */
+  citedBy: 'page' | 'line' | null
 }
 
 type PDFDocument = Awaited<ReturnType<typeof import('unpdf').getDocumentProxy>>
@@ -146,7 +147,11 @@ export async function readCourseDocument(
   }
   return {
     ok: true,
-    document: { pages, layout, paginated: format === 'PDF' },
+    document: {
+      pages,
+      layout,
+      citedBy: format === 'PDF' ? 'page' : format === 'TEXT' ? 'line' : null,
+    },
   }
 }
 
@@ -188,15 +193,24 @@ function comparable(text: string) {
 /** Checks every proposal against the document and brings it into profile form. */
 export function buildCourseProfileExtraction(
   proposal: CourseProfileProposal,
-  document: CourseDocument
-): CourseProfileExtraction {
+  document: CourseDocument,
+  documentName: string | null
+): CourseProfileContent {
   const pages = document.pages.map((page, ix) => [
     comparable(page),
     comparable(document.layout?.[ix] ?? ''),
   ])
-  const unsupported: string[] = []
+  const lineOf = (part: string) => {
+    let length = 0
+    const lines = document.pages[0]!.split('\n').map((line) => {
+      length += comparable(line).length
+      return length
+    })
+    const start = pages[0]![0]!.indexOf(part)
+    return lines.findIndex((end) => end > start) + 1
+  }
 
-  const locate = (key: string, passage: string | null) => {
+  const locate = (passage: string | null): CourseProfileSource => {
     const whole = comparable(passage ?? '')
     // In a table, a quote can join cells that are not next to each other in the
     // page text. Each part must then prove itself on the same page.
@@ -212,59 +226,61 @@ export function buildCourseProfileExtraction(
         occursOn(texts, whole) ||
         (parts.length > 0 && parts.every((part) => occursOn(texts, part)))
     )
-    if (index === -1) unsupported.push(key)
-    return index === -1 || !document.paginated ? null : index + 1
+    const found = index !== -1
+    return {
+      documentName,
+      page: found && document.citedBy === 'page' ? index + 1 : null,
+      line:
+        found && document.citedBy === 'line'
+          ? lineOf(occursOn(pages[index]!, whole) ? whole : parts[0]!)
+          : null,
+      status: found ? 'FOUND' : 'NOT_FOUND',
+    }
   }
 
   const toNote = (
-    key: 'audience' | 'examFormat',
     value: CourseProfileProposal['audience']
   ): CourseProfileNote | null => {
     const text = value?.text.trim().slice(0, COURSE_PROFILE_NOTE_MAX_LENGTH)
     if (!value || !text) return null
-    return { text, sourcePage: locate(key, value.quote) }
+    return { text, source: locate(value.quote) }
   }
 
   const goals = proposal.goals
     .filter((goal) => goal.text.trim())
     .slice(0, COURSE_PROFILE_MAX_GOALS)
-    .map((goal) => {
-      const id = randomUUID()
-      return {
-        id,
-        module:
-          goal.module?.trim().slice(0, COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH) ||
-          null,
-        text: goal.text.trim().slice(0, COURSE_PROFILE_GOAL_MAX_LENGTH),
-        bloomLevel: goal.bloomLevel,
-        sourcePage: locate(id, goal.quote),
-      }
-    })
+    .map((goal) => ({
+      id: randomUUID(),
+      module:
+        goal.module?.trim().slice(0, COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH) ||
+        null,
+      text: goal.text.trim().slice(0, COURSE_PROFILE_GOAL_MAX_LENGTH),
+      bloomLevel: goal.bloomLevel,
+      source: locate(goal.quote),
+    }))
   const topics = proposal.topics
     .filter((topic) => topic.title.trim())
     .slice(0, COURSE_PROFILE_MAX_TOPICS)
-    .map((topic) => {
-      const id = randomUUID()
-      return {
-        id,
-        period:
-          topic.period
-            ?.trim()
-            .slice(0, COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH) || null,
-        title: topic.title.trim().slice(0, COURSE_PROFILE_TOPIC_MAX_LENGTH),
-        sourcePage: locate(id, topic.quote),
-      }
-    })
-  const audience = toNote('audience', proposal.audience)
-  const examFormat = toNote('examFormat', proposal.examFormat)
+    .map((topic) => ({
+      id: randomUUID(),
+      period:
+        topic.period?.trim().slice(0, COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH) ||
+        null,
+      title: topic.title.trim().slice(0, COURSE_PROFILE_TOPIC_MAX_LENGTH),
+      source: locate(topic.quote),
+    }))
+  const audience = toNote(proposal.audience)
+  const examFormat = toNote(proposal.examFormat)
   const gradedWorkRule = proposal.gradedWork.rule
-  if (gradedWorkRule !== 'STANDARD') {
-    locate('gradedWorkRule', proposal.gradedWork.quote)
-  }
 
   return {
-    profile: { goals, topics, audience, examFormat, gradedWorkRule },
-    unsupported,
+    goals,
+    topics,
+    audience,
+    examFormat,
+    gradedWorkRule,
+    gradedWorkSource:
+      gradedWorkRule === 'STANDARD' ? null : locate(proposal.gradedWork.quote),
   }
 }
 
@@ -301,8 +317,9 @@ function createExtractionModel(): LanguageModel {
 
 export async function extractCourseProfile(
   document: CourseDocument,
+  documentName: string | null,
   model: LanguageModel = createExtractionModel()
-): Promise<CourseProfileExtraction> {
+): Promise<CourseProfileContent> {
   const result = await generateText({
     model,
     abortSignal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS),
@@ -310,7 +327,7 @@ export async function extractCourseProfile(
     system: SYSTEM_PROMPT,
     prompt: JSON.stringify(
       (document.layout ?? document.pages).map((text, ix) =>
-        document.paginated ? { page: ix + 1, text } : { text }
+        document.citedBy === 'page' ? { page: ix + 1, text } : { text }
       )
     ),
     tools: {
@@ -332,5 +349,5 @@ export async function extractCourseProfile(
   if (!proposal.success) {
     throw new Error('The model returned no valid course profile')
   }
-  return buildCourseProfileExtraction(proposal.data, document)
+  return buildCourseProfileExtraction(proposal.data, document, documentName)
 }

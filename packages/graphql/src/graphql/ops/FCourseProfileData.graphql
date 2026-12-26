@@ -1,27 +1,44 @@
+fragment CourseProfileSourceData on CourseProfileSource {
+  documentName
+  page
+  line
+  status
+}
+
 fragment CourseProfileContentData on CourseProfileContent {
   goals {
     id
     module
     text
     bloomLevel
-    sourcePage
+    source {
+      ...CourseProfileSourceData
+    }
   }
   topics {
     id
     period
     title
-    sourcePage
+    source {
+      ...CourseProfileSourceData
+    }
   }
   audience {
     text
-    sourcePage
+    source {
+      ...CourseProfileSourceData
+    }
   }
   examFormat {
     text
-    sourcePage
+    source {
+      ...CourseProfileSourceData
+    }
   }
   gradedWorkRule
-  sourceFileName
+  gradedWorkSource {
+    ...CourseProfileSourceData
+  }
 }
 
 fragment CourseProfileData on CourseProfile {

@@ -5194,6 +5194,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       extracting: 'Dokument wird gelesen',
       extractingHint: 'Das kann bis zu zwei Minuten dauern.',
       pasteToggle: 'Stattdessen Text einfügen',
+      pasteName: 'Name des Dokuments (optional)',
+      pasteNamePlaceholder: 'Syllabus.docx',
       pasteSubmit: 'Einträge vorschlagen',
       proposalNotice:
         'Der Vorschlag aus Ihrem Dokument steht unten im Formular. Bereits ausgefüllte Felder bleiben unverändert, ein abweichender Vorschlag steht daneben. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
@@ -5215,8 +5217,12 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         FAILED:
           'Es konnten keine Einträge vorgeschlagen werden. Versuchen Sie es erneut oder füllen Sie die Felder selbst aus.',
       },
-      page: 'Seite {page}',
-      notFound: 'Im Dokument nicht gefunden. Bitte prüfen.',
+      pastedText: 'Eingefügter Text',
+      source: 'Quelle: {document}',
+      sourcePage: 'Quelle: {document}, Seite {page}',
+      sourceLine: 'Quelle: {document}, Zeile {line}',
+      sourceEdited: '{source} (bearbeitet)',
+      notFound: 'Nicht gefunden in: {document}. Bitte prüfen.',
       goalsTitle: 'Lernziele',
       goalsDescription:
         'Was Studierende nach dem Kurs können. Bis zu {max} Ziele, mit Bloom-Stufe, falls sie klar ist.',

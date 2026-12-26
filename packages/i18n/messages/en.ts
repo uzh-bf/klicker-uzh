@@ -5073,6 +5073,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       extracting: 'Reading the document',
       extractingHint: 'This can take up to two minutes.',
       pasteToggle: 'Paste text instead',
+      pasteName: 'Name of the document (optional)',
+      pasteNamePlaceholder: 'Syllabus.docx',
       pasteSubmit: 'Propose entries',
       proposalNotice:
         'The proposal from your document is in the form below. Fields that you had already filled in are unchanged, and a different proposal is shown next to them. Nothing is saved yet. Please check every entry.',
@@ -5092,8 +5094,12 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         FAILED:
           'No entries could be proposed. Try again or fill in the fields yourself.',
       },
-      page: 'Page {page}',
-      notFound: 'Not found in the document. Please check.',
+      pastedText: 'Pasted text',
+      source: 'Source: {document}',
+      sourcePage: 'Source: {document}, page {page}',
+      sourceLine: 'Source: {document}, line {line}',
+      sourceEdited: '{source} (edited)',
+      notFound: 'Not found in {document}. Please check.',
       goalsTitle: 'Learning goals',
       goalsDescription:
         'What students can do after the course. Up to {max} goals, with a Bloom level if it is clear.',

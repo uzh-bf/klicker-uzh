@@ -1,6 +1,9 @@
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
 import { PermissionLevel, type PrismaClient } from '@klicker-uzh/prisma/client'
-import type { CourseProfileContent } from '@klicker-uzh/types'
+import type {
+  CourseProfileContent,
+  CourseProfileSource,
+} from '@klicker-uzh/types'
 import { recomputeDerivedPermissions } from '@klicker-uzh/util'
 import type { EventEmitter } from 'events'
 import type { ContextWithUser } from '../src/lib/context.js'
@@ -26,6 +29,13 @@ vi.mock('../src/services/courseProfileExtraction.js', async (original) => ({
   extractCourseProfile: vi.fn(),
 }))
 
+const source: CourseProfileSource = {
+  documentName: 'syllabus.pdf',
+  page: 1,
+  line: null,
+  status: 'FOUND',
+}
+
 function content(goal: string): CourseProfileContent {
   return {
     goals: [
@@ -34,14 +44,14 @@ function content(goal: string): CourseProfileContent {
         module: 'Module',
         text: goal,
         bloomLevel: null,
-        sourcePage: 1,
+        source,
       },
     ],
-    topics: [{ id: 't1', period: 'Week 1', title: 'Topic', sourcePage: 2 }],
+    topics: [{ id: 't1', period: 'Week 1', title: 'Topic', source: null }],
     audience: null,
     examFormat: null,
     gradedWorkRule: 'STANDARD',
-    sourceFileName: 'syllabus.pdf',
+    gradedWorkSource: null,
   }
 }
 
@@ -102,6 +112,7 @@ describe('Course profile', () => {
     expect(edited.draft?.goals[0]?.text).toBe('Second')
 
     const published = await save('Second', 2, true)
+    expect(published.published?.goals[0]?.source).toEqual(source)
     expect(published).toMatchObject({ version: 3, draft: null })
     expect(published.published?.goals[0]?.text).toBe('Second')
   })
@@ -133,7 +144,11 @@ describe('Course profile', () => {
   describe('extraction', () => {
     const extract = (text = 'Learning goals') =>
       extractCourseProfile(
-        { document: Buffer.from(text).toString('base64'), format: 'TEXT' },
+        {
+          document: Buffer.from(text).toString('base64'),
+          format: 'TEXT',
+          documentName: ' goals.md ',
+        },
         owner
       )
     const refused = (code: string) => ({ extensions: { code } })
@@ -142,16 +157,17 @@ describe('Course profile', () => {
       await owner.redisExec.del(`course-profile-extractions:${owner.user.sub}`)
       vi.mocked(extractFromDocument)
         .mockReset()
-        .mockResolvedValue({ profile: content('Goal'), unsupported: [] })
+        .mockResolvedValue(content('Goal'))
     })
 
     it('decodes the document and stores nothing', async () => {
       await expect(extract('Lernziele für Ökonomie')).resolves.toMatchObject({
-        unsupported: [],
+        goals: [{ text: 'Goal' }],
       })
-      expect(vi.mocked(extractFromDocument).mock.calls[0]?.[0].pages).toEqual([
-        'Lernziele für Ökonomie',
-      ])
+      expect(extractFromDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ pages: ['Lernziele für Ökonomie'] }),
+        'goals.md'
+      )
       expect(await getCourseProfile({ courseId }, owner)).toBeNull()
     })
 

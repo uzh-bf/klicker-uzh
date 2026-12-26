@@ -3,50 +3,57 @@ import test from 'node:test'
 import type {
   CourseProfileContentInput,
   CourseProfileGradedWorkRule,
+  CourseProfileSourceInput,
+  CourseProfileSourceStatus,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   applyProposal,
+  editedSource,
   mergeExtraction,
 } from '../src/components/courses/profile/courseProfileMerge.ts'
 
 const STANDARD = 'STANDARD' as CourseProfileGradedWorkRule
 const NO_HELP = 'NO_HELP' as CourseProfileGradedWorkRule
 
-const current = {
-  content: {
-    goals: [{ id: 'g1', text: 'Goal' }],
-    topics: [],
-    audience: { text: 'Audience' },
-    examFormat: null,
-    gradedWorkRule: STANDARD,
-    sourceFileName: 'goals.md',
-  } satisfies CourseProfileContentInput as CourseProfileContentInput,
-  unsupported: ['g1', 'audience'],
+function source(
+  documentName: string,
+  page: number | null,
+  status = 'FOUND'
+): CourseProfileSourceInput {
+  return { documentName, page, status: status as CourseProfileSourceStatus }
+}
+
+const current: CourseProfileContentInput = {
+  goals: [{ id: 'g1', text: 'Goal', source: source('goals.pdf', 1) }],
+  topics: [],
+  audience: { text: 'Audience' },
+  examFormat: null,
+  gradedWorkRule: STANDARD,
+  gradedWorkSource: null,
 }
 
 const proposal = {
   content: {
-    goals: [{ id: 'g2', text: 'Vague goal' }],
-    topics: [{ id: 't1', period: 'Week 1', title: 'Bonds' }],
-    audience: { text: 'Audience' },
-    examFormat: { text: 'Written exam' },
+    goals: [{ id: 'g2', text: 'Vague goal', source: source('course.pdf', 1) }],
+    topics: [{ id: 't1', title: 'Bonds', source: source('course.pdf', 2) }],
+    audience: { text: 'Audience', source: source('course.pdf', 1) },
+    examFormat: { text: 'Written exam', source: source('course.pdf', 3) },
     gradedWorkRule: NO_HELP,
-  },
-  unsupported: ['g2', 't1', 'gradedWorkRule'],
-  fileName: 'course.pdf',
+    gradedWorkSource: source('course.pdf', 4),
+  } satisfies CourseProfileContentInput,
+  documentName: 'course.pdf',
 }
 
-test('a proposal fills empty fields and leaves filled ones to the lecturer', () => {
-  const { content, unsupported, pending } = mergeExtraction(current, proposal)
+test('a proposal fills empty fields and every entry keeps its own source', () => {
+  const { content, pending } = mergeExtraction(current, proposal)
 
   assert.deepEqual(content, {
     ...proposal.content,
-    goals: current.content.goals,
-    sourceFileName: 'goals.md, course.pdf',
+    goals: current.goals,
+    audience: current.audience,
   })
   // The audience is the same in both, so there is nothing to decide.
   assert.deepEqual(Object.keys(pending), ['goals'])
-  assert.deepEqual(unsupported, ['g1', 'audience', 't1', 'gradedWorkRule'])
 })
 
 test('a document without new entries changes nothing', () => {
@@ -58,18 +65,26 @@ test('a document without new entries changes nothing', () => {
       examFormat: null,
       gradedWorkRule: STANDARD,
     },
-    unsupported: [],
-    fileName: 'rules.pdf',
+    documentName: 'rules.pdf',
   })
 
-  assert.equal(merged.content, current.content)
+  assert.equal(merged.content, current)
   assert.deepEqual(merged.pending, {})
 })
 
-test('a chosen proposal replaces the field together with its marks', () => {
-  const { content, unsupported } = applyProposal(current, 'goals', proposal)
+test('a chosen proposal replaces the field together with its source', () => {
+  const goals = applyProposal(current, 'goals', proposal.content)
+  assert.deepEqual(goals, { ...current, goals: proposal.content.goals })
 
-  assert.deepEqual(content.goals, proposal.content.goals)
-  assert.deepEqual(content.audience, current.content.audience)
-  assert.deepEqual(unsupported, ['audience', 'g2'])
+  const rule = applyProposal(current, 'gradedWorkRule', proposal.content)
+  assert.deepEqual(rule.gradedWorkSource, proposal.content.gradedWorkSource)
+})
+
+test('an edit marks a found source and drops one that was never found', () => {
+  assert.deepEqual(
+    editedSource(source('a.pdf', 2)),
+    source('a.pdf', 2, 'EDITED')
+  )
+  assert.equal(editedSource(source('a.pdf', null, 'NOT_FOUND')), null)
+  assert.equal(editedSource(null), null)
 })

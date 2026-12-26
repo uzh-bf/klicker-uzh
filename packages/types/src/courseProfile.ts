@@ -7,6 +7,7 @@ export const COURSE_PROFILE_MAX_TOPICS = 40
 export const COURSE_PROFILE_TOPIC_MAX_LENGTH = 200
 export const COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH = 40
 export const COURSE_PROFILE_NOTE_MAX_LENGTH = 1000
+export const COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH = 255
 
 export const COURSE_PROFILE_BLOOM_LEVELS = [
   'remember',
@@ -28,6 +29,29 @@ export const COURSE_PROFILE_GRADED_WORK_RULES = [
 export type CourseProfileGradedWorkRule =
   (typeof COURSE_PROFILE_GRADED_WORK_RULES)[number]
 
+/**
+ * FOUND: the document states the entry at the given place. NOT_FOUND: the model
+ * proposed it, but its passage is not in the document. EDITED: the lecturer has
+ * changed the wording since, so the document no longer proves it.
+ */
+export const COURSE_PROFILE_SOURCE_STATUSES = [
+  'FOUND',
+  'NOT_FOUND',
+  'EDITED',
+] as const
+export type CourseProfileSourceStatus =
+  (typeof COURSE_PROFILE_SOURCE_STATUSES)[number]
+
+/** Where an entry comes from. Entries that a lecturer wrote have no source. */
+export type CourseProfileSource = {
+  /** Null for pasted text without a name. */
+  documentName: string | null
+  page: number | null
+  /** Text files have no pages, so they are cited by line. */
+  line: number | null
+  status: CourseProfileSourceStatus
+}
+
 export type CourseProfileGoal = {
   /** Stable across edits, so that other features can refer to a goal. */
   id: string
@@ -35,8 +59,7 @@ export type CourseProfileGoal = {
   module: string | null
   text: string
   bloomLevel: ElementGenerationBloomLevel | null
-  /** Page of the uploaded document that states the goal. */
-  sourcePage: number | null
+  source: CourseProfileSource | null
 }
 
 export type CourseProfileTopic = {
@@ -44,12 +67,12 @@ export type CourseProfileTopic = {
   /** Free text such as "Week 3"; never a calendar date the chatbot may cite. */
   period: string | null
   title: string
-  sourcePage: number | null
+  source: CourseProfileSource | null
 }
 
 export type CourseProfileNote = {
   text: string
-  sourcePage: number | null
+  source: CourseProfileSource | null
 }
 
 /**
@@ -62,15 +85,6 @@ export type CourseProfileContent = {
   audience: CourseProfileNote | null
   examFormat: CourseProfileNote | null
   gradedWorkRule: CourseProfileGradedWorkRule
-  sourceFileName: string | null
-}
-
-/** A profile proposed from an uploaded document, for the lecturer to review. */
-export type CourseProfileExtraction = {
-  profile: Omit<CourseProfileContent, 'sourceFileName'>
-  /**
-   * Proposals whose supporting passage was not found in the document: goal and
-   * topic ids, or the field name of a note or rule.
-   */
-  unsupported: string[]
+  /** Always null for the standard rule, which no document has to support. */
+  gradedWorkSource: CourseProfileSource | null
 }

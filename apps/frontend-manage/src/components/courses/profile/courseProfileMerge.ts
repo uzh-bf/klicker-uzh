@@ -1,4 +1,8 @@
-import type { CourseProfileContentInput } from '@klicker-uzh/graphql/dist/ops'
+import type {
+  CourseProfileContentInput,
+  CourseProfileSourceInput,
+  CourseProfileSourceStatus,
+} from '@klicker-uzh/graphql/dist/ops'
 
 const PROFILE_FIELDS = [
   'goals',
@@ -11,14 +15,13 @@ export type CourseProfileField = (typeof PROFILE_FIELDS)[number]
 
 /** A proposal for a field that is already filled, for the lecturer to decide. */
 export type PendingProposal = {
-  content: Omit<CourseProfileContentInput, 'sourceFileName'>
-  unsupported: string[]
-  fileName: string | null
+  content: CourseProfileContentInput
+  documentName: string | null
 }
 
 /** The texts of a field, which are also what decides whether two are equal. */
 export function describeField(
-  content: PendingProposal['content'],
+  content: CourseProfileContentInput,
   field: CourseProfileField
 ): string[] {
   switch (field) {
@@ -37,35 +40,46 @@ export function describeField(
   }
 }
 
-function keysOf(
-  content: PendingProposal['content'],
+/** The sources of a field, in the order of its texts. */
+export function sourcesOf(
+  content: CourseProfileContentInput,
   field: CourseProfileField
-): string[] {
-  return field === 'goals' || field === 'topics'
-    ? content[field].map(({ id }) => id)
-    : [field]
+): (CourseProfileSourceInput | null | undefined)[] {
+  switch (field) {
+    case 'goals':
+    case 'topics':
+      return content[field].map(({ source }) => source)
+    case 'gradedWorkRule':
+      return [content.gradedWorkSource]
+    default:
+      return [content[field]?.source]
+  }
+}
+
+/**
+ * The source of an entry whose wording the lecturer changes. The document still
+ * tells where the entry came from, but no longer proves it. A passage that was
+ * never found is no source for the lecturer's own words.
+ */
+export function editedSource(
+  source: CourseProfileSourceInput | null | undefined
+): CourseProfileSourceInput | null {
+  if (!source || String(source.status) === 'NOT_FOUND') return null
+  return { ...source, status: 'EDITED' as CourseProfileSourceStatus }
 }
 
 /** Puts one proposed field into the form, in place of what was there. */
 export function applyProposal(
-  current: { content: CourseProfileContentInput; unsupported: string[] },
+  current: CourseProfileContentInput,
   field: CourseProfileField,
-  { content: proposed, unsupported, fileName }: PendingProposal
-) {
-  const replaced = keysOf(current.content, field)
-  const added = keysOf(proposed, field)
-  const fileNames = current.content.sourceFileName?.split(', ') ?? []
-  if (fileName) fileNames.push(fileName)
+  proposed: CourseProfileContentInput
+): CourseProfileContentInput {
   return {
-    content: {
-      ...current.content,
-      [field]: proposed[field],
-      sourceFileName: [...new Set(fileNames)].join(', ').slice(0, 255) || null,
-    } as CourseProfileContentInput,
-    unsupported: [
-      ...current.unsupported.filter((key) => !replaced.includes(key)),
-      ...unsupported.filter((key) => added.includes(key)),
-    ],
+    ...current,
+    [field]: proposed[field],
+    ...(field === 'gradedWorkRule' && {
+      gradedWorkSource: proposed.gradedWorkSource,
+    }),
   }
 }
 
@@ -75,19 +89,20 @@ export function applyProposal(
  * empty fields. For filled ones, the lecturer decides.
  */
 export function mergeExtraction(
-  current: { content: CourseProfileContentInput; unsupported: string[] },
+  current: CourseProfileContentInput,
   proposal: PendingProposal
 ) {
-  let merged = current
+  let content = current
   const pending: Partial<Record<CourseProfileField, PendingProposal>> = {}
   for (const field of PROFILE_FIELDS) {
     const proposed = describeField(proposal.content, field)
     if (proposed.length === 0) continue
-    const existing = describeField(current.content, field)
-    if (existing.length === 0) merged = applyProposal(merged, field, proposal)
-    else if (existing.join('\n') !== proposed.join('\n')) {
+    const existing = describeField(current, field)
+    if (existing.length === 0) {
+      content = applyProposal(content, field, proposal.content)
+    } else if (existing.join('\n') !== proposed.join('\n')) {
       pending[field] = proposal
     }
   }
-  return { ...merged, pending }
+  return { content, pending }
 }

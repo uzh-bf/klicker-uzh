@@ -1,7 +1,7 @@
 import { Prisma } from '@klicker-uzh/prisma/client'
-import type {
-  CourseProfileContent,
-  CourseProfileExtraction,
+import {
+  COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH,
+  type CourseProfileContent,
 } from '@klicker-uzh/types'
 import { parseCourseProfileContent } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
@@ -120,9 +120,17 @@ async function assertExtractionAllowed(ctx: ContextWithUser) {
  * the proposal is stored: the lecturer reviews the proposal and saves it.
  */
 export async function extractCourseProfile(
-  { document, format }: { document: string; format: CourseDocumentFormat },
+  {
+    document,
+    format,
+    documentName,
+  }: {
+    document: string
+    format: CourseDocumentFormat
+    documentName?: string | null
+  },
   ctx: ContextWithUser
-): Promise<CourseProfileExtraction> {
+): Promise<CourseProfileContent> {
   await assertManageAiEnabled(ctx)
 
   if (Buffer.byteLength(document, 'base64') > MAX_DOCUMENT_BYTES) {
@@ -137,7 +145,11 @@ export async function extractCourseProfile(
   if (!read.ok) throw documentError(read.error)
 
   try {
-    return await extractFromDocument(read.document)
+    return await extractFromDocument(
+      read.document,
+      documentName?.trim().slice(0, COURSE_PROFILE_DOCUMENT_NAME_MAX_LENGTH) ||
+        null
+    )
   } catch (error) {
     // Only the error name: provider errors can repeat the document.
     console.error('Course profile extraction failed', {

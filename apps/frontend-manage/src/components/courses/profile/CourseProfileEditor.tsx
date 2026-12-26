@@ -5,6 +5,8 @@ import {
   type CourseProfileContentInput,
   type CourseProfileDataFragment,
   CourseProfileGradedWorkRule,
+  type CourseProfileSourceInput,
+  CourseProfileSourceStatus,
   ElementGenerationBloomLevel,
   GetCourseProfileDocument,
   SaveCourseProfileDocument,
@@ -26,8 +28,10 @@ import {
   applyProposal,
   type CourseProfileField,
   describeField,
+  editedSource,
   mergeExtraction,
   type PendingProposal,
+  sourcesOf,
 } from './courseProfileMerge'
 
 const EMPTY_CONTENT: CourseProfileContentInput = {
@@ -36,11 +40,19 @@ const EMPTY_CONTENT: CourseProfileContentInput = {
   audience: null,
   examFormat: null,
   gradedWorkRule: CourseProfileGradedWorkRule.Standard,
-  sourceFileName: null,
+  gradedWorkSource: null,
 }
 
 const INPUT_STYLE =
   'w-full min-w-0 rounded-md border border-slate-300 px-3 py-2 text-sm'
+
+function toSourceInput(
+  source: CourseProfileContentDataFragment['gradedWorkSource']
+): CourseProfileSourceInput | null {
+  if (!source) return null
+  const { documentName, page, line, status } = source
+  return { documentName, page, line, status }
+}
 
 // The mutation input accepts no type names from the query result.
 function toInput(
@@ -48,35 +60,33 @@ function toInput(
 ): CourseProfileContentInput {
   if (!content) return EMPTY_CONTENT
   return {
-    goals: content.goals.map(
-      ({ id, module, text, bloomLevel, sourcePage }) => ({
-        id,
-        module,
-        text,
-        bloomLevel,
-        sourcePage,
-      })
-    ),
-    topics: content.topics.map(({ id, period, title, sourcePage }) => ({
+    goals: content.goals.map(({ id, module, text, bloomLevel, source }) => ({
+      id,
+      module,
+      text,
+      bloomLevel,
+      source: toSourceInput(source),
+    })),
+    topics: content.topics.map(({ id, period, title, source }) => ({
       id,
       period,
       title,
-      sourcePage,
+      source: toSourceInput(source),
     })),
     audience: content.audience
       ? {
           text: content.audience.text,
-          sourcePage: content.audience.sourcePage,
+          source: toSourceInput(content.audience.source),
         }
       : null,
     examFormat: content.examFormat
       ? {
           text: content.examFormat.text,
-          sourcePage: content.examFormat.sourcePage,
+          source: toSourceInput(content.examFormat.source),
         }
       : null,
     gradedWorkRule: content.gradedWorkRule,
-    sourceFileName: content.sourceFileName,
+    gradedWorkSource: toSourceInput(content.gradedWorkSource),
   }
 }
 
@@ -118,7 +128,6 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
   const [content, setContent] = useState(() =>
     toInput(profile?.draft ?? profile?.published)
   )
-  const [unsupported, setUnsupported] = useState<string[]>([])
   const [pending, setPending] = useState<
     Partial<Record<CourseProfileField, PendingProposal>>
   >({})
@@ -140,7 +149,6 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
 
   const discard = () => {
     setContent(toInput(profile?.draft ?? profile?.published))
-    setUnsupported([])
     setPending({})
     setExtracted(false)
     setDirty(false)
@@ -178,7 +186,6 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
       setContent(cleaned)
       setDirty(false)
       setExtracted(false)
-      if (publish) setUnsupported([])
     } catch (error) {
       const codes =
         (
@@ -192,28 +199,40 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
     }
   }
 
-  const source = (key: string, page: number | null | undefined) => {
-    if (unsupported.includes(key)) {
+  const sourceLabel = (source: CourseProfileSourceInput | null | undefined) => {
+    if (!source) return null
+    const document = source.documentName ?? t('pastedText')
+    if (source.status === CourseProfileSourceStatus.NotFound) {
       return (
         <span
-          className="text-xs font-medium text-amber-800"
+          className="block text-xs font-medium break-words text-amber-800"
           data-cy="course-profile-unsupported"
         >
-          {t('notFound')}
+          {t('notFound', { document })}
         </span>
       )
     }
-    return page ? (
-      <span className="text-xs text-slate-600">{t('page', { page })}</span>
-    ) : null
+    const place = source.page
+      ? t('sourcePage', { document, page: source.page })
+      : source.line
+        ? t('sourceLine', { document, line: source.line })
+        : t('source', { document })
+    return (
+      <span
+        className="block text-xs break-words text-slate-600"
+        data-cy="course-profile-source"
+      >
+        {source.status === CourseProfileSourceStatus.Edited
+          ? t('sourceEdited', { source: place })
+          : place}
+      </span>
+    )
   }
 
   const decide = (field: CourseProfileField, use: boolean) => {
     const proposal = pending[field]
     if (proposal && use) {
-      const applied = applyProposal({ content, unsupported }, field, proposal)
-      change(applied.content)
-      setUnsupported(applied.unsupported)
+      change(applyProposal(content, field, proposal.content))
     }
     setPending(({ [field]: _, ...rest }) => rest)
   }
@@ -229,8 +248,8 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         data-cy={`course-profile-pending-${field}`}
       >
         <p className="font-medium">
-          {proposal.fileName
-            ? t('otherProposalFrom', { file: proposal.fileName })
+          {proposal.documentName
+            ? t('otherProposalFrom', { file: proposal.documentName })
             : t('otherProposal')}
         </p>
         <ul className="my-2 max-h-40 list-disc overflow-y-auto pl-5">
@@ -238,7 +257,8 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
             <li key={ix}>
               {field === 'gradedWorkRule'
                 ? t(`gradedWork.${proposal.content.gradedWorkRule}`)
-                : text}
+                : text}{' '}
+              {sourceLabel(sourcesOf(proposal.content, field)[ix])}
             </li>
           ))}
         </ul>
@@ -289,7 +309,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
             [key]: event.target.value
               ? {
                   text: event.target.value,
-                  sourcePage: content[key]?.sourcePage,
+                  source: editedSource(content[key]?.source),
                 }
               : null,
           })
@@ -301,7 +321,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         className={INPUT_STYLE}
         data-cy={`course-profile-${key}`}
       />
-      {content[key] ? source(key, content[key]?.sourcePage) : null}
+      {sourceLabel(content[key]?.source)}
     </Section>
   )
 
@@ -311,17 +331,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         courseId={courseId}
         extracting={extracting}
         setExtracting={setExtracting}
-        onExtracted={(result, fileName) => {
-          const merged = mergeExtraction(
-            { content, unsupported },
-            {
-              content: toInput(result.profile),
-              unsupported: result.unsupported,
-              fileName,
-            }
-          )
+        onExtracted={(result, documentName) => {
+          const merged = mergeExtraction(content, {
+            content: toInput(result.profile),
+            documentName,
+          })
           if (merged.content !== content) change(merged.content)
-          setUnsupported(merged.unsupported)
           setPending((current) => ({ ...current, ...merged.pending }))
           setExtracted(true)
         }}
@@ -373,7 +388,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                   <input
                     type="text"
                     value={goal.module ?? ''}
-                    onChange={(event) => update({ module: event.target.value })}
+                    onChange={(event) =>
+                      update({
+                        module: event.target.value,
+                        source: editedSource(goal.source),
+                      })
+                    }
                     maxLength={COURSE_PROFILE_GOAL_MODULE_MAX_LENGTH}
                     disabled={busy}
                     placeholder={t('modulePlaceholder')}
@@ -383,7 +403,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                   />
                   <textarea
                     value={goal.text}
-                    onChange={(event) => update({ text: event.target.value })}
+                    onChange={(event) =>
+                      update({
+                        text: event.target.value,
+                        source: editedSource(goal.source),
+                      })
+                    }
                     rows={2}
                     maxLength={COURSE_PROFILE_GOAL_MAX_LENGTH}
                     disabled={busy}
@@ -427,7 +452,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                     )}
                   </div>
                 </div>
-                {source(goal.id, goal.sourcePage)}
+                {sourceLabel(goal.source)}
               </li>
             )
           })}
@@ -474,7 +499,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                   <input
                     type="text"
                     value={topic.period ?? ''}
-                    onChange={(event) => update({ period: event.target.value })}
+                    onChange={(event) =>
+                      update({
+                        period: event.target.value,
+                        source: editedSource(topic.source),
+                      })
+                    }
                     maxLength={COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH}
                     disabled={busy}
                     placeholder={t('periodPlaceholder')}
@@ -485,7 +515,12 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                   <input
                     type="text"
                     value={topic.title}
-                    onChange={(event) => update({ title: event.target.value })}
+                    onChange={(event) =>
+                      update({
+                        title: event.target.value,
+                        source: editedSource(topic.source),
+                      })
+                    }
                     maxLength={COURSE_PROFILE_TOPIC_MAX_LENGTH}
                     disabled={busy}
                     aria-label={t('topicLabel', { number: ix + 1 })}
@@ -503,7 +538,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
                     `course-profile-remove-topic-${ix}`
                   )}
                 </div>
-                {source(topic.id, topic.sourcePage)}
+                {sourceLabel(topic.source)}
               </li>
             )
           })}
@@ -522,6 +557,8 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
           onChange={(event) =>
             change({
               gradedWorkRule: event.target.value as CourseProfileGradedWorkRule,
+              // The passage supported the other rule, not this one.
+              gradedWorkSource: null,
             })
           }
           disabled={busy}
@@ -535,7 +572,7 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
             </option>
           ))}
         </select>
-        <div>{source('gradedWorkRule', null)}</div>
+        <div>{sourceLabel(content.gradedWorkSource)}</div>
       </Section>
 
       {saveError ? (
