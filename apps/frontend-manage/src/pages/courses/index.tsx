@@ -181,6 +181,7 @@ function CourseSelectionPage() {
                       endDate: endDateUTC,
                       notificationEmail: values.notificationEmail,
                       isGamificationEnabled: values.isGamificationEnabled,
+                      isAssessmentEnabled: values.isAssessmentEnabled,
                       isGroupCreationEnabled: values.isGroupCreationEnabled,
                       groupDeadlineDate: groupDeadlineDateUTC,
                       maxGroupSize: parseInt(String(values.maxGroupSize)),

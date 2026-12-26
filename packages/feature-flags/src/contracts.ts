@@ -27,6 +27,10 @@ export const FEATURE_FLAG_DEFAULTS = {
   // Explainer chats per chatbot. Without it the Manage toggle is hidden, saving
   // the setting as enabled is denied, and chat does not offer the tool.
   'interactive-explanations': false,
+  // Lets a lecturer create a course in assessment mode. Without it the option
+  // is hidden in the course form and the API refuses it. Existing assessment
+  // courses, and copies of them, do not depend on it.
+  'assessment-courses': false,
 } as const satisfies Record<string, false>
 
 export type KlickerFeatureFlags = {

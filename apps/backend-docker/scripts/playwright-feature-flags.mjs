@@ -59,6 +59,7 @@ function featurePayload() {
       },
       'learning-analytics': enrolledLecturerPayload(learningAnalyticsEnabled),
       'question-generation': enrolledLecturerPayload(true),
+      'assessment-courses': enrolledLecturerPayload(true),
     },
   }
 }

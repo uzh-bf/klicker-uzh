@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type {
   APIRequestContext,
@@ -5,7 +6,7 @@ import type {
   Request,
   Response as PlaywrightResponse,
 } from '@playwright/test'
-import { seedActivities } from '../global-setup.js'
+import { getPrisma, seedActivities } from '../global-setup.js'
 import { cleanupTest } from '../util/cleanup.js'
 import { expect, test } from '../util/fixtures.js'
 import {
@@ -563,6 +564,54 @@ test.describe('Tests the availability of standard activity creation formats', ()
       page.getByTestId('learning-analytics-access-denied')
     ).toBeVisible()
     expect(activityAnalyticsRequests).toBe(0)
+  })
+})
+
+test.describe('Assessment course creation', () => {
+  test('Hides the assessment option without the feature', async ({
+    page,
+    loginLecturer,
+  }) => {
+    await mockGrowthBookFeatureFlags(page, { assessmentCourses: false })
+    await loginLecturer()
+    await page.getByTestId('courses').click()
+    await page.getByTestId('course-list-button-new-course').click()
+    await expect(page.getByTestId('course-gamification')).toBeVisible()
+    await expect(page.getByTestId('course-assessment')).not.toBeAttached()
+  })
+
+  test('Creates an invitation-only assessment course with the feature', async ({
+    page,
+    loginLecturer,
+  }) => {
+    const prisma = await getPrisma()
+    const name = `Assessment course ${randomUUID()}`
+
+    try {
+      await mockGrowthBookFeatureFlags(page, { assessmentCourses: true })
+      await loginLecturer()
+      await page.getByTestId('courses').click()
+      await page.getByTestId('course-list-button-new-course').click()
+      await page.getByTestId('course-name').fill(name)
+      await page.getByTestId('course-display-name').fill(name)
+      await page.getByTestId('course-gamification').click()
+      await page.getByTestId('course-assessment').click()
+      await expect(page.getByTestId('course-assessment')).toHaveAttribute(
+        'data-state',
+        'checked'
+      )
+      await page.getByTestId('manipulate-course-submit').click()
+      await page.waitForURL(/\/courses\/[0-9a-f-]{36}/)
+
+      const course = await prisma.course.findFirstOrThrow({ where: { name } })
+      expect(course).toMatchObject({
+        isAssessmentEnabled: true,
+        authType: 'SSO',
+        pinCode: null,
+      })
+    } finally {
+      await prisma.course.deleteMany({ where: { name } })
+    }
   })
 })
 

@@ -141,6 +141,7 @@ export async function mockGrowthBookFeatureFlags(
   page: Page,
   {
     aiBeta = false,
+    assessmentCourses = false,
     questionGeneration = true,
     aiSettingsMode = 'advanced',
     responseExamples = false,
@@ -148,6 +149,7 @@ export async function mockGrowthBookFeatureFlags(
     learningAnalytics = true,
   }: {
     aiBeta?: boolean
+    assessmentCourses?: boolean
     questionGeneration?: boolean
     aiSettingsMode?: 'simple' | 'advanced'
     responseExamples?: boolean
@@ -169,6 +171,7 @@ export async function mockGrowthBookFeatureFlags(
       body: JSON.stringify({
         features: {
           'ai-beta': { defaultValue: aiBeta },
+          'assessment-courses': { defaultValue: assessmentCourses },
           'question-generation': { defaultValue: questionGeneration },
           'chatbot-response-examples': { defaultValue: responseExamples },
           'learning-analytics': { defaultValue: learningAnalytics },
