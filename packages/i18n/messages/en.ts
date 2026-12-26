@@ -3217,7 +3217,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       advancedModelUsage: 'Advanced model usage',
       baseModelUsage: 'Base model usage',
       betaFeaturesDescription:
-        'Beta features include chatbot creation. Your beta preference is enabled by default and can be turned off here. Feature availability and approval for AI usage are managed separately. Beta features may be unstable, change without notice, or be unsuitable for important work.',
+        'Beta features include chatbot creation, escape rooms and QR scan questions. Your beta preference is enabled by default and can be turned off here. Feature availability and approval for AI usage are managed separately. Beta features may be unstable, change without notice, or be unsuitable for important work.',
       betaFeaturesSignupClosed:
         'New beta enrollment is currently closed. You can still discover beta features here.',
       betaFeaturesEnrollmentRestricted:
