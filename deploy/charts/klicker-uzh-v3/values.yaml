@@ -339,6 +339,8 @@ chatAssessment:
 
   affinity: {}
 
+  topologySpreadConstraints: []
+
 # Deployment-controlled binding for the scoped KB route of Doc Query. All three
 # values together switch Chat and the GraphQL backend to scope-token transport
 # authentication for the modern KB server, which then ignores the stored
@@ -534,6 +536,7 @@ frontendPWA:
     nodeSelector: {}
     tolerations: []
     affinity: {}
+    topologySpreadConstraints: []
 
 frontendManage:
   priorityClassName: production-workload
@@ -870,6 +873,7 @@ assessment:
       nodeSelector: {}
       tolerations: []
       affinity: {}
+      topologySpreadConstraints: []
 
   backendGraphql:
     priorityClassName: production-workload
@@ -940,3 +944,5 @@ assessment:
     tolerations: []
 
     affinity: {}
+
+    topologySpreadConstraints: []

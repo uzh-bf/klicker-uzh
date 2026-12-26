@@ -591,16 +591,10 @@ spec:
             - secretRef:
                 name: {{ include "chart.fullname" . }}-secret-growthbook
                 optional: true
-          # TODO: add liveness and readiness probes to container
-          # livenessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
-          #   initialDelaySeconds: 600
-          # readinessProbe:
-          #   httpGet:
-          #     path: /healthz
-          #     port: http
+          # The LTI service has no health route, so readiness checks the port only.
+          readinessProbe:
+            tcpSocket:
+              port: http
           resources:
             {{- toYaml .Values.lti.resources | nindent 12 }}
       {{- with .Values.lti.nodeSelector }}
