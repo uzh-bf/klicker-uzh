@@ -1,10 +1,13 @@
 import { ElementBlockErrorValues } from '../WizardLayout'
 
 interface LiveQuizBlocksErrorProps {
-  errors: ElementBlockErrorValues
+  // a rule about the whole block reports a plain message
+  errors: ElementBlockErrorValues | string
 }
 
 function LiveQuizBlocksError({ errors }: LiveQuizBlocksErrorProps) {
+  if (typeof errors === 'string') return <div>{errors}</div>
+
   const uniqueErrors = Array.from(
     new Set([
       errors.timeLimit,
