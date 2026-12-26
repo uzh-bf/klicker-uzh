@@ -12,6 +12,7 @@ import Provider, {
   type KoaContextWithOIDC,
 } from 'oidc-provider'
 import { createPrismaAdapterClass } from './adapter'
+import { writeAuditLog } from './auditLog'
 import { isAllowedClient, type OAuthServerConfig } from './config'
 import { INTERACTION_PATH } from './interactionPath'
 import { MCP_SCOPES } from './scopes'
@@ -183,6 +184,7 @@ export function createOAuthProvider(
   // Behind the ingress the original scheme and host arrive in forwarded
   // headers; the issuer itself always comes from configuration.
   provider.proxy = true
+  writeAuditLog(provider)
 
   provider.registerGrantType(
     TOKEN_EXCHANGE_GRANT,

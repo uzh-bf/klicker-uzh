@@ -399,6 +399,52 @@ describe('refresh tokens', () => {
   })
 })
 
+describe('audit log', () => {
+  it('names lecturer, client and outcome, and no credentials', async () => {
+    const lines: string[] = []
+    const log = vi
+      .spyOn(console, 'log')
+      .mockImplementation((line) => void lines.push(String(line)))
+    try {
+      const tokens = await authorize('manage:read')
+      await refresh(tokens.refresh_token)
+      await refresh(tokens.refresh_token)
+      await createBrowser()(
+        authorizeUrl({ client_id: 'https://unknown.example/client.json' })
+      )
+      expect(lines.join()).not.toContain(tokens.refresh_token)
+      expect(lines.join()).not.toContain(tokens.access_token)
+    } finally {
+      log.mockRestore()
+    }
+
+    const known = { service: 'auth', subjectId: lecturerId, clientId }
+    const events = lines.map((line) => JSON.parse(line))
+    expect(events).toMatchObject([
+      { ...known, event: 'oauth_access_allowed' },
+      {
+        ...known,
+        event: 'oauth_token_issued',
+        grantType: 'authorization_code',
+      },
+      { ...known, event: 'oauth_token_issued', grantType: 'refresh_token' },
+      { ...known, event: 'oauth_connection_revoked' },
+      {
+        ...known,
+        event: 'oauth_token_refused',
+        grantType: 'refresh_token',
+        errorCode: 'invalid_grant',
+      },
+      {
+        event: 'oauth_access_refused',
+        subjectId: null,
+        clientId: 'https://unknown.example/client.json',
+        errorCode: 'invalid_client',
+      },
+    ])
+  })
+})
+
 describe('authorization server metadata', () => {
   it('advertises PKCE, client metadata documents and the issuer parameter', async () => {
     const response = await fetch(
