@@ -30,6 +30,8 @@ describe('lecturer MCP tool policy', () => {
       'klicker_lecturer_capabilities',
       'klicker_lecturer_course_list',
       'klicker_lecturer_course_get',
+      'klicker_lecturer_course_activities',
+      'klicker_lecturer_activity_get',
       'klicker_lecturer_element_search',
       'klicker_lecturer_element_get',
     ] as const) {

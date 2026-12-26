@@ -1,11 +1,15 @@
 import prisma from '@klicker-uzh/prisma'
 import { getRuntimeSettings } from './config.js'
+import { createCourseContentService } from './courseContent.js'
 import { EXTERNAL_REQUEST_LIMITS } from './rateLimits.js'
 import { createLecturerMcpServer } from './server.js'
 import { createLecturerReadService } from './service.js'
 
 const settings = getRuntimeSettings()
-const service = createLecturerReadService(prisma)
+const service = {
+  ...createLecturerReadService(prisma),
+  ...createCourseContentService(prisma),
+}
 const server = createLecturerMcpServer(settings, service)
 
 await server.start({

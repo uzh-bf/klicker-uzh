@@ -158,6 +158,87 @@ test('a lecturer reaches only their own courses', async ({ page }) => {
   await client.close()
 })
 
+test('a lecturer finds the questions whose published copy is outdated', async ({
+  page,
+}) => {
+  const { client } = await connectClient(page, LECTURER_A)
+  const listed = await callTool(client, 'klicker_lecturer_course_activities', {
+    activityType: 'PRACTICE_QUIZ',
+    courseId: LECTURER_A.courseId,
+  })
+  const quiz = listed.activities.find(
+    ({ status }: { status: string }) => status === 'PUBLISHED'
+  )
+  expect(quiz.outdatedQuestionCount).toBe(0)
+
+  const activity = { activityId: quiz.id, activityType: quiz.type }
+  const { questions } = await callTool(
+    client,
+    'klicker_lecturer_activity_get',
+    activity
+  )
+  expect(questions.length).toBe(Math.min(quiz.questionCount, 25))
+  const [question] = questions
+  const where = { id: question.elementId }
+  const { content } = await prisma.element.findUniqueOrThrow({ where })
+
+  await prisma.element.update({
+    data: { content: 'Edited after publication', version: { increment: 1 } },
+    where,
+  })
+  try {
+    const differing = await callTool(client, 'klicker_lecturer_activity_get', {
+      ...activity,
+      onlyDiffering: true,
+    })
+    // The quiz can hold several copies of the same question.
+    expect(differing.questions[0]).toEqual({
+      ...question,
+      changedFields: ['content'],
+      copyState: 'OUTDATED',
+    })
+    for (const { elementId } of differing.questions) {
+      expect(elementId).toBe(question.elementId)
+    }
+    const relisted = await callTool(
+      client,
+      'klicker_lecturer_course_activities',
+      { activityType: 'PRACTICE_QUIZ', courseId: LECTURER_A.courseId }
+    )
+    expect(relisted.activities).toContainEqual({
+      ...quiz,
+      outdatedQuestionCount: differing.matchingCount,
+    })
+  } finally {
+    await prisma.element.update({
+      data: { content, version: { decrement: 1 } },
+      where,
+    })
+  }
+  await client.close()
+})
+
+test('the content of someone else’s course is refused', async ({ page }) => {
+  const quiz = await prisma.practiceQuiz.findFirstOrThrow({
+    where: { courseId: LECTURER_A.courseId, isDeleted: false },
+  })
+  const { client } = await connectClient(page, LECTURER_B)
+  const refused = [
+    await callTool(client, 'klicker_lecturer_course_activities', {
+      courseId: LECTURER_A.courseId,
+    }),
+    await callTool(client, 'klicker_lecturer_activity_get', {
+      activityId: quiz.id,
+      activityType: 'PRACTICE_QUIZ',
+    }),
+  ]
+  for (const answer of refused) {
+    expect(answer).toMatchObject({ error: { code: 'FORBIDDEN' } })
+    expect(JSON.stringify(answer)).not.toContain(quiz.name)
+  }
+  await client.close()
+})
+
 test('a new connection belongs to the lecturer who is signed in now', async ({
   page,
 }) => {

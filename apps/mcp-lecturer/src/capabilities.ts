@@ -33,10 +33,14 @@ const LECTURER_TOOL_CAPABILITY_DESCRIPTIONS: Record<
   LecturerMcpToolName,
   string
 > = {
+  klicker_lecturer_activity_get:
+    'Get one activity with its question copies, flagging outdated ones.',
   klicker_lecturer_capabilities:
     'Describe the lecturer MCP scaffold and currently available safe tools.',
   klicker_lecturer_choices_draft:
     'Create validated non-persisted answer-choice draft scaffolding.',
+  klicker_lecturer_course_activities:
+    'List the activities of one readable course with question counts.',
   klicker_lecturer_course_get:
     'Get compact metadata and activity counts for one readable course.',
   klicker_lecturer_course_list:
