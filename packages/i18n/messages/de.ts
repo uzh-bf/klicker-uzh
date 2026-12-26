@@ -721,7 +721,8 @@ export default {
       examEndingSoon:
         'Weniger als {minutes} Min. übrig. Schliesse Deine letzte Frage ab.',
       examResend:
-        'Die Prüfung ist zu Ende, aber Deine letzte Antwort ist fehlgeschlagen. Du kannst diese Frage bis {time} Uhr nochmals senden.',
+        'Die Prüfung ist zu Ende, aber Deine letzte Antwort ist fehlgeschlagen. Du kannst diese Frage bis {time} Uhr noch einmal senden.',
+      examResendAction: 'Frage nochmals senden',
       examEnded:
         'Die Prüfung ist um {time} Uhr zu Ende gegangen. Du kannst Dein Gespräch weiterhin lesen.',
       modeUnavailable:

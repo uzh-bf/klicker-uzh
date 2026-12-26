@@ -652,17 +652,6 @@ export async function POST(
     )
   }
 
-  // Exam window: no turn before the opening or after the student's personal
-  // end. A turn admitted here runs to completion even past the end.
-  const examWindowResult = await requireExamWindowOpen(
-    chatbotId,
-    participantId,
-    { allowRetry: true }
-  )
-  if ('response' in examWindowResult) {
-    return examWindowResult.response
-  }
-
   const imageDataUrlSchema = z
     .string()
     .max(7_000_000)
@@ -728,6 +717,18 @@ export async function POST(
     console.error('Invalid request body:', { requestId, error: e })
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
   }
+
+  // Exam window: no turn before the opening or after the student's personal
+  // end. A turn admitted here runs to completion even past the end.
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    participantId,
+    { retryQuestion: parsed.messages.at(-1)?.content ?? '' }
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
+  }
+
   // Assessment turns replace the client's history with the stored one after
   // the claim, so this binding is reassigned.
   let { messages } = parsed

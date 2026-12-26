@@ -11,6 +11,7 @@ vi.mock('next-intl', () => ({
 }))
 
 vi.mock('@assistant-ui/react', () => ({
+  useAui: () => ({}),
   useAuiState: () => false,
 }))
 

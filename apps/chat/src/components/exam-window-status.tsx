@@ -1,6 +1,7 @@
 'use client'
 
-import { useAuiState } from '@assistant-ui/react'
+import { useAui, useAuiState } from '@assistant-ui/react'
+import { Button } from '@uzh-bf/design-system'
 import { TimerIcon } from 'lucide-react'
 import { useLocale, useNow, useTranslations } from 'next-intl'
 import { useEffect, useRef } from 'react'
@@ -169,5 +170,41 @@ export function ExamWindowStatus({
       <TimerIcon className="size-3.5 shrink-0" aria-hidden />
       <span>{text}</span>
     </p>
+  )
+}
+
+/**
+ * Sends the last question again. After the end the server accepts only that
+ * question, so the button takes the place of the composer.
+ */
+export function ExamResendButton() {
+  const t = useTranslations()
+  const aui = useAui()
+  const isRunning = useAuiState((s) => s.thread.isRunning)
+  const question = useAuiState((s) =>
+    (
+      s.thread.messages.findLast((message) => message.role === 'user')
+        ?.content ?? []
+    )
+      .map((part) => (part.type === 'text' ? part.text : ''))
+      .join('')
+  )
+  if (!question) return null
+
+  return (
+    <Button
+      primary
+      type="button"
+      data-cy="chat-exam-resend"
+      // Same explicit colours as the disclaimer's accept button: Chat's theme
+      // has no token for the design-system primary variant.
+      className={{
+        root: 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground disabled:hover:bg-primary mt-2 border-transparent font-semibold',
+      }}
+      disabled={isRunning}
+      onClick={() => aui.thread.append(question)}
+    >
+      {t('chat.composer.examResendAction')}
+    </Button>
   )
 }

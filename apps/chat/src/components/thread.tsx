@@ -47,6 +47,7 @@ import {
 import { twMerge } from 'tailwind-merge'
 import LearningContextCard from '@/src/components/learning-context-card'
 import {
+  ExamResendButton,
   ExamWindowStatus,
   useExamDetailsHidden,
   useExamWindow,
@@ -382,8 +383,7 @@ export const Thread: FC<ThreadProps> = ({
   // server rejects any question sent anyway.
   const examWindow = useExamWindow()
   useExamWindowRefresh(examWindow?.phase ?? null)
-  const examBlocked =
-    examWindow !== null && examWindow.phase !== 'OPEN' && !examWindow.canResend
+  const examBlocked = examWindow !== null && examWindow.phase !== 'OPEN'
 
   return (
     <ThreadPrimitive.Root
@@ -487,7 +487,10 @@ export const Thread: FC<ThreadProps> = ({
         <div className="from-background bg-linear-to-t pointer-events-none absolute inset-x-0 bottom-full h-12 to-transparent" />
         {!embedded && <ThreadScrollToBottom />}
         {examBlocked && examWindow ? (
-          <ExamWindowStatus view={examWindow} prominent />
+          <>
+            <ExamWindowStatus view={examWindow} prominent />
+            {examWindow.canResend && hasAvailableMode && <ExamResendButton />}
+          </>
         ) : hasAvailableMode ? (
           <Composer
             maxImageAttachments={maxImageAttachments}
