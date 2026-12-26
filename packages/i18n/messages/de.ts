@@ -5178,6 +5178,107 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         '{number} Leaderboard-Einträge werden unwiderruflich gelöscht.',
       activityAnalytics: 'Quiz Analysen',
     },
+    courseProfile: {
+      title: 'Kursprofil',
+      description:
+        'Das Profil beschreibt den Kurs für die KI-Funktionen. Studierende sehen es nicht. Chatbots und die Fragengenerierung verwenden es noch nicht.',
+      menuLabel: 'Kursprofil',
+      backToCourse: 'Zurück zum Kurs',
+      loadingError: 'Das Kursprofil konnte nicht geladen werden.',
+      uploadTitle: 'Aus einem Syllabus ausfüllen',
+      uploadDescription:
+        'Ein KI-Modell liest das Dokument und schlägt Einträge für die Felder unten vor. Sie prüfen diese, bevor etwas gespeichert wird. Das Dokument selbst wird nicht gespeichert. Damit der Chatbot daraus zitieren kann, fügen Sie es zusätzlich der Wissensdatenbank hinzu.',
+      uploadPrompt: 'Syllabus, Kursbeschreibung oder Lernziele',
+      uploadLimits: 'PDF, TXT oder MD, bis 5 MB und 60 Seiten',
+      selectFile: 'Datei auswählen',
+      extracting: 'Dokument wird gelesen',
+      extractingHint: 'Das kann bis zu zwei Minuten dauern.',
+      pasteToggle: 'Stattdessen Text einfügen',
+      pasteName: 'Name des Dokuments (optional)',
+      pasteNamePlaceholder: 'Syllabus.docx',
+      pasteSubmit: 'Einträge vorschlagen',
+      proposalNotice:
+        'Der Vorschlag aus Ihrem Dokument steht unten im Formular. Bereits ausgefüllte Felder bleiben unverändert, ein abweichender Vorschlag steht daneben. Noch ist nichts gespeichert. Bitte prüfen Sie jeden Eintrag.',
+      otherProposal: 'Ihr Dokument schlägt etwas anderes vor:',
+      otherProposalFrom: '{file} schlägt etwas anderes vor:',
+      keepCurrent: 'Meinen Eintrag behalten',
+      useProposal: 'Vorschlag übernehmen',
+      errors: {
+        NO_TEXT:
+          'Das Dokument enthält keinen lesbaren Text. Gescannte PDFs werden nicht unterstützt. Fügen Sie stattdessen den Text ein.',
+        RATE_LIMITED:
+          'Zu viele Dokumente in kurzer Zeit. Versuchen Sie es später erneut.',
+        TOO_LARGE: 'Die Datei ist grösser als 5 MB.',
+        TOO_LONG:
+          'Das Dokument ist zu lang. Laden Sie nur den Teil hoch, der den Kurs beschreibt.',
+        UNREADABLE:
+          'Die Datei konnte nicht gelesen werden. Möglicherweise ist sie beschädigt oder geschützt.',
+        UNSUPPORTED_TYPE: 'Wählen Sie eine PDF-, TXT- oder MD-Datei.',
+        FAILED:
+          'Es konnten keine Einträge vorgeschlagen werden. Versuchen Sie es erneut oder füllen Sie die Felder selbst aus.',
+      },
+      pastedText: 'Eingefügter Text',
+      source: 'Quelle: {document}',
+      sourcePage: 'Quelle: {document}, Seite {page}',
+      sourceLine: 'Quelle: {document}, Zeile {line}',
+      sourceEdited: '{source} (bearbeitet)',
+      notFound: 'Nicht gefunden in: {document}. Bitte prüfen.',
+      sourceHeader: 'Quelle',
+      page: 'Seite {page}',
+      line: 'Zeile {line}',
+      edited: 'bearbeitet',
+      notFoundShort: 'nicht gefunden, bitte prüfen',
+      removeHeader: 'Entfernen',
+      moduleHeader: 'Modul',
+      goalHeader: 'Lernziel',
+      bloomHeader: 'Bloom-Stufe',
+      periodHeader: 'Woche',
+      topicHeader: 'Thema',
+      goalsTitle: 'Lernziele',
+      goalsDescription:
+        'Was Studierende nach dem Kurs können. Bis zu {max} Ziele, mit Bloom-Stufe, falls sie klar ist.',
+      goalLabel: 'Lernziel {number}',
+      moduleLabel: 'Modul von Lernziel {number}',
+      modulePlaceholder: 'Modul (optional)',
+      addGoal: 'Ziel hinzufügen',
+      removeGoal: 'Lernziel {number} entfernen',
+      bloomLabel: 'Bloom-Stufe von Lernziel {number}',
+      noBloomLevel: 'Keine Stufe',
+      audienceTitle: 'Zielgruppe und Vorwissen',
+      audienceDescription:
+        'Wer den Kurs besucht und welches Wissen Sie voraussetzen.',
+      topicsTitle: 'Themen',
+      topicsDescription:
+        'Die Themen in der Reihenfolge des Unterrichts. Die Woche ist optional. Lassen Sie Daten weg, da sie sich jedes Semester ändern.',
+      topicLabel: 'Thema {number}',
+      periodLabel: 'Woche von Thema {number}',
+      periodPlaceholder: 'Woche 1',
+      addTopic: 'Thema hinzufügen',
+      removeTopic: 'Thema {number} entfernen',
+      examTitle: 'Prüfungsformat',
+      examDescription:
+        'Art, Dauer und erlaubte Hilfsmittel, ohne Datum und Raum.',
+      gradedWorkTitle: 'Hilfe bei benoteten Arbeiten',
+      gradedWorkDescription:
+        'Wie weit ein Chatbot bei benoteten Aufgaben helfen darf.',
+      gradedWork: {
+        STANDARD: 'Standardverhalten des Chatbots',
+        HINTS_ONLY: 'Nur Hinweise, keine Lösungen',
+        NO_HELP: 'Keine Hilfe',
+      },
+      statusUnsaved: 'Sie haben ungespeicherte Änderungen.',
+      statusDraft:
+        'Entwurf gespeichert. Die Änderungen sind noch nicht veröffentlicht.',
+      statusPublished: 'Veröffentlicht am {date}.',
+      statusEmpty: 'Noch nichts gespeichert.',
+      discard: 'Änderungen verwerfen',
+      saveDraft: 'Entwurf speichern',
+      publish: 'Veröffentlichen',
+      saveConflict:
+        'Jemand anderes hat das Profil in der Zwischenzeit geändert. Kopieren Sie Ihre Änderungen und laden Sie die Seite neu.',
+      saveFailed:
+        'Das Profil konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+    },
     course: {
       modifyCourse: 'Kurs bearbeiten',
       shareCourse: 'Kurs teilen',

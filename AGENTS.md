@@ -158,6 +158,10 @@ packages/
 | Test                   | Vitest (unit), Playwright (E2E)                                                           |
 | Format + lint          | Biome (code fmt+lint), Prettier (md/yaml + playwright specs), ESLint (Next.js safety net) |
 
+## Where Logic Belongs
+
+Domain logic lives in the backend (`packages/graphql/src/services`, called through GraphQL or a Hatchet worker), including prompts, model calls and document parsing. Next.js apps only render and call that API. `apps/chat` owns the chat turn (streaming, threads, messages, their usage accounting) and nothing else; a separate chat host or chat engine would take over that turn, not other domain logic. If the backend lacks a key or library for an operation, add it to the backend; never place logic by what an app can already reach. See [Where logic lives](docs/architecture-overview.md#where-logic-lives).
+
 ## GraphQL Workflow
 
 Code-first with **Pothos** in `packages/graphql/src/`. After changing types/resolvers (`src/graphql/`) or `.graphql` ops (`src/graphql/ops/`), regenerate with `pnpm --filter @klicker-uzh/graphql generate` (codegen is required — ops are stale otherwise). Op-name prefixes: `Q` query, `M` mutation, `S` subscription, `F` fragment. Package builds regenerate the ignored typed documents and persisted-query maps; the generated public SDL snapshot at `packages/graphql/src/public/schema.graphql` remains tracked for review and local GraphQL tooling.

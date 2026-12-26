@@ -2070,6 +2070,9 @@ importers:
 
   packages/graphql:
     dependencies:
+      '@ai-sdk/openai':
+        specifier: 4.0.30
+        version: 4.0.30(zod@4.6.6)
       '@azure/service-bus':
         specifier: 7.9.5
         version: 7.9.5(supports-color@8.1.1)
@@ -2118,6 +2121,9 @@ importers:
       '@pothos/plugin-zod':
         specifier: 4.3.2
         version: 4.3.2(@pothos/core@4.3.0(graphql@16.11.0))(graphql@16.11.0)(zod@4.6.6)
+      ai:
+        specifier: 7.0.52
+        version: 7.0.52(zod@4.6.6)
       axios:
         specifier: 1.20.0
         version: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
@@ -2181,6 +2187,9 @@ importers:
       unique-names-generator:
         specifier: 4.7.1
         version: 4.7.1
+      unpdf:
+        specifier: 1.8.1
+        version: 1.8.1
       uuid:
         specifier: 10.0.0
         version: 10.0.0

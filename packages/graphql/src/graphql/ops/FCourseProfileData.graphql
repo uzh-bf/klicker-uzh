@@ -1,0 +1,54 @@
+fragment CourseProfileSourceData on CourseProfileSource {
+  documentName
+  page
+  line
+  status
+}
+
+fragment CourseProfileContentData on CourseProfileContent {
+  goals {
+    id
+    module
+    text
+    bloomLevel
+    source {
+      ...CourseProfileSourceData
+    }
+  }
+  topics {
+    id
+    period
+    title
+    source {
+      ...CourseProfileSourceData
+    }
+  }
+  audience {
+    text
+    source {
+      ...CourseProfileSourceData
+    }
+  }
+  examFormat {
+    text
+    source {
+      ...CourseProfileSourceData
+    }
+  }
+  gradedWorkRule
+  gradedWorkSource {
+    ...CourseProfileSourceData
+  }
+}
+
+fragment CourseProfileData on CourseProfile {
+  id
+  version
+  publishedAt
+  draft {
+    ...CourseProfileContentData
+  }
+  published {
+    ...CourseProfileContentData
+  }
+}

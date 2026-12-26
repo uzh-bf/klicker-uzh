@@ -1291,6 +1291,12 @@ type CourseDeletionRequestPayload {
   courseId: ID!
 }
 
+enum CourseDocumentFormat {
+  PASTED_TEXT
+  PDF
+  TEXT
+}
+
 enum CourseDuplicationJobStatus {
   COMPLETED
   FAILED
@@ -1346,6 +1352,98 @@ type CoursePerformanceAnalytics {
   participantActivityPerformances: [ParticipantActivityPerformances!]!
   participantPerformances: [ParticipantPerformance!]!
   totalParticipants: Int!
+}
+
+type CourseProfile {
+  draft: CourseProfileContent
+  id: ID!
+  published: CourseProfileContent
+  publishedAt: Date
+  version: Int!
+}
+
+type CourseProfileContent {
+  audience: CourseProfileNote
+  examFormat: CourseProfileNote
+  goals: [CourseProfileGoal!]!
+  gradedWorkRule: CourseProfileGradedWorkRule!
+  gradedWorkSource: CourseProfileSource
+  topics: [CourseProfileTopic!]!
+}
+
+input CourseProfileContentInput {
+  audience: CourseProfileNoteInput
+  examFormat: CourseProfileNoteInput
+  goals: [CourseProfileGoalInput!]!
+  gradedWorkRule: CourseProfileGradedWorkRule!
+  gradedWorkSource: CourseProfileSourceInput
+  topics: [CourseProfileTopicInput!]!
+}
+
+type CourseProfileGoal {
+  bloomLevel: ElementGenerationBloomLevel
+  id: ID!
+  module: String
+  source: CourseProfileSource
+  text: String!
+}
+
+input CourseProfileGoalInput {
+  bloomLevel: ElementGenerationBloomLevel
+  id: String!
+  module: String
+  source: CourseProfileSourceInput
+  text: String!
+}
+
+enum CourseProfileGradedWorkRule {
+  HINTS_ONLY
+  NO_HELP
+  STANDARD
+}
+
+type CourseProfileNote {
+  source: CourseProfileSource
+  text: String!
+}
+
+input CourseProfileNoteInput {
+  source: CourseProfileSourceInput
+  text: String!
+}
+
+type CourseProfileSource {
+  documentName: String
+  line: Int
+  page: Int
+  status: CourseProfileSourceStatus!
+}
+
+input CourseProfileSourceInput {
+  documentName: String
+  line: Int
+  page: Int
+  status: CourseProfileSourceStatus!
+}
+
+enum CourseProfileSourceStatus {
+  EDITED
+  FOUND
+  NOT_FOUND
+}
+
+type CourseProfileTopic {
+  id: ID!
+  period: String
+  source: CourseProfileSource
+  title: String!
+}
+
+input CourseProfileTopicInput {
+  id: String!
+  period: String
+  source: CourseProfileSourceInput
+  title: String!
 }
 
 type CourseStudentTimeline {
@@ -2988,6 +3086,14 @@ type Mutation {
   ensureParticipation(courseId: String!): Boolean!
   extendGroupActivity(endDate: Date!, id: String!): GroupActivity
   extendMicroLearning(endDate: Date!, id: String!): MicroLearning
+  extractCourseProfile(
+    courseId: String!
+    """The content of the file, encoded as base64."""
+    document: String!
+    """The name that the entries cite as their source."""
+    documentName: String
+    format: CourseDocumentFormat!
+  ): CourseProfileContent
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean
@@ -3059,6 +3165,7 @@ type Mutation {
   revokeAssessmentReport(id: String!): CourseAssessmentReportRecord!
   revokeObjectAccess(objectId: String!, objectType: ObjectType!, permissionId: Int!): Int
   saveChatbotRevision(chatbotId: String!, expectedRevisionVersion: Int!, input: ChatbotRevisionSaveInput!): Chatbot
+  saveCourseProfile(content: CourseProfileContentInput!, courseId: String!, expectedVersion: Int!, publish: Boolean!): CourseProfile
   saveGeneratedElements(input: ElementGenerationBuildInput!): ElementGenerationSaveResult!
   scheduleLiveQuiz(availableFrom: Date, id: String!): LiveQuizMeta
   sendMagicLink(usernameOrEmail: String!): Boolean
@@ -3593,6 +3700,7 @@ type Query {
   courseChatbots(courseId: String!): [ChatbotPublic!]!
   courseDuplicationStatuses(ids: [String!]!): [CourseDuplicationStatus!]!
   coursePracticeQuiz(courseId: String!): PracticeQuiz
+  courseProfile(courseId: String!): CourseProfile
   element(id: Int!): Element
   elementGenerationBuild(id: ID!): ElementGenerationBuild!
   elementGenerationCapabilities: ElementGenerationCapabilities!

@@ -17,6 +17,7 @@ export * from './assessmentReport.js'
 export * from './chatbotAuthoringRevision.js'
 export * from './chatbotCustomModeConfig.js'
 export * from './chatbotStandardModeConfig.js'
+export * from './courseProfile.js'
 export * from './hatchet.js'
 
 // ----- KNOWLEDGE GRAPH TYPES -----
