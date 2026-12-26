@@ -1,10 +1,9 @@
 import { ValidateAvailableLiveQuizDocument } from '@klicker-uzh/graphql/dist/ops'
 import { GetServerSidePropsContext } from 'next'
+import ParticipantRedirect from '../../../../components/ParticipantRedirect'
+import getParticipantToken from '../../../../lib/getParticipantToken'
+import { participantRedirect } from '../../../../lib/participantRedirect'
 import { initializeApollo } from '../../../../lib/apollo'
-
-function CourseLiveQuiz() {
-  return null
-}
 
 export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   if (
@@ -38,12 +37,12 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     }
   }
 
-  return {
-    redirect: {
-      destination: `${ctx.locale ? `/${ctx.locale}` : ''}/session/${quizId}`,
-      permanent: false,
-    },
-  }
+  const auth = await getParticipantToken({ apolloClient, courseId, ctx })
+  return participantRedirect({
+    destination: `${ctx.locale ? `/${ctx.locale}` : ''}/session/${quizId}`,
+    auth,
+    ctx,
+  })
 }
 
-export default CourseLiveQuiz
+export default ParticipantRedirect

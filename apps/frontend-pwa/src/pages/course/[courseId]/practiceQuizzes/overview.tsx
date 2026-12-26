@@ -7,8 +7,9 @@ import {
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { addApolloState, initializeApollo } from '@lib/apollo'
-import getParticipantToken from '@lib/getParticipantToken'
+import { addApolloState } from '@lib/apollo'
+import type { ParticipantTokenSource } from '@lib/getParticipantToken'
+import { resolveCoursePageSession } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { H2, H3, UserNotification } from '@uzh-bf/design-system'
 import type { GetServerSidePropsContext } from 'next'
@@ -23,17 +24,20 @@ function PracticeQuizOverview({
   courseId,
   participantToken,
   cookiesAvailable,
+  tokenSource,
 }: {
   isInactive: boolean
   courseId: string
-  participantToken?: string
+  participantToken?: string | null
   cookiesAvailable?: boolean
+  tokenSource?: ParticipantTokenSource
 }) {
   const t = useTranslations()
 
   useParticipantToken({
     participantToken,
     cookiesAvailable,
+    tokenSource,
   })
 
   const { data, loading } = useQuery(
@@ -145,7 +149,10 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
+    const { apolloClient, auth, props } = await resolveCoursePageSession(
+      ctx,
+      ctx.params.courseId
+    )
     const result = await apolloClient.query({
       query: GetCoursePublishedPracticeQuizzesDocument,
       variables: {
@@ -157,40 +164,12 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
     const quizzes = result.data.getCoursePublishedPracticeQuizzes
     const course = quizzes?.[0]?.course
     if (!result?.data?.getCoursePublishedPracticeQuizzes || !course) {
-      return {
-        props: {
-          isInactive: true,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
+      return { props: { ...props, isInactive: true } }
     }
 
-    const { participantToken, cookiesAvailable } = await getParticipantToken({
-      apolloClient,
-      courseId: ctx.params.courseId,
-      ctx,
-    })
-
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          courseId: ctx.params.courseId,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
-      props: {
-        courseId: ctx.params.courseId,
-        messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-          .default,
-      },
-    })
+    return auth.participantToken
+      ? { props }
+      : addApolloState(apolloClient, { props })
   } catch (error) {
     console.error(
       'Error in getServerSideProps on practice quiz overview:',
