@@ -29,7 +29,7 @@ vi.mock(
   })
 )
 
-import { OPTIONS, POST } from '@/src/app/api/manage/suggestions/route'
+import { GET, OPTIONS, POST } from '@/src/app/api/manage/suggestions/route'
 
 const MANAGE_ORIGIN = 'https://manage.test'
 const body = {
@@ -92,9 +92,28 @@ describe('POST /api/manage/suggestions', () => {
     expect(mocks.suggestForQuestion).not.toHaveBeenCalled()
   })
 
+  test('offers tag suggestions only with a configured model', async () => {
+    vi.stubEnv('CHAT_DECISION_MODEL_ENDPOINT', '')
+    vi.stubEnv('CHAT_DECISION_MODEL_API_KEY', '')
+    expect(await GET().json()).toEqual({ tags: false })
+    const tagRequest = {
+      task: 'tags',
+      name: '',
+      content: body.content,
+      options: [],
+      tags: ['Maths'],
+    }
+    expect((await POST(request(tagRequest))).status).toBe(403)
+
+    vi.stubEnv('CHAT_DECISION_MODEL_ENDPOINT', 'https://decision.test')
+    vi.stubEnv('CHAT_DECISION_MODEL_API_KEY', 'key')
+    expect(await GET().json()).toEqual({ tags: true })
+  })
+
   test('does not exist in the assessment deployment', async () => {
     vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
     expect(OPTIONS().status).toBe(404)
+    expect(GET().status).toBe(404)
     expect((await POST(request())).status).toBe(404)
   })
 

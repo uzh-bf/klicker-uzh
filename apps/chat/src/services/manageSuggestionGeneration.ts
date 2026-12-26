@@ -64,11 +64,6 @@ export const talkingPointsRequestSchema = z.object({
     .max(MANAGE_SUGGESTION_MAX_OPTIONS),
 }) satisfies z.ZodType<ManageTalkingPointsRequest>
 
-export const manageSuggestionsRequestSchema = z.discriminatedUnion('task', [
-  questionSuggestionsRequestSchema,
-  talkingPointsRequestSchema,
-])
-
 const talkingPointsSchema = z.object({
   talkingPoints: z.array(z.string()),
   followUpQuestion: z.string().nullable(),

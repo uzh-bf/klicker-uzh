@@ -3965,6 +3965,10 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       GRIDDisplay: 'Display as grid',
       feedbackPlaceholder: 'Enter feedback…',
       addAnswer: 'Add new answer',
+      tagSuggestions: {
+        request: 'Suggest tags',
+        empty: 'None of your tags fits clearly.',
+      },
       suggestions: {
         open: 'Suggest with AI',
         description:
