@@ -290,6 +290,11 @@ type AppliedPointCorrection {
   pointCorrection: PointCorrection!
 }
 
+type AssessmentCourseChatbot {
+  id: ID!
+  name: String!
+}
+
 type AssessmentParticipant {
   email: String!
   id: String!
@@ -301,6 +306,7 @@ type AssessmentParticipantInvitation {
   extraTimeMinutes: Int
   id: Int!
   invitedAt: Date!
+  isTestAccount: Boolean!
   matriculationNumber: String
   status: AssessmentParticipantInvitationStatus!
 }
@@ -323,6 +329,7 @@ enum AssessmentParticipantInvitationImportStatus {
 input AssessmentParticipantInvitationInput {
   email: String!
   extraTimeMinutes: Int
+  isTestAccount: Boolean
   matriculationNumber: String
 }
 
@@ -875,6 +882,46 @@ type ChatbotDisclaimerSummary {
   title: String!
 }
 
+enum ChatbotExamAnswerProblem {
+  FAILED
+  INTERRUPTED
+  OVERDUE
+}
+
+type ChatbotExamHealth {
+  completed: Int!
+  failed: Int!
+  interrupted: Int!
+  medianSeconds: Float
+  overdue: Int!
+  p95Seconds: Float
+  running: Int!
+  servedModels: [ChatbotExamServedModel!]!
+  state: ChatbotExamHealthState!
+}
+
+enum ChatbotExamHealthState {
+  DISRUPTED
+  NORMAL
+  NO_ANSWERS
+  SLOW
+}
+
+type ChatbotExamMonitor {
+  courseName: String!
+  generatedAt: Date!
+  health: ChatbotExamHealth!
+  id: ID!
+  name: String!
+  schedule: ChatbotExamSchedule!
+  startedCount: Int!
+  status: ChatbotStatus!
+  studentCount: Int!
+  students: [ChatbotExamStudent!]!
+  testAccounts: [ChatbotExamStudent!]!
+  unusedInvitations: [ChatbotExamUnusedInvitation!]!
+}
+
 type ChatbotExamSchedule {
   closesAt: Date
   durationMinutes: Int
@@ -886,6 +933,40 @@ enum ChatbotExamScheduleAction {
   CLOSE_NOW
   EXTEND
   OPEN_NOW
+}
+
+type ChatbotExamServedModel {
+  answers: Int!
+  modelId: String
+}
+
+type ChatbotExamStudent {
+  email: String
+  endsAt: Date
+  key: String!
+  lastQuestionAt: Date
+  matriculationNumber: String
+  participantId: String
+  problem: ChatbotExamAnswerProblem
+  questionCount: Int!
+  startedAt: Date
+  state: ChatbotExamStudentState!
+}
+
+enum ChatbotExamStudentState {
+  FINISHED
+  NEEDS_HELP
+  NOT_OPENED
+  NO_ACCESS
+  QUIET
+  READY
+  WRITING
+}
+
+type ChatbotExamUnusedInvitation {
+  email: String!
+  key: String!
+  matriculationNumber: String
 }
 
 type ChatbotKnowledgeBaseSummary {
@@ -3081,6 +3162,7 @@ type Mutation {
   setActivityReviewStatus(activityId: String!, activityType: ActivityType!, isReviewed: Boolean!): ReviewStatus
   setAiFeatures(costCenter: String, email: String!, enabled: Boolean!, tier: AiSubscriptionTier): Int
   setAssessmentParticipantInvitationExtraTime(courseId: String!, extraTimeMinutes: Int, invitationId: Int!): AssessmentParticipantInvitation
+  setAssessmentParticipantInvitationTestAccount(courseId: String!, invitationId: Int!, isTestAccount: Boolean!): AssessmentParticipantInvitation
   setBetaEnrollment(enabled: Boolean!): BetaEnrollmentCapability!
   setChatAccountUsageBudgets(advancedBudgetCredits: Float!, baseBudgetCredits: Float!, ownerId: String!): ChatAccountUsageOverview
   setGeneratedElementDecision(input: SetGeneratedElementDecisionInput!): GeneratedElementDraft!
@@ -3586,6 +3668,7 @@ type PushSubscription {
 type Query {
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
   artificialInstance(elementId: Int!): ElementInstance
+  assessmentCourseChatbots(courseId: String!): [AssessmentCourseChatbot!]
   assessmentCourseParticipants(courseId: String!): [AssessmentParticipant!]
   assessmentParticipantInvitations(courseId: String!, numEntries: Int, offset: Int): AssessmentParticipantInvitationPage
   assessmentReportVerification(token: String!): PublicAssessmentReportVerification
@@ -3593,6 +3676,7 @@ type Query {
   assessmentResultsLiveQuiz(liveQuizId: String!): AssessmentResultsLiveQuiz
   basicCourseInformation(courseId: String!): StudentCourse
   betaEnrollment: BetaEnrollmentCapability!
+  chatbotExamMonitor(chatbotId: String!, courseId: String!): ChatbotExamMonitor
   checkParticipantNameAvailable(username: String!): Boolean!
   checkShortnameAvailable(shortname: String!): Boolean!
   checkTemplateElementExists(name: String!): Boolean!

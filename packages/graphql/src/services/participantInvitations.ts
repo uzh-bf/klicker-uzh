@@ -57,6 +57,11 @@ export interface CreateParticipantInvitationInput {
    * value of an existing invitation untouched.
    */
   extraTimeMinutes?: number | null
+  /**
+   * Marks staff who try out an exam. Null or undefined leaves the value of an
+   * existing invitation untouched.
+   */
+  isTestAccount?: boolean | null
 }
 
 export function deduplicateParticipantInvitationInputs(
@@ -194,11 +199,14 @@ export async function createParticipantInvitations(
       continue
     }
 
+    const isTestAccount = invitationInput.isTestAccount ?? null
+
     const existingResult = await recordExistingInvitationIfPresent(
       normalizedEmail,
       courseId,
       normalizedMatriculationNumber,
       extraTimeMinutes,
+      isTestAccount,
       prismaClient
     )
 
@@ -222,6 +230,7 @@ export async function createParticipantInvitations(
           participantId,
           normalizedMatriculationNumber,
           extraTimeMinutes,
+          isTestAccount,
           emailMode,
           prismaClient
         )
@@ -246,6 +255,7 @@ export async function createParticipantInvitations(
         courseId,
         normalizedMatriculationNumber,
         extraTimeMinutes,
+        isTestAccount,
         prismaClient
       )
     )
@@ -274,6 +284,7 @@ async function recordExistingInvitationIfPresent(
   courseId: string,
   matriculationNumber: string | null,
   extraTimeMinutes: number | null,
+  isTestAccount: boolean | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult | null> {
   const existingInvitation =
@@ -305,6 +316,7 @@ async function recordExistingInvitationIfPresent(
       normalizedEmail,
       matriculationNumber,
       extraTimeMinutes,
+      isTestAccount,
       tx
     )
   })
@@ -315,6 +327,7 @@ async function createOrRecordPendingInvitation(
   courseId: string,
   matriculationNumber: string | null,
   extraTimeMinutes: number | null,
+  isTestAccount: boolean | null,
   prismaClient: PrismaClient
 ): Promise<InvitationResult> {
   return withSerializableInvitationTransaction(
@@ -335,6 +348,7 @@ async function createOrRecordPendingInvitation(
           normalizedEmail,
           matriculationNumber,
           extraTimeMinutes,
+          isTestAccount,
           tx
         )
 
@@ -348,6 +362,7 @@ async function createOrRecordPendingInvitation(
           status: InvitationStatus.PENDING,
           matriculationNumber,
           extraTimeMinutes: extraTimeMinutes || null,
+          isTestAccount: isTestAccount ?? false,
         },
       })
 
@@ -366,6 +381,7 @@ async function recordDuplicateInvitation(
   normalizedEmail: string,
   normalizedMatriculationNumber: string | null,
   extraTimeMinutes: number | null,
+  isTestAccount: boolean | null,
   prismaClient: Pick<PrismaClient, 'participantInvitation'>
 ): Promise<InvitationResult | null> {
   // Unlike the matriculation number, extra time also changes on accepted
@@ -383,6 +399,19 @@ async function recordDuplicateInvitation(
     if (updateResult.count === 0) return null
   }
 
+  const testAccountUpdated =
+    isTestAccount !== null && existingInvitation.isTestAccount !== isTestAccount
+
+  if (testAccountUpdated) {
+    const updateResult = await prismaClient.participantInvitation.updateMany({
+      where: { id: existingInvitation.id },
+      data: { isTestAccount },
+    })
+
+    if (updateResult.count === 0) return null
+  }
+
+  const settingsUpdated = extraTimeUpdated || testAccountUpdated
   const matriculationUpdated =
     existingInvitation.status === InvitationStatus.PENDING &&
     normalizedMatriculationNumber != null &&
@@ -408,7 +437,7 @@ async function recordDuplicateInvitation(
 
       return {
         email: normalizedEmail,
-        status: extraTimeUpdated ? 'duplicate_updated' : 'duplicate',
+        status: settingsUpdated ? 'duplicate_updated' : 'duplicate',
         invitationId: existingInvitation.id,
       }
     }
@@ -417,7 +446,7 @@ async function recordDuplicateInvitation(
   return {
     email: normalizedEmail,
     status:
-      matriculationUpdated || extraTimeUpdated
+      matriculationUpdated || settingsUpdated
         ? 'duplicate_updated'
         : 'duplicate',
     invitationId: existingInvitation.id,
@@ -463,6 +492,7 @@ async function autoAcceptInvitation(
   participantId: string,
   matriculationNumber: string | null,
   extraTimeMinutes: number | null,
+  isTestAccount: boolean | null,
   emailMode: InvitationEmailMode,
   prismaClient: PrismaClient
 ): Promise<number | null> {
@@ -487,6 +517,7 @@ async function autoAcceptInvitation(
         acceptedAt: new Date(),
         matriculationNumber,
         extraTimeMinutes: extraTimeMinutes || null,
+        isTestAccount: isTestAccount ?? false,
       },
     })
 
@@ -605,9 +636,46 @@ export async function setAssessmentParticipantInvitationExtraTime(
 ): Promise<ParticipantInvitation> {
   await requireAssessmentCourse(courseId, ctx.prisma)
 
+  return await updateInvitationSettings(
+    { courseId, invitationId },
+    { extraTimeMinutes: extraTimeMinutes ?? null },
+    ctx
+  )
+}
+
+/** Marks or unmarks an invitation as a staff test account. */
+export async function setAssessmentParticipantInvitationTestAccount(
+  {
+    courseId,
+    invitationId,
+    isTestAccount,
+  }: {
+    courseId: string
+    invitationId: number
+    isTestAccount: boolean
+  },
+  ctx: ContextWithUser
+): Promise<ParticipantInvitation> {
+  await requireAssessmentCourse(courseId, ctx.prisma)
+
+  return await updateInvitationSettings(
+    { courseId, invitationId },
+    { isTestAccount },
+    ctx
+  )
+}
+
+async function updateInvitationSettings(
+  { courseId, invitationId }: { courseId: string; invitationId: number },
+  data: Pick<
+    Prisma.ParticipantInvitationUncheckedUpdateManyInput,
+    'extraTimeMinutes' | 'isTestAccount'
+  >,
+  ctx: ContextWithUser
+): Promise<ParticipantInvitation> {
   const updated = await ctx.prisma.participantInvitation.updateMany({
     where: { id: invitationId, courseId },
-    data: { extraTimeMinutes: extraTimeMinutes ?? null },
+    data,
   })
   if (updated.count === 0) {
     throw new GraphQLError('Participant invitation not found', {
