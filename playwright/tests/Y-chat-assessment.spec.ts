@@ -9,6 +9,7 @@ import {
   EXAM_PARTICIPANT_ID,
   EXAM_SYSTEM_PROMPT,
   examCookieHeader,
+  examMonitorUrl,
   type ExamChatRuntime,
   getExamMessages,
   removeExamFixtures,
@@ -30,6 +31,7 @@ import {
   MOCK_PARTIAL_ANSWER,
   storedText,
 } from '../util/mockModel.js'
+import { loginLecturer } from '../util/workflow.js'
 
 /**
  * Exam chat (apps/chat with CHAT_ASSESSMENT_MODE=true) E2E.
@@ -320,6 +322,44 @@ test.describe('Exam conversation', () => {
     )
     expect(failed).toHaveLength(1)
     expect(storedText(failed[0].content)).toContain(MOCK_PARTIAL_ANSWER)
+  })
+
+  test('the lecturer sees who needs help, without any message text', async ({
+    page,
+    browser,
+    examChat,
+  }) => {
+    await acceptExamDisclaimer(EXAM_PARTICIPANT_ID)
+    await setExamSession(page, EXAM_PARTICIPANT_ID)
+    await openExam(page, examChat.url)
+    await send(page, 'Explain the cost structure [[mock:drop]]')
+    await expect(page.getByTestId('chat-message-error')).toBeVisible({
+      timeout: 20_000,
+    })
+
+    const lecturer = await browser.newPage()
+    try {
+      await loginLecturer(lecturer)
+      await lecturer.goto(examMonitorUrl())
+      const student = lecturer.getByTestId(
+        'chatbot-exam-student-playwright-exam-student@example.org'
+      )
+      await expect(student).toHaveAttribute('data-state', 'NEEDS_HELP')
+      await expect(lecturer.getByText('Explain the cost')).toHaveCount(0)
+
+      // The next answer arrives, and the page picks it up on its own.
+      await send(page, 'And the budget?')
+      await expect(
+        page.getByTestId('chat-assistant-message-content').last()
+      ).toContainText(`${MOCK_ANSWER_PREFIX} And the budget?`, {
+        timeout: 20_000,
+      })
+      await expect(student).toHaveAttribute('data-state', 'WRITING', {
+        timeout: 25_000,
+      })
+    } finally {
+      await lecturer.close()
+    }
   })
 
   test('the server refuses edits, regenerated answers and attachments', async ({

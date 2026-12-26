@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PARTICIPANT_DATA_USE_DISCLOSURE_VERSION } from '../../packages/util/src/participantAccountDataUse.js'
 import { getPrisma } from '../global-setup.js'
-import { APP_SECRET, USER_ID_TEST } from './constants.js'
+import { APP_SECRET, URL_MANAGE, USER_ID_TEST } from './constants.js'
 
 /**
  * Exam chat E2E runtime and fixtures.
@@ -38,6 +38,10 @@ export const EXAM_DISCLAIMER_ID = 'e8a1c3d2-7b4f-4e6a-9c1d-2f3a4b5c6d72'
 export const EXAM_PARTICIPANT_ID = 'e8a1c3d2-7b4f-4e6a-9c1d-2f3a4b5c6d73'
 // Holds a valid exam session but is not enrolled in the exam course.
 export const EXAM_OUTSIDER_ID = 'e8a1c3d2-7b4f-4e6a-9c1d-2f3a4b5c6d74'
+
+/** The lecturer's live view of the exam. */
+export const examMonitorUrl = () =>
+  `${process.env.URL_MANAGE ?? URL_MANAGE}/courses/${EXAM_COURSE_ID}/assessment/chatbots/${EXAM_CHATBOT_ID}`
 
 export const EXAM_MODEL_ID = 'gpt-6.1-sol'
 export const EXAM_SYSTEM_PROMPT =
