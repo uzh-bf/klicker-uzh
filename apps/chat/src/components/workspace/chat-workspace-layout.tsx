@@ -31,6 +31,7 @@ import { ChatGraphConceptContext } from '../knowledge-graph/ChatGraphConcepts'
 import {
   ChatKnowledgeGraphPanelContent,
   ChatKnowledgeGraphPanelTitle,
+  useGraphPrompts,
 } from '../knowledge-graph/ChatKnowledgeGraphPanel'
 import {
   type ChatCanvasArtifact,
@@ -222,12 +223,29 @@ export function ChatWorkspaceLayout({ children }: { children: ReactNode }) {
   const workspace = useChatWorkspace()
   const { item, graph, chatbotId } = workspace
 
+  // The prompt actions change with the selected mode on every render; a ref
+  // keeps the context stable, so answers do not re-render their links.
+  const prompts = useGraphPrompts()
+  const promptsRef = useRef(prompts)
+  useLayoutEffect(() => {
+    promptsRef.current = prompts
+  })
+  const canQuiz = prompts.quiz !== undefined
   const conceptContext = useMemo(
     () =>
       graph.focusConcept === undefined
         ? null
-        : { chatbotId, focusConcept: graph.focusConcept },
-    [chatbotId, graph.focusConcept]
+        : {
+            chatbotId,
+            focusConcept: graph.focusConcept,
+            quizConcept: canQuiz
+              ? (label: string) =>
+                  promptsRef.current.quiz?.({ kind: 'node', label })
+              : undefined,
+            explainConcept: (label: string) =>
+              promptsRef.current.explain(label),
+          },
+    [canQuiz, chatbotId, graph.focusConcept]
   )
 
   const Panel = item

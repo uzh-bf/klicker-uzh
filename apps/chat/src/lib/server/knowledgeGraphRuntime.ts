@@ -48,7 +48,14 @@ type KnowledgeGraphModule = {
   ) => Promise<KnowledgeGraphMention[]>
 }
 
-export type KnowledgeGraphMention = { node: KnowledgeGraphNode; text: string }
+/** How a phrase matched: the full label, an alias head, or a word form. */
+export type KnowledgeGraphMentionMatch = 'label' | 'alias' | 'form'
+
+export type KnowledgeGraphMention = {
+  node: KnowledgeGraphNode
+  text: string
+  match: KnowledgeGraphMentionMatch
+}
 
 const nodeRequire = createRequire(import.meta.url)
 let knowledgeGraph: KnowledgeGraphModule | undefined

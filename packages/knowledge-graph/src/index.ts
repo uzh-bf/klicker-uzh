@@ -8,7 +8,10 @@ export {
   searchKnowledgeGraph,
 } from './client.js'
 export * from './config.js'
-export type { KnowledgeGraphMention } from './retrieval.js'
+export type {
+  KnowledgeGraphMention,
+  KnowledgeGraphMentionMatch,
+} from './retrieval.js'
 export {
   computeKBContentDigest,
   hashKBContentDigestEntries,

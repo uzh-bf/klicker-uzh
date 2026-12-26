@@ -46,6 +46,10 @@ export type KnowledgeGraphViewerLabels = {
   noSuggestions: string
   suggestionsUnavailable: string
   backToOverview: string
+  guidedStartLabel: string
+  showFullMap: string
+  showGuidedStart: string
+  fullMapAnnouncement: string
   retry: string
   canvasAriaLabel: string
   zoomInAriaLabel: string
@@ -115,6 +119,10 @@ export const DEFAULT_KNOWLEDGE_GRAPH_LABELS: KnowledgeGraphViewerLabels = {
   noSuggestions: 'No matching concepts.',
   suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
   backToOverview: 'Back to overview',
+  guidedStartLabel: 'Start with',
+  showFullMap: 'Show full map',
+  showGuidedStart: 'Show starting concepts',
+  fullMapAnnouncement: 'Showing the full map.',
   retry: 'Retry',
   canvasAriaLabel:
     'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',

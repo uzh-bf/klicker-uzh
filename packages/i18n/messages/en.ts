@@ -39,6 +39,11 @@ export default {
       shrink: 'Return graph to its narrow width',
       ask: 'Ask about this',
       showConcept: 'Show this concept in the knowledge graph',
+      answerConceptsLabel: 'Concepts in this answer',
+      answerConceptFocus: 'Show “{topic}” in the knowledge graph',
+      answerConceptQuiz: 'Quiz me on “{topic}”',
+      answerConceptExplain: 'Explain “{topic}”',
+      workspaceAriaLabel: 'Knowledge graph workspace',
       nodePrompt: 'Help me understand the concept “{topic}”.',
       nodePromptTutor:
         'Help me work out the concept “{topic}” myself with guiding questions.',
@@ -93,6 +98,10 @@ export default {
         noSuggestions: 'No matching concepts.',
         suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
         backToOverview: 'Back to overview',
+        guidedStartLabel: 'Start with:',
+        showFullMap: 'Show full map',
+        showGuidedStart: 'Show starting concepts',
+        fullMapAnnouncement: 'Showing the full map.',
         retry: 'Retry',
         canvasAriaLabel:
           'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',
