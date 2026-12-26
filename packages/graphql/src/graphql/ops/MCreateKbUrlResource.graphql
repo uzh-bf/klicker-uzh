@@ -3,12 +3,18 @@ mutation CreateKbUrlResource(
   $url: String!
   $title: String!
   $materialType: KBResourceMaterialType
+  $transferAttestationVersion: String!
+  $rightsConfirmed: Boolean!
+  $personalDataConfirmed: Boolean!
 ) {
   createKbUrlResource(
     kbId: $kbId
     url: $url
     title: $title
     materialType: $materialType
+    transferAttestationVersion: $transferAttestationVersion
+    rightsConfirmed: $rightsConfirmed
+    personalDataConfirmed: $personalDataConfirmed
   ) {
     id
   }
