@@ -128,7 +128,7 @@ Current hardening boundaries:
 - The chart does not currently add a lecturer-MCP NetworkPolicy.
 - The MCP token always stamps `role: USER` even for `ADMIN`-role sessions — a deliberate downscope (the MCP layer treats every caller as a lecturer; ADMIN gains nothing extra there).
 
-An external MCP integration therefore needs a separately approved authentication design: OAuth discovery and protected-resource metadata, audience-bound access tokens, external client registration/consent, delegated scope mapping, dedicated signing keys, ingress and network policy, and audit/rate-limit decisions.
+External clients therefore do not use this path. They sign in through the authorization server described next ([ADR 0060](./adr/0060-auth-app-as-oauth-server-for-external-mcp-clients.md)).
 
 ## Lecturer MCP authorization server (`apps/auth`)
 
