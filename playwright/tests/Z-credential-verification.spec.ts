@@ -1,4 +1,7 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
+import { getPrisma } from '../global-setup.js'
 import { cleanupTest } from '../util/cleanup.js'
 import {
   ASSESSMENT_REPORT_COURSE_NAME,
@@ -10,6 +13,7 @@ import {
   ASSESSMENT_REPORT_PROFILE_EMAIL,
   ASSESSMENT_REPORT_SUBJECT_EMAIL,
   COURSE_ID_ASSESSMENT_REPORT,
+  LIVE_QUIZ_ID_ASSESSMENT_REPORT,
   URL_MANAGE,
   URL_STUDENT,
 } from '../util/constants.js'
@@ -154,6 +158,133 @@ async function revokeThroughLecturerUi({
 test('CLEANUP', async () => {
   await cleanupTest()
   await seedAssessmentReportFixture()
+})
+
+test('attested exports keep assessment results separate from research choices', async ({
+  page,
+  loginLecturer,
+}, testInfo) => {
+  const prisma = await getPrisma()
+  const courseId = COURSE_ID_ASSESSMENT_REPORT
+  const courseUrl = `${assessmentManageUrl}/courses/${courseId}`
+  const participant = { id: ASSESSMENT_REPORT_PARTICIPANT_IDS[0]! }
+  await loginLecturer()
+  await page.setViewportSize({ width: 1440, height: 1700 })
+
+  async function downloadExport(
+    kind: 'assessment' | 'research',
+    liveQuizId?: string
+  ) {
+    const submit = page.getByTestId(`${kind}-export-submit`)
+    await expect(submit).toBeDisabled()
+    await page.getByTestId(`${kind}-export-acknowledgement`).check()
+    await expect(submit).toBeEnabled()
+    await page.getByTestId(`${kind}-export-modal`).screenshot({
+      animations: 'disabled',
+      path: testInfo.outputPath(
+        liveQuizId ? 'quiz-export.png' : `${kind}-export.png`
+      ),
+    })
+    const [response, download] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.request().method() === 'POST' &&
+          res.url().endsWith(`/api/data-exports/${kind}`)
+      ),
+      page.waitForEvent('download'),
+      submit.click(),
+    ])
+    expect(response.status()).toBe(200)
+    const request = response.request().postDataJSON()
+    const bytes = await readFile(await download.path())
+    const where = { id: request.requestId }
+    const receipt =
+      kind === 'assessment'
+        ? await prisma.assessmentExportReceipt.findUniqueOrThrow({ where })
+        : await prisma.researchExportReceipt.findUniqueOrThrow({ where })
+    expect(receipt).toMatchObject({
+      status: 'RELEASED',
+      courseId,
+      ...(kind === 'assessment' && { liveQuizId: liveQuizId ?? null }),
+      recordCount:
+        kind === 'assessment' ? ASSESSMENT_REPORT_PARTICIPANT_IDS.length : 1,
+      byteCount: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    })
+    const denied = await page.request.post(response.url(), {
+      headers: {
+        origin: new URL(courseUrl).origin,
+        'x-graphql-yoga-csrf': '1',
+      },
+      data: { ...request, requestId: randomUUID(), acknowledgement: false },
+    })
+    expect(denied.status()).toBe(400)
+    expect(await denied.json()).toMatchObject({
+      code: 'DATA_EXPORT_INVALID_REQUEST',
+    })
+    return bytes.toString('utf8')
+  }
+
+  await page.goto(`${courseUrl}/assessment/results`)
+  await page.getByTestId('assessment-export-open').click()
+  const csv = await downloadExport('assessment')
+  const rows = csv.trim().split('\r\n').slice(1)
+  expect(rows).toHaveLength(ASSESSMENT_REPORT_PARTICIPANT_IDS.length)
+  expect(rows).toContain(
+    `"${ASSESSMENT_REPORT_PROFILE_EMAIL}";"";"";"";2;0;0;2`
+  )
+
+  await page.goto(
+    `${courseUrl}/assessment/liveQuiz/${LIVE_QUIZ_ID_ASSESSMENT_REPORT}`
+  )
+  await page.getByTestId('assessment-export-open').click()
+  const quizCsv = await downloadExport(
+    'assessment',
+    LIVE_QUIZ_ID_ASSESSMENT_REPORT
+  )
+  expect(quizCsv.trim().split('\r\n').slice(1).sort()).toEqual(rows.sort())
+
+  await prisma.participant.update({
+    where: participant,
+    data: { researchConsent: true },
+  })
+  try {
+    await page.goto(courseUrl)
+    await page.getByTestId('course-actions-menu').click()
+    await page.getByTestId('course-research-export').click()
+    const modal = page.getByTestId('research-export-modal')
+    await modal.locator('[name="projectTitle"]').fill('Quiz response study')
+    await modal.locator('[name="responsiblePerson"]').fill('Demo researcher')
+    await modal.locator('[name="contactEmail"]').fill('study@example.org')
+    await modal
+      .locator('[name="purpose"]')
+      .fill('Compare response patterns across quizzes.')
+    await modal
+      .locator('[name="deletionDate"]')
+      .fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10))
+    await page.getByTestId('research-export-class-live-quiz-responses').check()
+    await expect(
+      page.getByTestId('research-export-class-learning-analytics')
+    ).toBeDisabled()
+    await expect(
+      page.getByTestId('research-export-class-chat-transcripts')
+    ).toBeDisabled()
+    const json = await downloadExport('research')
+    const artifact = JSON.parse(json)
+    expect(artifact.manifest.selectedClasses).toEqual(['LIVE_QUIZ_RESPONSES'])
+    expect(artifact.LIVE_QUIZ_RESPONSES).toMatchObject([
+      { participantKey: expect.any(String), points: 2 },
+    ])
+    expect(artifact.ASYNCHRONOUS_RESPONSES).toBeUndefined()
+    expect(json).not.toContain(participant.id)
+    expect(json).not.toContain(ASSESSMENT_REPORT_SUBJECT_EMAIL)
+    expect(json).not.toContain(ASSESSMENT_REPORT_PROFILE_EMAIL)
+  } finally {
+    await prisma.participant.update({
+      where: participant,
+      data: { researchConsent: false },
+    })
+  }
 })
 
 test.describe('Assessment report credential lifecycle', () => {
