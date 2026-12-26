@@ -3,8 +3,9 @@
 // and id. Records expire through `expiresAt`; a read of an expired record
 // returns nothing, and expired rows are pruned on write.
 
+import { createHash } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@klicker-uzh/prisma/client'
-import type { Adapter, AdapterPayload } from 'oidc-provider'
+import { type Adapter, type AdapterPayload, errors } from 'oidc-provider'
 
 type RecordStore = Pick<PrismaClient, 'oAuthServerRecord'>
 
@@ -16,6 +17,10 @@ const ACCOUNT_MODELS = new Set([
   'AuthorizationCode',
   'RefreshToken',
 ])
+
+// Kinds whose id is the credential itself. The table holds only its hash, so
+// nobody can use a code or refresh token read from the database or a backup.
+const CREDENTIAL_MODELS = new Set(['AuthorizationCode', 'RefreshToken'])
 
 // Lowest interval between two pruning passes of one adapter instance.
 const PRUNE_INTERVAL_MS = 10 * 60 * 1000
@@ -43,6 +48,12 @@ export function createPrismaAdapterClass(store: RecordStore) {
   return class PrismaOAuthAdapter implements Adapter {
     constructor(private readonly model: string) {}
 
+    private key(id: string) {
+      return CREDENTIAL_MODELS.has(this.model)
+        ? createHash('sha256').update(id).digest('base64url')
+        : id
+    }
+
     async upsert(id: string, payload: AdapterPayload, expiresIn: number) {
       const now = new Date()
       const expiresAt =
@@ -51,16 +62,20 @@ export function createPrismaAdapterClass(store: RecordStore) {
         ACCOUNT_MODELS.has(this.model) && isUuid(payload.accountId)
           ? payload.accountId
           : null
+      // `jti` repeats the id; find() restores it.
+      const { jti: _credential, ...withoutId } = payload
       const data = {
-        payload: payload as Prisma.InputJsonValue,
+        payload: (CREDENTIAL_MODELS.has(this.model)
+          ? withoutId
+          : payload) as Prisma.InputJsonValue,
         grantId: payload.grantId ?? null,
         uid: payload.uid ?? null,
         userId,
         expiresAt,
       }
       await store.oAuthServerRecord.upsert({
-        where: { model_id: { model: this.model, id } },
-        create: { model: this.model, id, ...data },
+        where: { model_id: { model: this.model, id: this.key(id) } },
+        create: { model: this.model, id: this.key(id), ...data },
         update: data,
       })
       await pruneExpired(now)
@@ -83,8 +98,11 @@ export function createPrismaAdapterClass(store: RecordStore) {
         : payload
     }
 
-    find(id: string) {
-      return this.findWhere({ id })
+    async find(id: string) {
+      const payload = await this.findWhere({ id: this.key(id) })
+      return payload && CREDENTIAL_MODELS.has(this.model)
+        ? { ...payload, jti: id }
+        : payload
     }
 
     findByUid(uid: string) {
@@ -97,15 +115,18 @@ export function createPrismaAdapterClass(store: RecordStore) {
     }
 
     async consume(id: string) {
-      await store.oAuthServerRecord.updateMany({
-        where: { model: this.model, id },
+      // Conditional, so two concurrent uses of one code or refresh token
+      // cannot both succeed.
+      const { count } = await store.oAuthServerRecord.updateMany({
+        where: { model: this.model, id: this.key(id), consumedAt: null },
         data: { consumedAt: new Date() },
       })
+      if (count !== 1) throw new errors.InvalidGrant('already used')
     }
 
     async destroy(id: string) {
       await store.oAuthServerRecord.deleteMany({
-        where: { model: this.model, id },
+        where: { model: this.model, id: this.key(id) },
       })
     }
 
