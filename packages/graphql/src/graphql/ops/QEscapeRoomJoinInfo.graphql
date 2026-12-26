@@ -1,0 +1,11 @@
+query EscapeRoomJoinInfo($groupActivityId: String!) {
+  escapeRoomJoinInfo(groupActivityId: $groupActivityId) {
+    id
+    displayName
+    teamSource
+    pinRequired
+    scheduledStartAt
+    scheduledEndAt
+    isJoinable
+  }
+}

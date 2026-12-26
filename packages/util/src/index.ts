@@ -1,6 +1,9 @@
 // export everythging from the elements module
 export * from './elements.js'
 
+// export the anonymous escape-room team token helpers
+export * from './activityTeamToken.js'
+
 // export everything from the element blocks module
 export * from './blocks.js'
 

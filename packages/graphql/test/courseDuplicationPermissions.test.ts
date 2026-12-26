@@ -7,6 +7,7 @@ import {
   ElementStackType,
   ElementType,
   EscapeRoomSessionPhase,
+  EscapeTeamSource,
   PermissionLevel,
   type PrismaClient,
   PublicationStatus,
@@ -854,6 +855,18 @@ describe('Integration tests for course duplication permissions', () => {
       where: { id: practiceQuiz.id },
       data: { orderType: ElementOrderType.SEQUENTIAL },
     })
+    await prisma.groupActivity.update({
+      where: { id: groupActivity.id },
+      data: {
+        escapeTeamSource: EscapeTeamSource.ACTIVITY_TEAMS,
+        escapeJoinPin: 'encrypted-pin',
+      },
+    })
+    // the copy must not depend on the beta preference
+    await prisma.user.update({
+      where: { id: userOne.sub },
+      data: { betaEnabled: false },
+    })
     await prisma.escapeRoomConfig.createMany({
       data: [
         { ...settings, elementBlockId: block.id },
@@ -898,6 +911,12 @@ describe('Integration tests for course duplication permissions', () => {
       sessionPhase: EscapeRoomSessionPhase.LOBBY,
       sessionStartedAt: null,
       sessionEndedAt: null,
+    })
+    await expect(
+      prisma.groupActivity.findFirstOrThrow({ where: inCopy })
+    ).resolves.toMatchObject({
+      escapeTeamSource: EscapeTeamSource.ACTIVITY_TEAMS,
+      escapeJoinPin: 'encrypted-pin',
     })
   })
 })

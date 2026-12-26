@@ -11,7 +11,12 @@ import ScopeAuthPlugin from '@pothos/plugin-scope-auth'
 import ZodPlugin from '@pothos/plugin-zod'
 import { GraphQLError } from 'graphql'
 import { DateTimeResolver, JSONResolver } from 'graphql-scalars'
-import type { Context, ContextWithUser } from './lib/context.js'
+import { getActiveActivityTeamMember } from './lib/activityTeamMember.js'
+import type {
+  Context,
+  ContextWithActivityTeamMember,
+  ContextWithUser,
+} from './lib/context.js'
 import { isFeatureFlagEnabled } from './lib/featureFlags.js'
 import { participantAccountGatePluginName } from './lib/participantAccountGate.js'
 import './types/app.js'
@@ -31,6 +36,7 @@ const builder = new SchemaBuilder<{
     scope: ContextWithUser
     catalyst: ContextWithUser
     aiBeta: ContextWithUser
+    activityTeamMember: ContextWithActivityTeamMember
   }
   AuthScopes: {
     authenticated: boolean
@@ -38,6 +44,8 @@ const builder = new SchemaBuilder<{
     scope?: UserLoginScope
     catalyst?: boolean
     aiBeta?: boolean
+    // id of the Group Activity the anonymous team member must belong to
+    activityTeamMember?: string
   }
   PrismaTypes: PrismaTypes
   Scalars: {
@@ -126,6 +134,9 @@ const builder = new SchemaBuilder<{
         ctx.user
           ? isFeatureFlagEnabled(ctx as ContextWithUser, 'ai-beta')
           : false,
+      activityTeamMember: async (groupActivityId) =>
+        !!groupActivityId &&
+        (await getActiveActivityTeamMember(ctx, groupActivityId)) !== null,
     }),
   },
   zod: {

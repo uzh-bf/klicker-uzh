@@ -1,0 +1,3 @@
+mutation RemoveActivityTeam($groupActivityId: String!, $teamId: String!) {
+  removeActivityTeam(groupActivityId: $groupActivityId, teamId: $teamId)
+}

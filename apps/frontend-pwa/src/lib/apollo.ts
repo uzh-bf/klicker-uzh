@@ -122,7 +122,13 @@ function createIsomorphLink(ctx?: GetServerSidePropsContext) {
         }
 
         // redirect the user to the login page on errors
-        if (isBrowser && message === 'Unauthorized') {
+        // Anonymous escape-room teams have no login: a seat that is no longer
+        // valid leads back to the join form on the same page.
+        if (
+          isBrowser &&
+          message === 'Unauthorized' &&
+          Router.pathname !== '/escape/[groupActivityId]'
+        ) {
           Router.push(
             `/login?expired=true&redirect_to=${
               encodeURIComponent(

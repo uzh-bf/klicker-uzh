@@ -28,6 +28,7 @@ import {
   getEscapeRoomRulesData,
   isEscapeRoomStackCleared,
   renderEscapeRoomStacksForAttempt,
+  requireEscapeRoomBetaAccess,
   restoreUsedEscapeRoomHints,
   validateEscapeRoomConfig,
 } from './escapeRooms.js'
@@ -241,6 +242,7 @@ interface ManipulatePracticeQuizArgs {
   escapeRoomHintPenalty?: number | null
   escapeRoomIntroText?: string | null
   escapeRoomRules?: IEscapeRoomRulesInput | null
+  isCourseCopy?: boolean
 }
 
 export async function manipulatePracticeQuiz(
@@ -259,6 +261,7 @@ export async function manipulatePracticeQuiz(
     escapeRoomHintPenalty,
     escapeRoomIntroText,
     escapeRoomRules,
+    isCourseCopy,
   }: ManipulatePracticeQuizArgs,
   ctx: ContextWithUser,
   transactionPrisma?: PrismaTransactionClient
@@ -269,6 +272,9 @@ export async function manipulatePracticeQuiz(
     throw new GraphQLError('Escape room quizzes must have sequential order')
   }
   if (isEscapeRoom) {
+    if (!isCourseCopy) {
+      await requireEscapeRoomBetaAccess(id ? { practiceQuizId: id } : null, ctx)
+    }
     validateEscapeRoomConfig({
       timeLimit: escapeRoomTimeLimit ?? 3600,
       hintPenalty: escapeRoomHintPenalty ?? 30,

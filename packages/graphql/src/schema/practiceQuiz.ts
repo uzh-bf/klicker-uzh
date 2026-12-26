@@ -408,7 +408,7 @@ export const EscapeRoomAttempt = EscapeRoomAttemptRef.implement({
       type: [GroupActivityDecisionRef],
       nullable: true,
       resolve: (parent) =>
-        parent.groupId
+        parent.groupId || parent.activityTeamId
           ? parseGroupEscapeRoomStageResponses(parent.stageResponses).flatMap(
               (entry) =>
                 entry.response
@@ -452,6 +452,8 @@ export const EscapeRoomAttemptProgress = EscapeRoomAttemptProgressRef.implement(
       id: t.exposeString('id', { nullable: true }),
       participantId: t.exposeString('participantId', { nullable: true }),
       groupId: t.exposeString('groupId', { nullable: true }),
+      activityTeamId: t.exposeString('activityTeamId', { nullable: true }),
+      teamMemberCount: t.exposeInt('teamMemberCount', { nullable: true }),
       displayName: t.exposeString('displayName'),
       avatar: t.exposeString('avatar', { nullable: true }),
       status: t.expose('status', { type: EscapeRoomProgressStatus }),
@@ -539,6 +541,16 @@ export const EscapeRoomProjectorRow = EscapeRoomProjectorRowRef.implement({
   }),
 })
 
+export const EscapeRoomTeamJoin = builder
+  .objectRef<NonNullable<IEscapeRoomProjector['teamJoin']>>(
+    'EscapeRoomTeamJoin'
+  )
+  .implement({
+    fields: (t) => ({
+      pin: t.exposeString('pin', { nullable: true }),
+    }),
+  })
+
 export const EscapeRoomProjectorRef = builder.objectRef<IEscapeRoomProjector>(
   'EscapeRoomProjector'
 )
@@ -552,6 +564,10 @@ export const EscapeRoomProjector = EscapeRoomProjectorRef.implement({
     totalStages: t.exposeInt('totalStages'),
     startedCount: t.exposeInt('startedCount'),
     rankedCount: t.exposeInt('rankedCount'),
+    teamJoin: t.expose('teamJoin', {
+      type: EscapeRoomTeamJoin,
+      nullable: true,
+    }),
     rows: t.expose('rows', { type: [EscapeRoomProjectorRowRef] }),
     stages: t.expose('stages', { type: [EscapeRoomStageProgressRef] }),
   }),

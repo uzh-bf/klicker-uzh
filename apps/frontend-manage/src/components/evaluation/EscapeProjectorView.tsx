@@ -184,6 +184,17 @@ function StageCounts({
   )
 }
 
+function JoinPin({ pin, className }: { pin: string; className?: string }) {
+  const t = useTranslations()
+
+  return (
+    <div className={className} data-cy="escape-projector-pin">
+      {t('manage.escapeProjector.joinPin')}{' '}
+      <span className="font-mono font-bold tracking-widest">{pin}</span>
+    </div>
+  )
+}
+
 function EscapeProjectorContent({
   projector,
   joinPath,
@@ -218,11 +229,17 @@ function EscapeProjectorContent({
               }}
               data={{ cy: 'escape-projector-join-link' }}
             />
-            <div className="text-4xl">
-              {t('manage.escapeProjector.lobbyStarted', {
-                count: projector.startedCount,
-              })}
-            </div>
+            {projector.teamJoin ? (
+              projector.teamJoin.pin && (
+                <JoinPin pin={projector.teamJoin.pin} className="text-6xl" />
+              )
+            ) : (
+              <div className="text-4xl">
+                {t('manage.escapeProjector.lobbyStarted', {
+                  count: projector.startedCount,
+                })}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -238,6 +255,26 @@ function EscapeProjectorContent({
             data-cy="escape-projector-paused"
           >
             {t('manage.escapeProjector.paused')}
+          </div>
+        )}
+        {projector.teamJoin && joinPath && (
+          // teams can still join while others already play
+          <div
+            className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2 text-3xl"
+            data-cy="escape-projector-late-join"
+          >
+            <QR
+              path={joinPath}
+              width={50}
+              showButton={false}
+              className={{
+                root: 'flex-row flex-wrap justify-center gap-6',
+                title: 'mt-0 break-all text-3xl text-white',
+                canvas: 'rounded-lg bg-white p-2',
+              }}
+              data={{ cy: 'escape-projector-join-link' }}
+            />
+            {projector.teamJoin.pin && <JoinPin pin={projector.teamJoin.pin} />}
           </div>
         )}
         {projector.closesAt && (
@@ -368,7 +405,15 @@ function EscapeProjectorView({
       data-paused={projector?.paused}
     >
       {projector ? (
-        <EscapeProjectorContent projector={projector} joinPath={joinPath} />
+        <EscapeProjectorContent
+          projector={projector}
+          joinPath={
+            joinPath ??
+            (projector.teamJoin
+              ? `/escape/${variables.groupActivityId}`
+              : undefined)
+          }
+        />
       ) : error ? (
         <div className="flex h-full items-center justify-center text-center text-5xl">
           {t('manage.escapeProjector.error')}

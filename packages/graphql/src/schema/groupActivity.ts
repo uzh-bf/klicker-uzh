@@ -9,13 +9,16 @@ import {
   ResponseCorrectness,
 } from '@klicker-uzh/types'
 import builder from '../builder.js'
+import type { ContextWithUser } from '../lib/context.js'
+import { decryptJoinPin } from '../services/activityTeams.js'
+import { checkAccess } from '../services/sharing.js'
 import { type ICourse, CourseRef } from './course.js'
 import {
   ChoicesResponseObject,
   SingleQuestionResponseCaseStudyCase,
 } from './element.js'
 import { ElementType } from './elementData.js'
-import { EscapeRoomConfigRef } from './escapeRoomConfig.js'
+import { EscapeRoomConfigRef, EscapeTeamSource } from './escapeRoomConfig.js'
 import {
   type IParticipant,
   type IParticipantGroup,
@@ -71,6 +74,34 @@ export const GroupActivity = GroupActivityRef.implement({
     }),
     canResetEscapeRoom: t.exposeBoolean('canResetEscapeRoom', {
       nullable: true,
+    }),
+    escapeTeamSource: t.expose('escapeTeamSource', {
+      type: EscapeTeamSource,
+      nullable: true,
+    }),
+    // Only lecturers who can edit the activity read the PIN here; everybody
+    // else gets null.
+    escapeJoinPin: t.string({
+      nullable: true,
+      resolve: async (activity, _args, ctx) => {
+        if (
+          !activity.escapeJoinPin ||
+          (ctx.user?.role !== DB.UserRole.USER &&
+            ctx.user?.role !== DB.UserRole.ADMIN)
+        ) {
+          return null
+        }
+        const hasAccess = await checkAccess(
+          [
+            {
+              groupActivityId: activity.id,
+              minimumPermissionLevel: DB.PermissionLevel.WRITE,
+            },
+          ],
+          ctx as ContextWithUser
+        )
+        return hasAccess ? decryptJoinPin(activity.escapeJoinPin) : null
+      },
     }),
     scheduledStartAt: t.expose('scheduledStartAt', { type: 'Date' }),
     scheduledEndAt: t.expose('scheduledEndAt', { type: 'Date' }),
@@ -313,6 +344,86 @@ export const GroupActivityDetails = GroupActivityDetailsRef.implement({
     }),
   }),
 })
+
+// Public facts for the join page of an escape room.
+export interface IEscapeRoomJoinInfo {
+  id: string
+  displayName: string
+  teamSource: DB.EscapeTeamSource
+  pinRequired: boolean
+  scheduledStartAt: Date
+  scheduledEndAt: Date
+  isJoinable: boolean
+}
+export const EscapeRoomJoinInfo = builder
+  .objectRef<IEscapeRoomJoinInfo>('EscapeRoomJoinInfo')
+  .implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      displayName: t.exposeString('displayName'),
+      teamSource: t.expose('teamSource', { type: EscapeTeamSource }),
+      pinRequired: t.exposeBoolean('pinRequired'),
+      scheduledStartAt: t.expose('scheduledStartAt', { type: 'Date' }),
+      scheduledEndAt: t.expose('scheduledEndAt', { type: 'Date' }),
+      isJoinable: t.exposeBoolean('isJoinable'),
+    }),
+  })
+
+export interface IActivityTeam {
+  id: string
+  name: string
+  code: string
+  memberCount: number
+}
+export const ActivityTeam = builder
+  .objectRef<IActivityTeam>('ActivityTeam')
+  .implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      name: t.exposeString('name'),
+      code: t.exposeString('code'),
+      memberCount: t.exposeInt('memberCount'),
+    }),
+  })
+
+// The escape room as an anonymous team member sees it.
+export interface IActivityTeamPlay {
+  id: string
+  displayName: string
+  description: string | null
+  status: DB.PublicationStatus
+  isOpen: boolean
+  team: IActivityTeam
+  clues: DB.GroupActivityClue[]
+  stacks: IElementStack[]
+  escapeRoomConfig: DB.EscapeRoomConfig | null
+  escapeRoomStageCount: number | null
+  escapeRoomAttempts: DB.EscapeRoomAttempt[]
+}
+export const ActivityTeamPlay = builder
+  .objectRef<IActivityTeamPlay>('ActivityTeamPlay')
+  .implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      displayName: t.exposeString('displayName'),
+      description: t.exposeString('description', { nullable: true }),
+      status: t.expose('status', { type: PublicationStatus }),
+      isOpen: t.exposeBoolean('isOpen'),
+      team: t.expose('team', { type: ActivityTeam }),
+      clues: t.expose('clues', { type: [GroupActivityClueRef] }),
+      stacks: t.expose('stacks', { type: [ElementStackRef] }),
+      escapeRoomConfig: t.expose('escapeRoomConfig', {
+        type: EscapeRoomConfigRef,
+        nullable: true,
+      }),
+      escapeRoomStageCount: t.exposeInt('escapeRoomStageCount', {
+        nullable: true,
+      }),
+      escapeRoomAttempts: t.expose('escapeRoomAttempts', {
+        type: [EscapeRoomAttemptRef],
+      }),
+    }),
+  })
 
 export interface IGroupActivitySummary {
   numOfStartedInstances: number

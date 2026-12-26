@@ -23,6 +23,7 @@ import {
   type NumericalElementData,
 } from '@klicker-uzh/types'
 import {
+  type ActivityTeamMemberIdentity,
   acquireEscapeRoomResponseSlot,
   releaseEscapeRoomResponseSlot,
 } from '@klicker-uzh/util'
@@ -30,6 +31,7 @@ import dayjs from 'dayjs'
 import { GraphQLError } from 'graphql'
 import { randomUUID } from 'node:crypto'
 import type { ContextWithUser } from '../lib/context.js'
+import { requireBetaPreference } from '../lib/featureFlags.js'
 import {
   isParametrizedNumerical,
   renderNumericalElementData,
@@ -74,6 +76,25 @@ export async function releaseEscapeRoomLifecycleClaim(
     // claim expires on its own.
     console.error('Failed to release an escape room claim:', error)
   }
+}
+
+// Turning on Escape Room mode needs the lecturer's beta preference. An
+// activity that already is an escape room stays editable without it, and the
+// copy of a course keeps its escape rooms (isCourseCopy skips this check).
+export async function requireEscapeRoomBetaAccess(
+  existingRoom: DB.Prisma.EscapeRoomConfigWhereInput | null,
+  ctx: ContextWithUser
+) {
+  if (
+    existingRoom &&
+    (await ctx.prisma.escapeRoomConfig.findFirst({
+      where: existingRoom,
+      select: { id: true },
+    }))
+  ) {
+    return
+  }
+  await requireBetaPreference(ctx)
 }
 
 export function validateEscapeRoomConfig({
@@ -565,8 +586,11 @@ function getEscapeRoomActivityReference({
 interface ResolvedParticipantEscapeRoom {
   reference: EscapeRoomActivityReference
   groupId: string | null
+  activityTeamId: string | null
   config: DB.EscapeRoomConfig
 }
+
+type EscapeRoomPlayContext = Pick<ContextWithUser, 'prisma' | 'redisExec'>
 
 async function resolveParticipantEscapeRoom(
   reference: EscapeRoomActivityReference,
@@ -616,6 +640,11 @@ async function resolveParticipantEscapeRoom(
       })
       if (!activity || activity.status !== DB.PublicationStatus.PUBLISHED) {
         throw new GraphQLError('Group activity not found')
+      }
+      if (activity.escapeTeamSource !== DB.EscapeTeamSource.COURSE_GROUPS) {
+        throw new GraphQLError('This escape room is played in activity teams', {
+          extensions: { code: 'ESCAPE_ROOM_FORBIDDEN' },
+        })
       }
       courseId = activity.courseId
       config = activity.escapeRoomConfig
@@ -670,7 +699,36 @@ async function resolveParticipantEscapeRoom(
     )
   }
 
-  return { reference, groupId, config }
+  return { reference, groupId, activityTeamId: null, config }
+}
+
+// The escape room of an anonymous team. The caller has verified that the
+// member still belongs to the team.
+async function resolveActivityTeamEscapeRoom(
+  { groupActivityId, teamId }: ActivityTeamMemberIdentity,
+  ctx: EscapeRoomPlayContext
+): Promise<ResolvedParticipantEscapeRoom> {
+  const activity = await ctx.prisma.groupActivity.findUnique({
+    where: { id: groupActivityId, isDeleted: false },
+    include: { escapeRoomConfig: true },
+  })
+  if (
+    !activity?.escapeRoomConfig ||
+    activity.escapeTeamSource !== DB.EscapeTeamSource.ACTIVITY_TEAMS ||
+    activity.status !== DB.PublicationStatus.PUBLISHED ||
+    dayjs().isBefore(activity.scheduledStartAt) ||
+    dayjs().isAfter(activity.scheduledEndAt)
+  ) {
+    throw new GraphQLError('This activity is not open', {
+      extensions: { code: 'ESCAPE_ROOM_FORBIDDEN' },
+    })
+  }
+  return {
+    reference: { kind: 'groupActivity', id: groupActivityId },
+    groupId: null,
+    activityTeamId: teamId,
+    config: activity.escapeRoomConfig,
+  }
 }
 
 function getAttemptWhere(
@@ -693,6 +751,14 @@ function getAttemptWhere(
         },
       }
     case 'groupActivity':
+      if (activity.activityTeamId) {
+        return {
+          activityTeamId_groupActivityId: {
+            activityTeamId: activity.activityTeamId,
+            groupActivityId: activity.reference.id,
+          },
+        }
+      }
       if (!activity.groupId) {
         throw new GraphQLError('Participant group could not be resolved')
       }
@@ -721,6 +787,7 @@ function getAttemptActivityData(
   | 'groupActivityId'
   | 'elementBlockId'
   | 'groupId'
+  | 'activityTeamId'
 > {
   return {
     practiceQuizId:
@@ -738,6 +805,7 @@ function getAttemptActivityData(
         ? activity.reference.id
         : null,
     groupId: activity.groupId,
+    activityTeamId: activity.activityTeamId,
   }
 }
 
@@ -761,10 +829,30 @@ export async function startEscapeRoomAttempt(
     args.groupId,
     ctx
   )
+  return startResolvedAttempt(activity, participantId, ctx)
+}
+
+export async function startActivityTeamAttempt(
+  member: ActivityTeamMemberIdentity,
+  ctx: EscapeRoomPlayContext
+) {
+  return startResolvedAttempt(
+    await resolveActivityTeamEscapeRoom(member, ctx),
+    member.teamId,
+    ctx
+  )
+}
+
+// playerId is the participant, or the team when an anonymous team plays.
+async function startResolvedAttempt(
+  activity: ResolvedParticipantEscapeRoom,
+  playerId: string,
+  ctx: EscapeRoomPlayContext
+) {
   const claimKey = getEscapeRoomLifecycleClaimKey(
     activity.reference.kind,
     activity.reference.id,
-    activity.groupId ?? participantId
+    activity.groupId ?? playerId
   )
   const claimToken = `start:${randomUUID()}`
   let claimed = false
@@ -797,7 +885,7 @@ export async function startEscapeRoomAttempt(
   }
 
   try {
-    const attemptWhere = getAttemptWhere(activity, participantId)
+    const attemptWhere = getAttemptWhere(activity, playerId)
     const run = async (prisma: DB.Prisma.TransactionClient) => {
       // A Group Activity session clock gates the start: groups wait in the
       // lobby, and nobody starts or continues outside a running session.
@@ -831,7 +919,8 @@ export async function startEscapeRoomAttempt(
         update: {},
         create: {
           ...getAttemptActivityData(activity),
-          participantId: activity.groupId ? null : participantId,
+          participantId:
+            activity.groupId || activity.activityTeamId ? null : playerId,
           timeLimit: activity.config.timeLimit,
           penaltySeconds: 0,
           hintsUsed: [],
@@ -925,7 +1014,7 @@ async function revealEscapeRoomHint(
   requestedHintIndex: number | null | undefined,
   participantId: string,
   activity: ResolvedParticipantEscapeRoom,
-  ctx: ContextWithUser
+  ctx: EscapeRoomPlayContext
 ): Promise<EscapeRoomHintResult> {
   // The raw update below re-checks the phase atomically; this read rejects
   // early and supplies the pause-aware session for the expiry check.
@@ -1167,10 +1256,40 @@ export async function requestEscapeRoomHint(
     args.groupId,
     ctx
   )
+  return requestResolvedHint(
+    instanceId,
+    hintIndex,
+    participantId,
+    activity,
+    ctx
+  )
+}
+
+export async function requestActivityTeamHint(
+  { instanceId, hintIndex }: { instanceId: number; hintIndex?: number | null },
+  member: ActivityTeamMemberIdentity,
+  ctx: EscapeRoomPlayContext
+) {
+  return requestResolvedHint(
+    instanceId,
+    hintIndex,
+    member.teamId,
+    await resolveActivityTeamEscapeRoom(member, ctx),
+    ctx
+  )
+}
+
+async function requestResolvedHint(
+  instanceId: number,
+  hintIndex: number | null | undefined,
+  playerId: string,
+  activity: ResolvedParticipantEscapeRoom,
+  ctx: EscapeRoomPlayContext
+): Promise<EscapeRoomHintResult> {
   const claimKey = getEscapeRoomLifecycleClaimKey(
     activity.reference.kind,
     activity.reference.id,
-    activity.groupId ?? participantId
+    activity.groupId ?? playerId
   )
   const claimToken = `hint:${randomUUID()}`
   let claimed = false
@@ -1209,7 +1328,7 @@ export async function requestEscapeRoomHint(
     return await revealEscapeRoomHint(
       instanceId,
       hintIndex,
-      participantId,
+      playerId,
       activity,
       ctx
     )
@@ -1259,7 +1378,7 @@ async function skipIndividualStage(
   rules: EscapeRoomRules,
   skipPenalty: number,
   expectedStageId: number | null | undefined,
-  ctx: ContextWithUser
+  ctx: EscapeRoomPlayContext
 ) {
   const attempt = assertSkippableAttempt(
     await ctx.prisma.escapeRoomAttempt.findUnique({
@@ -1331,7 +1450,7 @@ async function skipLiveQuizStage(
   rules: EscapeRoomRules,
   skipPenalty: number,
   expectedStageId: number | null | undefined,
-  ctx: ContextWithUser
+  ctx: EscapeRoomPlayContext
 ) {
   const blockId = activity.reference.id as number
   const attempt = await ctx.prisma.escapeRoomAttempt.findUnique({
@@ -1434,10 +1553,10 @@ async function skipGroupStage(
   rules: EscapeRoomRules,
   skipPenalty: number,
   expectedStageId: number | null | undefined,
-  ctx: ContextWithUser
+  ctx: EscapeRoomPlayContext
 ) {
   const groupActivityId = activity.reference.id as string
-  const groupId = activity.groupId!
+  const groupId = activity.groupId
   return ctx.prisma.$transaction(
     async (prisma) => {
       const sessionConfig = await requireRunningEscapeRoomSession(
@@ -1446,7 +1565,7 @@ async function skipGroupStage(
       )
       const attempt = assertSkippableAttempt(
         await prisma.escapeRoomAttempt.findUnique({
-          where: { groupId_groupActivityId: { groupId, groupActivityId } },
+          where: getAttemptWhere(activity, ''),
         }),
         getGroupEscapeRoomSession(sessionConfig)
       )
@@ -1499,7 +1618,8 @@ async function skipGroupStage(
             : {}),
         },
       })
-      if (completed) {
+      // Activity teams have no group decisions to hand in.
+      if (completed && groupId) {
         const instance = await prisma.groupActivityInstance.findUnique({
           where: { groupActivityId_groupId: { groupActivityId, groupId } },
           select: { id: true },
@@ -1531,6 +1651,28 @@ export async function skipEscapeRoomStage(
     args.groupId,
     ctx
   )
+  return skipResolvedStage(activity, participantId, stageId, ctx)
+}
+
+export async function skipActivityTeamStage(
+  stageId: number | null | undefined,
+  member: ActivityTeamMemberIdentity,
+  ctx: EscapeRoomPlayContext
+) {
+  return skipResolvedStage(
+    await resolveActivityTeamEscapeRoom(member, ctx),
+    member.teamId,
+    stageId,
+    ctx
+  )
+}
+
+async function skipResolvedStage(
+  activity: ResolvedParticipantEscapeRoom,
+  playerId: string,
+  stageId: number | null | undefined,
+  ctx: EscapeRoomPlayContext
+): Promise<DB.EscapeRoomAttempt> {
   const rules = getEscapeRoomRules(activity.config)
   const skipPenalty = getEscapeRoomSkipPenalty(rules)
   if (skipPenalty === null) {
@@ -1565,7 +1707,7 @@ export async function skipEscapeRoomStage(
   const claimKey = getEscapeRoomLifecycleClaimKey(
     activity.reference.kind,
     activity.reference.id,
-    activity.groupId ?? participantId
+    activity.groupId ?? playerId
   )
   const claimToken = randomUUID()
   const claimed = await ctx.redisExec.set(claimKey, claimToken, 'EX', 300, 'NX')
@@ -1592,7 +1734,7 @@ export async function skipEscapeRoomStage(
       }
       return await skipLiveQuizStage(
         activity,
-        participantId,
+        playerId,
         rules,
         skipPenalty,
         stageId,
@@ -1603,7 +1745,7 @@ export async function skipEscapeRoomStage(
       ? await skipGroupStage(activity, rules, skipPenalty, stageId, ctx)
       : await skipIndividualStage(
           activity,
-          participantId,
+          playerId,
           rules,
           skipPenalty,
           stageId,
@@ -1616,7 +1758,7 @@ export async function skipEscapeRoomStage(
       error.extensions.code === 'ESCAPE_ROOM_EXPIRED'
     ) {
       const attempt = await ctx.prisma.escapeRoomAttempt.findUnique({
-        where: getAttemptWhere(activity, participantId),
+        where: getAttemptWhere(activity, playerId),
         select: { id: true },
       })
       if (attempt) {

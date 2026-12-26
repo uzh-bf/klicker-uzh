@@ -1,0 +1,3 @@
+query ActivityTeamSessionPhase($groupActivityId: String!) {
+  activityTeamSessionPhase(groupActivityId: $groupActivityId)
+}

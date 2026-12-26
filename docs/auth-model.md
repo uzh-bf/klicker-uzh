@@ -2,7 +2,7 @@
 type: Auth Model
 title: Auth Model
 description: Login flows for lecturers and participants, origin-based cookie selection in the backend, JWT scopes, and LTI launch rules.
-timestamp: '2026-09-19'
+timestamp: '2026-12-22'
 tags:
   - backend
   - auth
@@ -133,6 +133,15 @@ Current hardening boundaries:
 - The MCP token always stamps `role: USER` even for `ADMIN`-role sessions — a deliberate downscope (the MCP layer treats every caller as a lecturer; ADMIN gains nothing extra there).
 
 An external MCP integration therefore needs a separately approved authentication design: OAuth discovery and protected-resource metadata, audience-bound access tokens, external client registration/consent, delegated scope mapping, dedicated signing keys, ingress and network policy, and audit/rate-limit decisions.
+
+## Anonymous escape-room teams
+
+Members of an [activity team](domain-model.md#anonymous-activity-teams) have no account and no login. Joining creates a random member id and sets the `escape_team_token` cookie, which expires one day after the activity ends. The token carries only the member, team and activity ids.
+
+- **Separate from the user token.** It is signed with a key derived from `APP_SECRET` for this purpose (`packages/util/src/activityTeamToken.ts`), so neither kind of token verifies as the other. The backend reads it on PWA-origin requests into `ctx.activityTeamMember`, next to and independent of `ctx.user`. A logged-in student therefore plays as an anonymous member, and the attempt never records the account.
+- **Checked on every call.** The `activityTeamMember` scope takes the activity id from the arguments and looks up the member and team in the database. Removing a team revokes its tokens at once.
+- **No redirect.** `activityTeamPlay` returns null without a valid seat, and the PWA does not redirect `/escape/` pages to the login on `Unauthorized`.
+- **Participant account gate.** The team fields are listed in `participantAccountGate.ts`, because they do not touch the participant account.
 
 ## Participant account completion
 

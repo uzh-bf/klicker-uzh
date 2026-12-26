@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from '@apollo/client'
 import {
+  ActivityTeamSessionPhaseDocument,
   EscapeRoomAttempt,
   EscapeRoomSessionPhase,
   EscapeRoomStatus,
   GetEscapeRoomSessionPhaseDocument,
+  StartActivityTeamAttemptDocument,
   StartEscapeRoomAttemptDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { toast } from '@uzh-bf/design-system'
@@ -129,7 +131,12 @@ export function useEscapeRoom({
   refetch,
 }: {
   activity: EscapeRoomActivityInput | null | undefined
-  activityType: 'practiceQuiz' | 'microLearning' | 'groupActivity'
+  // an activity team plays a Group Activity without a course group or login
+  activityType:
+    | 'practiceQuiz'
+    | 'microLearning'
+    | 'groupActivity'
+    | 'activityTeam'
   groupId?: string
   refetch: () => Promise<unknown>
 }) {
@@ -137,14 +144,20 @@ export function useEscapeRoom({
   const [startAttemptMutation, { loading: starting }] = useMutation(
     StartEscapeRoomAttemptDocument
   )
+  const [startTeamAttemptMutation, { loading: teamStarting }] = useMutation(
+    StartActivityTeamAttemptDocument
+  )
 
   const attempts = activity?.escapeRoomAttempts ?? []
   const attempt = attempts.length > 0 ? attempts[attempts.length - 1] : null
 
   const isEscapeRoom = !!activity?.escapeRoomConfig
-  const isGroup = activityType === 'groupActivity'
+  const isActivityTeam = activityType === 'activityTeam'
+  const isGroup = activityType === 'groupActivity' || isActivityTeam
   const hasSessionClock =
-    isGroup && !!groupId && !!activity?.escapeRoomConfig?.sessionClock
+    isGroup &&
+    (isActivityTeam || !!groupId) &&
+    !!activity?.escapeRoomConfig?.sessionClock
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
   const [expiresInSeconds, setExpiresInSeconds] = useState<number | null>(null)
   const [lockoutRemaining, setLockoutRemaining] = useState(0)
@@ -153,14 +166,23 @@ export function useEscapeRoom({
 
   // Cheap phase poll for the lobby and pauses; the full activity details are
   // refetched only when the phase changes. Null without a session clock.
-  const { data: phaseData, stopPolling } = useQuery(
+  const { data: phaseData, stopPolling: stopGroupPolling } = useQuery(
     GetEscapeRoomSessionPhaseDocument,
     {
       variables: {
         groupActivityId: activity?.id ?? '',
         groupId: groupId ?? '',
       },
-      skip: !hasSessionClock || !activity,
+      skip: !hasSessionClock || !activity || isActivityTeam,
+      pollInterval: SESSION_PHASE_POLL_MS,
+      fetchPolicy: 'network-only',
+    }
+  )
+  const { data: teamPhaseData, stopPolling: stopTeamPolling } = useQuery(
+    ActivityTeamSessionPhaseDocument,
+    {
+      variables: { groupActivityId: activity?.id ?? '' },
+      skip: !hasSessionClock || !activity || !isActivityTeam,
       pollInterval: SESSION_PHASE_POLL_MS,
       fetchPolicy: 'network-only',
     }
@@ -168,7 +190,9 @@ export function useEscapeRoom({
   const detailsPhase =
     attempt?.sessionPhase ?? activity?.escapeRoomConfig?.sessionPhase ?? null
   const polledPhase = hasSessionClock
-    ? (phaseData?.escapeRoomSessionPhase ?? null)
+    ? ((isActivityTeam
+        ? teamPhaseData?.activityTeamSessionPhase
+        : phaseData?.escapeRoomSessionPhase) ?? null)
     : null
   const sessionPhase: EscapeRoomSessionPhase | null = hasSessionClock
     ? (polledPhase ?? detailsPhase)
@@ -180,8 +204,11 @@ export function useEscapeRoom({
     knownPhaseRef.current = polledPhase
     if (known && known !== polledPhase) void refetch()
     // the end is final, so nothing is left to poll for
-    if (polledPhase === EscapeRoomSessionPhase.Ended) stopPolling()
-  }, [polledPhase, detailsPhase, refetch, stopPolling])
+    if (polledPhase === EscapeRoomSessionPhase.Ended) {
+      stopGroupPolling()
+      stopTeamPolling()
+    }
+  }, [polledPhase, detailsPhase, refetch, stopGroupPolling, stopTeamPolling])
 
   // The countdown only advances while the session runs; without a session
   // clock it always does.
@@ -190,6 +217,13 @@ export function useEscapeRoom({
 
   const startAttempt = async () => {
     if (!activity) return
+    if (isActivityTeam) {
+      await startTeamAttemptMutation({
+        variables: { groupActivityId: activity.id },
+      })
+      await refetch()
+      return
+    }
     const variables: Record<string, string> = {}
     if (activityType === 'practiceQuiz') {
       variables.practiceQuizId = activity.id
@@ -321,7 +355,7 @@ export function useEscapeRoom({
     lockoutRemaining,
     sessionPhase,
     startAttempt,
-    loading: starting,
+    loading: starting || teamStarting,
     refetch,
   }
 }
