@@ -1,5 +1,7 @@
 import { useQuery } from '@apollo/client'
 import {
+  ElementBlockStatus,
+  GetLiveQuizEscapeBlocksDocument,
   GetLiveQuizEvaluationDisplayDocument,
   GetLiveQuizEvaluationDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -34,6 +36,14 @@ function LiveQuizEvaluation() {
     skip: !router.query.id,
   })
 
+  // the HMAC link carries no login, so escape tables are requested for the
+  // logged-in lecturer view only; the quiz id is known before the router is
+  // ready but the hmac search parameter is not, so wait for the router
+  const { data: escapeBlocksData } = useQuery(GetLiveQuizEscapeBlocksDocument, {
+    variables: { quizId: router.query.id as string },
+    skip: !router.isReady || !router.query.id || !!router.query.hmac,
+  })
+
   if (loading) {
     return <Loader />
   }
@@ -65,6 +75,13 @@ function LiveQuizEvaluation() {
       pinCode={evaluation?.pinCode ?? null}
       leaderboard={leaderboard}
       displaySettings={displayData?.liveQuizEvaluationDisplay}
+      escapeRoomBlocks={escapeBlocksData?.liveQuiz?.blocks
+        ?.filter(
+          (block) =>
+            block.status === ElementBlockStatus.Executed &&
+            !!block.escapeRoomConfig
+        )
+        .map(({ id, order }) => ({ id, order }))}
     />
   )
 }
