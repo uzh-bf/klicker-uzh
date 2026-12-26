@@ -1,0 +1,11 @@
+fragment StudyStreakData on StudyStreak {
+  currentWeeks
+  longestWeeks
+  skipsLeft
+  isGoalActive
+  isBreakWeek
+  practiceDaysThisWeek
+  practiceDaysPerWeek
+  questionsToday
+  questionsPerPracticeDay
+}

@@ -1,4 +1,4 @@
-import {
+import type {
   ActivityInfo,
   Course,
   LiveQuiz,
@@ -16,6 +16,7 @@ type LocalCourseType = {
   startDate: string
   endDate: string
   isGamificationEnabled: boolean
+  studyStreak?: Participation['studyStreak']
 }
 
 type LocalLiveQuizType = Pick<LiveQuiz, 'id' | 'displayName'> & {
@@ -36,7 +37,7 @@ function useStudentOverviewSplit({
 }: {
   participations: (Pick<
     Participation,
-    'id' | 'completedMicroLearnings' | 'subscriptions'
+    'id' | 'studyStreak' | 'completedMicroLearnings' | 'subscriptions'
   > & {
     course?:
       | (Pick<
@@ -88,6 +89,7 @@ function useStudentOverviewSplit({
                   endDate: participation.course?.endDate,
                   isGamificationEnabled:
                     participation.course?.isGamificationEnabled,
+                  studyStreak: participation.studyStreak,
                   isSubscribed:
                     (participation.subscriptions &&
                       participation.subscriptions.length > 0) ??

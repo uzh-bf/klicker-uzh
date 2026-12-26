@@ -1,4 +1,4 @@
-import type * as DB from '@klicker-uzh/prisma/client'
+import * as DB from '@klicker-uzh/prisma/client'
 import type {
   AvatarSettingsInput as AvatarSettingsInputType,
   AvatarSettings as AvatarSettingsType,
@@ -13,6 +13,10 @@ import {
 import builder from '../builder.js'
 import type { ParticipantDataUseFields } from '../lib/learningAnalytics.js'
 import type { ParticipantAccountDataUseFields } from '../services/participantAccountDataUse.js'
+import {
+  getStudyStreak,
+  type StudyStreak as StudyStreakType,
+} from '../services/studyStreak.js'
 import {
   AchievementRef,
   type IAchievement,
@@ -349,7 +353,34 @@ export interface IParticipation extends DB.Participation {
   subscriptions?: DB.PushSubscription[]
   course?: ICourse
   participant?: IParticipant
+  loadStudyStreak?: () => Promise<StudyStreakType | null>
 }
+
+function canViewStudyStreak(
+  participation: IParticipation,
+  user?: { role: DB.UserRole; sub: string }
+): boolean {
+  return (
+    user?.role === DB.UserRole.PARTICIPANT &&
+    user.sub === participation.participantId
+  )
+}
+
+export const StudyStreakRef = builder.objectRef<StudyStreakType>('StudyStreak')
+export const StudyStreak = StudyStreakRef.implement({
+  fields: (t) => ({
+    currentWeeks: t.exposeInt('currentWeeks'),
+    longestWeeks: t.exposeInt('longestWeeks'),
+    skipsLeft: t.exposeInt('skipsLeft'),
+    isGoalActive: t.exposeBoolean('isGoalActive'),
+    isBreakWeek: t.exposeBoolean('isBreakWeek'),
+    practiceDaysThisWeek: t.exposeInt('practiceDaysThisWeek'),
+    practiceDaysPerWeek: t.exposeInt('practiceDaysPerWeek'),
+    questionsToday: t.exposeInt('questionsToday'),
+    questionsPerPracticeDay: t.exposeInt('questionsPerPracticeDay'),
+  }),
+})
+
 export const ParticipationRef =
   builder.objectRef<IParticipation>('Participation')
 export const Participation = ParticipationRef.implement({
@@ -357,6 +388,19 @@ export const Participation = ParticipationRef.implement({
     id: t.exposeInt('id'),
 
     isActive: t.exposeBoolean('isActive'),
+
+    // private to the student, also when a lecturer or another participant
+    // reaches the participation through a leaderboard entry (ADR 0061)
+    studyStreak: t.field({
+      type: StudyStreakRef,
+      nullable: true,
+      resolve: (parent, _, ctx) => {
+        if (!canViewStudyStreak(parent, ctx.user)) return null
+        return parent.loadStudyStreak
+          ? parent.loadStudyStreak()
+          : getStudyStreak({ prisma: ctx.prisma }, parent.id)
+      },
+    }),
 
     subscriptions: t.expose('subscriptions', {
       type: [PushSubscriptionRef],

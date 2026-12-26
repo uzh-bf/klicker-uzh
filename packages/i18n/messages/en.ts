@@ -1437,6 +1437,24 @@ You are currently **not** participating in the course leaderboard, meaning that 
 
 Other participants will only see your public **participant profile**, including pseudonym and total points/achievements on leaderboards. You can choose to hide your profile from other participants while still participating in the leaderboard, if you wish to do so (see [here](/editProfile)).
 `,
+      studyStreakCard: 'Study streak',
+      studyStreakWeeks: '{weeks, plural, one {# week} other {# weeks}}',
+      studyStreakLongest:
+        'Longest streak: {weeks, plural, one {# week} other {# weeks}}',
+      studyStreakSkips: 'Weeks you can skip: {skips}',
+      studyStreakThisWeek: 'This week: {days} of {goal} practice days.',
+      studyStreakWeekReached: 'You reached your goal for this week.',
+      studyStreakBreakWeek:
+        'Semester break: your streak is kept, even without practice.',
+      studyStreakRemainingToday:
+        'Answer {remaining, plural, one {# more question} other {# more questions}} to make today a practice day.',
+      studyStreakTodayCounts: 'Today counts as a practice day.',
+      studyStreakQuestionsToday:
+        'Today: {answered} of {questions} questions for a practice day.',
+      studyStreakPractice: 'Practice now',
+      studyStreakExplanation:
+        'Practice on {goal} days a week to build a streak. A day counts once you have answered {questions} different questions in practice quizzes or microlearnings. Only you can see your streak.',
+      newAchievementReceipt: 'New achievement unlocked!',
       activityPreview:
         'You are seeing an activity preview for the {activity} "{name}" (display name "{displayName}"). Please note that this preview is meant for the lecturer to test the activity from a student perspective. While most interaction functionalities are supported, no submitted responses are stored or will appear in the evaluation view.',
     },

@@ -1,0 +1,8 @@
+query GetStudyStreakParticipation($courseId: String!) {
+  getParticipation(courseId: $courseId) {
+    id
+    studyStreak {
+      ...StudyStreakData
+    }
+  }
+}

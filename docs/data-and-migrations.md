@@ -66,6 +66,7 @@ The owner lifecycle is documented in the [GraphQL API layer](./graphql-api-layer
 ## Migrations
 
 - Prisma migrations live in `packages/prisma/src/prisma/schema/migrations/` (~170 since 2022). Migrations may contain data backfills (SQL `ROW_NUMBER()` etc.), not just DDL.
+- `CREATE INDEX CONCURRENTLY` needs a migration file of its own with that single statement, as in `20260823120002_add_question_response_detail_streak_index`. Prisma adds no `BEGIN`/`COMMIT`, but it sends a multi-statement file as one implicit transaction, and concurrent index statements cannot run inside a transaction. A `DROP INDEX CONCURRENTLY` guard therefore cannot share the file. Do not use `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: an invalid index satisfies the name check, so the build would be skipped silently.
 
 The KB resource material category is an additive enum column with a database default of `UNCLASSIFIED`, so existing rows and legacy callers remain valid. Keep this kind of model change in one reviewable migration, run `prisma:sync` for the Analytics twin, and regenerate the shared client before building GraphQL dependents. The migration named `20260831165143_kb_resource_material_type` was isolated from unrelated pre-existing local drift because the development database was not schema-clean; do not reset that database to manufacture a migration.
 
@@ -93,10 +94,60 @@ Nothing alerts on hook failure — detection is whoever is watching ArgoCD, so a
 
 1. **Get the logs first.** Find the Job with `kubectl get jobs -n <ns> -l app.kubernetes.io/component=migrate` (it is named `<helm-release>-klicker-uzh-v2-migrate` unless the release name already contains the chart name), then `kubectl logs job/<name> -n <ns>` — with the default values, both successful and failed Jobs are kept until the next sync (`hook-delete-policy: BeforeHookCreation`, no TTL by default). Keeping successful jobs prevents an upstream ArgoCD finalizer race from deadlocking the sync (see the [df-cloud incident analysis](https://gitlab.uzh.ch/uzh-bf/cloud/df-cloud-klickeruzh/-/blob/stg/docs/solutions/integration/argocd-hook-job-finalizer-update.md)). Treat the output as potentially containing row data from backfill migrations; scrub before pasting it anywhere.
 2. **Classify the failure.** Image pull (`ImagePullBackOff` → the rendered tag has no migrator image, see bootstrap above); connection error (DB unreachable — `backoffLimit: 1` gives little retry, so a failover during the hook simply needs a re-sync); or a SQL error inside a migration.
-3. **A SQL failure leaves the DB partially migrated.** Prisma marks the migration failed and every later run stops with `P3009` until it is resolved. `prisma migrate resolve` only rewrites that bookkeeping — it does **not** undo DDL the failed migration already committed. Inspect the schema, undo the partial DDL by hand, then `prisma:resolve:prod` with `--rolled-back` (re-apply later) or `--applied` (you finished it manually).
+3. **A SQL failure leaves the DB partially migrated.** Prisma marks the migration failed and every later run stops with `P3009` until it is resolved. `prisma migrate resolve` only rewrites that bookkeeping — it does **not** undo DDL the failed migration already committed. Inspect the schema, undo the partial DDL by hand, then `prisma:resolve:prod` with `--rolled-back` (re-apply later) or `--applied` (you finished it manually). For an interrupted concurrent index build, follow [Interrupted concurrent index build](#interrupted-concurrent-index-build) instead.
 4. **Killed mid-migration is the same case.** The CLI ignores `SIGTERM`, so hitting `activeDeadlineSeconds: 600`, evicting the pod, or terminating the sync escalates to `SIGKILL` and leaves exactly the partial state above. An orphaned backend can also hold the advisory lock briefly; a later run then reports a connection-ish error that is really lock contention.
 5. **Need to ship an app-only hotfix while the DB is wedged?** Set `migrator.enabled: false`, sync, then re-enable it — track the re-enable, since a silently disabled hook is the failure mode this whole feature exists to prevent.
 6. **A migration that applied but shouldn't have** has no automatic undo: rolling the app image back leaves the schema ahead. That is why migrations must be expand-contract — roll _forward_ with a compensating migration. This repo documents no point-in-time restore procedure and the hook creates no restore point; whatever backup the managed Postgres provides is the only fallback, and recovering through it is a database-team operation, not a deploy step.
+
+#### Interrupted concurrent index build
+
+A killed or failed `CREATE INDEX CONCURRENTLY` does not roll back. It usually leaves an invalid index with the target name, and Prisma records the migration as failed. Diagnose read-only first:
+
+```sql
+SELECT migration_name, started_at
+FROM _prisma_migrations
+WHERE finished_at IS NULL AND rolled_back_at IS NULL;
+
+SELECT c.relname, i.indisvalid
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE c.relname = '<index name>';
+```
+
+The first query names the failed migration. The second shows `indisvalid = false` for an index that an interrupted build left behind.
+
+Killing the hook job stops the Prisma client, not necessarily the Postgres backend, so the build may still be running. Check for an active build session from the killed run:
+
+```sql
+SELECT p.pid, p.phase, p.relid::regclass, now() - a.query_start AS running_for
+FROM pg_stat_progress_create_index p
+JOIN pg_stat_activity a USING (pid);
+```
+
+Then branch on what the two queries show:
+
+- **Build still active:** let it finish, then re-run the `indisvalid` query.
+- **`indisvalid = true`:** the build completed. Mark the migration applied:
+
+  ```bash
+  pnpm --filter @klicker-uzh/prisma prisma:resolve:prod --applied <migration name>
+  ```
+
+- **No index row and no active build:** the build failed before creating its index, for example while waiting for the table lock. Mark the migration rolled back as below so the next hook run retries it.
+- **`indisvalid = false`:** drop the invalid index as its own statement:
+
+  ```sql
+  DROP INDEX CONCURRENTLY IF EXISTS "<index name>";
+  ```
+
+  This does not block response writes. Do not use a plain `DROP INDEX`, which takes an `ACCESS EXCLUSIVE` lock on the response table. Then mark the migration rolled back; the next hook run re-applies it and builds the index again:
+
+  ```bash
+  pnpm --filter @klicker-uzh/prisma prisma:resolve:prod --rolled-back <migration name>
+  ```
+
+If the build cannot finish within the hook deadline, rolling back repeats the failure. Instead, drop the invalid index, run the migration's single `CREATE INDEX CONCURRENTLY` statement out of band, confirm `indisvalid = true`, and resolve with `--applied`.
+
+Use the environment's `prisma:resolve:*` script throughout: `prisma:resolve:prod` for production, `prisma:resolve:qa` for staging.
 
 Long DDL runs unattended against the live database with no `lock_timeout`: a statement waiting on an `ACCESS EXCLUSIVE` lock queues application queries behind it until the deadline. Review lock-heavy migrations before release.
 

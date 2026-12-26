@@ -77,6 +77,10 @@ Course-scoped analytics joins through that owner, which keeps course ownership
 consistent by construction. Participant live-quiz point totals retain the
 canonical fractional `REAL` values.
 
+### Private Study streaks
+
+Every `Participation` in a gamified, non-assessment course has a **private Study streak** that counts weeks, visible only to its student (`Participation.studyStreak` in GraphQL). A week counts once it holds two practice days, and a practice day needs five different questions answered in practice quizzes or microlearnings on one Europe/Zurich date. Each streak can skip two weeks, and lecture-free weeks are never missed. The streak does not depend on `isActive`, awards no points or XP, and is not stored: `packages/graphql/src/services/studyStreak.ts` derives it from `QuestionResponseDetail` rows on each read. The full rules and their reasons are in [ADR 0061](adr/0061-private-study-streaks.md).
+
 ### Assessment participant invitations
 
 `ParticipantInvitation` records the intention to admit one email address to one SSO course before a `Participation` necessarily exists (`packages/prisma/src/prisma/schema/participant.prisma:ParticipantInvitation`). Email and course are unique together; the optional `matriculationNumber` is administrative metadata. Its `InvitationStatus` lifecycle has two states: `PENDING` and `ACCEPTED`. An accepted row links a `Participant` and records `acceptedAt`; it is retained as the admission record.
@@ -263,4 +267,6 @@ requester lost ADMIN/OWNER permission in the meantime.
 - Responses are stored as `QuestionResponse`/`QuestionResponseDetail` (`response.prisma`) with `totalPointsAwarded`, `totalXpAwarded`, `score`.
 - Leaderboards: `LeaderboardEntry` with `LeaderboardType` `SESSION | COURSE`, updated via `stacks.ts:updateLeaderboardOnQuestionResponse`.
 - `Achievement` (`gamification.prisma`) has `type` PARTICIPANT/GROUP/CLASS and `scope` GLOBAL/COURSE, with per-subject instance models; `Level` defines XP thresholds as a linked list; `Title` and `AwardEntry` complete the set.
-- **Unmapped (verify in code before relying on it):** the exact trigger points for achievement awards, and the LiveQuiz bonus-point formula (time-decay multipliers).
+  The current seeded achievement IDs are explicitly allowlisted as discoverable because staff has manually distributed every entry at least once. Coded award paths exist for live quiz podium places (Champion, Vice-Champion, Vice-Vice-Champion in `liveQuizzes.ts`) and group activity awards (Dream Team and Team Spirit in `groups.ts`); the rest are granted manually by staff. The database default and seed fallback remain `isDiscoverable=false`, so adding a new seed entry does not publish it accidentally.
+- When a student receives a discoverable achievement, the instance starts with `receiptAcknowledgedAt=null`. The receipt-boundary migration backfills that field for existing instances, so only awards created after rollout can appear as new receipts. On the first profile visit after the award, the student sees a "New achievement unlocked!" badge, and the PWA makes a non-blocking call to `acknowledgeAchievementReceipt`, which sets the timestamp idempotently. The badge stays for that visit and is gone on the next one; after a failed call it appears again. The receipt field is available only on the authenticated participant's own achievement data and is omitted from public participant profiles.
+- **Unmapped (verify in code before relying on it):** the LiveQuiz bonus-point formula (time-decay multipliers).
