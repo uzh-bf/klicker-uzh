@@ -1,0 +1,23 @@
+# Services for a cloud session, where the apps run directly on the machine.
+# util/cloud-dev.sh starts them without the `app` container. Each service gets
+# its own loopback address, so the three Redis instances can share port 6379 and
+# the service names in devcontainer.env stay valid through /etc/hosts.
+services:
+  postgres:
+    ports: ['127.0.1.1:5432:5432']
+  redis_exec:
+    ports: ['127.0.1.2:6379:6379']
+  redis_assessment:
+    ports: ['127.0.1.3:6379:6379']
+  redis_cache:
+    ports: ['127.0.1.4:6379:6379']
+  mailhog:
+    ports: ['127.0.1.5:1025:1025', '127.0.0.1:8025:8025']
+  hatchet:
+    ports: ['127.0.1.6:7077:7077', '127.0.1.6:8888:8888']
+  azurite:
+    ports: ['127.0.0.1:10000:10000']
+
+networks:
+  devnet:
+    external: !reset null
