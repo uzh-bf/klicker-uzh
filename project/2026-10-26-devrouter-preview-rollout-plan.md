@@ -62,6 +62,12 @@ The terminal condition is the source cleanup committed, reviewed, relevant check
 
 ## Progress
 
+### December 27 source correction
+
+The [preview draft](https://github.com/uzh-bf/klicker-uzh/pull/6720) integrates `v3-ai` at `1a06e3114e`. The LTI handoff uses the target's signing decision and scopes the cookie only for app-signed tokens. The preview resolver accepts verified receipts for individual aliases of a shared image and leaves other aliases unresolved. The staging planner tracks changes to the deployment helper and Chat runtime copied into images. Local source tests passed. Hosted checks and the final review must cover the integrated result.
+
+Railway qualification is separate. Before using the adapter, verify [live quiz WebSocket forwarding](https://github.com/uzh-bf/klicker-uzh/pull/6720#discussion_r5063293648), [private API access from Chat](https://github.com/uzh-bf/klicker-uzh/pull/6720#discussion_r5063293655) and [embedded Chat from the PWA](https://github.com/uzh-bf/klicker-uzh/pull/6720#discussion_r5063293663). These are open adapter issues. The source checks below do not establish that a deployed preview works.
+
 ### December 26 source review
 
 The current milestone is source readiness for [the preview draft](https://github.com/uzh-bf/klicker-uzh/pull/6720). Live Railway setup and qualification are separate. The earlier rollout notes below describe previous work and do not authorize another live run.

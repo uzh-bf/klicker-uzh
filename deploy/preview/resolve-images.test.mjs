@@ -889,6 +889,24 @@ test('completed partial publication retains images from an earlier preview comma
     fixture.calls.some(({ args }) => args[0] === 'workflow'),
     false
   )
+
+  // One physical image can be published for just a subset of its aliases.
+  input.request.targets.push({ target: 'local-mcp', configuration: {} })
+  const resolvePartial = (correlationId) =>
+    adapterFor(
+      transportFor({ runs: [current, previous], runData, members })
+    ).execute(JSON.stringify({ ...input, correlation: correlationId }))
+  for (const id of [correlation, '6'.repeat(64)]) {
+    const partial = await resolvePartial(id)
+    assert.deepEqual(partial.receipts, result.receipts)
+  }
+
+  const stored = members[602]['preview-images.json'].receipts
+  stored.push(stored[0])
+  await assert.rejects(
+    resolvePartial(correlation),
+    (error) => error.code === 'receipt_missing'
+  )
 })
 
 test('single-manifest architecture fails closed when metadata cannot prove it', async () => {

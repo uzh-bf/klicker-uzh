@@ -78,6 +78,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/auth/Dockerfile',
     globs: [
       'apps/auth/**',
+      'util/deployment-build-env.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -169,6 +170,8 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/chat/Dockerfile',
     globs: [
       'apps/chat/**',
+      'util/deployment-build-env.mjs',
+      'deploy/preview/runtime.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -206,6 +209,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/frontend-pwa/Dockerfile',
     globs: [
       'apps/frontend-pwa/**',
+      'util/deployment-build-env.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -242,6 +246,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/frontend-control/Dockerfile',
     globs: [
       'apps/frontend-control/**',
+      'util/deployment-build-env.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -277,6 +282,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/frontend-manage/Dockerfile',
     globs: [
       'apps/frontend-manage/**',
+      'util/deployment-build-env.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',
@@ -313,6 +319,7 @@ const STAGING_IMAGE_TARGETS = Object.freeze([
     dockerfile: 'apps/frontend-pwa/Dockerfile',
     globs: [
       'apps/frontend-pwa/**',
+      'util/deployment-build-env.mjs',
       'packages/audit/**',
       'packages/doc-query-client/**',
       'packages/feature-flags/**',

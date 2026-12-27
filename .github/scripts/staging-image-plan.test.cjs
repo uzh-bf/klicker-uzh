@@ -422,6 +422,24 @@ test('every target lists its own workspace dependency closure', () => {
   }
 })
 
+test('frontend builds follow the shared files copied by their Dockerfiles', () => {
+  const selected = (file) =>
+    selectStagingTargets({
+      eventName: 'pull_request',
+      changedFiles: [file],
+      rootDirectory: root,
+    }).expected.map((target) => target.id)
+  assert.deepEqual(selected('util/deployment-build-env.mjs'), [
+    'auth-arm',
+    'chat-arm',
+    'frontend-assessment-arm',
+    'frontend-control-arm',
+    'frontend-manage-arm',
+    'frontend-pwa-arm',
+  ])
+  assert.deepEqual(selected('deploy/preview/runtime.mjs'), ['chat-arm'])
+})
+
 test('target globs omit unrelated workspaces', () => {
   const directory = completeTree()
   // packages/word-cloud is bundled only by the frontend images, and

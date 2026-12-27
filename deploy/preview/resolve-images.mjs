@@ -928,6 +928,9 @@ function createAdapter(options = {}) {
       })
       for (const target of entry.logicalTargets) {
         const matches = byTarget.get(target) ?? []
+        // A selective publication may cover only some aliases of this image.
+        // Leave the rest for another verified run or the missing-target build.
+        if (matches.length === 0) continue
         if (matches.length !== 1) {
           fail(
             'receipt_missing',
