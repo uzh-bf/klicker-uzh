@@ -942,3 +942,29 @@ test('previously admitted unchanged targets survive a moving CI discovery window
   })
   assert.deepEqual(result, all)
 })
+
+test('a new generation needs explicit publication and one exact workflow for missing images', async (t) => {
+  for (const permit of [false, true]) {
+    const {
+      provider,
+      installation: hooks,
+      request,
+      events,
+    } = installed(t, 'chat', { cold: true })
+    hooks.allowImagePublication = permit
+    const op = createKlickerRailwayOperator(provider, hooks)
+    await runExpiryWorker(hooks)
+    const run = op.start(request, async () => {})
+    if (!permit) {
+      await assert.rejects(run, /image preparation not enabled/)
+      assert.deepEqual(events, [])
+      assert.equal(hooks.imageTransport.dispatches, 0)
+      continue
+    }
+    assert.equal((await run).state, 'running')
+    assert.equal(hooks.imageTransport.dispatches, 1)
+    assert.equal(events.filter((event) => event === 'created').length, 1)
+    await op.stop({ ...request, requestId: '7'.repeat(64) })
+    assert.equal((await runExpiryWorker(hooks)).cleaned.length, 1)
+  }
+})

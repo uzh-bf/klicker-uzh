@@ -490,10 +490,13 @@ function privateServices(variables, images, resources) {
   const services = {}
   for (const [name, resource] of Object.entries(resources)) {
     if (resource.kind === 'volume') continue
-    // Only Chat fixtures need the live private MCP address for their seed binding.
-    const dependsOn = [...(resource.dependsOn ?? [])]
-    if (name === 'fixtures' && resources['local-mcp'])
-      dependsOn.push('local-mcp')
+    // Resolve the reviewed conditional edges for the standalone renderer too.
+    const dependsOn = [
+      ...(resource.dependsOn ?? []),
+      ...(resource.dependsOnIfSelected ?? []).filter((dep) =>
+        Object.hasOwn(resources, dep)
+      ),
+    ]
     if (['postgres', 'redis'].includes(resource.kind)) {
       services[name] = {
         kind: resource.kind,

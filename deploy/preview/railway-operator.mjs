@@ -62,6 +62,7 @@ export async function prepareRailwayImages(
           missing,
         })
         requireProof(response && !response.error, 'uncertain publication')
+        continue
       }
     } else dispatched = true
     await wait(Math.max(0, Math.min(interval, deadline - Date.now())))
@@ -203,8 +204,9 @@ export function createKlickerRailwayOperator(provider, installation) {
       requireProof(Date.now() <= latestStart, 'insufficient window')
       const controller = await createRailwayController(operator, input)
       try {
+        const deadline = Math.min(latestStart, Date.now() + 30 * 60_000)
         requireProof(
-          controller.claimRequest(input),
+          controller.claimRequest(input, deadline),
           'replay, busy project or stale worker'
         )
         const guard = async () => {
@@ -216,7 +218,7 @@ export function createKlickerRailwayOperator(provider, installation) {
           prepareRailwayImages(envelope, {
             execute: controller.resolve,
             allowBuild: operator.allowImagePublication,
-            deadline: Math.min(latestStart, Date.now() + 30 * 60_000),
+            deadline,
             guard,
           })
         await runRailwayPreview(

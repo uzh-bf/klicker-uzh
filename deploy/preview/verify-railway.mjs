@@ -129,6 +129,16 @@ try {
     const selected = plan(path)
     assert.equal(selected.status, 'planned')
     assert.deepEqual(selected.aliases, [alias])
+    const names = selected.resources.map((resource) => resource.id)
+    const fixture = selected.resources.find(
+      (resource) => resource.id === 'fixtures'
+    )
+    assert.equal(
+      fixture.dependsOn.includes('local-mcp'),
+      ['chat', 'full'].includes(alias)
+    )
+    if (names.includes('local-mcp'))
+      assert.ok(names.indexOf('local-mcp') < names.indexOf('fixtures'))
     const request = railwayRequest({
       selection: selected,
       zone: 'preview.example.org',

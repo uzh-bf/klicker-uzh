@@ -29,7 +29,7 @@ const schema = [
   'request_id TEXT NOT NULL UNIQUE, stop_id TEXT UNIQUE,',
   'target TEXT NOT NULL, revision TEXT NOT NULL, alias TEXT NOT NULL,',
   'hours INTEGER NOT NULL, ready INTEGER NOT NULL DEFAULT 0,',
-  'approval_digest TEXT NOT NULL, quote_cents INTEGER NOT NULL,',
+  'approval_digest TEXT NOT NULL, quote_cents INTEGER NOT NULL, prepare_until INTEGER NOT NULL,',
   'retired INTEGER NOT NULL DEFAULT 0);',
   'CREATE TABLE IF NOT EXISTS idle_stops (request_id TEXT PRIMARY KEY);',
   'CREATE TABLE IF NOT EXISTS cleanup_attempts (generation TEXT PRIMARY KEY, started_at INTEGER NOT NULL);',
@@ -284,10 +284,13 @@ export function createExpiryStore({ directory, projectId }) {
       .prepare('SELECT 1 FROM requests WHERE request_id = ? OR stop_id = ?')
       .get(id, id)
 
-  const claimRequest = (input) => {
+  const claimRequest = (input, prepareUntil = Date.now() + 30 * 60_000) => {
     const { requestId, target, revision, alias, generation, hours } =
       input ?? {}
     if (
+      !Number.isSafeInteger(prepareUntil) ||
+      prepareUntil <= Date.now() ||
+      prepareUntil > Date.now() + 30 * 60_000 ||
       !requestIdPattern.test(input?.approvalDigest ?? '') ||
       !Number.isSafeInteger(input?.quoteCents) ||
       input.quoteCents <= 0 ||
@@ -310,8 +313,8 @@ export function createExpiryStore({ directory, projectId }) {
         return false
       const insert = db.prepare(`
         INSERT INTO requests
-          (request_id, project_id, target, revision, alias, generation, hours,approval_digest,quote_cents)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(generation) DO NOTHING
+          (request_id, project_id, target, revision, alias, generation, hours, approval_digest, quote_cents, prepare_until)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(generation) DO NOTHING
       `)
       return (
         insert.run(
@@ -323,7 +326,8 @@ export function createExpiryStore({ directory, projectId }) {
           generation,
           hours,
           input.approvalDigest,
-          input.quoteCents
+          input.quoteCents,
+          prepareUntil
         ).changes === 1
       )
     })
@@ -386,6 +390,21 @@ export function createExpiryStore({ directory, projectId }) {
     return cancel.run(owner, generation).changes === 1
   }
 
+  // No provider create is possible until a lease exists. After launcher loss
+  // expire only claims that never reached that point, keeping their replay IDs.
+  const expirePreparation = () =>
+    transaction(db, () => {
+      const row = openRequest()
+      if (
+        row &&
+        Date.now() >= row.prepare_until &&
+        cancelPreparation(row.generation)
+      ) {
+        return { target: row.target, generation: row.generation }
+      }
+      return undefined
+    })
+
   const active = (record) =>
     !record.stopRequested &&
     !record.absent &&
@@ -397,7 +416,11 @@ export function createExpiryStore({ directory, projectId }) {
       if (!validGeneration(generation) || !heartbeatFresh(db, owner))
         return false
       const record = readLease(db, owner, generation)
-      return record ? active(record) : openRequest()?.generation === generation
+      if (record) return active(record)
+      const claim = openRequest()
+      return (
+        claim?.generation === generation && Date.now() < claim.prepare_until
+      )
     })
 
   const markReady = (generation) =>
@@ -427,6 +450,7 @@ export function createExpiryStore({ directory, projectId }) {
         return false
       if (claim) {
         if (
+          Date.now() >= claim.prepare_until ||
           claim.generation !== reserved.generation ||
           claim.revision !== reserved.revision
         )
@@ -572,6 +596,7 @@ export function createExpiryStore({ directory, projectId }) {
     request,
     requestStop,
     cancelPreparation,
+    expirePreparation,
     canProceed,
     markReady,
     reserveAndSchedule,
@@ -590,8 +615,10 @@ export async function sweepExpired(controller) {
   require(typeof controller.graphql === 'function' &&
     typeof controller.verifyAbsent ===
       'function', 'worker capabilities missing')
+  const expiredPreparation = controller.expirePreparation()
   const generation = controller.pendingGeneration()
   const result = {
+    ...(expiredPreparation ? { expiredPreparation } : {}),
     cleaned: [],
     retained: [],
     unbound: [],

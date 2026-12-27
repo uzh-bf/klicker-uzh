@@ -93,6 +93,8 @@ resources:
     dependsOn:
       - db-bootstrap
       - azurite
+    dependsOnIfSelected:
+      - local-mcp
     command:
       - node
       - /app/deploy/preview/bootstrap.mjs

@@ -12,10 +12,13 @@ function output(value) {
   return { stdout: Buffer.from(JSON.stringify(value)) }
 }
 
-export function imageTransport({ badScan = false } = {}) {
+export function imageTransport({ badScan = false, cold = false } = {}) {
+  let dispatches = 0,
+    expected
   let run, checks, artifacts, jobs, members, control
   const time = '2026-01-01T00:00:00Z'
   const configure = (envelope) => {
+    expected = envelope
     const { revision, platform } = envelope.request
     control = envelope.producer.controlRevision
     const repository = envelope.producer.repository
@@ -124,6 +127,9 @@ export function imageTransport({ badScan = false } = {}) {
   }
   return {
     configure,
+    get dispatches() {
+      return dispatches
+    },
     run(command, args) {
       if (command === 'docker') {
         assert.deepEqual(args.slice(0, 3), ['buildx', 'imagetools', 'inspect'])
@@ -136,6 +142,23 @@ export function imageTransport({ badScan = false } = {}) {
         return output(archive[args[2]])
       }
       assert.equal(command, 'gh')
+      if (args[0] === 'workflow') {
+        assert.equal(cold, true)
+        assert.equal(++dispatches, 1)
+        assert.deepEqual(args.slice(0, 3), [
+          'workflow',
+          'run',
+          WORKFLOW_PATH.split('/').at(-1),
+        ])
+        assert.ok(args.includes('correlationId=' + expected.correlation))
+        assert.ok(args.includes('sourceSha=' + expected.request.revision))
+        assert.ok(
+          args.includes(
+            'targets=' + expected.request.targets.map((r) => r.target).join(',')
+          )
+        )
+        return output({})
+      }
       assert.deepEqual(args.slice(0, 3), ['api', '--method', 'GET'])
       const path = args[3].split('?')[0]
       if (path.endsWith('/commits/control')) return output({ sha: control })
@@ -147,7 +170,8 @@ export function imageTransport({ badScan = false } = {}) {
         }
       if (path.endsWith('/check-runs')) return output({ check_runs: checks })
       if (path.endsWith('/actions/runs'))
-        return output({ workflow_runs: [run] })
+        return output({ workflow_runs: cold && !dispatches ? [] : [run] })
+      if (path.endsWith('/runs')) return output({ workflow_runs: [] })
       if (path.endsWith('/jobs')) return output({ jobs })
       if (path.endsWith('/artifacts')) return output({ artifacts })
       if (path.endsWith('/zip')) return output(Number(path.split('/').at(-2)))

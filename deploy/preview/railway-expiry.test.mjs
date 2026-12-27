@@ -436,3 +436,26 @@ test('failed launcher and worker never submit concurrent deletes for a bound env
   assert.equal(one.cleaned.length + two.cleaned.length, 1)
   assert.equal(store.lease(GENERATION).absent, true)
 })
+
+test('a launcher lost before reservation frees its slot only after its preparation deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  const { store, controller } = setup(t)
+  await healthy(controller)
+  assert.equal(store.claimRequest(START, NOW + 40_000), true)
+  t.mock.timers.tick(39_999)
+  assert.equal((await sweepExpired(controller)).expiredPreparation, undefined)
+  assert.equal(store.canProceed(GENERATION), true)
+  t.mock.timers.tick(1)
+  assert.equal(store.canProceed(GENERATION), false)
+  assert.equal(store.reserveAndSchedule(identity()), false)
+  const sweep = await sweepExpired(controller)
+  assert.deepEqual(sweep.expiredPreparation, {
+    target: START.target,
+    generation: GENERATION,
+  })
+  assert.equal(sweep.heartbeatUpdated, true)
+  assert.equal(store.request(START.target).state, 'absent')
+  assert.equal(store.claimRequest(START), false)
+  assert.equal(store.claimRequest(NEXT), true)
+  assert.equal(store.reserveAndSchedule(identity()), false)
+})

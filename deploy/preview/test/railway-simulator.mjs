@@ -225,13 +225,14 @@ globalThis.fetch = async (url, init) => {
 }
 const verifyAbsent = () => environments().length === 0
 export default function simulated(provider) {
-  const transport = imageTransport()
+  const transport = imageTransport({ cold: true })
   return createKlickerRailwayOperator(provider, {
     directory,
     cutoff: new Date(Date.now() + 3 * 3600_000).toISOString(),
     controlRef: 'control',
     githubToken: 'synthetic',
     imageTransport: transport,
+    allowImagePublication: true,
     authorize: (input) => {
       transport.configure(railwayRequest(input))
       return true
@@ -268,7 +269,7 @@ export default function simulated(provider) {
         },
       }
     },
-    verifyActive: () => gateway.mode === 'active',
+    verifyActive: () => gateway.mode === 'active' && transport.dispatches === 1,
   })
 }
 if (

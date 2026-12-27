@@ -196,6 +196,13 @@ private services, jobs and volumes. Keep the local runtime unchanged.
 The adapter reads only reviewed recipes for the selected resource IDs.
 One isolated environment runs at a time. A push alone starts nothing.
 
+Use a planner that supports `dependsOnIfSelected`. It waits for local MCP
+before starting the Chat fixture job without selecting MCP in a core profile.
+All providers receive the same resolved `dependsOn` order. Leave other
+providers on their separately reviewed manifests until their operator can
+supply the matching fixture scope and origin bindings. Older planners reject
+the new field.
+
 | Alias       | Local profiles     | Typical automatic selection               |
 | ----------- | ------------------ | ----------------------------------------- |
 | `chat`      | `chat,ai,mcp`      | Chat                                      |
@@ -348,7 +355,7 @@ export default (provider) =>
   createKlickerRailwayOperator(provider, {
     ...capabilities,
     githubToken: process.env.DEVROUTER_PREVIEW_GITHUB_TOKEN,
-    allowImagePublication: false,
+    allowImagePublication: capabilities.allowImagePublication === true,
   })
 ```
 
@@ -363,9 +370,16 @@ export default (provider) =>
   Use a reviewed cost policy with CPU and memory caps for every selected
   service, plus storage, gateway, egress, AI and cleanup allowances. The
   quote is an estimate. The journal claims the request before image work.
-  Missing targets fail unless the installation explicitly enables publication
-  after approval. Dispatch only once. Image preparation has a separate
+  Every start generates a new DNS name. Even Auth embeds that name at build
+  time, so **every live start needs approval to publish frontend images**.
+  Set `allowImagePublication: true` only in that approved installation.
+  With publication disabled, a missing target stops the request before
+  allocation. Reuse verified backend images where possible.
+  Dispatch only the missing targets, once. Preparation has a separate
   30-minute limit and must leave at least an hour for the runtime.
+  If the deadline passes, inspect the original run before considering
+  another request. A new request gets a new domain and requires new frontend
+  images. A timeout never authorizes a retry.
   Stage only selected instances into an empty environment, skip deploys
   and read back caps and private settings before delivering bindings.
 - `installStore(lease, spec)` supplies approved private TLS templates and
@@ -385,7 +399,10 @@ export default (provider) =>
   needs no application or GitHub secrets. Report any exception, `retained` or
   `unbound` entry to the operator. Keep the worker running through confirmed
   absence. The worker records successful checks in SQLite. A check older than
-  60 seconds blocks new reservations. A lost create response keeps the project
+  60 seconds blocks new reservations. If the launcher disappears before
+  reservation, the worker retires the claim at its preparation deadline and
+  reports `expiredPreparation`. The original request ID stays spent.
+  A lost create response keeps the project
   reserved for manual reconciliation. Preserve the database and its journal
   across restarts. Never reset it to unblock another attempt.
 
