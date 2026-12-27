@@ -1,0 +1,34 @@
+fragment FPersonalElement on PersonalElement {
+  id
+  courseId
+  courseName
+  type
+  version
+  name
+  content
+  explanation
+  sources {
+    sourceId
+    chunkId
+    title
+    url
+    page
+    metadata
+  }
+  origin
+  sourceMessageId
+  sourceToolCallId
+  candidateId
+  correctCountStreak
+  correctCount
+  partialCorrectCount
+  wrongCount
+  nextDueAt
+  lastAnsweredAt
+  lastCorrectAt
+  lastPartialCorrectAt
+  lastWrongAt
+  lastResponseCorrectness
+  createdAt
+  updatedAt
+}

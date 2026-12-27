@@ -67,7 +67,6 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "~3.3.5",
-    "@klicker-uzh/graphql": "workspace:*",
     "@klicker-uzh/prisma-data": "workspace:*",
     "@tailwindcss/aspect-ratio": "~0.4.2",
     "@tailwindcss/forms": "~0.5.11",

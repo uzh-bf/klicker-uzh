@@ -11,6 +11,7 @@ export const FEATURE_FLAG_DEFAULTS = {
   // stay live is a gap, not a finer control.
   'ai-beta': false,
   'learning-analytics': false,
+  'personal-card-generation': false,
   // Shows the owner review of curated response examples in Manage. It is
   // hidden for every lecturer until it is rolled out. The chat runtime does not read it.
   'chatbot-response-examples': false,
@@ -64,6 +65,7 @@ export type FeatureFlagAttributes = Record<
   FeatureFlagAttributeValue
 > & {
   id?: string
+  chatbotId?: string
   actorType: 'user' | 'participant' | 'anonymous'
   betaEnabled?: boolean
   role?: string
@@ -97,6 +99,8 @@ export function sanitizeFeatureFlagAttributes(
   }
 
   if (typeof source.id === 'string') sanitized.id = source.id
+  if (typeof source.chatbotId === 'string')
+    sanitized.chatbotId = source.chatbotId
   if (typeof source.catalyst === 'boolean') {
     sanitized.catalyst = source.catalyst
   }
