@@ -40,7 +40,9 @@ export async function cleanupRailwayPreview(controller, generation) {
       lease?.generation === generation &&
       lease?.name === name &&
       lease?.environmentId &&
-      (lease.failed === true || Date.now() >= Date.parse(lease.cleanupAt)),
+      (lease.failed === true ||
+        lease.stopRequested === true ||
+        Date.now() >= Date.parse(lease.cleanupAt)),
     'unowned or premature cleanup'
   )
   const { projectId, environmentId: id } = lease
@@ -53,6 +55,11 @@ export async function cleanupRailwayPreview(controller, generation) {
         existing[0].name === name,
       'environment identity changed'
     )
+    if (controller.claimDeletion)
+      requireProof(
+        controller.claimDeletion(generation, id) === true,
+        'cleanup in progress'
+      )
     const result = await controller.graphql(remove, { id })
     requireProof(
       result.environmentDelete === true,
@@ -70,6 +77,7 @@ export async function cleanupRailwayPreview(controller, generation) {
 // to the trusted installation. No CLI command in this checkout can start it.
 export async function runRailwayPreview(controller, input) {
   const resolution = await controller.resolve(railwayRequest(input))
+  await controller.recheck?.()
   const plan = railwayPlan(input, resolution)
   const {
     generation,
@@ -91,8 +99,10 @@ export async function runRailwayPreview(controller, input) {
     cleanupAt,
     domain: gateway.domain,
   }
-  const beforeDeadline = () =>
+  const beforeDeadline = () => {
     requireProof(Date.now() < Date.parse(cleanupAt), 'expired')
+    requireProof(controller.canProceed(generation) === true, 'fenced')
+  }
   requireProof(
     typeof projectId === 'string' &&
       projectId.length > 0 &&
@@ -120,9 +130,10 @@ export async function runRailwayPreview(controller, input) {
     )
     const lease = { ...identity, environmentId: created.id }
     requireProof(
-      (await controller.bind(lease)) === true,
+      (await controller.bind(lease, plan)) === true,
       'environment ownership unconfirmed'
     )
+    beforeDeadline()
     const ready = new Set()
     while (ready.size < Object.keys(services).length) {
       const batch = Object.entries(services).filter(
@@ -134,6 +145,7 @@ export async function runRailwayPreview(controller, input) {
       beforeDeadline()
       const results = await Promise.allSettled(
         batch.map(async ([name, spec]) => {
+          beforeDeadline()
           const result = await controller.installPrivate(lease, name, spec)
           requireProof(
             result?.environmentId === created.id &&
@@ -202,6 +214,9 @@ export async function runRailwayPreview(controller, input) {
         outside.replyId.trim(),
       'network access'
     )
+    await controller.recheck?.()
+    beforeDeadline()
+    requireProof(Date.now() < deadline, 'canary expired')
     const active = {
       ...gateway,
       variables: {
@@ -214,9 +229,20 @@ export async function runRailwayPreview(controller, input) {
       'active gateway readback'
     )
     beforeDeadline()
+    requireProof(
+      (await controller.verifyActive(lease, plan)) === true,
+      'active probe'
+    )
+    beforeDeadline()
+    if (input.requestId)
+      requireProof(
+        controller.markReady(generation) === true,
+        'readiness fenced'
+      )
     return lease
   } catch (failure) {
-    await controller.recordFailure(identity)
+    if (!(await controller.lease(generation))?.stopRequested)
+      await controller.recordFailure(identity)
     const bound = await controller.lease(generation)
     if (bound?.environmentId && !bound.absent) {
       await cleanupRailwayPreview(controller, generation)

@@ -22,17 +22,27 @@ function origin(value, domain) {
 }
 
 export async function fixtureConfiguration(env, resolve = lookup) {
+  const scope = env.KLICKER_PREVIEW_FIXTURE_SCOPE ?? 'chat'
+  if (!['core', 'chat'].includes(scope))
+    throw new Error('Invalid fixture scope')
+  const chat = scope === 'chat'
   if (
     env.KLICKER_PREVIEW_DISPOSABLE !== '1' ||
     !/^[a-f0-9]{24}$/.test(env.KLICKER_PREVIEW_GENERATION ?? '') ||
-    !/^[a-f0-9]{64}$/.test(env.LOCAL_MCP_TRANSPORT_TOKEN ?? '') ||
+    (chat
+      ? !/^[a-f0-9]{64}$/.test(env.LOCAL_MCP_TRANSPORT_TOKEN ?? '')
+      : Boolean(
+          env.KLICKER_PREVIEW_CHAT_ORIGIN ||
+            env.KLICKER_PREVIEW_MCP_HOST ||
+            env.LOCAL_MCP_TRANSPORT_TOKEN
+        )) ||
     !/^[a-f0-9]{64}$/.test(env.BLOB_STORAGE_ACCESS_KEY ?? '') ||
     env.BLOB_STORAGE_ACCOUNT_NAME !== 'klickerdev' ||
     !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(env.KLICKER_PREVIEW_DOMAIN ?? '')
   ) {
     throw new Error('Preview fixture configuration is incomplete')
   }
-  const endpoint = await privateMcpEndpoint(env, resolve)
+  const endpoint = chat ? await privateMcpEndpoint(env, resolve) : undefined
   const blob = new URL(env.BLOB_STORAGE_INTERNAL_ACCOUNT_URL)
   if (
     blob.protocol !== 'http:' ||
@@ -223,11 +233,37 @@ async function main() {
   }
   const env = process.env
   const configuration = await fixtureConfiguration(env)
-  const chatRequire = createRequire(
-    new URL('../../apps/chat/package.json', import.meta.url)
-  )
+  if (configuration.endpoint) await configureChat(env, configuration)
   const graphqlRequire = createRequire(
     new URL('../../packages/graphql/package.json', import.meta.url)
+  )
+  const { BlobServiceClient, StorageSharedKeyCredential } = graphqlRequire(
+    '@azure/storage-blob'
+  )
+  const blob = new BlobServiceClient(
+    configuration.blob.href,
+    new StorageSharedKeyCredential('klickerdev', env.BLOB_STORAGE_ACCESS_KEY)
+  )
+  await blob.setProperties({
+    cors: [
+      {
+        allowedOrigins: configuration.origins.join(','),
+        allowedMethods: 'DELETE,GET,HEAD,OPTIONS,PUT',
+        allowedHeaders: '*',
+        exposedHeaders: 'x-ms-*',
+        maxAgeInSeconds: 3600,
+      },
+    ],
+  })
+  for (const container of ['avatars', 'images', 'files']) {
+    await blob.getContainerClient(container).createIfNotExists()
+  }
+  console.info('Preview fixture bindings configured')
+}
+
+async function configureChat(env, configuration) {
+  const chatRequire = createRequire(
+    new URL('../../apps/chat/package.json', import.meta.url)
   )
   const { createDisposableTestPrismaClient } = await import(
     pathToFileURL(chatRequire.resolve('@klicker-uzh/prisma')).href
@@ -246,9 +282,6 @@ async function main() {
   const { encrypt, decrypt } = await import(
     pathToFileURL(chatRequire.resolve('@klicker-uzh/util')).href
   )
-  const { BlobServiceClient, StorageSharedKeyCredential } = graphqlRequire(
-    '@azure/storage-blob'
-  )
   process.env.PRISMA_LOG_LEVELS = 'none'
   const db = await createDisposableTestPrismaClient(env.DATABASE_URL)
   try {
@@ -261,25 +294,6 @@ async function main() {
       encryptToken: () => encrypt(env.LOCAL_MCP_TRANSPORT_TOKEN),
       tokenMatches: (value) => decrypt(value) === env.LOCAL_MCP_TRANSPORT_TOKEN,
     })
-    const blob = new BlobServiceClient(
-      configuration.blob.href,
-      new StorageSharedKeyCredential('klickerdev', env.BLOB_STORAGE_ACCESS_KEY)
-    )
-    await blob.setProperties({
-      cors: [
-        {
-          allowedOrigins: configuration.origins.join(','),
-          allowedMethods: 'DELETE,GET,HEAD,OPTIONS,PUT',
-          allowedHeaders: '*',
-          exposedHeaders: 'x-ms-*',
-          maxAgeInSeconds: 3600,
-        },
-      ],
-    })
-    for (const container of ['avatars', 'images', 'files']) {
-      await blob.getContainerClient(container).createIfNotExists()
-    }
-    console.info('Preview fixture bindings configured')
   } finally {
     await db.$disconnect()
   }

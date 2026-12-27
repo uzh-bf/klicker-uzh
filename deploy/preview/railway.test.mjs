@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -15,7 +16,12 @@ import {
   cleanupRailwayPreview,
   runRailwayPreview,
 } from './railway-lifecycle.mjs'
+import {
+  createKlickerRailwayOperator,
+  prepareRailwayImages,
+} from './railway-operator.mjs'
 import { expectedPhysicalTargets, parseEnvelope } from './resolve-images.mjs'
+import { imageTransport } from './test/railway-images.mjs'
 
 const input = {
   generation: 'a'.repeat(24),
@@ -175,6 +181,8 @@ function installation() {
         attempts: 1,
       }
     },
+    canProceed: () => true,
+    verifyActive: () => true,
     verifyIsolation: () => true,
     publishGateway(_, spec) {
       events.push(loadGatewayConfig(spec.variables).mode)
@@ -323,12 +331,12 @@ test('the preview cutoff must be a real UTC date', () => {
     /UTC cutoff/
   )
 })
-async function simulate(operator) {
-  const controller = await createRailwayController(operator, input)
+async function simulate(operator, request = input) {
+  const controller = await createRailwayController(operator, request)
   try {
     return await runRailwayPreview(
       { ...controller, resolve: resolution },
-      input
+      request
     )
   } finally {
     controller.close()
@@ -360,6 +368,31 @@ function fakeOperator(t) {
     directory,
     projectId,
     authorize: () => true,
+    services: {
+      async prepare(lease, selected, guard) {
+        guard()
+        for (const { name, id, image, startCommand } of selected) {
+          instances.set(id, {
+            serviceId: id,
+            serviceName: name,
+            environmentId: lease.environmentId,
+            source: image ? { image } : null,
+            restartPolicyType: 'NEVER',
+            startCommand,
+            domains: { customDomains: [], serviceDomains: [] },
+          })
+        }
+        return true
+      },
+      async verify(_lease, selected) {
+        assert.deepEqual(
+          [...instances.keys()].sort(),
+          selected.map((row) => row.id).sort()
+        )
+        return true
+      },
+    },
+    verifyActive: () => true,
     verifyAbsent: () => environments.length === 0,
     async graphql(query, args) {
       const op = query.split(' ')[1].split('(')[0]
@@ -390,13 +423,6 @@ function fakeOperator(t) {
           events.push('created')
           const node = { id: 'new', name: payload.name }
           environments = [node]
-          for (const name of names)
-            instances.set(name, {
-              environmentId: node.id,
-              serviceId: name,
-              serviceName: name,
-              domains: { customDomains: [], serviceDomains: [] },
-            })
           return { environmentCreate: node }
         }
         case 'inspect':
@@ -423,9 +449,6 @@ function fakeOperator(t) {
           }
           return { variableCollectionUpsert: true }
         }
-        case 'settings':
-          Object.assign(instance, payload)
-          return { serviceInstanceUpdate: true }
         case 'deploy': {
           const id = String(++seq)
           instance.latestDeployment = { id }
@@ -553,9 +576,13 @@ test('a service settings change cannot trigger a second bootstrap deployment', a
   let changed = false
   operator.graphql = async (query, args) => {
     const result = await transport(query, args)
+    if (
+      args.input?.serviceId === 'db-bootstrap' &&
+      result.variableCollectionUpsert
+    )
+      changed = true
     if (args.serviceId === 'db-bootstrap') {
-      if (result.serviceInstanceUpdate) changed = true
-      if (changed && result.serviceInstance) {
+      if (result.serviceInstance && changed) {
         return {
           ...result,
           serviceInstance: {
@@ -571,4 +598,347 @@ test('a service settings change cannot trigger a second bootstrap deployment', a
   await assert.rejects(simulate(operator), /private startup/)
   assert.ok(!events.includes('db-bootstrap'))
   assert.equal(events.at(-1), 'deleted')
+})
+
+function selected(alias, ids) {
+  const hash = (file) =>
+    createHash('sha256')
+      .update(readFileSync(new URL('../../' + file, import.meta.url)))
+      .digest('hex')
+  return {
+    status: 'planned',
+    schemaVersion: 1,
+    aliases: [alias],
+    manifestDigest: hash('.devrouter.preview.yml'),
+    localConfigDigest: hash('.devrouter.yml'),
+    resources: ids.map((id) => ({ id })),
+  }
+}
+
+const chatResources = [
+  'azurite',
+  'postgres',
+  'db-bootstrap',
+  'hatchet-db',
+  'hatchet-init',
+  'hatchet',
+  'local-mcp',
+  'fixtures',
+  'redis-assessment',
+  'redis-cache',
+  'redis-exec',
+  'api',
+  'auth',
+  'litellm',
+  'mcp-student',
+  'chat',
+  'hatchet-config',
+  'pwa',
+]
+test('the Chat selection compiles only its dependencies and binds the trusted producer independently', () => {
+  const choice = {
+    ...input,
+    selection: selected('chat', chatResources),
+    controlRevision: 'c'.repeat(40),
+    hours: 1,
+  }
+  const request = railwayRequest(choice)
+  assert.equal(request.producer.controlRevision, choice.controlRevision)
+  assert.equal(request.request.revision, choice.revision)
+  assert.deepEqual(
+    request.request.targets.map((t) => t.target),
+    [
+      'api',
+      'auth',
+      'azurite',
+      'chat',
+      'fixtures',
+      'litellm',
+      'mcp-student',
+      'pwa',
+    ]
+  )
+  const receipts = resolution(request)
+  const now = Date.now()
+  const { services, gateway, expiresAt } = railwayPlan(choice, receipts, now)
+  assert.equal(Date.parse(expiresAt), now + 3600_000)
+  assert.deepEqual(
+    Object.keys(services).sort(),
+    chatResources.filter((id) => id !== 'hatchet-config').sort()
+  )
+  const config = loadGatewayConfig(gateway.variables)
+  assert.deepEqual(Object.values(config.serviceHosts).sort(), [
+    'api',
+    'auth',
+    'azurite',
+    'chat',
+    'pwa',
+  ])
+  assert.equal(
+    services.chat.variables.ALLOWED_FRAME_ANCESTORS,
+    'https://pwa.' + config.domain
+  )
+  assert.equal(
+    services.chat.variables.CHAT_GRAPHQL_ENDPOINT,
+    'http://api.railway.internal:3000/api/graphql'
+  )
+  assert.equal(
+    services.chat.variables.APP_ORIGIN_API,
+    'https://api.' + config.domain
+  )
+  assert.equal(
+    services.fixtures.variables.KLICKER_PREVIEW_MANAGE_ORIGIN,
+    undefined
+  )
+  assert.throws(
+    () => railwayPlan({ ...choice, controlRevision: input.revision }, receipts),
+    /controlRevision/
+  )
+  for (const resources of [
+    chatResources.slice(1),
+    [...chatResources, 'chat'],
+    [...chatResources, 'unexpected'],
+  ]) {
+    assert.throws(() =>
+      railwayRequest({ ...choice, selection: selected('chat', resources) })
+    )
+  }
+  assert.throws(() =>
+    railwayRequest({
+      ...choice,
+      selection: { ...choice.selection, manifestDigest: 'stale' },
+    })
+  )
+})
+
+test('a Chat run uses only the selected services in the full private catalog', async (t) => {
+  const { operator, events } = fakeOperator(t)
+  let instances
+  const setup = operator.services.prepare
+  operator.services.prepare = (lease, selected, guard) => {
+    instances = selected.map((row) => row.name)
+    return setup(lease, selected, guard)
+  }
+  await runExpiryWorker(operator)
+  await simulate(operator, {
+    ...input,
+    selection: selected('chat', chatResources),
+  })
+  assert.deepEqual(
+    instances.sort(),
+    [...chatResources.filter((id) => id !== 'hatchet-config'), 'gateway'].sort()
+  )
+  assert.equal(events.at(-1), 'active')
+})
+test('catalog drift is rejected before environment creation', async (t) => {
+  const { operator, events } = fakeOperator(t)
+  const transport = operator.graphql
+  operator.graphql = async (...args) => {
+    const result = await transport(...args)
+    result.project?.services.edges.push({
+      node: { id: 'unexpected', name: 'unexpected' },
+    })
+    return result
+  }
+  await runExpiryWorker(operator)
+  await assert.rejects(simulate(operator), /project inventory/)
+  assert.deepEqual(events, [])
+})
+test('a durable stop while waiting for mobile denial fences activation', async () => {
+  const { controller, events } = installation()
+  let stopped = false
+  const challenge = controller.checkAccess
+  controller.canProceed = () => !stopped
+  controller.checkAccess = (...args) => {
+    const proof = challenge(...args)
+    stopped = true
+    return proof
+  }
+  await assert.rejects(runRailwayPreview(controller, input), /fenced/)
+  assert.ok(!events.includes('active'))
+  assert.ok(events.includes('delete'))
+})
+test('a failed post-activation probe deletes the owned environment', async () => {
+  const { controller, events } = installation()
+  controller.verifyActive = () => false
+  await assert.rejects(runRailwayPreview(controller, input), /active probe/)
+  assert.deepEqual(events.slice(-3), ['active', 'delete', 'absence'])
+})
+
+function installed(t, alias = 'chat', options = {}) {
+  const { operator, events } = fakeOperator(t)
+  const selection = selected(alias, chatResources)
+  const provider = {
+    version: 1,
+    repository: 'uzh-bf/klicker-uzh',
+    projectId: operator.projectId,
+    controlRevision: 'd'.repeat(40),
+    zone: input.zone,
+    graphql: operator.graphql,
+    services: operator.services,
+    selection: () => selection,
+  }
+  const request = {
+    version: 1,
+    requestId: 'f'.repeat(64),
+    revision: input.revision,
+    target: 'branch:v3-ai',
+    projectId: provider.projectId,
+    repository: provider.repository,
+    controlRevision: provider.controlRevision,
+    alias,
+    zone: input.zone,
+    quoteCents: 10,
+    hours: 1,
+    resources: chatResources,
+    manifestDigest: selection.manifestDigest,
+    localConfigDigest: selection.localConfigDigest,
+  }
+  const transport = imageTransport(options)
+  const installation = {
+    ...operator,
+    imageTransport: transport,
+    controlRef: 'control',
+    githubToken: 'synthetic',
+    cutoff: input.cutoff,
+    authorize: async (source, projectId) => {
+      transport.configure(railwayRequest(source))
+      return operator.authorize(source, projectId)
+    },
+  }
+  return { provider, installation, request, events }
+}
+test('a complete CLI request owns the only slot through stop and proven deletion', async (t) => {
+  const { provider, installation: hooks, request, events } = installed(t)
+  const app = createKlickerRailwayOperator(provider, hooks)
+  await runExpiryWorker(hooks)
+  const ready = await app.start(request, async () => {})
+  assert.equal(ready.state, 'running')
+  assert.deepEqual(
+    ready.urls.map((url) => new URL(url).hostname.split('.')[0]),
+    ['api', 'auth', 'azurite', 'chat', 'pwa']
+  )
+  assert.equal((await app.status(request)).generation, ready.generation)
+  assert.equal(
+    (await app.status({ ...request, target: 'branch:v3' })).state,
+    'absent'
+  )
+  await assert.rejects(
+    app.start({ ...request, requestId: 'c'.repeat(64) }, async () => {})
+  )
+  const stop = { ...request, requestId: 'b'.repeat(64) }
+  assert.equal((await app.stop(stop)).state, 'stopping')
+  assert.deepEqual((await runExpiryWorker(hooks)).cleaned, [ready.generation])
+  assert.equal((await app.status(request)).state, 'absent')
+  await assert.rejects(app.start(request, async () => {}))
+  assert.equal(events.filter((ev) => ev === 'created').length, 1)
+})
+test('a stale, missing or tampered controller selection cannot reach a provider', async (t) => {
+  const { provider, installation: hooks, request, events } = installed(t)
+  const app = createKlickerRailwayOperator(provider, hooks)
+  await runExpiryWorker(hooks)
+  for (const delta of [
+    { manifestDigest: 'stale' },
+    { resources: [...request.resources, 'manage'] },
+    { repository: 'external/other' },
+    { controlRevision: request.revision },
+    { quoteCents: 0 },
+    { hours: 3 },
+  ]) {
+    await assert.rejects(app.start({ ...request, ...delta }, async () => {}))
+  }
+  assert.deepEqual(events, [])
+})
+test('resolve first, request only missing targets once, then wait without redispatching', async () => {
+  const envelope = railwayRequest(input)
+  const all = resolution(envelope)
+  const few = { ...all, receipts: all.receipts.slice(1) }
+  const calls = []
+  const operation = async (current) => {
+    calls.push(current)
+    if (calls.length === 1) return few
+    if (calls.length === 2) return {}
+    if (calls.length === 3) return { pending: true, receipts: [] }
+    return all
+  }
+  const result = await prepareRailwayImages(envelope, {
+    execute: operation,
+    allowBuild: true,
+    guard: () => true,
+    deadline: Date.now() + 600_000,
+    wait: async () => {},
+  })
+  assert.deepEqual(result, all)
+  assert.deepEqual(
+    calls.map((c) => c.action),
+    ['resolve', 'dispatch', 'resolve', 'resolve']
+  )
+  assert.deepEqual(calls[1].missing, [all.receipts[0].target])
+  await assert.rejects(
+    prepareRailwayImages(envelope, {
+      execute: async () => few,
+      guard: () => true,
+      deadline: Date.now() + 600000,
+    }),
+    /image preparation/
+  )
+})
+
+test('a fixable high raw finding blocks the installed operator before allocation', async (t) => {
+  const {
+    provider,
+    installation: hooks,
+    request,
+    events,
+  } = installed(t, 'chat', { badScan: true })
+  const app = createKlickerRailwayOperator(provider, hooks)
+  await runExpiryWorker(hooks)
+  await assert.rejects(
+    app.start(request, async () => {}),
+    /findings or exception annotation differ/
+  )
+  assert.deepEqual(events, [])
+  assert.equal((await app.status(request)).state, 'absent')
+})
+
+test('status never reconstructs another selection after a control change', async (t) => {
+  const { provider, installation: hooks, request } = installed(t)
+  await runExpiryWorker(hooks)
+  const op = createKlickerRailwayOperator(provider, hooks)
+  await op.start(request, async () => {})
+  const updated = createKlickerRailwayOperator(
+    { ...provider, controlRevision: '7'.repeat(40) },
+    hooks
+  )
+  await assert.rejects(updated.status(request), /approval changed/)
+  assert.equal(
+    (await updated.stop({ ...request, requestId: '4'.repeat(64) })).state,
+    'stopping'
+  )
+  assert.equal((await runExpiryWorker(hooks)).cleaned.length, 1)
+})
+test('previously admitted unchanged targets survive a moving CI discovery window', async () => {
+  const envelope = railwayRequest(input)
+  const all = resolution(envelope)
+  const [published, ...retained] = all.receipts
+  let dispatched = false,
+    waits = 0
+  const result = await prepareRailwayImages(envelope, {
+    execute: async (current) => {
+      if (current.action === 'dispatch') {
+        assert.equal(dispatched, false)
+        assert.deepEqual(current.missing, [published.target])
+        dispatched = true
+        return {}
+      }
+      return { pending: false, receipts: dispatched ? [published] : retained }
+    },
+    guard: () => true,
+    allowBuild: true,
+    deadline: Date.now() + 600_000,
+    wait: async () => {
+      assert.ok(dispatched && ++waits <= 1)
+    },
+  })
+  assert.deepEqual(result, all)
 })

@@ -553,3 +553,33 @@ test('bindFixtureEndpoint rolls back earlier writes when a write fails', async (
     )
   )
 })
+
+test('core-only fixtures provision selected Blob origins without an MCP endpoint or credentials', async () => {
+  const env = {
+    ...BASE_ENV,
+    KLICKER_PREVIEW_CHAT_ORIGIN: undefined,
+    KLICKER_PREVIEW_MCP_HOST: undefined,
+    LOCAL_MCP_TRANSPORT_TOKEN: undefined,
+    KLICKER_PREVIEW_FIXTURE_SCOPE: 'core',
+  }
+  const result = await fixtureConfiguration(env, () =>
+    assert.fail('core setup looked up MCP')
+  )
+  assert.equal(result.endpoint, undefined)
+  assert.deepEqual(result.origins, [
+    BASE_ENV.KLICKER_PREVIEW_MANAGE_ORIGIN,
+    BASE_ENV.KLICKER_PREVIEW_PWA_ORIGIN,
+  ])
+  await assert.rejects(
+    fixtureConfiguration({ ...env, LOCAL_MCP_TRANSPORT_TOKEN: TRANSPORT_TOKEN })
+  )
+  await assert.rejects(
+    fixtureConfiguration({
+      ...env,
+      KLICKER_PREVIEW_CHAT_ORIGIN: BASE_ENV.KLICKER_PREVIEW_CHAT_ORIGIN,
+    })
+  )
+  await assert.rejects(
+    fixtureConfiguration({ ...env, KLICKER_PREVIEW_FIXTURE_SCOPE: 'other' })
+  )
+})

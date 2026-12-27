@@ -17,16 +17,76 @@ import {
   WORKFLOW_PATH,
 } from './resolve-images.mjs'
 
-const { resources } = parse(
-  readFileSync(new URL('../../.devrouter.preview.yml', import.meta.url), 'utf8')
+const manifestText = readFileSync(
+  new URL('../../.devrouter.preview.yml', import.meta.url),
+  'utf8'
 )
+const { resources: catalog, aliases } = parse(manifestText)
+const manifestDigest = createHash('sha256').update(manifestText).digest('hex')
+const localConfigDigest = createHash('sha256')
+  .update(readFileSync(new URL('../../.devrouter.yml', import.meta.url)))
+  .digest('hex')
+
+export const catalogNames = Object.freeze(
+  [
+    ...Object.keys(catalog).filter((name) => catalog[name].kind !== 'volume'),
+    'gateway',
+  ].sort()
+)
+
+// Devrouter owns membership. Always look up the reviewed recipe here, never
+// accept commands, hosts or image specifications from a selection report.
+export function selectedRecipes(input) {
+  const { selection } = input
+  if (selection === undefined && input.alias === undefined) return catalog
+  if (
+    selection?.status !== 'planned' ||
+    selection.schemaVersion !== 1 ||
+    selection.manifestDigest !== manifestDigest ||
+    selection.localConfigDigest !== localConfigDigest ||
+    !Array.isArray(selection.aliases) ||
+    selection.aliases.length !== 1 ||
+    !Object.hasOwn(aliases, selection.aliases[0]) ||
+    (input.alias !== undefined && input.alias !== selection.aliases[0]) ||
+    !Array.isArray(selection.resources)
+  )
+    throw new Error('Invalid Devrouter preview selection')
+  const names = selection.resources.map((r) => r.id)
+  const chosen = new Set(names)
+  if (
+    chosen.size !== names.length ||
+    !chosen.has('api') ||
+    !chosen.has('auth') ||
+    !chosen.has('hatchet-config') ||
+    names.some(
+      (name) =>
+        !Object.hasOwn(catalog, name) ||
+        (catalog[name].dependsOn ?? []).some((dep) => !chosen.has(dep))
+    )
+  )
+    throw new Error('Incomplete preview dependencies')
+  return Object.fromEntries(names.map((name) => [name, catalog[name]]))
+}
+
+export function publicRoutes(resources) {
+  const routes = {}
+  for (const [name, resource] of Object.entries(resources)) {
+    for (const port of resource.ports ?? [])
+      if (port.public) {
+        if (ROUTES[name] !== port.port || Object.hasOwn(routes, name))
+          throw new Error('Gateway route is not reviewed')
+        routes[name] = port.port
+      }
+  }
+  return Object.keys(routes).sort()
+}
 const privateHost = (name) => `${name}.railway.internal`
 const api = 'http://api.railway.internal:3000/api/graphql'
 const blob = 'http://azurite.railway.internal:10000/klickerdev'
 const digest = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-function publicSettings(domain) {
+function publicSettings(domain, resources) {
   const origin = (name) => `https://${name}.${domain}`
   const origins = {}
   for (const name of [
@@ -42,6 +102,12 @@ function publicSettings(domain) {
   }
   origins.APP_ORIGIN_ASSESSMENT_API = origin('api')
   origins.APP_ORIGIN_ASSESSMENT_PWA = origin('pwa')
+  // Empty host lists fall back to the application's default allowlists.
+  // Use an unreachable authority when a profile has no such audience.
+  const studentHost = resources.pwa ? 'pwa.' + domain : 'disabled.invalid'
+  const lecturerHosts = ['manage', 'control', 'chat']
+    .filter((name) => resources[name])
+    .map((name) => name + '.' + domain)
   const settings = {
     ...origins,
     NEXT_PUBLIC_ENV: 'test',
@@ -51,11 +117,9 @@ function publicSettings(domain) {
     COOKIE_DOMAIN: domain,
     API_DOMAIN: domain,
     NEXTAUTH_URL: origin('auth'),
-    AUTH_PWA_HOSTS: `pwa.${domain}`,
-    AUTH_STUDENT_ALLOWED_HOSTS: `pwa.${domain}`,
-    AUTH_LECTURER_ALLOWED_HOSTS: ['manage', 'control', 'chat']
-      .map((name) => `${name}.${domain}`)
-      .join(','),
+    AUTH_PWA_HOSTS: studentHost,
+    AUTH_STUDENT_ALLOWED_HOSTS: studentHost,
+    AUTH_LECTURER_ALLOWED_HOSTS: lecturerHosts.join(',') || 'disabled.invalid',
     NEXT_PUBLIC_ASSESSMENT_URL: origin('pwa'),
     NEXT_PUBLIC_ASSESSMENT_API_URL: `${origin('api')}/api/graphql`,
     NEXT_PUBLIC_API_URL: `${origin('api')}/api/graphql`,
@@ -72,6 +136,7 @@ function publicSettings(domain) {
   }
   const frontends = {}
   for (const [target, app] of Object.entries(PREVIEW_DEPLOYMENT_APPS)) {
+    if (!resources[target]) continue
     const keys = [...requiredDeploymentKeys(app)].sort()
     const values = Object.fromEntries(keys.map((key) => [key, settings[key]]))
     parseDeploymentBuildEnv(JSON.stringify(values), app)
@@ -82,10 +147,13 @@ function publicSettings(domain) {
 
 // Emit the resolve-only protocol. Changing the cookie zone invalidates the
 // compiled browser origins even when the application revision is identical.
-export function railwayRequest({ revision, generation, zone }) {
+export function railwayRequest(input) {
+  const { revision, generation, zone, controlRevision = revision } = input
+  const resources = selectedRecipes(input)
   if (
     !/^[0-9a-f]{24}$/.test(generation) ||
     !/^[0-9a-f]{40}$/.test(revision) ||
+    !/^[0-9a-f]{40}$/.test(controlRevision) ||
     typeof zone !== 'string' ||
     zone.length > 210 ||
     !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(zone)
@@ -94,7 +162,7 @@ export function railwayRequest({ revision, generation, zone }) {
       'Expected a commit, generation and dedicated Railway DNS zone'
     )
   }
-  const { frontends } = publicSettings(`${generation}.${zone}`)
+  const { frontends } = publicSettings(`${generation}.${zone}`, resources)
   const targets = [
     ...new Set(
       Object.values(resources)
@@ -121,7 +189,7 @@ export function railwayRequest({ revision, generation, zone }) {
     producer: {
       repository: REPOSITORY,
       workflow: WORKFLOW_PATH,
-      controlRevision: revision,
+      controlRevision,
     },
     missing: [],
     pinnedImages: Object.values(resources)
@@ -162,7 +230,7 @@ function imagesFor(envelope, resolution) {
       revision,
       platform,
       configurationDigest,
-      controlRevision: revision,
+      controlRevision: envelope.producer.controlRevision,
       target: target.id,
       runId: receipt.runId,
       attempt: receipt.attempt,
@@ -175,8 +243,8 @@ function imagesFor(envelope, resolution) {
 // A non-string value is an installation binding, never a literal Railway
 // variable. Resolve only for this generation and only for the named service.
 const secret = (binding) => ({ binding })
-function serviceVariables(domain, generation) {
-  const { origins, frontends, origin } = publicSettings(domain)
+function serviceVariables(domain, generation, resources) {
+  const { origins, frontends, origin } = publicSettings(domain, resources)
   const variables = {}
   function add(names, values) {
     for (const name of names)
@@ -224,12 +292,14 @@ function serviceVariables(domain, generation) {
     AZURITE_ACCOUNT_NAME: 'klickerdev',
     AZURITE_ACCOUNT_KEY: secret('blob-key'),
   })
-  add(['fixtures', 'local-mcp'], {
-    KLICKER_PREVIEW_MCP_HOST: privateHost('local-mcp'),
-    LOCAL_MCP_TRANSPORT_TOKEN: secret('mcp-token'),
-  })
+  if (resources['local-mcp'])
+    add(['fixtures', 'local-mcp'], {
+      KLICKER_PREVIEW_MCP_HOST: privateHost('local-mcp'),
+      LOCAL_MCP_TRANSPORT_TOKEN: secret('mcp-token'),
+    })
   add(['fixtures'], {
     ...blobAccess,
+    KLICKER_PREVIEW_FIXTURE_SCOPE: resources.chat ? 'chat' : 'core',
     KLICKER_PREVIEW_DISPOSABLE: '1',
     DRY_RUN: 'false',
     NODE_ENV: 'development',
@@ -238,9 +308,14 @@ function serviceVariables(domain, generation) {
     KLICKER_PREVIEW_BLOB_HOST: privateHost('azurite'),
     DATABASE_URL: appDatabase,
     APP_SECRET: appSecret,
-    KLICKER_PREVIEW_PWA_ORIGIN: origin('pwa'),
-    KLICKER_PREVIEW_MANAGE_ORIGIN: origin('manage'),
-    KLICKER_PREVIEW_CHAT_ORIGIN: origin('chat'),
+    ...Object.fromEntries(
+      ['pwa', 'manage', 'chat']
+        .filter((name) => resources[name])
+        .map((name) => [
+          'KLICKER_PREVIEW_' + name.toUpperCase() + '_ORIGIN',
+          origin(name),
+        ])
+    ),
   })
   add(
     [
@@ -319,11 +394,12 @@ function serviceVariables(domain, generation) {
     CRON_TOKEN: secret('cron-token'),
     BLOB_STORAGE_ACCOUNT_URL: `${origin('azurite')}/klickerdev`,
   })
-  add(['api', 'worker-general'], {
-    EMAIL_HOST: privateHost('mailhog'),
-    EMAIL_PORT: '1025',
-    EMAIL_FROM: 'noreply@klicker.test',
-  })
+  if (resources.mailhog)
+    add(['api', 'worker-general'], {
+      EMAIL_HOST: privateHost('mailhog'),
+      EMAIL_PORT: '1025',
+      EMAIL_FROM: 'noreply@klicker.test',
+    })
   add(['worker-general'], {
     KB_INGESTION_WORKER_DISABLED: 'true',
     KB_GRAPH_DISABLED: 'true',
@@ -369,9 +445,15 @@ function serviceVariables(domain, generation) {
     OPENAI_BASE_URL: 'http://litellm.railway.internal:4000/v1',
     OPENAI_API_KEY: secret('litellm-key'),
     CHAT_PRIMARY_MODEL_ID: 'auto',
-    ALLOWED_FRAME_ANCESTORS: "'self'",
+    CHAT_GRAPHQL_ENDPOINT: api,
+    ALLOWED_FRAME_ANCESTORS: ['pwa', 'manage']
+      .filter((name) => resources[name])
+      .map(origin)
+      .join(' '),
     MCP_STUDENT_URL: 'http://mcp-student.railway.internal:7080/mcp',
-    MCP_LECTURER_URL: 'http://mcp-lecturer.railway.internal:7081/mcp',
+    ...(resources['mcp-lecturer']
+      ? { MCP_LECTURER_URL: 'http://mcp-lecturer.railway.internal:7081/mcp' }
+      : {}),
   })
   add(['mcp-student'], {
     MCP_STUDENT_HOST: '0.0.0.0',
@@ -404,12 +486,14 @@ function startCommand(command) {
   return command.join(' ')
 }
 
-function privateServices(variables, images) {
+function privateServices(variables, images, resources) {
   const services = {}
-  const routes = {}
   for (const [name, resource] of Object.entries(resources)) {
     if (resource.kind === 'volume') continue
-    const dependsOn = resource.dependsOn ?? []
+    // Only Chat fixtures need the live private MCP address for their seed binding.
+    const dependsOn = [...(resource.dependsOn ?? [])]
+    if (name === 'fixtures' && resources['local-mcp'])
+      dependsOn.push('local-mcp')
     if (['postgres', 'redis'].includes(resource.kind)) {
       services[name] = {
         kind: resource.kind,
@@ -424,9 +508,6 @@ function privateServices(variables, images) {
           : { major: 7 }),
       }
       continue
-    }
-    for (const port of resource.ports ?? []) {
-      if (port.public) routes[name] = port.port
     }
     const image = resource.imageTarget
       ? images[resource.imageTarget]
@@ -447,12 +528,6 @@ function privateServices(variables, images) {
         : {}),
     }
   }
-  if (
-    Object.keys(routes).length !== Object.keys(ROUTES).length ||
-    Object.entries(ROUTES).some(([name, port]) => routes[name] !== port)
-  ) {
-    throw new Error('Gateway routes differ from the preview manifest')
-  }
   return services
 }
 
@@ -466,11 +541,18 @@ export function railwayPlan(input, resolution, now = Date.now()) {
   if (!utc || (cutoff !== utc && cutoff !== utc.replace('.000Z', 'Z'))) {
     throw new Error('Expected a UTC cutoff')
   }
-  const expires = Math.min(now + 2 * 60 * 60_000, end)
+  const hours = input.hours ?? 2
+  if (hours !== 1 && hours !== 2) throw new Error('Expected one or two hours')
+  const expires = Math.min(now + hours * 60 * 60_000, end)
   if (!Number.isFinite(expires) || expires - now < 60 * 60_000)
     throw new Error('Insufficient preview window')
   const expiresAt = new Date(expires).toISOString()
-  const services = privateServices(serviceVariables(domain, generation), images)
+  const resources = selectedRecipes(input)
+  const services = privateServices(
+    serviceVariables(domain, generation, resources),
+    images,
+    resources
+  )
   const gateway = {
     source: { image: images.fixtures },
     domain: `*.${domain}`,
@@ -485,6 +567,7 @@ export function railwayPlan(input, resolution, now = Date.now()) {
       KLICKER_PREVIEW_GENERATION: generation,
       KLICKER_PREVIEW_EXPIRES_AT: expiresAt,
       KLICKER_PREVIEW_GATEWAY_MODE: 'canary',
+      KLICKER_PREVIEW_ROUTES: publicRoutes(resources).join(','),
     },
   }
   return {

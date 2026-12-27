@@ -68,6 +68,8 @@ export async function captureResponseExampleThroughManage({
   sessionToken: string
 }) {
   const response = await fetchImpl(graphqlEndpoint, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify(buildResponseExampleCaptureGraphqlRequest(input)),
     headers: {
       authorization: `Bearer ${sessionToken}`,

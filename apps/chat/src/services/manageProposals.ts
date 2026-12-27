@@ -259,6 +259,8 @@ export async function confirmManageProposal({
   const managerCookieName = cookieName(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)
   const cookie = `${managerCookieName}=${sessionToken}`
   const response = await fetchImpl(graphqlEndpoint, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify(buildManageProposalGraphqlRequest(proposal)),
     headers: {
       authorization: `Bearer ${sessionToken}`,

@@ -4,6 +4,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
+import { getGraphqlEndpoint } from '@/src/lib/server/graphqlEndpoint'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
 import {
   confirmManageProposal,
@@ -23,19 +24,6 @@ const confirmRateLimiter = createRateLimiter(10, 5 * 60 * 1000)
 const confirmProposalSchema = z.object({
   proposalToken: z.string().trim().min(1),
 })
-
-function getGraphqlEndpoint() {
-  const origin = process.env.APP_ORIGIN_API?.replace(/\/$/, '')
-  if (!origin) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('APP_ORIGIN_API is required')
-    }
-    console.warn(
-      'APP_ORIGIN_API is not set; falling back to http://localhost:3000 for local dev only'
-    )
-  }
-  return `${origin ?? 'http://localhost:3000'}/api/graphql`
-}
 
 export async function POST(req: NextRequest) {
   if (isAssessmentMode()) {

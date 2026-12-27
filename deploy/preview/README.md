@@ -1,7 +1,8 @@
 # Preview deployment configuration and bootstrap
 
-The generic Devrouter controller owns preview admission, deadlines and teardown.
-Klicker owns its build inputs, database initialization and synthetic fixtures.
+Devrouter resolves the source and selects a profile. Klicker owns the image inputs,
+database initialization and synthetic fixtures. The Railway operator records
+deadlines and cleanup in a single local journal.
 The root preview manifest and rollout plan are prepared. No default workflow is
 installed, and live admission remains disabled until qualification completes.
 Provider-specific allocation, volume mounts and service environment bindings
@@ -185,12 +186,48 @@ not authorize another paid generation. Record CI image waiting/build time
 separately from provisioning with available images. The source/contract tests do
 not provide those live timings.
 
-## Railway Hobby preview (offline)
+## Railway previews by profile
 
-The Railway adapter prepares one isolated environment for the full profile.
-It does not enable deployment from this repository. Use the trusted installation
-of the adapter and manifest at the reviewed revision. The commands below only
-read local files and write JSON to stdout. Neither command needs a token.
+Use the reviewed [Devrouter Railway provider](https://github.com/rschlaefli/devrouter/pull/186)
+with both root manifests from this branch. The local profiles in
+[.devrouter.yml](../../.devrouter.yml) select capabilities. The
+[preview manifest](../../.devrouter.preview.yml) maps those capabilities to
+private services, jobs and volumes. Keep the local runtime unchanged.
+The adapter reads only reviewed recipes for the selected resource IDs.
+One isolated environment runs at a time. A push alone starts nothing.
+
+| Alias       | Local profiles     | Typical automatic selection               |
+| ----------- | ------------------ | ----------------------------------------- |
+| `chat`      | `chat,ai,mcp`      | Chat                                      |
+| `manage`    | `manage`           | Lecturer UI                               |
+| `pwa`       | `pwa`              | Student UI                                |
+| `live-quiz` | `live-quiz,manage` | Control, response ingestion or processing |
+| `full`      | `full`             | Shared code, API or other runtime paths   |
+
+Unmatched runtime changes select the full stack. A full selection takes
+precedence. For other mixed profiles request one alias explicitly.
+An automatic docs-only request needs no runtime. Changed controls,
+incomplete diffs or unreviewed omissions block deployment. Each source
+branch must first contain matching reviewed manifests, deployment controls
+and build workflow. Use an explicit installation control revision and
+a separate exact application SHA. Keep each control ref fixed during a run.
+
+### Check the integration offline
+
+With repository dependencies present, use Node 24 and a trusted CLI build.
+The last command runs fresh CLI processes against simulated GitHub, registry
+and Railway responses. It exercises the real planner, scan verification,
+journaling, service setup, replay checks, stop and independent cleanup.
+It uses no account credentials.
+
+```sh
+devrouter preview plan --repo . --alias chat --json
+node --test deploy/preview/railway*.test.mjs
+node deploy/preview/verify-railway.mjs /path/to/devrouter/dist/devrouter.js
+```
+
+For inspection of the full profile, the standalone renderer below reads
+local files and writes JSON to stdout. Neither command needs a token.
 
 ```sh
 # Synthetic example. Choose a fresh generation and a dedicated DNS zone
@@ -222,11 +259,33 @@ must stop on a partial initialization.
 
 ### Installation contract
 
-`runRailwayPreview(controller, input)` in `railway-lifecycle.mjs` takes the
-same four inputs as `render`. The private operator calls
-`installRailwayPreview(operator, input)` from `railway-installer.mjs`. The
-adapter implements the lifecycle and sends environment-scoped GraphQL
-operations. The following requirements apply to the trusted installation.
+Use the separate operator host for the commands below, only after authorization.
+The alias is required for a branch. An open same-repository PR can omit it.
+Each start or stop needs its own stable request ID. Reuse that ID on delivery
+of the same request. The examples are independent.
+
+```sh
+devrouter preview profiles --json
+devrouter preview start --branch v3-ai --alias chat --hours 1 --request-id review-ai-1
+devrouter preview start --branch v3 --alias full --hours 2 --request-id review-v3-1
+devrouter preview start --pr 42 --request-id review-pr-1
+devrouter preview status --pr 42
+devrouter preview stop --pr 42 --request-id stop-pr-1
+devrouter preview comment --pr 42 --comment 123456
+devrouter preview closed --pr 42
+```
+
+The comment command rereads the original human command, current permissions
+and newer commands. It accepts `/preview start [alias]`, `/preview profiles`,
+`/preview status` and `/preview stop`. A private caller must forward the PR
+number and comment ID. No listener or workflow is activated here.
+Use Devrouter's disabled manual caller only in a private control repository
+with a protected, isolated runner. Keep candidate code off that runner.
+
+The installed module delegates to `createKlickerRailwayOperator` in
+`railway-operator.mjs`. The adapter uses `railway-installer.mjs` to supply
+`runRailwayPreview` with a trusted controller. The installation must meet
+the following requirements.
 
 1. Use a dedicated preview project. Supply its ID and a scoped GraphQL transport
    that rejects errors, including partial responses, and returns only the data
@@ -265,7 +324,7 @@ operations. The following requirements apply to the trusted installation.
    synthetic logins, quiz evaluation and persistent Chat separately.
 5. Enforce deadlines on every operation. The independent expiry worker invokes
    `cleanupRailwayPreview(controller, generation)` three minutes before the
-   earlier of two hours or the authorized cutoff. An early failure records the
+   earlier of the requested one or two hours and the authorized cutoff. An early failure records the
    failure and invokes the same cleanup. Supply `lease` from durable storage and
    `verifyAbsent` from independent resource, volume and route inventory.
    Retain the reservation on uncertainty. A stopped gateway alone does not
@@ -276,13 +335,39 @@ operations. The following requirements apply to the trusted installation.
 Run only from a reviewed, installed revision outside candidate control.
 The package exports functions and has no automatic deployment trigger.
 
-- The launcher supplies `projectId`, a private absolute `directory` on persistent
-  local disk, `graphql` from `railwayTransport(workspaceToken)`, `githubToken`
-  and `controlRef`. The project must already have exactly one service definition
-  per recipe name plus `gateway`. No inherited deployment, domain, TCP proxy,
+The private installation directory holds the policy, copied manifests and
+a pinned `operator.mjs`. Pin all its imports in the trusted installation too.
+For example, the entry point can use a local module providing the
+account-specific capabilities described below.
+
+```js
+import { createKlickerRailwayOperator } from './klicker/deploy/preview/railway-operator.mjs'
+import { capabilities } from './installation.mjs'
+
+export default (provider) =>
+  createKlickerRailwayOperator(provider, {
+    ...capabilities,
+    githubToken: process.env.DEVROUTER_PREVIEW_GITHUB_TOKEN,
+    allowImagePublication: false,
+  })
+```
+
+- Devrouter supplies the project ID, scoped GraphQL transport, service
+  preparation, selected inventory and profile resolver. The installation
+  supplies a private absolute `directory` on persistent local disk, the fixed
+  workflow `controlRef` and a UTC `cutoff`. The project must have exactly one
+  service definition per service or job plus `gateway`. No inherited deployment, domain, TCP proxy,
   shared application secrets or automatic deploy triggers are permitted.
   `authorize(input, projectId)` checks the reviewed source, generation, owned
-  zone, authorized window, budget and exclusive use before any allocation.
+  zone, authorized window, available mobile check and remaining budget.
+  Use a reviewed cost policy with CPU and memory caps for every selected
+  service, plus storage, gateway, egress, AI and cleanup allowances. The
+  quote is an estimate. The journal claims the request before image work.
+  Missing targets fail unless the installation explicitly enables publication
+  after approval. Dispatch only once. Image preparation has a separate
+  30-minute limit and must leave at least an hour for the runtime.
+  Stage only selected instances into an empty environment, skip deploys
+  and read back caps and private settings before delivering bindings.
 - `installStore(lease, spec)` supplies approved private TLS templates and
   attests freshness, host, database, major version and readiness. `readBinding`
   returns the requested installation output for that lease. The adapter generates
@@ -290,7 +375,8 @@ The package exports functions and has no automatic deployment trigger.
   `observe(lease, deployment)` verifies the exact deployment, platform, digest,
   health or job exit, and the gateway mode and expiry. `verifyEdge` establishes
   edge trust before publication. `checkAccess` owns the two independent client
-  observations. `verifyAbsent` checks independent provider and DNS inventory.
+  observations. `verifyActive(lease, plan)` checks the active routes after
+  the switch. `verifyAbsent` checks independent provider and DNS inventory.
   These account-specific operations must enforce bounded deadlines and must
   never log secrets. A missing capability blocks installation.
 - Independently supervise a one-shot program that calls
@@ -303,11 +389,16 @@ The package exports functions and has no automatic deployment trigger.
   reserved for manual reconciliation. Preserve the database and its journal
   across restarts. Never reset it to unblock another attempt.
 
+For a Chat selection the server uses `CHAT_GRAPHQL_ENDPOINT` for its private
+GraphQL requests. The public API origin remains the token issuer. Allow only
+selected PWA and Manage origins to frame Chat. The gateway forwards
+GraphQL subscription traffic on `/api/graphql` with `graphql-transport-ws`
+and closes upgraded connections at expiry. The API authenticates the session. Without Chat the fixture job
+uses `KLICKER_PREVIEW_FIXTURE_SCOPE=core` for Blob setup and receives no
+MCP transport credentials. Auth authorities with no selected destination
+use a reserved invalid hostname to suppress application defaults.
+
 These are installation instructions only. No timer or provider credentials are
 installed by this package. The trusted operator must verify image support,
 private storage, edge headers, wildcard routing, browser login and actual
 cleanup in a separately approved run.
-
-Run `node --test deploy/preview/railway*.test.mjs` on Node 24 with repository
-dependencies present. Tests exercise a loopback HTTP gateway and an in-memory
-installation. They neither contact Railway nor establish live access or billing.

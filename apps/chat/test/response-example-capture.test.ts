@@ -177,6 +177,7 @@ describe('POST owner-preview response-example capture', () => {
 
   it('uses only the preview manager session for capture and forwarding', async () => {
     vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'trial')
+    vi.stubEnv('CHAT_GRAPHQL_ENDPOINT', 'http://api.internal:3000/api/graphql')
     const sessions = new Map([['next-auth.session-token', 'other-session']])
     routeMocks.cookies.mockResolvedValue({
       get: (name: string) => ({ value: sessions.get(name) }),
@@ -189,14 +190,29 @@ describe('POST owner-preview response-example capture', () => {
     sessions.set(scoped, 'preview-session')
     expect((await POST(captureRequest(), { params })).status).toBe(200)
     expect(fetch).toHaveBeenCalledWith(
-      'https://api.test/api/graphql',
+      'http://api.internal:3000/api/graphql',
       expect.objectContaining({
+        redirect: 'error',
         headers: expect.objectContaining({
           authorization: 'Bearer preview-session',
           cookie: `${scoped}=preview-session`,
         }),
       })
     )
+  })
+
+  it.each([
+    'not-a-url',
+    'https://api.test/wrong-path',
+    'https://api.test/api/graphql?param=1',
+    'file:///api/graphql',
+  ])('rejects an invalid private transport without sending credentials (%s)', async (endpoint) => {
+    vi.stubEnv('CHAT_GRAPHQL_ENDPOINT', endpoint)
+    const response = await POST(captureRequest(), {
+      params: Promise.resolve({ chatbotId: CHATBOT_ID }),
+    })
+    expect(response.status).toBeGreaterThanOrEqual(500)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('enforces owner authorization before reading the body', async () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { createServer, request } from 'node:http'
 import { test } from 'node:test'
 
@@ -13,8 +14,8 @@ const GENERATION = '0123456789abcdef01234567'
 const DOMAIN = `${GENERATION}.preview.example.test`
 const API_HOST = `api.${DOMAIN}`
 const MANAGE_HOST = `manage.${DOMAIN}`
-const NOW = Date.parse('2029-01-01T00:00:00.000Z')
 const EXPIRES_AT = '2030-01-01T00:00:00.000Z'
+const NOW = Date.parse(EXPIRES_AT) - 3_600_000
 
 function gatewayEnvironment(overrides = {}) {
   return {
@@ -22,6 +23,7 @@ function gatewayEnvironment(overrides = {}) {
     KLICKER_PREVIEW_GENERATION: GENERATION,
     KLICKER_PREVIEW_DOMAIN: DOMAIN,
     KLICKER_PREVIEW_EXPIRES_AT: EXPIRES_AT,
+    KLICKER_PREVIEW_ROUTES: 'api,manage',
     PORT: '8080',
     ...overrides,
   }
@@ -35,6 +37,23 @@ function publicHeaders(host, overrides = {}) {
     ...overrides,
   }
 }
+
+function subscriptionHeaders(overrides = {}) {
+  return publicHeaders(API_HOST, {
+    Origin: `https://${MANAGE_HOST}`,
+    Connection: 'Upgrade',
+    Upgrade: 'websocket',
+    'Sec-WebSocket-Version': '13',
+    'Sec-WebSocket-Key': Buffer.from('the sample nonce').toString('base64'),
+    'Sec-WebSocket-Protocol': 'graphql-transport-ws',
+    ...overrides,
+  })
+}
+
+const SWITCH_PROTOCOLS =
+  'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+  'Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n' +
+  'Sec-WebSocket-Protocol: graphql-transport-ws\r\n\r\n'
 
 async function listen(server) {
   await new Promise((resolve, reject) => {
@@ -83,6 +102,14 @@ function sendRequest(port, options = {}) {
       }
     )
 
+    outgoing.on('upgrade', (response, socket, head) => {
+      if (head.length) socket.unshift(head)
+      resolve({
+        statusCode: response.statusCode,
+        headers: response.headers,
+        socket,
+      })
+    })
     outgoing.on('error', reject)
     outgoing.end(body)
   })
@@ -139,6 +166,14 @@ test('configuration requires a generation-scoped domain and bounded values', () 
 
   const invalidCases = [
     { KLICKER_PREVIEW_GATEWAY_MODE: 'disabled' },
+    { KLICKER_PREVIEW_ROUTES: undefined },
+    { KLICKER_PREVIEW_ROUTES: '' },
+    { KLICKER_PREVIEW_ROUTES: 'manage' },
+    { KLICKER_PREVIEW_ROUTES: 'api,api' },
+    { KLICKER_PREVIEW_ROUTES: 'api,' },
+    { KLICKER_PREVIEW_ROUTES: 'api,*' },
+    { KLICKER_PREVIEW_ROUTES: 'api,constructor' },
+    { KLICKER_PREVIEW_ROUTES: 'api, manage' },
     { KLICKER_PREVIEW_GENERATION: GENERATION.toUpperCase() },
     { KLICKER_PREVIEW_DOMAIN: `preview.example.test` },
     { KLICKER_PREVIEW_EXPIRES_AT: '2030-02-30T00:00:00Z' },
@@ -343,12 +378,17 @@ test('canary mode exposes only the exact generation health check', async () => {
       path: canaryPath,
       headers: publicHeaders(MANAGE_HOST),
     })
+    const upgrade = await sendRequest(fixture.gatewayPort, {
+      path: canaryPath,
+      headers: subscriptionHeaders(),
+    })
 
     assert.equal(allowed.statusCode, 200)
     assert.equal(allowed.body, 'ready')
     assert.equal(wrongMethod.statusCode, 403)
     assert.equal(wrongQuery.statusCode, 403)
     assert.equal(wrongHost.statusCode, 403)
+    assert.equal(upgrade.statusCode, 403)
     assert.equal(upstreamCalls, 1)
   } finally {
     await fixture.stop()
@@ -365,6 +405,8 @@ test('edge, origin, host, path and expiry failures never reach upstream', async 
   try {
     const attempts = [
       ['/', publicHeaders('constructor')],
+      ['/', publicHeaders(`pwa.${DOMAIN}`)],
+      ['/', publicHeaders(API_HOST, { Origin: `https://pwa.${DOMAIN}` })],
       [
         '/',
         {
@@ -441,9 +483,181 @@ test('edge, origin, host, path and expiry failures never reach upstream', async 
     const response = await sendRequest(expired.gatewayPort, {
       headers: publicHeaders(API_HOST),
     })
+    const upgrade = await sendRequest(expired.gatewayPort, {
+      path: '/api/graphql',
+      headers: subscriptionHeaders(),
+    })
     assert.equal(response.statusCode, 403)
+    assert.equal(upgrade.statusCode, 403)
     assert.equal(upstreamCalls, 0)
   } finally {
     await expired.stop()
+  }
+})
+
+test('only selected browser origins can upgrade the API subscription endpoint', async () => {
+  let calls = 0
+  const fixture = await startGateway((_request, response) => {
+    calls++
+    response.end()
+  })
+  fixture.upstream.on('upgrade', (_request, socket) => {
+    calls++
+    socket.destroy()
+  })
+  const noOrigin = subscriptionHeaders()
+  delete noOrigin.Origin
+  try {
+    for (const attempt of [
+      { path: '/graphql' },
+      { path: '/api/graphql?other' },
+      { method: 'POST' },
+      { headers: subscriptionHeaders({ Host: MANAGE_HOST }) },
+      { headers: subscriptionHeaders({ Host: `pwa.${DOMAIN}` }) },
+      { headers: subscriptionHeaders({ Origin: `https://pwa.${DOMAIN}` }) },
+      { headers: noOrigin },
+      { headers: subscriptionHeaders({ 'X-Real-IP': '198.51.100.1' }) },
+      { headers: subscriptionHeaders({ 'X-Forwarded-Proto': 'http' }) },
+      { headers: subscriptionHeaders({ Connection: 'Upgrade, Origin' }) },
+      { headers: subscriptionHeaders({ Upgrade: 'h2c' }) },
+      { headers: subscriptionHeaders({ 'Sec-WebSocket-Key': 'bad' }) },
+      { headers: subscriptionHeaders({ 'Sec-WebSocket-Version': '8' }) },
+      {
+        headers: subscriptionHeaders({
+          'Sec-WebSocket-Protocol': 'graphql-ws',
+        }),
+      },
+      {
+        headers: subscriptionHeaders({
+          'Sec-WebSocket-Protocol': 'graphql-transport-ws, other',
+        }),
+      },
+    ]) {
+      const response = await sendRequest(fixture.gatewayPort, {
+        path: '/api/graphql',
+        headers: subscriptionHeaders(),
+        ...attempt,
+      })
+      assert.equal(response.statusCode, 403)
+    }
+    assert.equal(calls, 0)
+  } finally {
+    await fixture.stop()
+  }
+})
+
+test('failed upstream handshakes never expose private responses or open a tunnel', async () => {
+  const fixture = await startGateway()
+  try {
+    for (const reply of [
+      '',
+      'HTTP/1.1 403 Forbidden\r\nContent-Length: 7\r\n\r\nprivate',
+      SWITCH_PROTOCOLS.replace('graphql-transport-ws', 'other'),
+      SWITCH_PROTOCOLS.replace('s3pPL', 'wrong'),
+    ]) {
+      fixture.upstream.once('upgrade', (_request, socket) => socket.end(reply))
+      const response = await sendRequest(fixture.gatewayPort, {
+        path: '/api/graphql',
+        headers: subscriptionHeaders(),
+      })
+      assert.equal(response.statusCode, 502)
+      assert.equal(response.body, '')
+      assert.equal(response.headers['sec-websocket-protocol'], undefined)
+    }
+  } finally {
+    await fixture.stop()
+  }
+})
+
+test('subscription frames and event streams stop at the same fixed cutoff', {
+  timeout: 3000,
+}, async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW })
+  let upstreamStream
+  const fixture = await startGateway(
+    (_request, response) => {
+      upstreamStream = response
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.write('data: ready\n\n')
+    },
+    { now: () => Date.now() }
+  )
+  let observed
+  let peer
+  let client
+  fixture.upstream.once('upgrade', (incoming, socket) => {
+    observed = incoming
+    peer = socket
+    socket.once('end', () => socket.end())
+    socket.write(SWITCH_PROTOCOLS)
+  })
+  try {
+    const outgoing = request({
+      host: '127.0.0.1',
+      port: fixture.gatewayPort,
+      path: '/events',
+      headers: publicHeaders(API_HOST),
+      agent: false,
+    })
+    outgoing.end()
+    const [stream] = await once(outgoing, 'response')
+    await once(stream, 'data')
+
+    t.mock.timers.tick(1000)
+    const response = await sendRequest(fixture.gatewayPort, {
+      path: '/api/graphql',
+      headers: subscriptionHeaders({
+        Authorization: 'Bearer synthetic',
+        Cookie: 'session=synthetic',
+        Connection: 'Upgrade, X-Remove-Me',
+        'X-Remove-Me': 'remove',
+        'X-Forwarded-For': '198.51.100.1',
+        'Sec-WebSocket-Extensions': 'permessage-deflate',
+      }),
+    })
+    client = response.socket
+    assert.equal(response.statusCode, 101)
+    assert.equal(
+      response.headers['sec-websocket-protocol'],
+      'graphql-transport-ws'
+    )
+    assert.equal(
+      response.headers['sec-websocket-accept'],
+      's3pPLMBiTxaQ9kYGzzhZRbK+xOo='
+    )
+    assert.equal(observed.url, '/api/graphql')
+    assert.equal(observed.headers.host, API_HOST)
+    assert.equal(observed.headers.origin, `https://${MANAGE_HOST}`)
+    assert.equal(observed.headers.cookie, 'session=synthetic')
+    assert.equal(observed.headers.authorization, 'Bearer synthetic')
+    assert.equal(observed.headers['x-forwarded-for'], '130.60.12.34')
+    assert.equal(observed.headers['x-remove-me'], undefined)
+    assert.equal(observed.headers['sec-websocket-extensions'], undefined)
+    assert.equal(
+      observed.headers['sec-websocket-protocol'],
+      'graphql-transport-ws'
+    )
+
+    t.mock.timers.tick(Date.parse(EXPIRES_AT) - Date.now() - 1)
+    // RFC 6455 masked client and unmasked server text frames for "Hello".
+    const masked = Buffer.from('818537fa213d7f9f4d5158', 'hex')
+    const unmasked = Buffer.from('810548656c6c6f', 'hex')
+    client.write(masked)
+    assert.deepEqual((await once(peer, 'data'))[0], masked)
+    peer.write(unmasked)
+    assert.deepEqual((await once(client, 'data'))[0], unmasked)
+
+    const closed = Promise.all([
+      once(stream, 'aborted'),
+      once(upstreamStream, 'close'),
+      once(client, 'close'),
+      once(peer, 'close'),
+    ])
+    t.mock.timers.tick(1)
+    await closed
+  } finally {
+    client?.destroy()
+    peer?.destroy()
+    await fixture.stop()
   }
 })

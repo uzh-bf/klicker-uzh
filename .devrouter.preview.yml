@@ -1,6 +1,12 @@
 # Source preparation only: native admission stays disabled until qualification passes.
 version: 1
 aliases:
+  manage:
+    profiles: [manage]
+  pwa:
+    profiles: [pwa]
+  live-quiz:
+    profiles: [live-quiz, manage]
   chat:
     profiles:
       - chat
@@ -86,7 +92,6 @@ resources:
     imageTarget: fixtures
     dependsOn:
       - db-bootstrap
-      - local-mcp
       - azurite
     command:
       - node
@@ -322,6 +327,7 @@ resources:
     dependsOn:
       - api
       - mcp-student
+      - local-mcp
       - litellm
     command:
       - node
@@ -424,6 +430,15 @@ resources:
       - hatchet
 selection:
   rules:
+    - paths: ['apps/frontend-manage/**']
+      aliases: [manage]
+    - paths: ['apps/frontend-pwa/**']
+      aliases: [pwa]
+    - paths:
+        - apps/frontend-control/**
+        - apps/response-api/**
+        - apps/hatchet-worker-response-processor/**
+      aliases: [live-quiz]
     - paths:
         - apps/chat/**
       aliases:
@@ -431,8 +446,7 @@ selection:
     - paths:
         - packages/**
         - apps/backend-docker/**
-        - apps/response-api/**
-        - apps/hatchet-worker-*/**
+        - apps/hatchet-worker-general/**
       aliases:
         - full
   ignorePaths:

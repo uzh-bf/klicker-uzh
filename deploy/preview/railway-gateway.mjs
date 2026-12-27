@@ -1,4 +1,5 @@
-import { createServer, request as httpRequest } from 'node:http'
+import { createHash } from 'node:crypto'
+import { createServer, request as httpRequest, STATUS_CODES } from 'node:http'
 import { isIP } from 'node:net'
 import { pathToFileURL } from 'node:url'
 
@@ -40,6 +41,7 @@ const UNTRUSTED_FORWARDING_HEADERS = new Set([
 const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 const GENERATION_PATTERN = /^[a-f0-9]{24}$/
 const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const SUBSCRIPTION_PROTOCOL = 'graphql-transport-ws'
 
 function configError() {
   throw new Error('invalid preview gateway configuration')
@@ -91,9 +93,19 @@ export function loadGatewayConfig(environment = process.env) {
 
   const expiresAt = parseExpiry(environment.KLICKER_PREVIEW_EXPIRES_AT)
   const port = parsePort(environment.PORT)
+  const routes = environment.KLICKER_PREVIEW_ROUTES
+  if (typeof routes !== 'string') configError()
+  const services = routes.split(',')
+  if (
+    !services.includes('api') ||
+    new Set(services).size !== services.length ||
+    services.some((service) => !Object.hasOwn(ROUTES, service))
+  ) {
+    configError()
+  }
   const serviceHosts = Object.freeze(
     Object.fromEntries(
-      Object.keys(ROUTES).map((service) => [`${service}.${domain}`, service])
+      services.map((service) => [`${service}.${domain}`, service])
     )
   )
   const allowedOrigins = Object.freeze(
@@ -282,11 +294,19 @@ function defaultUpstream(service) {
   }
 }
 
+function rejectUpgrade(socket, status) {
+  socket.end(
+    `HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\n` +
+      'Connection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n'
+  )
+  socket.destroySoon()
+}
+
 export function createGatewayServer(config, dependencies = {}) {
   const now = dependencies.now ?? Date.now
   const upstreamFor = dependencies.upstreamFor ?? defaultUpstream
 
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     const route = authorizeRequest(request, config, now)
     if (!route) {
       respondWithoutLogging(request, response, 403)
@@ -338,6 +358,109 @@ export function createGatewayServer(config, dependencies = {}) {
 
     request.pipe(upstreamRequest)
   })
+
+  // closeAllConnections skips upgrades, including pending handshakes.
+  const upgrades = new Set()
+  server.on('upgrade', (request, client, head) => {
+    client.on('error', () => client.destroy())
+    const route = authorizeRequest(request, config, now)
+    if (
+      route?.service !== 'api' ||
+      config.mode !== 'active' ||
+      request.method !== 'GET' ||
+      request.url !== '/api/graphql' ||
+      request.httpVersion !== '1.1' ||
+      singleRawHeader(request.rawHeaders, 'upgrade')?.toLowerCase() !==
+        'websocket' ||
+      !connectionHeaderTokens(request.rawHeaders).has('upgrade') ||
+      request.headers['content-length'] !== undefined ||
+      request.headers['transfer-encoding'] !== undefined
+    ) {
+      return rejectUpgrade(client, 403)
+    }
+
+    const headers = requestHeaders(request, route.host, route.clientAddress)
+    const key = headers['sec-websocket-key']
+    if (
+      !headers.origin ||
+      typeof key !== 'string' ||
+      !/^[A-Za-z0-9+/]{22}==$/.test(key) ||
+      headers['sec-websocket-version'] !== '13' ||
+      headers['sec-websocket-protocol'] !== SUBSCRIPTION_PROTOCOL
+    ) {
+      return rejectUpgrade(client, 403)
+    }
+
+    upgrades.add(client)
+    headers.connection = 'Upgrade'
+    headers.upgrade = 'websocket'
+    delete headers['sec-websocket-extensions']
+    const upstream = upstreamFor(route.service)
+    const handshake = httpRequest({
+      hostname: upstream.hostname,
+      port: upstream.port,
+      path: request.url,
+      agent: false,
+      headers,
+    })
+    // An upgraded HTTP socket can remain half-open while the API is pending.
+    client.once('end', () => client.destroy())
+    client.once('close', () => {
+      upgrades.delete(client)
+      handshake.destroy()
+    })
+    const fail = () => {
+      if (!client.destroyed && !client.writableEnded) rejectUpgrade(client, 502)
+    }
+    handshake.on('error', fail)
+    handshake.on('response', (response) => {
+      response.destroy()
+      fail()
+    })
+    handshake.on('upgrade', (response, peer, peerHead) => {
+      const accept = createHash('sha1')
+        .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+        .digest('base64')
+      if (
+        client.destroyed ||
+        now() >= config.expiresAt ||
+        response.statusCode !== 101 ||
+        response.headers.upgrade?.toLowerCase() !== 'websocket' ||
+        response.headers['sec-websocket-accept'] !== accept ||
+        response.headers['sec-websocket-protocol'] !== SUBSCRIPTION_PROTOCOL ||
+        response.headers['sec-websocket-extensions'] !== undefined
+      ) {
+        peer.destroy()
+        return fail()
+      }
+
+      handshake.off('error', fail).on('error', () => client.destroy())
+      peer.on('error', () => peer.destroy())
+      peer.once('close', () => client.destroy())
+      client.once('close', () => peer.destroy())
+      client.write(
+        'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n` +
+          `Sec-WebSocket-Protocol: ${SUBSCRIPTION_PROTOCOL}\r\n\r\n`
+      )
+      if (head.length) peer.write(head)
+      if (peerHead.length) client.write(peerHead)
+      client.pipe(peer).pipe(client)
+    })
+    handshake.end()
+  })
+
+  server.once('listening', () => {
+    const remaining = config.expiresAt - now()
+    if (remaining <= 0) return
+    const cutoff = setTimeout(() => {
+      server.close()
+      server.closeAllConnections()
+      for (const client of upgrades) client.destroy()
+    }, remaining).unref()
+    server.once('close', () => clearTimeout(cutoff))
+  })
+  return server
 }
 
 function isMainModule() {
@@ -357,11 +480,6 @@ if (isMainModule()) {
     })
     const remaining = config.expiresAt - Date.now()
     if (remaining <= 0 || remaining > 7_200_000) configError()
-    // An open event stream must not outlive the preview.
-    setTimeout(() => {
-      server.close()
-      server.closeAllConnections()
-    }, remaining).unref()
     server.listen(config.port, '0.0.0.0')
   } catch {
     process.stderr.write('KLICKER_PREVIEW_GATEWAY_CONFIG_INVALID\n')

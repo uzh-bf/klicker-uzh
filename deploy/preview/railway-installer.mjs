@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { catalogNames } from './railway.mjs'
 import { createExpiryStore, sweepExpired } from './railway-expiry.mjs'
 import { runRailwayPreview } from './railway-lifecycle.mjs'
 import {
@@ -53,9 +54,6 @@ const inspect = `query inspect($environmentId:String!, $serviceId:String!) {
 const writeVariables = `mutation variables($input:VariableCollectionUpsertInput!) {
   variableCollectionUpsert(input:$input)
 }`
-const update = `mutation settings($environmentId:String!, $serviceId:String!, $input:ServiceInstanceUpdateInput!) {
-  serviceInstanceUpdate(environmentId:$environmentId, serviceId:$serviceId,input:$input)
-}`
 const deploy = `mutation deploy($environmentId:String!, $serviceId:String!) {
   serviceInstanceDeployV2(environmentId:$environmentId,serviceId:$serviceId)
 }`
@@ -75,6 +73,11 @@ async function serviceIds(graphql, projectId) {
     check(node.id && !ids.has(node.name), 'ambiguous project services')
     ids.set(node.name, node.id)
   }
+  check(
+    isDeepStrictEqual([...ids.keys()].sort(), catalogNames) &&
+      new Set(ids.values()).size === ids.size,
+    'project inventory'
+  )
   return ids
 }
 
@@ -145,10 +148,12 @@ function bindings(operator) {
 function installer(operator, store, ids) {
   const { graphql, projectId } = operator
   const materialize = bindings(operator)
+  let selected
   const live = (lease) => {
     const current = store.lease(lease.generation)
     check(
-      current?.environmentId === lease.environmentId &&
+      store.canProceed(lease.generation) &&
+        current?.environmentId === lease.environmentId &&
         !current.failed &&
         !current.absent &&
         Date.now() < Date.parse(current.cleanupAt),
@@ -182,11 +187,13 @@ function installer(operator, store, ids) {
     const route = { domain: lease.domain, targetPort: 8080 }
     const before = await read(lease, name, active ? [route] : [])
     check(
-      active
-        ? before.source?.image === spec.source.image
-        : !before.latestDeployment &&
-            !before.source?.image &&
-            !before.source?.repo,
+      (active || !before.latestDeployment) &&
+        before.source?.image === spec.source?.image &&
+        !before.source?.repo &&
+        (!spec.deploy ||
+          (before.restartPolicyType === 'NEVER' &&
+            (before.startCommand ?? null) ===
+              (spec.deploy.startCommand ?? null))),
       'unexpected existing deployment'
     )
     const apply = async (query, variables) => {
@@ -224,6 +231,7 @@ function installer(operator, store, ids) {
       })
       check(volumeCreate?.id, 'Hatchet volume')
     }
+    live(lease)
     const variables = await materialize(lease, spec.variables)
     const write = await apply(writeVariables, {
       input: {
@@ -235,16 +243,6 @@ function installer(operator, store, ids) {
       },
     })
     check(write.variableCollectionUpsert === true, 'variables')
-    const settings = {
-      ...spec.deploy,
-      source: spec.source,
-      numReplicas: 1,
-      sleepApplication: false,
-    }
-    if (!active) {
-      const result = await apply(update, { ...target, input: settings })
-      check(result.serviceInstanceUpdate === true, 'service settings')
-    }
     // An automatic deploy would otherwise execute a bootstrap job twice.
     const configured = await read(lease, name, active ? [route] : [])
     check(
@@ -299,16 +297,35 @@ function installer(operator, store, ids) {
   return {
     ...store,
     graphql,
-    async bind(lease) {
+    async bind(lease, plan) {
       if (!store.bind(lease)) return false
-      // Inspect the whole environment before even the first bootstrap secret.
-      for (const name of ids.keys()) {
+      live(lease)
+      selected = Object.entries({
+        ...plan.services,
+        gateway: plan.gateway,
+      }).map(([name, spec]) => ({
+        name,
+        id: ids.get(name),
+        image: spec.source?.image,
+        startCommand: spec.deploy?.startCommand,
+      }))
+      check(
+        (await operator.services.prepare(lease, selected, () =>
+          live(lease)
+        )) === true,
+        'service preparation'
+      )
+      // Inspect the entire selected environment before the first bootstrap secret.
+      for (const { name, image, startCommand } of selected) {
         const instance = await read(lease, name)
         check(
           !instance.latestDeployment &&
-            !instance.source?.image &&
-            !instance.source?.repo,
-          'environment is not empty'
+            instance.source?.image === image &&
+            !instance.source?.repo &&
+            (!image ||
+              (instance.restartPolicyType === 'NEVER' &&
+                (instance.startCommand ?? null) === (startCommand ?? null))),
+          'unexpected private configuration'
         )
       }
       return true
@@ -316,9 +333,14 @@ function installer(operator, store, ids) {
     installPrivate: install,
     publishGateway: (lease, spec) => install(lease, 'gateway', spec),
     verifyIsolation: async (lease, gateway) => {
-      for (const name of ids.keys()) await read(lease, name)
+      check(
+        (await operator.services.verify(lease, selected)) === true,
+        'service inventory'
+      )
+      for (const { name } of selected) await read(lease, name)
       return operator.verifyEdge(lease, gateway)
     },
+    verifyActive: (lease, plan) => operator.verifyActive(lease, plan),
     checkAccess: (...args) => operator.checkAccess(...args),
     verifyAbsent: (lease) => operator.verifyAbsent(lease),
   }
@@ -335,11 +357,17 @@ export async function createRailwayController(operator, input) {
     'installStore',
     'observe',
     'verifyEdge',
+    'verifyActive',
     'checkAccess',
     'verifyAbsent',
   ]) {
     check(typeof operator[field] === 'function', field)
   }
+  check(
+    typeof operator.services?.prepare === 'function' &&
+      typeof operator.services?.verify === 'function',
+    'Railway provider'
+  )
   const request = Object.freeze({ ...input })
   check(
     (await operator.authorize(request, projectId)) === true,
@@ -356,9 +384,10 @@ export async function createRailwayController(operator, input) {
         [CONTROL_REF_NAME]: operator.controlRef,
         [TOKEN_NAME]: operator.githubToken,
       }
-      const resolved = await createAdapter({ environment }).execute(
-        JSON.stringify(envelope)
-      )
+      const resolved = await createAdapter({
+        environment,
+        transport: operator.imageTransport,
+      }).execute(JSON.stringify(envelope))
       return resolved
     },
     reserveAndSchedule: (identity, plan) => {
@@ -371,7 +400,7 @@ export async function createRailwayController(operator, input) {
       )
       const names = [...Object.keys(plan.services), 'gateway']
       check(
-        ids.size === names.length && names.every((name) => ids.has(name)),
+        names.every((name) => ids.has(name)),
         'project inventory'
       )
       return store.reserveAndSchedule(identity)

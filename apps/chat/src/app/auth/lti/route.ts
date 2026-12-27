@@ -8,6 +8,7 @@ import {
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { PWA_CHAT_EMBED_QUERY_KEY } from '@/src/lib/pwaEmbedAuth'
+import { configuredGraphqlEndpoint } from '@/src/lib/server/graphqlEndpoint'
 import {
   findOrCreateGuestPersona,
   signChatGuestToken,
@@ -105,16 +106,16 @@ export async function GET(req: NextRequest) {
       { status: 403 }
     )
   }
-  const apiOrigin = process.env.APP_ORIGIN_API
-  if (!apiOrigin)
-    return NextResponse.json({ error: 'Login unavailable' }, { status: 503 })
   let decision: {
     status: 'ACCOUNT' | 'GUEST'
     participantId?: string
     participantToken?: string
   }
   try {
-    const result = await fetch(`${apiOrigin.replace(/\/$/, '')}/api/graphql`, {
+    const endpoint = configuredGraphqlEndpoint()
+    if (!endpoint)
+      return NextResponse.json({ error: 'Login unavailable' }, { status: 503 })
+    const result = await fetch(endpoint, {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
       redirect: 'error',
