@@ -1,0 +1,13 @@
+mutation AddCourseLtiContext(
+  $courseId: String!
+  $contextId: String!
+  $title: String
+) {
+  addCourseLtiContext(
+    courseId: $courseId
+    contextId: $contextId
+    title: $title
+  ) {
+    ...CourseLtiContextData
+  }
+}

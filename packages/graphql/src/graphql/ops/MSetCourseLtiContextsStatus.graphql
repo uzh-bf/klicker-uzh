@@ -1,0 +1,9 @@
+mutation SetCourseLtiContextsStatus(
+  $courseId: String!
+  $ids: [String!]!
+  $status: CourseLtiContextStatus!
+) {
+  setCourseLtiContextsStatus(courseId: $courseId, ids: $ids, status: $status) {
+    ...CourseLtiContextData
+  }
+}

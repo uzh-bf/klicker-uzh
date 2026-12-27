@@ -7,6 +7,7 @@ import {
   faLink,
   faMessage,
   faPencil,
+  faPlug,
   faShare,
   faUserPlus,
 } from '@fortawesome/free-solid-svg-icons'
@@ -34,6 +35,7 @@ import CourseDuplicationModal, {
 import CourseManipulationModal, {
   type CourseManipulationFormData,
 } from './modals/CourseManipulationModal'
+import OlatEmbeddingWizard from './modals/OlatEmbeddingWizard'
 import PointCorrectionsModal from './PointCorrectionsModal'
 import QRCodePopover from './QRCodePopover'
 
@@ -77,6 +79,7 @@ function CourseOverviewHeader({
   const [correctionsModal, setCorrectionsModal] = useState(false)
   const [isActivityLogOpen, setIsActivityLogOpen] = useState(false)
   const [duplicationModal, setDuplicationModal] = useState(false)
+  const [olatEmbedWizard, setOlatEmbedWizard] = useState(false)
   const courseDuplicationInProgress = isSourceCourseDuplicating(course.id)
 
   const [updateCourseSettings] = useMutation(UpdateCourseSettingsDocument)
@@ -244,6 +247,19 @@ function CourseOverviewHeader({
             <Button.Label>{t('manage.course.modifyCourse')}</Button.Label>
           </Button>
         ) : null}
+        {!course.isAssessmentEnabled ? (
+          <Button
+            basic
+            onClick={() => setOlatEmbedWizard(true)}
+            className={{
+              root: 'text-primary-100 hover:text-primary-100 h-8 text-sm',
+            }}
+            data={{ cy: 'course-olat-embed-button' }}
+          >
+            <Button.Icon icon={faPlug} />
+            <Button.Label>{t('manage.olatEmbed.button')}</Button.Label>
+          </Button>
+        ) : null}
         <Button
           basic
           onClick={() => setIsActivityLogOpen(true)}
@@ -301,6 +317,14 @@ function CourseOverviewHeader({
           items={courseActionMenuItems}
         />
       </div>
+      {olatEmbedWizard && (
+        <OlatEmbeddingWizard
+          courseId={course.id}
+          courseLanguage={course.language}
+          canEdit={Boolean(course.isEditor)}
+          onClose={() => setOlatEmbedWizard(false)}
+        />
+      )}
       {duplicationModal && (
         <CourseDuplicationModal
           initialValues={course}

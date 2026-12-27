@@ -1,8 +1,48 @@
-import { ApolloClient, NormalizedCacheObject } from '@apollo/client'
+import type { ApolloClient, NormalizedCacheObject } from '@apollo/client'
 import { LoginParticipantWithLtiDocument } from '@klicker-uzh/graphql/dist/ops'
 import { verifyJWT } from '@klicker-uzh/util'
-import { GetServerSidePropsContext } from 'next'
+import type { GetServerSidePropsContext } from 'next'
 import nookies from 'nookies'
+
+export interface LtiContextRejection {
+  contextTitle: string | null
+}
+
+// The API refuses LTI logins into a course from an OLAT course (LTI context)
+// that its lecturers have not connected; see services/ltiContexts.ts.
+function getLtiContextRejection(error: unknown): LtiContextRejection | null {
+  const graphQLErrors = (
+    error as {
+      graphQLErrors?: Array<{ extensions?: Record<string, unknown> }>
+    } | null
+  )?.graphQLErrors
+  const rejection = graphQLErrors?.find(
+    (graphQLError) =>
+      graphQLError.extensions?.code === 'LTI_CONTEXT_NOT_ALLOWED'
+  )
+  if (!rejection) return null
+
+  const contextTitle = rejection.extensions?.contextTitle
+  return {
+    contextTitle: typeof contextTitle === 'string' ? contextTitle : null,
+  }
+}
+
+export function ltiContextRejectedRedirect(
+  ctx: GetServerSidePropsContext,
+  rejection: LtiContextRejection
+) {
+  const query = rejection.contextTitle
+    ? `?${new URLSearchParams({ title: rejection.contextTitle }).toString()}`
+    : ''
+
+  return {
+    redirect: {
+      destination: `${ctx.locale ? `/${ctx.locale}` : ''}/lti/notConnected${query}`,
+      permanent: false,
+    },
+  }
+}
 
 export default async function getParticipantToken({
   apolloClient,
@@ -65,7 +105,22 @@ export default async function getParticipantToken({
             },
           })
         }
-      } catch (e) {}
+      } catch (e) {
+        const ltiContextRejected = getLtiContextRejection(e)
+        if (ltiContextRejected) {
+          // the launch will not become valid, so do not retry it on the next page
+          nookies.destroy(ctx, 'lti-token', {
+            domain: process.env.COOKIE_DOMAIN,
+            path: '/',
+          })
+
+          return {
+            participantToken: null,
+            cookiesAvailable,
+            ltiContextRejected,
+          }
+        }
+      }
     }
 
     const ltiParticipantToken =

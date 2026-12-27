@@ -558,3 +558,36 @@ export const AwardEntry = AwardEntryRef.implement({
   }),
 })
 // #endregion
+
+export const CourseLtiContextStatus = builder.enumType(
+  'CourseLtiContextStatus',
+  {
+    values: ['PENDING', 'ALLOWED'] as const,
+  }
+)
+
+export interface ICourseLtiContext {
+  id: string
+  contextId: string
+  title?: string | null
+  status: DB.CourseLtiContextStatus
+  autoApproved: boolean
+  firstSeenAt?: Date | null
+  lastSeenAt?: Date | null
+  createdAt: Date
+}
+
+export const CourseLtiContextRef =
+  builder.objectRef<ICourseLtiContext>('CourseLtiContext')
+export const CourseLtiContext = builder.objectType(CourseLtiContextRef, {
+  fields: (t) => ({
+    id: t.exposeID('id'),
+    contextId: t.exposeString('contextId'),
+    title: t.exposeString('title', { nullable: true }),
+    status: t.expose('status', { type: CourseLtiContextStatus }),
+    autoApproved: t.exposeBoolean('autoApproved'),
+    firstSeenAt: t.expose('firstSeenAt', { type: 'Date', nullable: true }),
+    lastSeenAt: t.expose('lastSeenAt', { type: 'Date', nullable: true }),
+    createdAt: t.expose('createdAt', { type: 'Date' }),
+  }),
+})
