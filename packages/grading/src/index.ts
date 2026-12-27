@@ -13,14 +13,17 @@ interface GradeQuestionChoicesArgs {
   solution: number[]
 }
 
-// compute the hamming distance between a string a and string b
+// count the choices where the selection differs from the solution
+// choices missing from the response count as not selected
 function hammingDistance({ response, solution }: GradeQuestionChoicesArgs) {
-  const solutionIndices = new Set(solution)
-  return response.reduce(
-    (distance, choice) =>
-      distance + (choice.selected === solutionIndices.has(choice.ix) ? 0 : 1),
-    0
+  const solutionIxs = new Set(solution)
+  const selectedIxs = new Set(
+    response.filter((choice) => choice.selected).map((choice) => choice.ix)
   )
+
+  return [...new Set([...solutionIxs, ...selectedIxs])].filter(
+    (ix) => solutionIxs.has(ix) !== selectedIxs.has(ix)
+  ).length
 }
 
 export function gradeQuestionSC({

@@ -68,6 +68,23 @@ describe('@klicker-uzh/grading', () => {
     })
 
     expect(nonContiguousPoints).toEqual(1)
+
+    // the frontend only submits the selected choices
+    const missedChoice = gradeQuestionMC({
+      responseCount: 4,
+      response: [{ ix: 0, selected: true }],
+      solution: [0, 1],
+    })
+
+    expect(missedChoice).toEqual(0.5)
+
+    const missedNonContiguousChoice = gradeQuestionMC({
+      responseCount: 4,
+      response: [{ ix: 10, selected: true }],
+      solution: [10, 30],
+    })
+
+    expect(missedNonContiguousChoice).toEqual(0.5)
   })
 
   it('should grade SC questions correctly', () => {
@@ -197,6 +214,24 @@ describe('@klicker-uzh/grading', () => {
     })
 
     expect(nonContiguousPoints).toEqual(1)
+
+    // the frontend only submits the selected choices
+    const missedChoice = gradeQuestionKPRIM({
+      responseCount: 4,
+      response: [
+        { ix: 0, selected: true },
+        { ix: 1, selected: true },
+      ],
+      solution: [0, 1, 3],
+    })
+    expect(missedChoice).toEqual(0.5)
+
+    const nothingSelected = gradeQuestionKPRIM({
+      responseCount: 4,
+      response: [],
+      solution: [0, 1],
+    })
+    expect(nothingSelected).toEqual(0)
   })
 
   it('should grade NUMERICAL questions correctly', () => {
