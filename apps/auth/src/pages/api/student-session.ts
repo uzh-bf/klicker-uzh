@@ -1,9 +1,8 @@
 import { prisma } from '@klicker-uzh/prisma'
-import crypto from 'crypto'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { PARTICIPANT_COOKIE_NAME } from '@/lib/constants'
 import { decode as jwtDecode } from '@/lib/jwt'
-import { authEvent } from '@/lib/telemetry'
+import { authEvent, createAuthCorrelationId } from '@/lib/telemetry'
 
 // Fixed participant session lookup.
 //
@@ -26,14 +25,6 @@ import { authEvent } from '@/lib/telemetry'
 interface ParticipantPrincipal {
   id: string
   email: string | null
-}
-
-function requestId(req: NextApiRequest): string {
-  const header = req.headers['x-request-id']
-  return (
-    (Array.isArray(header) ? header[0] : header) ??
-    `na-${crypto.randomBytes(6).toString('hex')}`
-  )
 }
 
 // Diagnostics stay limited to a stable identifier: Prisma error codes describe
@@ -109,7 +100,7 @@ export default async function studentSession(
       select: { id: true, email: true },
     })
   } catch (error) {
-    authEvent('auth.student_session_lookup', requestId(req), {
+    authEvent('auth.student_session_lookup', createAuthCorrelationId(), {
       audience: 'participant',
       outcome: 'infrastructure_error',
       errorCategory: diagnosticCode(error),

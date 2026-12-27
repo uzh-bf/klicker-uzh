@@ -97,6 +97,20 @@ describe.each(['http', 'https'] as const)('%s deployment', (protocol) => {
     return { status: response.status, html: await response.text() }
   }
 
+  test.each([
+    '/',
+    '/de',
+  ])('validates native login parameters on %s', async (route) => {
+    const transaction = 'a'.repeat(43)
+    const valid = route + '?nativeTransaction=' + transaction
+    expect((await page(valid)).status).toBe(200)
+    expect((await page(route + '?nativeTransaction=bad')).status).toBe(400)
+    expect(
+      (await page(valid + '&redirectTo=' + encodeURIComponent(manageOrigin)))
+        .status
+    ).toBe(400)
+  })
+
   test('accepts the configured manage transport and return path', async () => {
     const target = `${manageOrigin}/resources/answerCollections?tab=shared`
     const response = await page(`/?redirectTo=${encodeURIComponent(target)}`)

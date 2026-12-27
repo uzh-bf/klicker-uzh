@@ -187,6 +187,14 @@ hatchet:
       topologySpreadConstraints: []
 
 auth:
+  # Explicit proxy ranges for native login quotas; empty uses the socket peer.
+  nativeTrustedProxyCidrs: ''
+  # Set the native handoff endpoint here or in the auth Secret. Keep REDIS_PASS
+  # and REDIS_TLS in that Secret. Omit REDIS_TLS for a plaintext connection.
+  nativeRedis:
+    host: ''
+    port: 6379
+
   priorityClassName: production-workload
 
   replicaCount: 1

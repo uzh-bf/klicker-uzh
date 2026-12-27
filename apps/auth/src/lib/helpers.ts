@@ -2,6 +2,7 @@ import { prisma } from '@klicker-uzh/prisma'
 import type { UserRole } from '@klicker-uzh/prisma/client'
 import {
   type CollectedInvitationEmails,
+  type ControlNativeSource,
   collectInvitationEmails,
   extractProviderFromAffiliationId,
   generateRandomString,
@@ -12,6 +13,7 @@ import {
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import type { Account, Profile } from 'next-auth'
+import { authEvent, createAuthCorrelationId } from '@/lib/telemetry'
 import { sendTeamsNotifications } from '@/lib/util'
 import { updateAssessmentParticipantIdentity } from './assessmentIdentity'
 import { DEFAULT_LECTURER_HOSTS, DEFAULT_STUDENT_HOSTS } from './constants'
@@ -38,6 +40,7 @@ export interface ExtendedUser {
   scope: string
   catalystInstitutional: boolean
   catalystIndividual: boolean
+  controlNativeSource?: ControlNativeSource
 }
 
 export function getStudentHosts(): string[] {
@@ -54,7 +57,8 @@ export async function autoAcceptInvitations(
   tx: PrismaTransactionClient,
   emailCollection: CollectedInvitationEmails,
   participantId?: string,
-  invitationEmailMode: InvitationEmailMode = InvitationEmailMode.AffiliationsOnly
+  invitationEmailMode: InvitationEmailMode = InvitationEmailMode.AffiliationsOnly,
+  requestId = createAuthCorrelationId()
 ) {
   let matchingParticipantId: string | undefined = participantId
 
@@ -76,7 +80,10 @@ export async function autoAcceptInvitations(
   try {
     if (!participantId) {
       if (normalizedLookupEmails.length === 0) {
-        console.log('No emails provided for participant lookup')
+        authEvent('auth.helper.invitation', requestId, {
+          action: 'invitation_lookup',
+          outcome: 'lookup_skipped',
+        })
         return 0
       }
 
@@ -89,7 +96,10 @@ export async function autoAcceptInvitations(
       })
 
       if (!participant) {
-        console.log('No participant found for emails:', normalizedLookupEmails)
+        authEvent('auth.helper.invitation', requestId, {
+          action: 'invitation_lookup',
+          outcome: 'lookup_missed',
+        })
         return 0
       }
 
@@ -97,13 +107,10 @@ export async function autoAcceptInvitations(
     }
 
     if (normalizedInvitationEmails.length === 0) {
-      console.log(
-        `Invitation mode ${invitationEmailMode} provided no eligible emails.`,
-        {
-          profileEmails: emailCollection.profileEmails,
-          affiliationEmails: emailCollection.affiliationEmails,
-        }
-      )
+      authEvent('auth.helper.invitation', requestId, {
+        action: 'invitation_lookup',
+        outcome: 'no_eligible_invitations',
+      })
       return 0
     }
 
@@ -115,10 +122,12 @@ export async function autoAcceptInvitations(
       },
     })
 
-    console.log(
-      `Found ${pendingInvitations.length} pending invitations for mode ${invitationEmailMode}:`,
-      normalizedInvitationEmails
-    )
+    authEvent('auth.helper.invitation', requestId, {
+      action: 'invitation_lookup',
+      outcome: pendingInvitations.length
+        ? 'pending_invitations_found'
+        : 'no_pending_invitations',
+    })
 
     let acceptedCount = 0
     for (const invitation of pendingInvitations) {
@@ -151,20 +160,29 @@ export async function autoAcceptInvitations(
 
         acceptedCount++
       } catch (error) {
-        console.error(`Error accepting invitation ${invitation.id}:`, error)
+        authEvent('auth.helper.invitation', requestId, {
+          action: 'invitation_accept',
+          outcome: 'invitation_accept_failed',
+          errorCategory: 'database',
+        })
       }
     }
 
     if (acceptedCount > 0) {
       await sendTeamsNotifications(
         'auth/invitationAutoAccept',
-        `User with emails [${normalizedLookupEmails.join(', ')}] was automatically enrolled in ${acceptedCount} course(s) via invitations.`
+        `User with emails [${normalizedLookupEmails.join(', ')}] was automatically enrolled in ${acceptedCount} course(s) via invitations.`,
+        requestId
       )
     }
 
     return acceptedCount
   } catch (error) {
-    console.error('Error in autoAcceptInvitations:', error)
+    authEvent('auth.helper.invitation', requestId, {
+      action: 'invitation_process',
+      outcome: 'invitation_processing_failed',
+      errorCategory: 'database',
+    })
     return 0
   }
 }
@@ -172,7 +190,8 @@ export async function autoAcceptInvitations(
 // Helper function to create user affiliations
 export async function createUserAffiliations(
   userId: string,
-  affiliationIds?: string[]
+  affiliationIds?: string[],
+  requestId = createAuthCorrelationId()
 ) {
   // if affiliations are present, add corresponding accounts for the user
   if (affiliationIds && affiliationIds.length > 0) {
@@ -202,7 +221,11 @@ export async function createUserAffiliations(
           },
         })
       } catch (error) {
-        console.error(`Failed to add affiliation ${affiliationId}:`, error)
+        authEvent('auth.helper.affiliation', requestId, {
+          action: 'user_affiliation_link',
+          outcome: 'affiliation_link_failed',
+          errorCategory: 'database',
+        })
         // Continue with other affiliations
       }
     }
@@ -214,7 +237,8 @@ export async function createParticipantAffiliations(
   tx: PrismaTransactionClient,
   participantId: string,
   affiliationIds: string[],
-  affiliationEmails?: string[] // Make emails optional
+  affiliationEmails?: string[], // Make emails optional
+  requestId = createAuthCorrelationId()
 ) {
   const processedAffiliations = new Set<string>()
 
@@ -276,17 +300,21 @@ export async function createParticipantAffiliations(
 
       processedAffiliations.add(affiliationId)
     } catch (error) {
-      console.error(
-        `Failed to add participant affiliation ${affiliationId}:`,
-        error
-      )
+      authEvent('auth.helper.affiliation', requestId, {
+        action: 'participant_affiliation_link',
+        outcome: 'participant_affiliation_link_failed',
+        errorCategory: 'database',
+      })
     }
   }
   return [...processedAffiliations]
 }
 
 // Enhanced participant authentication helper function
-export async function createOrLinkParticipant(profile: ExtendedProfile) {
+export async function createOrLinkParticipant(
+  profile: ExtendedProfile,
+  requestId = createAuthCorrelationId()
+) {
   const randomUsername = generateRandomString(10)
 
   const participant = await prisma.$transaction(async (tx) => {
@@ -303,7 +331,8 @@ export async function createOrLinkParticipant(profile: ExtendedProfile) {
           tx,
           existing.participantId,
           profile.swissEduIDLinkedAffiliationUniqueID,
-          profile.swissEduIDLinkedAffiliationMail // Pass undefined if not available
+          profile.swissEduIDLinkedAffiliationMail, // Pass undefined if not available
+          requestId
         )
       }
 
@@ -315,20 +344,19 @@ export async function createOrLinkParticipant(profile: ExtendedProfile) {
           profile.swissEduIDLinkedAffiliationMail
         )
 
-        const acceptedCount = await autoAcceptInvitations(
+        await autoAcceptInvitations(
           tx,
           emailCollection,
-          existing.participantId
-        )
-        console.log(
-          `Auto-accepted ${acceptedCount} invitations for existing user with emails:`,
-          emailCollection.allEmails
+          existing.participantId,
+          undefined,
+          requestId
         )
       } catch (error) {
-        console.error(
-          'Error auto-accepting invitations for existing user:',
-          error
-        )
+        authEvent('auth.helper.invitation', requestId, {
+          action: 'invitation_process',
+          outcome: 'invitation_auto_accept_failed',
+          errorCategory: 'database',
+        })
       }
 
       await updateAssessmentParticipantIdentity(
@@ -411,7 +439,8 @@ export async function createOrLinkParticipant(profile: ExtendedProfile) {
         tx,
         participant.id,
         profile.swissEduIDLinkedAffiliationUniqueID,
-        profile.swissEduIDLinkedAffiliationMail
+        profile.swissEduIDLinkedAffiliationMail,
+        requestId
       )
     }
 
@@ -423,20 +452,19 @@ export async function createOrLinkParticipant(profile: ExtendedProfile) {
         profile.swissEduIDLinkedAffiliationMail
       )
 
-      const acceptedCount = await autoAcceptInvitations(
+      await autoAcceptInvitations(
         tx,
         emailCollection,
-        participant.id
-      )
-      console.log(
-        `Auto-accepted ${acceptedCount} invitations for new participant with emails:`,
-        emailCollection.allEmails
+        participant.id,
+        undefined,
+        requestId
       )
     } catch (error) {
-      console.error(
-        'Error auto-accepting invitations for new participant:',
-        error
-      )
+      authEvent('auth.helper.invitation', requestId, {
+        action: 'invitation_process',
+        outcome: 'invitation_auto_accept_failed',
+        errorCategory: 'database',
+      })
     }
 
     await updateAssessmentParticipantIdentity(tx, participant.id, profile)
