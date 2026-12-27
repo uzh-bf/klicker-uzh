@@ -892,9 +892,12 @@ Before each attempt and again after preview, the launcher requires at least
 three minutes left. With ten minutes or more left and a resume still available,
 the first pass holds back half the window up to ten minutes. Each attempt
 reserves one minute for shutdown. The step summary reports the remaining time,
-adapter lifetime and task timeout. Adapter expiry cancels outstanding requests
-and emits `adapter_lifetime_expired`. The CLI has 40 seconds to return its result
-before the process group receives TERM, with KILL after another 15 seconds.
+adapter lifetime and task timeout. At expiry the adapter emits
+`adapter_lifetime_expired` and cancels active model and advisor requests.
+For up to 40 seconds, active and queued model calls receive a local HTTP 410
+so the client can record unfinished groups without retrying a closed socket.
+If the CLI is still running, the process group receives TERM, then KILL after
+another 15 seconds.
 A hard timeout fails the review. A valid partial result can use the existing
 single resume with the remaining time and tokens.
 
