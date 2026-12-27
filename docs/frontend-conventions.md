@@ -211,3 +211,17 @@ Namespaces are per-app plus `shared` (`shared`, `auth`, `pwa`, `manage`, `contro
 ## Verification
 
 UI changes are verified in a real browser (`npx agent-browser` for agents — see [Getting Started](./getting-started.md) agent addendum) with before/after screenshots, not by reading the JSX.
+
+## Personal-element practice
+
+The participant-owned flashcard page is the direct course route
+`/course/[courseId]/personal`. It uses generated GraphQL documents and the
+shared `Flashcard` component through a small adapter; it must not add personal
+cards to the pooled practice query. Keep source-linked origin and course-review
+wording, course-local source links, due ordering, response state, and delete
+confirmation visible on the page. `/repetition` lists the practice quizzes of
+each course and adds a link to the own cards once the participant has saved
+at least one. Cards of deleted courses stay with the student: `/personal` shows
+them on the same page with their course name, and `/repetition` links to it when
+there are any. New cards are participant-owned, course-scoped, and available only to authenticated
+non-temporary participants.
