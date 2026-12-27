@@ -15,7 +15,10 @@ vi.mock('@klicker-uzh/feature-flags/node', () => ({
   },
 }))
 
-import { isChatbotGraphRetrievalEnabled } from '../src/lib/server/featureFlags'
+import {
+  isChatbotGraphRetrievalEnabled,
+  isPersonalCardGenerationEnabled,
+} from '../src/lib/server/featureFlags'
 
 describe('graph retrieval rollout', () => {
   beforeEach(() => {
@@ -61,5 +64,33 @@ describe('graph retrieval rollout', () => {
     expect(await isChatbotGraphRetrievalEnabled('owner')).toBe(false)
     mocks.owner.mockRejectedValue(new Error('unavailable'))
     expect(await isChatbotGraphRetrievalEnabled('owner')).toBe(false)
+  })
+})
+
+describe('personal card generation rollout', () => {
+  const target = { participantId: 'participant', chatbotId: 'chatbot' }
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('targets the participant and chatbot', async () => {
+    mocks.enabled.mockReturnValue(true)
+
+    expect(await isPersonalCardGenerationEnabled(target)).toBe(true)
+    expect(mocks.enabled).toHaveBeenCalledWith('personal-card-generation', {
+      id: 'participant',
+      actorType: 'participant',
+      role: 'PARTICIPANT',
+      chatbotId: 'chatbot',
+    })
+  })
+
+  it('denies when evaluation fails', async () => {
+    mocks.enabled.mockImplementation(() => {
+      throw new Error('unavailable')
+    })
+
+    expect(await isPersonalCardGenerationEnabled(target)).toBe(false)
   })
 })

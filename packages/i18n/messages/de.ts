@@ -818,15 +818,51 @@ export default {
     },
     personalElements: {
       planTitle: 'Kartenplan',
+      planUnavailable:
+        'Dieser Kartenplan konnte nicht vorbereitet werden. Bitte versuche es erneut.',
       cardNumber: 'Karte {number}',
       approve: 'Diese Karten erstellen',
       generating: 'Karten werden erstellt...',
+      generationProgress: '{completed} von {total} Karten bereit',
+      generationComplete: 'Karten erstellt',
+      generationPartial:
+        'Einige Karten konnten nicht erstellt werden. Du kannst den Plan erneut ausführen.',
+      generationFailed: 'Kartenerstellung fehlgeschlagen',
       approvalMessage: 'Bitte erstelle die vorgeschlagenen Karten zu {topic}.',
+      accepted: 'Der Plan wurde angenommen.',
       superseded: 'Dieser Kartenplan wurde durch einen neueren Plan ersetzt.',
+      duplicatesSkipped: 'Mögliche doppelte Karten wurden übersprungen:',
+      allDuplicates:
+        'Alle vorgeschlagenen Karten ähneln bereits vorhandenen Karten. Bitte frage nach anderen Karten.',
+      candidateSuperseded: 'Durch die überarbeitete Karte ersetzt',
+      references: 'Referenzen',
+      candidateUnavailable:
+        'Diese Karte kann nicht gespeichert werden, weil die Erstellung nicht abgeschlossen wurde. Versuche den Kartenplan erneut.',
       saved: 'Gespeichert',
+      save: 'Speichern',
+      saving: 'Wird gespeichert...',
+      discard: 'Verwerfen',
+      discarding: 'Wird verworfen...',
+      discarded: 'Verworfen',
       saveSelected: 'Auswahl speichern',
       saveAll: 'Alle speichern',
+      saveError:
+        'Die Karten konnten nicht gespeichert werden. Bitte versuche es erneut.',
+      discardError:
+        'Die Karte konnte nicht verworfen werden. Bitte versuche es erneut.',
+      savedStateError:
+        'Wir konnten nicht prüfen, ob diese Karten bereits gespeichert wurden.',
+      savedStateRetry: 'Erneut prüfen',
       practiceNow: 'Jetzt üben',
+      revisionPending:
+        'Die Überarbeitung der Karte wird bestätigt. Lade die Seite neu oder prüfe die gespeicherte Karte, bevor du es erneut versuchst.',
+      revisionUpdated: 'Aktualisiert · Version {version}',
+      revisionConflict:
+        'Diese Karte wurde vor Abschluss der Überarbeitung geändert.',
+      revisionInsufficientEvidence:
+        'Die gespeicherte Karte wurde nicht geändert, weil die Kursmaterialien nicht genügend Belege für diese Überarbeitung enthalten.',
+      revisionUnavailable:
+        'Die Überarbeitung der Karte konnte nicht bestätigt werden. Prüfe die gespeicherte Karte, bevor du es erneut versuchst.',
     },
     videoFrames: {
       source: '{title} · Einzelbild bei {timestamp}',
@@ -837,6 +873,10 @@ export default {
       title: 'Quellen',
       otherRetrieved: 'Weitere gefundene Materialien ({count})',
       page: 'S. {page}',
+      pages: 'S. {from}–{to}',
+      pdfPage: 'PDF-S. {page}',
+      pdfPages: 'PDF-S. {from}–{to}',
+      unavailable: 'Quellenlink nicht verfügbar',
       video: 'Video',
       image: 'Bild',
     },
@@ -1802,25 +1842,28 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       dueCount:
         '{count, plural, =0 {Nichts fällig} one {# Karte fällig} other {# Karten fällig}}',
       empty:
-        'Sie haben für diesen Kurs noch keine persönlichen Karten gespeichert.',
-      emptyDetached: 'Sie haben keine Karten aus gelöschten Kursen.',
+        'Du hast für diesen Kurs noch keine persönlichen Karten gespeichert.',
+      emptyDetached: 'Du hast keine Karten aus gelöschten Kursen.',
       detachedLink:
         '{count, plural, =0 {Meine Karten aus gelöschten Kursen} other {Meine Karten aus gelöschten Kursen · # fällig}}',
-      noDue: 'Im Moment ist keine Karte fällig. Kommen Sie später wieder.',
+      noDue: 'Im Moment ist keine Karte fällig. Komm später wieder.',
       error:
-        'Die Karten konnten nicht geladen oder aktualisiert werden. Bitte versuchen Sie es erneut.',
+        'Die Karten konnten nicht geladen oder aktualisiert werden. Bitte versuche es erneut.',
+      retry: 'Erneut versuchen',
       aiGenerated: 'KI-generiert',
       authored: 'Selbst erstellt',
       sourceLinked: 'mit Quellen verknüpft',
       notReviewed: 'nicht vom Kursteam geprüft',
       sources: 'Quellen',
+      generationSources: 'Quellen für die Erstellung dieser Karte',
+      page: 'S. {page}',
       previous: 'Zurück',
       next: 'Weiter',
       delete: 'Löschen',
       deleteConfirm:
         'Diese Karte löschen? Dies kann nicht rückgängig gemacht werden.',
       practiceDescription:
-        'Üben Sie Ihre eigenen Karten mit derselben Navigation und demselben Fortschritt wie in einem Übungs-Quiz.',
+        'Übe deine eigenen Karten mit derselben Navigation und demselben Fortschritt wie in einem Übungs-Quiz.',
       repetitionLink:
         '{count, plural, =0 {Meine persönlichen Karten} one {Meine persönlichen Karten · # fällig} other {Meine persönlichen Karten · # fällig}}',
     },

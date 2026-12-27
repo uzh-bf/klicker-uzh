@@ -35,6 +35,7 @@ import { requestFreshElearningChatContext } from './useEmbeddedChatContext'
 
 type GenerateChatResponseOptions = {
   allowRegeneration?: boolean
+  approvedPlan?: { messageId: string; toolCallId: string }
 }
 
 /**
@@ -322,6 +323,9 @@ export function useChatResponse(
               )
               .map((attachment) => attachment.imageBase64),
             ...(documentPages.length > 0 ? { documentPages } : {}),
+            ...(options.approvedPlan
+              ? { approvedPlan: options.approvedPlan }
+              : {}),
           }),
         })
 

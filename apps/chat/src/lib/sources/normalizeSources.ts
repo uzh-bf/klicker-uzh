@@ -1,6 +1,13 @@
+import {
+  type ElementSourceLocator,
+  type ElementSourceReference,
+  getElementSourceLocatorTarget,
+  isSafeElementSourceUrl,
+} from '@klicker-uzh/types'
 import { extractCitationIndexes } from '@klicker-uzh/util/citations'
 import type { ResponseExampleSearchEvidence } from '@klicker-uzh/util/response-example-runtime'
 import { TOOL_NAME_SUFFIX_LENGTH } from '../config/toolNames'
+import { isFailedPersonalElementPart } from '../personalElements/failure'
 import { maskCodeRegions } from '../markdown/streamingMath'
 import { isVideoSourceType } from './sourceType'
 import { getPublicSourceUrl } from './sourceUrl'
@@ -14,6 +21,9 @@ import type {
 // accept, so it is also the citation cap: sources beyond it stay model-visible
 // with a null `citation_index` instead of being dropped or renumbered.
 export const MAX_SOURCES = 99
+// Generated cards are bounded by their tool schema, five cards with up to 32
+// sources each, so they stay outside the citation cap and keep their chips.
+const MAX_CANDIDATE_SOURCES = 1_024
 const EXCERPT_MAX_LENGTH = 240
 const GENERIC_DOCUMENT_TITLE = 'Document'
 const SANITIZED_DOCUMENT_REFERENCE_RE = /^document-[0-9a-f]{16}$/
@@ -60,8 +70,20 @@ interface SourceCandidate {
   videoPassages?: ChatSourceVideoPassage[]
   url?: string
   excerpt?: string
+  elementReference?: ElementSourceReference
   dedupeKey: string
   evidence?: Omit<ResponseExampleSourceEvidence, 'citationIndex'>
+}
+
+export function getCandidateSourceKey(source: {
+  candidateId?: string
+  sourceId: string
+}): string {
+  return (
+    'candidate:' +
+    (source.candidateId ? source.candidateId + ':' : '') +
+    source.sourceId
+  )
 }
 
 export type ResponseExampleSourceEvidence = ResponseExampleSearchEvidence
@@ -113,6 +135,7 @@ export function normalizeSourcesFromParts(
     videoPassages: candidate.videoPassages,
     url: candidate.url,
     excerpt: candidate.excerpt,
+    elementReference: candidate.elementReference,
   }))
 }
 
@@ -147,17 +170,15 @@ function normalizeSourceCandidatesFromParts(
 
   const candidatesByDedupeKey = new Map<string, SourceCandidate>()
   const normalizedCandidates: SourceCandidate[] = []
+  let cardSourceCount = 0
 
   for (const part of parts) {
-    if (!isQualifyingPart(part)) continue
-
-    const payload = parseDocQueryPayload(part.result)
-    if (!payload || 'error' in payload) continue
-
-    const payloadCandidates =
-      payload.mode === 'documents'
-        ? normalizeDocumentsModeSources(payload)
-        : normalizeAnswerModeSources(payload)
+    const cardPart = isCandidatePart(part)
+    const payloadCandidates = cardPart
+      ? normalizeCandidateSources(part.result)
+      : isQualifyingPart(part)
+        ? normalizeDocQuerySources(part.result)
+        : []
 
     for (const candidate of payloadCandidates) {
       const dedupeKey = candidate.dedupeKey
@@ -166,7 +187,12 @@ function normalizeSourceCandidatesFromParts(
         mergeVideoPassages(existing, candidate)
         continue
       }
-      if (normalizedCandidates.length >= MAX_SOURCES) continue
+      if (cardPart) {
+        if (cardSourceCount >= MAX_CANDIDATE_SOURCES) continue
+        cardSourceCount += 1
+      } else if (normalizedCandidates.length - cardSourceCount >= MAX_SOURCES) {
+        continue
+      }
 
       candidatesByDedupeKey.set(dedupeKey, candidate)
       normalizedCandidates.push(candidate)
@@ -245,6 +271,28 @@ export function sourceCitationIndices(
   })
 }
 
+function normalizeDocQuerySources(raw: unknown): SourceCandidate[] {
+  const payload = parseDocQueryPayload(raw)
+  if (!payload || 'error' in payload) return []
+  return payload.mode === 'documents'
+    ? normalizeDocumentsModeSources(payload)
+    : normalizeAnswerModeSources(payload)
+}
+
+function isCandidatePart(
+  part: ChatSourcePart
+): part is ChatSourcePart & { toolName: string; result: unknown } {
+  const toolName = part.toolName === 'generate_cards' ? 'generate_cards' : null
+  return (
+    part.type === 'tool-call' &&
+    toolName !== null &&
+    !part.isError &&
+    !isFailedPersonalElementPart(part, toolName) &&
+    part.result !== undefined &&
+    part.result !== null
+  )
+}
+
 function isQualifyingPart(
   part: ChatSourcePart
 ): part is ChatSourcePart & { toolName: string; result: unknown } {
@@ -256,6 +304,203 @@ function isQualifyingPart(
     part.result !== undefined &&
     part.result !== null
   )
+}
+
+function normalizeCandidateSources(raw: unknown): SourceCandidate[] {
+  if (!raw || typeof raw !== 'object') return []
+  const values = (raw as { candidates?: unknown }).candidates
+  if (!Array.isArray(values)) return []
+
+  return values.flatMap((candidate) => {
+    if (!candidate || typeof candidate !== 'object') return []
+    const candidateValue = candidate as {
+      candidateId?: unknown
+      sources?: unknown
+    }
+    const candidateId = cleanString(candidateValue.candidateId)
+    const sources = candidateValue.sources
+    if (!Array.isArray(sources)) return []
+    if (!candidateId) return []
+
+    return normalizeCandidateReferenceValues(candidateId, sources)
+  })
+}
+
+function normalizeCandidateReferenceValues(
+  candidateId: string,
+  values: unknown[]
+): SourceCandidate[] {
+  const references: ElementSourceReference[] = []
+  const legacy = new Map<
+    string,
+    {
+      title: string
+      url?: string
+      chunkIds: string[]
+      pages: Array<{ page: number }>
+    }
+  >()
+
+  for (const rawSource of values) {
+    if (!rawSource || typeof rawSource !== 'object') continue
+    const source = rawSource as Record<string, unknown>
+    const sourceId = cleanString(source.sourceId)
+    if (!sourceId) continue
+
+    const chunkIds = cleanStringArray(source.chunkIds)
+    const kind =
+      source.kind === 'WEB'
+        ? 'WEB'
+        : source.kind === 'DOCUMENT'
+          ? 'DOCUMENT'
+          : undefined
+    const title = cleanString(source.title)
+    const locators = normalizeElementLocators(source.locators)
+    if (kind && title && chunkIds.length > 0 && locators) {
+      const canonicalUrl = cleanSafeUrl(source.canonicalUrl)
+      references.push({
+        sourceId,
+        kind,
+        title,
+        ...(canonicalUrl ? { canonicalUrl } : {}),
+        chunkIds,
+        locators,
+      })
+      continue
+    }
+
+    const chunkId = cleanString(source.chunkId)
+    if (!chunkId) continue
+    const rawUrl = cleanSafeUrl(source.url)
+    const existing = legacy.get(sourceId)
+    const entry = existing ?? {
+      title: title ?? sourceId,
+      ...(rawUrl ? { url: rawUrl } : {}),
+      chunkIds: [],
+      pages: [],
+    }
+    entry.chunkIds.push(chunkId)
+    const page = cleanPage(source.page)
+    if (page !== undefined) entry.pages.push({ page })
+    legacy.set(sourceId, entry)
+  }
+
+  for (const [sourceId, source] of legacy) {
+    const pages = [...new Set(source.pages.map(({ page }) => page))].sort(
+      (left, right) => left - right
+    )
+    const kind =
+      pages.length > 0 || isPdfSourceUrl(source.url) ? 'DOCUMENT' : 'WEB'
+    references.push({
+      sourceId,
+      kind,
+      title: source.title,
+      ...(source.url ? { canonicalUrl: source.url } : {}),
+      chunkIds: [...new Set(source.chunkIds)],
+      locators:
+        kind === 'DOCUMENT'
+          ? pages.map((page) => ({
+              type: 'PAGE_RANGE' as const,
+              pageFrom: page,
+              pageTo: page,
+            }))
+          : source.url
+            ? [{ type: 'WEB_ANCHOR' as const, url: source.url }]
+            : [],
+    })
+  }
+
+  return references.map((reference) => {
+    const firstPage = reference.locators.find(
+      (locator) => locator.type === 'PAGE_RANGE'
+    )
+    const firstTarget = reference.locators
+      .map((locator) => getElementSourceLocatorTarget(reference, locator))
+      .find(Boolean)
+    return {
+      type: reference.kind === 'DOCUMENT' ? 'document' : 'link',
+      title: reference.title,
+      ...(firstPage?.type === 'PAGE_RANGE'
+        ? {
+            page: firstPage.pageFrom,
+            ...(firstPage.labelFrom
+              ? { labeledPage: firstPage.labelFrom }
+              : {}),
+          }
+        : {}),
+      ...(firstTarget ? { url: firstTarget } : {}),
+      elementReference: reference,
+      dedupeKey: getCandidateSourceKey({
+        candidateId,
+        sourceId: reference.sourceId,
+      }),
+    }
+  })
+}
+
+function isPdfSourceUrl(url: string | undefined) {
+  if (!url) return false
+  try {
+    return new URL(url).pathname.toLowerCase().endsWith('.pdf')
+  } catch {
+    return false
+  }
+}
+
+function cleanStringArray(value: unknown) {
+  if (!Array.isArray(value)) return []
+  const strings = value.flatMap((item) => {
+    const cleaned = cleanString(item)
+    return cleaned ? [cleaned] : []
+  })
+  return strings.length === value.length ? [...new Set(strings)] : []
+}
+
+function cleanSafeUrl(value: unknown) {
+  const url = cleanString(value)
+  return url && isSafeElementSourceUrl(url) ? url : undefined
+}
+
+function normalizeElementLocators(
+  value: unknown
+): ElementSourceLocator[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const locators: ElementSourceLocator[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') return undefined
+    const locator = raw as Record<string, unknown>
+    if (locator.type === 'PAGE_RANGE') {
+      const pageFrom = cleanPage(locator.pageFrom)
+      const pageTo = cleanPage(locator.pageTo)
+      if (pageFrom === undefined || pageTo === undefined || pageTo < pageFrom) {
+        return undefined
+      }
+      locators.push({
+        type: 'PAGE_RANGE',
+        pageFrom,
+        pageTo,
+        ...(cleanString(locator.labelFrom)
+          ? { labelFrom: cleanString(locator.labelFrom) }
+          : {}),
+        ...(cleanString(locator.labelTo)
+          ? { labelTo: cleanString(locator.labelTo) }
+          : {}),
+      })
+    } else if (locator.type === 'WEB_ANCHOR') {
+      const url = cleanSafeUrl(locator.url)
+      if (!url) return undefined
+      locators.push({
+        type: 'WEB_ANCHOR',
+        url,
+        ...(cleanString(locator.label)
+          ? { label: cleanString(locator.label) }
+          : {}),
+      })
+    } else {
+      return undefined
+    }
+  }
+  return locators
 }
 
 /**

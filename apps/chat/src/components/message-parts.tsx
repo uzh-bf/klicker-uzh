@@ -29,11 +29,20 @@ import {
   normalizeCustomMathTags,
 } from '@/src/components/markdown-text'
 import { formatReasoningEffort } from '@/src/lib/config/reasoning'
+import {
+  getPersonalElementToolPresentation,
+  isInternalChatTool,
+  resolveDisclosureOpen,
+} from './message-parts-state'
+import {
+  CandidateCards,
+  SavedRevisionCard,
+} from './personal-elements/CandidateCards'
+import { PlanCard } from './personal-elements/PlanCard'
 import { SHOW_EXPLANATION_TOOL_NAME } from '@/src/lib/explanations'
 import { SHOW_FEEDBACK_TOOL_NAME } from '@/src/lib/feedback'
 import { isRejectedExplanation } from './explanation-card'
 import { isRejectedFeedback } from './feedback-card'
-import { resolveDisclosureOpen } from './message-parts-state'
 import { useChatUi } from './chat-ui-context'
 import { useHasAvailableChatMode } from './mode-options-context'
 import { ResponseExampleCaptureAction } from './response-example-capture-action'
@@ -299,16 +308,28 @@ const groupByType = groupPartByType({
 // stays visible instead of collapsing into the tool-call group. A rejected
 // explanation or feedback draft is only a trace of an attempt and joins the
 // group.
+// Personal card tools are interactive results, and the internal response
+// selector renders nothing, so neither joins the group.
 const groupAssistantParts: typeof groupByType = (part, context) =>
   part.type === 'tool-call' &&
-  ((part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
-    !isRejectedExplanation(part.result, part.isError)) ||
+  (isInternalChatTool(part.toolName) ||
+    getPersonalElementToolPresentation(part.toolName) !== null ||
+    (part.toolName === SHOW_EXPLANATION_TOOL_NAME &&
+      !isRejectedExplanation(part.result, part.isError)) ||
     (part.toolName === SHOW_FEEDBACK_TOOL_NAME &&
       !isRejectedFeedback(part.result, part.isError)))
     ? []
     : groupByType(part, context)
 
 export const AssistantMessageParts: FC = () => {
+  const message = useAuiState((s) => s.message)
+  const hasGeneratedCards = message.content.some(
+    (part) =>
+      part.type === 'tool-call' &&
+      getPersonalElementToolPresentation(part.toolName) ===
+        'generated-candidates'
+  )
+
   return (
     <MessagePrimitive.GroupedParts
       indicator="never"
@@ -336,15 +357,27 @@ export const AssistantMessageParts: FC = () => {
               </ToolGroup>
             )
           case 'text':
-            return <MarkdownText />
+            return hasGeneratedCards ? null : <MarkdownText />
           case 'reasoning':
             return <ReasoningPart {...part} />
-          case 'tool-call':
+          case 'tool-call': {
+            if (isInternalChatTool(part.toolName)) return null
+            const personalElementPresentation =
+              getPersonalElementToolPresentation(part.toolName)
             return (
               <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">
-                {part.toolUI ?? <ToolFallback {...part} />}
+                {personalElementPresentation === 'plan' ? (
+                  <PlanCard part={part} />
+                ) : personalElementPresentation === 'generated-candidates' ? (
+                  <CandidateCards part={part} />
+                ) : personalElementPresentation === 'saved-revision' ? (
+                  <SavedRevisionCard part={part} />
+                ) : (
+                  (part.toolUI ?? <ToolFallback {...part} />)
+                )}
               </div>
             )
+          }
           case 'data':
             return part.name === 'response-example-receipt' ? (
               <div className="focus-visible:ring-ring rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2">

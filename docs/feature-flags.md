@@ -55,6 +55,7 @@ settlement are unaffected.
 | `chatbot-long-custom-prompts` | Custom chat mode persona length in Manage and on save     | `false`  | New or edited persona text is capped at 10,000 characters; stored longer text keeps compiling and saves unchanged |
 | `question-generation`         | Question and flashcard generation in Manage and GraphQL   | `false`  | The generate entry points are hidden and every generation API call is denied                                      |
 | `interactive-explanations`    | Per-chatbot interactive explanations toggle and chat tool | `false`  | The toggle is hidden, enabling it is denied, and chat does not offer the explanation tool                         |
+| `personal-card-generation`    | Plan-first student flashcard generation in Chat           | `false`  | Every card tool is absent from chat turns; saved personal cards remain usable                                     |
 
 Beta Features is discoverable in account settings and the first-login dialog
 regardless of Catalyst, login scope, or rollout availability. The information
@@ -173,6 +174,7 @@ supplies the actor contract from
 `packages/feature-flags/src/contracts.ts:FeatureFlagAttributes`:
 
 - `id`: the stable Klicker `User.id` or `Participant.id` when one exists;
+- `chatbotId`: the chatbot being evaluated when availability is chatbot-scoped;
 - `actorType`: `user`, `participant`, or `anonymous`;
 - `catalyst`: whether the authenticated lecturer currently has Catalyst
   eligibility;
@@ -290,6 +292,11 @@ The adopting service maps server-only variables into one process-level client:
 - `GROWTHBOOK_ENV`: server deployment environment;
 - `GROWTHBOOK_REFRESH_INTERVAL_MS`: optional polling override (30 seconds by
   default; tests use 250 ms).
+
+Chat evaluates `personal-card-generation` on the server with the participant
+ID and `chatbotId`, and any evaluation error denies. The flag controls whether
+chat offers card tools, not authorization, and does not affect saved cards on
+the PWA practice page.
 
 ```ts
 const flags = new NodeFeatureFlagClient({

@@ -46,6 +46,12 @@ import {
 } from '../lib/attachments/documentAttachmentAdapter'
 import { parseMessageDocuments } from '../lib/attachments/documentText'
 import { imageAttachmentAdapter } from '../lib/attachments/imageAttachmentAdapter'
+import { generateId } from '../lib/utils/chatUtils'
+import {
+  type ApprovedPlan,
+  getPlanStatusInMessages,
+  PersonalElementsProvider,
+} from '../components/personal-elements/runtime-context'
 import { type ChatModeOptions, resolveSelectedMode } from '../lib/config/modes'
 import { useLocalSpeechSynthesis } from '../lib/speech/localSpeechSynthesis'
 
@@ -92,6 +98,7 @@ export function RuntimeProvider({
     (state) => state.resyncModeFromThread
   )
   const resetSession = useChatStore((state) => state.resetSession)
+  const addMessage = useChatStore((state) => state.addMessage)
   const selectedModel = useSettingsStore((state) => state.selectedModel)
   const selectedMode = useSettingsStore((state) => state.selectedMode)
   const loadedModeOptions = useSettingsStore((state) => state.modeOptions)
@@ -329,6 +336,54 @@ export function RuntimeProvider({
     effectiveSelectedMode
   )
 
+  const approvePlan = useCallback(
+    async (plan: ApprovedPlan, content: string) => {
+      const state = useChatStore.getState()
+      const threadId = state.activeThreadId
+      if (!threadId) return
+      const thread = state.threads.find(
+        (candidate) => candidate.id === threadId
+      )
+      if (!thread) return
+      const message: ExtendedThreadMessageLike = {
+        id: generateId(),
+        role: 'user',
+        content,
+        createdAt: new Date(),
+        parentId: thread.messages.at(-1)?.id ?? null,
+        chatMode: effectiveSelectedMode,
+        modelId: selectedModel,
+        reasoningEffort: selectedReasoningEffort,
+      }
+      await addMessage(chatbotId, message, threadId)
+      const messagesForRequest =
+        useChatStore
+          .getState()
+          .threads.find((candidate) => candidate.id === threadId)?.messages ??
+        []
+      await generateChatResponse(messagesForRequest, threadId, {
+        approvedPlan: plan,
+      })
+    },
+    [
+      addMessage,
+      chatbotId,
+      effectiveSelectedMode,
+      generateChatResponse,
+      selectedModel,
+      selectedReasoningEffort,
+    ]
+  )
+
+  const getPlanStatus = useCallback((plan: ApprovedPlan) => {
+    const state = useChatStore.getState()
+    const thread = state.threads.find(
+      (candidate) => candidate.id === state.activeThreadId
+    )
+    if (!thread) return 'superseded' as const
+    return getPlanStatusInMessages(plan, thread.messages, thread.allMessages)
+  }, [])
+
   const convertMessage = useCallback(
     (message: ExtendedThreadMessageLike): ThreadMessageLike => {
       const {
@@ -452,7 +507,11 @@ export function RuntimeProvider({
   return (
     <ModeOptionsProvider modeOptions={activeModeOptions}>
       <AssistantRuntimeProvider runtime={runtime}>
-        <DictationProvider value={dictation}>{children}</DictationProvider>
+        <PersonalElementsProvider
+          value={{ approvePlan, getPlanStatus, isThreadRunning: isRunning }}
+        >
+          <DictationProvider value={dictation}>{children}</DictationProvider>
+        </PersonalElementsProvider>
       </AssistantRuntimeProvider>
     </ModeOptionsProvider>
   )

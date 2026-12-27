@@ -93,6 +93,7 @@ describe('local MCP document loading', () => {
       title: 'Synthetic document exercise',
       chunks: [
         {
+          chunk_id: 'local-Synthetic document exercise-7',
           content: 'Synthetic embedded content',
           page_number: 7,
         },
@@ -120,11 +121,13 @@ describe('local MCP document loading', () => {
     expect(matches).toHaveLength(1)
     expect(toLocalMcpDocumentSource(matches[0]).chunks).toEqual([
       {
+        chunk_id: 'local-Synthetic document exercise-4',
         content: 'Synthetic embedded content',
         page_number: 4,
         labeled_page_number: '4',
       },
       {
+        chunk_id: 'local-Synthetic document exercise-5',
         content: 'Synthetic continuation content',
         page_number: 5,
         labeled_page_number: '5',
