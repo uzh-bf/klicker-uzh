@@ -358,11 +358,10 @@ function completeOCRResult(comments = []) {
   }
 }
 
-function codeFinding() {
+function codeFinding(quotedLine = '`return value`') {
   return {
     path: 'src/one.ts',
-    content:
-      'Confidence: 90/100\nAutofix: manual\nMotivating line: `return value`\nThe cumulative change can fail after merge.',
+    content: `Confidence: 90/100\nAutofix: manual\nMotivating line: ${quotedLine}\nThe cumulative change can fail after merge.`,
     start_line: 4,
     end_line: 4,
     category: 'bug',
@@ -3431,9 +3430,10 @@ test('suppresses topology findings that restate an overlapping code finding', as
     membership,
   })
   const duplicateContent =
-    'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nThe topology pass repeated the same failure on the same changed line.'
+    'Confidence: 90/100\nAutofix: manual\nMotivating line: ``return `value` + suffix``\nThe topology pass repeated the same failure on the same changed line.'
+  const finding = codeFinding('``return `value` + suffix``')
   const report = renderStackReview({
-    codeResult: completeOCRResult([codeFinding()]),
+    codeResult: completeOCRResult([finding]),
     headSha: membership.top.head.sha,
     manifestBundle,
     topologyResult: topologyResult([
@@ -3456,7 +3456,8 @@ test('suppresses topology findings that restate an overlapping code finding', as
   })
 
   assert.match(report, /The cumulative change can fail after merge\./)
-  assert.doesNotMatch(report, new RegExp(duplicateContent))
+  assert.ok(report.includes(finding.content))
+  assert.ok(!report.includes(duplicateContent))
   const metadata = parseStackReviewMetadata(report)
   assert.equal(metadata.findings.length, 1)
   assert.equal(metadata.findings[0].kind, 'code')

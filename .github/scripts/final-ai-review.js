@@ -114,7 +114,7 @@ const FINDING_CATEGORIES = new Set([
 const FINDING_SEVERITIES = new Set(['critical', 'high', 'medium', 'low'])
 const DISPOSITION_STATES = new Set(['fixed', 'follow-up', 'rejected'])
 const FINDING_CONTENT_PREFIX_RE =
-  /^Confidence: (\d{1,3})\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: `([^`\r\n]+)`(?:\n|$)/
+  /^Confidence: (\d{1,3})\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: ([^\n]*)(?:\n|$)/
 
 function buildFinalReviewEvidenceDigest(value) {
   return sha256(JSON.stringify(value))
@@ -1994,6 +1994,19 @@ function fencedBlock(value) {
   return `${fence}\n${value}\n${fence}`
 }
 
+function isSourceSpan(line) {
+  if (!line.startsWith('`') || !line.endsWith('`') || line.includes('\r'))
+    return false
+  const runs = line.match(/`+/g)
+  const fence = runs[0]
+  return (
+    runs.length >= 2 &&
+    runs.at(-1) === fence &&
+    runs.slice(1, -1).every((run) => run.length < fence.length) &&
+    line.slice(fence.length, -fence.length).trim().length > 0
+  )
+}
+
 function validateFinding(comment, index) {
   if (!comment || typeof comment !== 'object' || Array.isArray(comment)) {
     throw new Error(`Finding ${index + 1} is not an object`)
@@ -2036,6 +2049,9 @@ function validateFinding(comment, index) {
   const threshold = severity === 'critical' ? 50 : 75
   if (!confidenceMatch || confidence < threshold || confidence > 100) {
     throw new Error(`Finding ${index + 1} has an invalid confidence score`)
+  }
+  if (!isSourceSpan(confidenceMatch[3])) {
+    throw new Error(`Finding ${index + 1} has an invalid motivating line`)
   }
   if (
     Object.hasOwn(comment, 'suggestion_code') &&
@@ -2279,7 +2295,7 @@ function validateOCRResult(result) {
   }
   validateOCRResumeEnvelope(result, coverage, 'Complete OCR result')
 
-  result.comments.forEach((comment, index) => validateFinding(comment, index))
+  result.comments.forEach(validateFinding)
   return result
 }
 
@@ -2536,7 +2552,7 @@ function planOCRResume(result, maxTokensBudget) {
   if (result.comments.length > 100) {
     throw new Error('Partial OCR result has too many comments')
   }
-  result.comments.forEach((comment, index) => validateFinding(comment, index))
+  result.comments.forEach(validateFinding)
   if (hasOCRBudgetExhaustion(result, coverage)) {
     throw ocrRejection(
       'budget_exhausted',

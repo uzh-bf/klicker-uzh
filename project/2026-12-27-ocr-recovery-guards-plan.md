@@ -20,4 +20,4 @@ The implementation owner handles routine corrections to the requested hosted rev
 
 ## Progress
 
-A valid quoted line with embedded backticks fails the current resume validator. The adapter maps a rate limit to a transient error without coordinating the two manual workers. Both failures reproduced locally with synthetic inputs. The implementation and draft source checks remain open.
+Both failures reproduced with synthetic inputs. The adapter now shares a pause between workers, and the validators and instructions agree on quoted lines. A synthetic CLI run recovered after throttling and a partial checkpoint, retained its finding, reused completed files and accounted for both attempts. Malformed findings, incomplete coverage and a second resume remain blocked. The integrated review and draft CI are pending.
