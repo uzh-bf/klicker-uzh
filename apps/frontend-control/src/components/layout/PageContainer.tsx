@@ -11,7 +11,7 @@ function PageContainer({
   return (
     <div
       className={twMerge(
-        'mx-auto w-full max-w-[1040px] px-4 min-[720px]:px-6',
+        'mx-auto w-full max-w-[1040px] pl-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] [overflow-wrap:anywhere] min-[720px]:pl-[max(24px,env(safe-area-inset-left))] min-[720px]:pr-[max(24px,env(safe-area-inset-right))]',
         className
       )}
     >

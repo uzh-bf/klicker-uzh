@@ -104,12 +104,12 @@ function RunningQuizBanner({ quiz }: RunningQuizBannerProps) {
 
   return (
     <div
-      className="bg-uzh-blue mb-4 flex items-center rounded-md text-white"
+      className="bg-uzh-blue mb-4 flex flex-col overflow-hidden rounded-md text-white min-[480px]:flex-row"
       data-cy={`running-banner-${quiz.name}`}
     >
       <Link
         href={nativeRoute(`/session/${encodeURIComponent(quiz.id)}`, locale)}
-        className="hover:bg-uzh-blue-80 flex min-w-0 flex-1 items-center gap-3 rounded-l-md p-4"
+        className="flex w-full min-w-0 flex-1 items-center gap-3 p-4 hover:bg-uzh-blue-80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset focus-visible:outline-none min-[480px]:w-auto"
         data-cy={`running-banner-link-${quiz.name}`}
       >
         <div className="min-w-0 flex-1">
@@ -117,18 +117,20 @@ function RunningQuizBanner({ quiz }: RunningQuizBannerProps) {
             <LiveDot />
             {t('control.home.running')}
           </div>
-          <div className="mt-1 truncate text-lg font-bold">{quiz.name}</div>
+          <div className="mt-1 text-lg leading-snug font-bold [overflow-wrap:anywhere]">
+            {quiz.name}
+          </div>
         </div>
         <FontAwesomeIcon icon={faChevronRight} className="h-4 w-4" />
       </Link>
-      <div className="self-stretch border-l border-white/25 p-3">
+      <div className="w-full border-t border-white/25 p-3 min-[480px]:w-auto min-[480px]:border-t-0 min-[480px]:border-l">
         <Button
           onClick={() => {
             setSheetOpen(true)
             loadSession({ variables: { id: quiz.id } })
           }}
           className={{
-            root: 'h-full min-h-11 gap-2 border-white/60 bg-transparent px-3 text-sm font-semibold text-white hover:bg-white/15 hover:text-white',
+            root: 'h-full min-h-11 w-full justify-center gap-2 border-white/60 bg-transparent px-3 text-sm font-semibold text-white hover:bg-ctrl-surface/15 hover:text-white focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-inset focus-visible:outline-none min-[480px]:w-auto',
           }}
           data={{ cy: `stop-running-quiz-${quiz.name}` }}
         >

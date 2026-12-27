@@ -6,6 +6,7 @@
  * running it from the control app, and cleaning up.
  */
 
+import type { Route } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { cleanupTest } from '../util/cleanup.js'
@@ -351,6 +352,22 @@ test.describe
       .press('Enter')
     await expect(page.getByTestId('confirm-start-live-quiz')).toBeVisible()
     await page.getByTestId('cancel-start-live-quiz-modal').click()
+
+    // A fulfilled mutation may return null if the quiz can no longer start.
+    await page.route(graphQLRoute, async (route) => {
+      if (graphQLOperationName(route.request()) === 'StartLiveQuiz') {
+        await route.fulfill({ json: { data: { startLiveQuiz: null } } })
+      } else {
+        await route.continue()
+      }
+    })
+    await page
+      .getByTestId(`start-live-quiz-${CONTROL_FIXTURE.quizName}`)
+      .click()
+    await page.getByTestId('confirm-start-live-quiz').click()
+    await expect(page.getByTestId('confirm-start-live-quiz')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/course\/unassigned$/)
+    await page.unroute(graphQLRoute)
     await page
       .getByTestId(`start-live-quiz-${CONTROL_FIXTURE.quizName}`)
       .click()
@@ -358,6 +375,7 @@ test.describe
 
     // Mobile navigation test (iphone-6: 375x667): session and course navigation
     await page.setViewportSize(viewPorts.iphone6)
+    await expect(page.getByTestId('session-tab-control')).toBeVisible()
     await expect(page.getByTestId('session-ppt-link')).toHaveCount(0)
     await page.getByTestId('app-bar-back').click() // session -> quiz list
     await expect(page).toHaveURL(/\/course\/unassigned$/)
@@ -367,6 +385,7 @@ test.describe
       .getByTestId(`running-live-quiz-${CONTROL_FIXTURE.quizName}`)
       .click()
     await expect(page).toHaveURL(/\/session\/[^/]+$/)
+    await expect(page.getByTestId('session-tab-control')).toBeVisible()
     await page.getByTestId('app-bar-back').click()
     await expect(page).toHaveURL(/\/course\/unassigned$/)
     await page
@@ -378,6 +397,41 @@ test.describe
     // Open a block before exercising overview-stop and live updates
     await page.getByTestId('activate-next-block').click()
     await expect(page.getByTestId('deactivate-block')).toBeVisible()
+
+    // Match the measured native maximum as a browser reflow regression;
+    // actual system-text behavior still requires the native qualification.
+    await page.setViewportSize(viewPorts.iphone6)
+    const heading = page.getByRole('heading', { level: 1 })
+    const title = await heading.textContent()
+    await heading.evaluate((element) => {
+      element.textContent = 'A'
+    })
+    const primaryAtViewportBottom = () =>
+      page.getByTestId('deactivate-block').evaluate((element) => {
+        const bar = element.parentElement?.getBoundingClientRect()
+        return !!bar && Math.abs(bar.bottom - innerHeight) < 1
+      })
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '28px'
+    })
+    await expect.poll(primaryAtViewportBottom).toBe(false)
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size')
+    })
+    await expect.poll(primaryAtViewportBottom).toBe(true)
+    await heading.evaluate((element, original) => {
+      element.textContent = original
+    }, title)
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '53px'
+    })
+    await page.getByTestId('session-tab-stats').click()
+    await page.getByTestId('session-tab-control').click()
+    await page.getByTestId('deactivate-block').click({ trial: true })
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size')
+    })
+    await page.setViewportSize(viewPorts.default)
 
     // A rejected close must keep the overview stop sheet open and must not
     // send the end mutation. Cover both false and null mutation results.
@@ -437,6 +491,8 @@ test.describe
     let audienceCount = 0
     let feedbackQuizId = sessionQuizId
     let feedbackMode: 'held' | 'ok' | 'error' = 'held'
+    let failedFeedbackReads = 0
+    let failReadsAfterSettingsSave = false
     let mutationRejected = true
     let settingsRequests = 0
     let releaseFeedback!: () => void
@@ -467,8 +523,11 @@ test.describe
           'isConfusionFeedbackEnabled',
         ])
         expect(variables.id).toBe(sessionQuizId)
-        if (!mutationRejected)
+        if (!mutationRejected) {
           audienceEnabled = variables.isConfusionFeedbackEnabled
+          if (failReadsAfterSettingsSave) feedbackMode = 'error'
+          failReadsAfterSettingsSave = false
+        }
         await route.fulfill({
           json: {
             data: {
@@ -495,6 +554,7 @@ test.describe
       if (requestingPage) feedbackPages.add(requestingPage)
       if (feedbackMode === 'held') await feedbackReady
       if (feedbackMode === 'error') {
+        if (route.request().frame().page() === page) failedFeedbackReads += 1
         await route.abort('failed')
         return
       }
@@ -569,6 +629,10 @@ test.describe
       page.getByTestId('audience-feedback-summary')
     ).toHaveAccessibleName(/\b3\b/)
     feedbackMode = 'error'
+    // The next poll and its jittered transport retries precede the stale state.
+    await expect
+      .poll(() => failedFeedbackReads, { timeout: 15_000 })
+      .toBeGreaterThanOrEqual(3)
     await expect(page.getByTestId('audience-feedback-summary')).toHaveAttribute(
       'data-state',
       'stale',
@@ -587,14 +651,22 @@ test.describe
       'ready',
       { timeout: 8000 }
     )
-    // A saved mutation stays successful when only its immediate refresh fails.
-    feedbackMode = 'error'
+    // Start from confirmed state; fail only the read following a successful save.
+    await expect(audienceToggle).toBeEnabled()
+    failReadsAfterSettingsSave = true
     await audienceToggle.click()
     await expect.poll(() => settingsRequests).toBe(3)
     expect(audienceEnabled).toBe(false)
-    await expect(audienceToggle).toBeEnabled({ timeout: 10000 })
+    await expect(page.getByTestId('audience-feedback-summary')).toHaveAttribute(
+      'data-state',
+      'stale',
+      { timeout: 15_000 }
+    )
+    await expect(audienceToggle).toBeDisabled()
     await expect(notifications).toHaveCount(0)
     feedbackMode = 'ok'
+    await expect(audienceToggle).toBeEnabled({ timeout: 10000 })
+    expect(settingsRequests).toBe(3)
     await expect(audienceToggle).not.toBeChecked({ timeout: 8000 })
     await audienceToggle.click()
     await expect(audienceToggle).toBeChecked()
@@ -651,6 +723,27 @@ test.describe
       await expect(controlPage.getByTestId('qa-toggle-enabled')).toBeChecked()
       await expect(controlPage.getByTestId('qa-question-1')).toBeVisible()
     }
+    // A stale question may yield null on submit. Keep the lecturer's answer.
+    let responseAttempts = 0
+    await page.route(graphQLRoute, async (route) => {
+      if (graphQLOperationName(route.request()) === 'RespondToFeedback') {
+        responseAttempts += 1
+        await route.fulfill({ json: { data: { respondToFeedback: null } } })
+      } else {
+        await route.fallback()
+      }
+    })
+    remoteQuestion.isPublished = true
+    await page.locator('#qa-filter-tab-open').click()
+    await page.getByTestId('qa-respond-1').click()
+    const answer = page.getByTestId('qa-answer-input-1')
+    await answer.fill('Example answer')
+    await page.getByTestId('qa-answer-send-1').click()
+    await expect.poll(() => responseAttempts).toBe(1)
+    await expect(page.getByTestId('qa-answer-send-1')).toBeEnabled()
+    await expect(answer).toHaveValue('Example answer')
+    await page.getByTestId('qa-answer-cancel-1').click()
+    await page.unroute(graphQLRoute)
     await context.unroute(graphQLRoute)
 
     // A change from another controller must refresh the mounted controls.
@@ -672,7 +765,38 @@ test.describe
       'leinwand-show-percentages'
     )
     const percentagesBefore = await remoteProjectionToggle.isChecked()
-    await remoteProjectionToggle.click()
+    let savingDisplay = false
+    let releaseDisplay!: () => void
+    const displayHeld = new Promise<void>((resolve) => {
+      releaseDisplay = resolve
+    })
+    const holdDisplay = async (route: Route) => {
+      const operation = graphQLOperationName(route.request())
+      if (operation === 'UpdateEvaluationDisplay') savingDisplay = true
+      if (savingDisplay && operation === 'GetLiveQuizEvaluationDisplay') {
+        await displayHeld
+      }
+      await route.fallback()
+    }
+    await secondPage.route(graphQLRoute, holdDisplay)
+    try {
+      const readStarted = secondPage.waitForRequest(
+        (request) =>
+          savingDisplay &&
+          graphQLOperationName(request) === 'GetLiveQuizEvaluationDisplay'
+      )
+      await remoteProjectionToggle.click()
+      await readStarted
+      await expect(remoteProjectionToggle).toBeDisabled()
+    } finally {
+      releaseDisplay()
+      await secondPage.unroute(graphQLRoute, holdDisplay)
+    }
+    await expect(remoteProjectionToggle).toBeEnabled()
+    await expect(remoteProjectionToggle).toHaveAttribute(
+      'aria-checked',
+      String(!percentagesBefore)
+    )
     await expect(projectionToggle).toHaveAttribute(
       'aria-checked',
       String(!percentagesBefore),
@@ -780,7 +904,76 @@ test.describe
     // Results can change after closure, while either panel stays mounted.
     await page.getByTestId('session-tab-control').click()
     expect(embeddingRequests).toBe(0)
-    await page.getByTestId('deactivate-block').click()
+
+    // The server closes the block, but the response is lost and the first
+    // authoritative refresh fails. Recovery must not replay the command.
+    let releaseOldPoll!: () => void
+    const oldPollHeld = new Promise<void>((resolve) => {
+      releaseOldPoll = resolve
+    })
+    let oldPollReady = false
+    let lostCloseResponse = false
+    let closeRequests = 0
+    let releaseRecovery!: () => void
+    const recoveryHeld = new Promise<void>((resolve) => {
+      releaseRecovery = resolve
+    })
+    let failedSessionReads = 0
+    let failSessionReads = true
+    const loseCloseResponse = async (route: Route) => {
+      const operationName = graphQLOperationName(route.request())
+      if (
+        !oldPollReady &&
+        operationName?.includes('GetControlLiveQuizSession')
+      ) {
+        const response = await route.fetch()
+        oldPollReady = true
+        await oldPollHeld
+        await route.fulfill({ response })
+        return
+      }
+      if (operationName?.includes('DeactivateLiveQuizBlock')) {
+        closeRequests += 1
+        const response = await route.fetch()
+        expect((await response.json()).data.deactivateLiveQuizBlock).toBe(true)
+        lostCloseResponse = true
+        await route.abort('failed')
+        return
+      }
+      if (
+        lostCloseResponse &&
+        failSessionReads &&
+        operationName?.includes('GetControlLiveQuizSession')
+      ) {
+        failedSessionReads += 1
+        await recoveryHeld
+        await route.fulfill({
+          json: { errors: [{ message: 'Synthetic session read failure' }] },
+        })
+        return
+      }
+      await route.fallback()
+    }
+    await page.route(graphQLRoute, loseCloseResponse)
+
+    try {
+      await expect.poll(() => oldPollReady).toBe(true)
+      await page.getByTestId('deactivate-block').click()
+      await expect(page.getByTestId('retry-control-state')).toBeVisible()
+    } finally {
+      releaseOldPoll()
+    }
+    try {
+      await expect.poll(() => failedSessionReads).toBeGreaterThan(0)
+      await expect(page.getByTestId('deactivate-block')).toBeDisabled()
+    } finally {
+      releaseRecovery()
+    }
+    await expect.poll(() => failedSessionReads).toBeGreaterThanOrEqual(2)
+    failSessionReads = false
+    await expect(page.getByTestId('end-live-quiz')).toBeEnabled()
+    expect(closeRequests).toBe(1)
+    await page.unroute(graphQLRoute, loseCloseResponse)
     await expect(page.getByTestId('end-live-quiz')).toBeVisible()
     await expect(page.getByTestId('live-evaluation')).toContainText('67%')
     evaluationAnswers = 4

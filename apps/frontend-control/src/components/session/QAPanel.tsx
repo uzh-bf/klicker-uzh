@@ -11,9 +11,9 @@ import {
   ResolveFeedbackDocument,
   RespondToFeedbackDocument,
 } from '@klicker-uzh/graphql/dist/ops'
-import { Button, Switch, toast } from '@uzh-bf/design-system'
+import { Button, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
-import { useEffect, useState } from 'react'
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import ResponsiveSheet from '../common/ResponsiveSheet'
 import {
@@ -51,36 +51,22 @@ function resolveFilter(
   return 'open'
 }
 
-function useRunAction() {
-  const t = useTranslations()
-  return async (action: () => Promise<unknown>) => {
-    try {
-      await action()
-      return true
-    } catch {
-      toast({
-        type: 'error',
-        message: t('control.liveQuiz.actionFailed'),
-        options: { duration: 5000 },
-      })
-      return false
-    }
-  }
-}
-
 function QuestionCard({
   question,
   quizId,
   now,
   onDelete,
+  unavailable,
+  runAction,
 }: {
   question: Question
   quizId: string
   now: number
   onDelete: (question: Question) => void
+  unavailable: boolean
+  runAction: (action: () => Promise<unknown>) => Promise<boolean>
 }) {
   const t = useTranslations()
-  const runAction = useRunAction()
   const [composing, setComposing] = useState(false)
   const [answer, setAnswer] = useState('')
 
@@ -113,8 +99,8 @@ function QuestionCard({
       className={twMerge(
         cardClass,
         'p-3.5',
-        question.isPinned && state === 'open' && 'border-uzh-blue',
-        isNew && !question.isPinned && 'border-uzh-red'
+        question.isPinned && state === 'open' && 'border-ctrl-accent',
+        isNew && !question.isPinned && 'border-ctrl-danger'
       )}
       data-cy={`qa-question-${question.id}`}
     >
@@ -123,9 +109,12 @@ function QuestionCard({
           <FontAwesomeIcon
             icon={faArrowUp}
             aria-hidden
-            className="text-uzh-blue h-4 w-4"
+            className="text-ctrl-accent h-4 w-4"
           />
-          <b aria-hidden className="text-ctrl-ink text-[15px] tabular-nums">
+          <b
+            aria-hidden
+            className="text-ctrl-ink text-[0.9375rem] tabular-nums"
+          >
             {question.votes}
           </b>
           <span className="sr-only">
@@ -133,18 +122,18 @@ function QuestionCard({
           </span>
         </div>
         <div className="min-w-0 flex-1">
-          <div className="text-ctrl-ink text-[15px] leading-[1.4] break-words">
+          <div className="text-ctrl-ink text-[0.9375rem] leading-[1.4] break-words">
             {question.content}
           </div>
-          <div className="text-ctrl-muted mt-1 flex flex-wrap gap-2 text-[13px]">
+          <div className="text-ctrl-muted mt-1 flex flex-wrap gap-2 text-[0.8125rem]">
             <span>{questionAge(minutes)}</span>
             {question.isPinned && state === 'open' && (
-              <span className="text-uzh-blue font-semibold">
+              <span className="text-ctrl-accent font-semibold">
                 · {t('control.liveQuiz.qaPinned')}
               </span>
             )}
             {isNew && (
-              <span className="text-uzh-red font-semibold">
+              <span className="text-ctrl-danger font-semibold">
                 · {t('control.liveQuiz.qaNew')}
               </span>
             )}
@@ -172,9 +161,9 @@ function QuestionCard({
             aria-label={t('control.liveQuiz.qaAnswerPlaceholder')}
             placeholder={t('control.liveQuiz.qaAnswerPlaceholder')}
             data-cy={`qa-answer-input-${question.id}`}
-            className="border-uzh-blue text-ctrl-ink resize-y rounded-md border p-2.5 text-base shadow-[0_0_0_3px_rgba(0,40,165,0.18)] outline-none"
+            className="border-ctrl-accent text-ctrl-ink bg-ctrl-surface resize-y rounded-md border p-2.5 text-base focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none"
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               onClick={() => setComposing(false)}
               className={{ root: outline }}
@@ -184,13 +173,16 @@ function QuestionCard({
             </Button>
             <Button
               loading={responding}
-              disabled={!answer.trim()}
+              disabled={unavailable || !answer.trim()}
               onClick={async () => {
-                const sent = await runAction(() =>
-                  respondToFeedback({
+                const sent = await runAction(async () => {
+                  const { data } = await respondToFeedback({
                     variables: { ...variables, responseContent: answer.trim() },
                   })
-                )
+                  if (data?.respondToFeedback?.id !== question.id) {
+                    throw new Error('Feedback response was not confirmed')
+                  }
+                })
                 if (sent) {
                   setComposing(false)
                   setAnswer('')
@@ -208,6 +200,7 @@ function QuestionCard({
           {state === 'pending' && (
             <>
               <Button
+                disabled={unavailable}
                 onClick={() =>
                   runAction(() =>
                     publishFeedback({
@@ -231,6 +224,7 @@ function QuestionCard({
                 {t('control.liveQuiz.qaPublish')}
               </Button>
               <Button
+                disabled={unavailable}
                 onClick={() => onDelete(question)}
                 className={{ root: outline }}
                 data={{ cy: `qa-reject-${question.id}` }}
@@ -242,6 +236,7 @@ function QuestionCard({
           {state === 'open' && (
             <>
               <Button
+                disabled={unavailable}
                 onClick={() => setComposing(true)}
                 className={{ root: outline }}
                 data={{ cy: `qa-respond-${question.id}` }}
@@ -249,6 +244,7 @@ function QuestionCard({
                 {t('control.liveQuiz.qaRespond')}
               </Button>
               <Button
+                disabled={unavailable}
                 onClick={() =>
                   runAction(() =>
                     resolveFeedback({
@@ -270,6 +266,7 @@ function QuestionCard({
                 {t('control.liveQuiz.qaResolve')}
               </Button>
               <Button
+                disabled={unavailable}
                 onClick={() =>
                   runAction(() =>
                     pinFeedback({
@@ -292,6 +289,7 @@ function QuestionCard({
                   : t('control.liveQuiz.qaPin')}
               </Button>
               <Button
+                disabled={unavailable}
                 onClick={() => onDelete(question)}
                 className={{ root: `${outline} text-ctrl-muted` }}
                 data={{ cy: `qa-hide-${question.id}` }}
@@ -302,6 +300,7 @@ function QuestionCard({
           )}
           {state === 'answered' && (
             <Button
+              disabled={unavailable}
               onClick={() =>
                 runAction(() =>
                   resolveFeedback({
@@ -331,12 +330,14 @@ function QuestionCard({
 interface QAPanelProps {
   quizId: string
   data: QAData
+  unavailable: boolean
+  runAction: (action: () => Promise<unknown>) => Promise<boolean>
 }
 
 // Live Q&A moderation: approve, answer, pin, resolve and remove questions
-function QAPanel({ quizId, data }: QAPanelProps) {
+function QAPanel({ quizId, data, unavailable, runAction }: QAPanelProps) {
   const t = useTranslations()
-  const runAction = useRunAction()
+  const filterRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [filter, setFilter] = useState<Filter | null>(null)
   // the question stays set while the sheet animates closed
   const [deleting, setDeleting] = useState<Question | null>(null)
@@ -383,6 +384,37 @@ function QAPanel({ quizId, data }: QAPanelProps) {
     open: t('control.liveQuiz.qaFilterOpen'),
     answered: t('control.liveQuiz.qaFilterAnswered'),
   }
+  const selectFilter = (index: number) => {
+    const entry = filters[index]
+    if (!entry) return
+
+    setFilter(entry)
+    filterRefs.current[index]?.focus()
+  }
+  const onFilterKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = filters.indexOf(activeFilter)
+    let nextIndex: number
+
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIndex = (currentIndex + 1) % filters.length
+        break
+      case 'ArrowLeft':
+        nextIndex = (currentIndex - 1 + filters.length) % filters.length
+        break
+      case 'Home':
+        nextIndex = 0
+        break
+      case 'End':
+        nextIndex = filters.length - 1
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    selectFilter(nextIndex)
+  }
 
   // pinned first, then by votes; the review list stays in arrival order
   const list = questions
@@ -406,23 +438,26 @@ function QAPanel({ quizId, data }: QAPanelProps) {
   return (
     <div className="flex flex-col gap-3" data-cy="qa-panel">
       <div className={twMerge(cardClass, 'flex flex-col gap-3 px-4 py-3')}>
-        <div className="flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <label
-              htmlFor="qa-enabled-switch"
-              className="text-ctrl-ink block text-[15px] font-bold"
-            >
+        <div className="flex min-h-11 items-center gap-3">
+          <label
+            htmlFor="qa-enabled-switch"
+            className={twMerge(
+              'text-ctrl-ink flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center py-2',
+              changingSettings && 'cursor-not-allowed'
+            )}
+          >
+            <span className="text-[0.9375rem] font-bold">
               {t('control.liveQuiz.qaEnabled')}
-            </label>
-            <div className="text-ctrl-muted text-[13px]">
+            </span>
+            <span className="text-ctrl-muted text-[0.8125rem]">
               {isLiveQAEnabled
                 ? t('control.liveQuiz.qaEnabledHint')
                 : t('control.liveQuiz.qaDisabledHint')}
-            </div>
-          </div>
+            </span>
+          </label>
           <Switch
             checked={isLiveQAEnabled}
-            disabled={changingSettings}
+            disabled={unavailable || changingSettings}
             onCheckedChange={(value) =>
               runAction(() =>
                 changeSettings({
@@ -431,27 +466,35 @@ function QAPanel({ quizId, data }: QAPanelProps) {
               )
             }
             id="qa-enabled-switch"
+            className={{
+              root: 'min-h-11',
+              element:
+                'min-h-11 flex items-center focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+            }}
             data={{ cy: 'qa-toggle-enabled' }}
           />
         </div>
         {isLiveQAEnabled && (
-          <div className="border-ctrl-border flex items-center gap-3 border-t pt-3">
-            <div className="min-w-0 flex-1">
-              <label
-                htmlFor="qa-moderation-switch"
-                className="text-ctrl-ink block text-[15px] font-bold"
-              >
+          <div className="border-ctrl-border flex min-h-11 items-center gap-3 border-t pt-3">
+            <label
+              htmlFor="qa-moderation-switch"
+              className={twMerge(
+                'text-ctrl-ink flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center py-2',
+                changingSettings && 'cursor-not-allowed'
+              )}
+            >
+              <span className="text-[0.9375rem] font-bold">
                 {t('control.liveQuiz.qaModeration')}
-              </label>
-              <div className="text-ctrl-muted text-[13px]">
+              </span>
+              <span className="text-ctrl-muted text-[0.8125rem]">
                 {isModerationEnabled
                   ? t('control.liveQuiz.qaModerationOnHint')
                   : t('control.liveQuiz.qaModerationOffHint')}
-              </div>
-            </div>
+              </span>
+            </label>
             <Switch
               checked={isModerationEnabled}
-              disabled={changingSettings}
+              disabled={unavailable || changingSettings}
               onCheckedChange={(value) => {
                 // switching moderation off publishes everything still pending
                 if (!value && counts.pending > 0) {
@@ -461,6 +504,11 @@ function QAPanel({ quizId, data }: QAPanelProps) {
                 }
               }}
               id="qa-moderation-switch"
+              className={{
+                root: 'min-h-11',
+                element:
+                  'min-h-11 flex items-center focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+              }}
               data={{ cy: 'qa-toggle-moderation' }}
             />
           </div>
@@ -469,20 +517,31 @@ function QAPanel({ quizId, data }: QAPanelProps) {
 
       {(isLiveQAEnabled || questions.length > 0) && (
         <>
-          <div role="tablist" className="flex gap-1">
-            {filters.map((entry) => {
+          <div
+            role="tablist"
+            aria-label={t('control.liveQuiz.qaEnabled')}
+            onKeyDown={onFilterKeyDown}
+            className="flex flex-wrap gap-1"
+          >
+            {filters.map((entry, index) => {
               const active = entry === activeFilter
               return (
                 <button
                   key={entry}
+                  ref={(node) => {
+                    filterRefs.current[index] = node
+                  }}
+                  id={`qa-filter-tab-${entry}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setFilter(entry)}
+                  aria-controls={`qa-filter-panel-${entry}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => selectFilter(index)}
                   data-cy={`qa-filter-${entry}`}
                   className={twMerge(
-                    'border-ctrl-border text-ctrl-ink-2 min-h-10 min-w-0 flex-1 rounded-md border bg-white px-1 text-sm font-semibold',
-                    active && 'border-uzh-blue bg-uzh-blue-20 text-uzh-blue'
+                    'border-ctrl-border text-ctrl-ink-2 bg-ctrl-surface min-h-11 min-w-0 flex-[1_1_auto] rounded-md border px-2 py-2.5 text-sm font-semibold [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ctrl-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ctrl-surface focus-visible:outline-none',
+                    active && 'border-ctrl-accent bg-ctrl-hair text-ctrl-accent'
                   )}
                 >
                   {`${filterLabels[entry]} (${counts[entry]})`}
@@ -491,24 +550,33 @@ function QAPanel({ quizId, data }: QAPanelProps) {
             })}
           </div>
 
-          {list.length > 0 ? (
-            list.map((question) => (
-              <QuestionCard
-                key={question.id}
-                question={question}
-                quizId={quizId}
-                now={now}
-                onDelete={confirmDelete}
-              />
-            ))
-          ) : (
-            <div
-              className="text-ctrl-muted p-6 text-center text-sm"
-              data-cy="qa-empty"
-            >
-              {t('control.liveQuiz.qaEmpty')}
-            </div>
-          )}
+          <div
+            role="tabpanel"
+            id={`qa-filter-panel-${activeFilter}`}
+            aria-labelledby={`qa-filter-tab-${activeFilter}`}
+            className="flex flex-col gap-3"
+          >
+            {list.length > 0 ? (
+              list.map((question) => (
+                <QuestionCard
+                  key={question.id}
+                  question={question}
+                  unavailable={unavailable}
+                  runAction={runAction}
+                  quizId={quizId}
+                  now={now}
+                  onDelete={confirmDelete}
+                />
+              ))
+            ) : (
+              <div
+                className="text-ctrl-muted p-6 text-center text-sm"
+                data-cy="qa-empty"
+              >
+                {t('control.liveQuiz.qaEmpty')}
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -527,6 +595,7 @@ function QAPanel({ quizId, data }: QAPanelProps) {
               {t('shared.generic.cancel')}
             </Button>
             <Button
+              disabled={unavailable}
               loading={deletingFeedback}
               onClick={async () => {
                 if (!deleting) return
@@ -548,7 +617,7 @@ function QAPanel({ quizId, data }: QAPanelProps) {
       >
         {deleting && (
           <>
-            <p className="text-ctrl-ink bg-ctrl-bg mb-3 rounded-md p-3 text-[15px] break-words">
+            <p className="text-ctrl-ink bg-ctrl-bg mb-3 rounded-md p-3 text-[0.9375rem] break-words">
               {deleting.content}
             </p>
             <p>{t('control.liveQuiz.qaDeleteBody')}</p>
@@ -571,6 +640,7 @@ function QAPanel({ quizId, data }: QAPanelProps) {
               {t('shared.generic.cancel')}
             </Button>
             <Button
+              disabled={unavailable}
               loading={changingSettings}
               onClick={async () => {
                 const ok = await setModeration(false)

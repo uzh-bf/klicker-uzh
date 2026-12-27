@@ -5,6 +5,8 @@ import {
   HttpLink,
   InMemoryCache,
   type NormalizedCacheObject,
+  type ObservableQuery,
+  type OperationVariables,
   split,
 } from '@apollo/client'
 import { onError } from '@apollo/client/link/error'
@@ -36,6 +38,15 @@ interface PageProps {
 export const APOLLO_STATE_PROP_NAME = '__APOLLO_STATE__'
 
 let apolloClient: ApolloClient<NormalizedCacheObject>
+
+// Apollo can share a refetch with an older poll. Let it settle before asking
+// for the server state that authorizes the next command.
+export async function refetchAfterPending<T, V extends OperationVariables>(
+  query: ObservableQuery<T, V>
+) {
+  if (query.getCurrentResult().loading) await query.refetch()
+  return query.refetch()
+}
 
 function createIsomorphLink(nativeToken?: string | null) {
   const isBrowser = typeof window !== 'undefined'

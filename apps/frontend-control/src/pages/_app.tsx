@@ -156,7 +156,7 @@ function App({ Component, pageProps }: AppProps) {
   return (
     <div
       id="__app"
-      className={`flex h-full min-h-full flex-col bg-white ${sourceSansPro.variable} font-sans`}
+      className={`flex h-full min-h-full flex-col bg-ctrl-bg ${sourceSansPro.variable} font-sans`}
     >
       <Head>
         {/* viewport-fit=cover exposes env(safe-area-inset-*) so redesigned
