@@ -10,6 +10,7 @@ import type {
   FreeTextRestrictions,
   LiveQuizResponseInput,
   NumericalRestrictions,
+  ResponseParticipant,
 } from '@klicker-uzh/types'
 import { verifyJWT, type JWTPayload } from '@klicker-uzh/util'
 import { strict as assert } from 'assert'
@@ -37,6 +38,9 @@ export async function processResponseMessage(
     sessionId: string
     instanceId: string
     response: LiveQuizResponseInput
+    participant?: ResponseParticipant
+    // Only set on events that were queued before the response API verified the
+    // participant token itself.
     cookie?: string
     responseTimestamp: number
   },
@@ -83,8 +87,9 @@ export async function processResponseMessage(
       return { status: 400 }
     }
 
-    let participantData: JWTPayload | null = null
-    if (typeof message.cookie === 'string') {
+    let participantData: ResponseParticipant | JWTPayload | null =
+      message.participant ?? null
+    if (!participantData && typeof message.cookie === 'string') {
       try {
         const parsedCookies = message.cookie
           .split(';')
@@ -122,22 +127,22 @@ export async function processResponseMessage(
       } catch (e) {
         ctx.logger.error(`JWT verification failed: ${String(e)}`)
       }
+    }
 
-      // if the participant has already responded to the question instance, return instantly
-      if (
-        participantData &&
-        (await redisExec.hexists(
-          `${instanceKey}:responses`,
-          participantData.role === 'TEMPORARY_PARTICIPANT'
-            ? `temporary-${participantData.sub}`
-            : participantData.sub
-        ))
-      ) {
-        ctx.logger.info(
-          'Participant has already responded to this question instance'
-        )
-        return { status: 200 }
-      }
+    // if the participant has already responded to the question instance, return instantly
+    if (
+      participantData &&
+      (await redisExec.hexists(
+        `${instanceKey}:responses`,
+        participantData.role === 'TEMPORARY_PARTICIPANT'
+          ? `temporary-${participantData.sub}`
+          : participantData.sub
+      ))
+    ) {
+      ctx.logger.info(
+        'Participant has already responded to this question instance'
+      )
+      return { status: 200 }
     }
 
     const instanceInfo = await redisExec.hgetall(`${instanceKey}:info`)

@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { Redis } from 'ioredis'
 import { createHash } from 'node:crypto'
+import { resolveParticipant } from './participant.js'
 
 const redis = new Redis({
   family: 4,
@@ -111,24 +112,12 @@ async function handleAddResponse(req: IncomingMessage, res: ServerResponse) {
     )
   }
 
-  // Only forward participant-related cookies. If both exist, include both.
-  let cookie: string | undefined
-  if (typeof req.headers['cookie'] === 'string') {
-    const raw = req.headers['cookie']
-    const parts = raw.split(';').map((s) => s.trim())
-    const participantPair = parts.find((p) =>
-      p.startsWith('participant_token=')
-    )
-    const temporaryPair = parts.find((p) =>
-      p.startsWith('temporary_participant_token=')
-    )
-    const forwarded: string[] = []
-    if (participantPair) forwarded.push(participantPair)
-    if (temporaryPair) forwarded.push(temporaryPair)
-    if (forwarded.length > 0) {
-      cookie = forwarded.join('; ')
-    }
-  }
+  // only pass on who answered, so that login tokens never end up in the task
+  // data that Hatchet stores
+  const participant = await resolveParticipant(
+    req.headers.cookie,
+    process.env.APP_SECRET as string
+  )
 
   const responseTimestamp = Date.now()
   const message = {
@@ -136,18 +125,12 @@ async function handleAddResponse(req: IncomingMessage, res: ServerResponse) {
     sessionId: String(liveQuizId),
     instanceId: String(instanceId),
     response, // pass through as-is; worker validates
-    cookie,
+    participant: participant ?? undefined,
     responseTimestamp,
   }
 
-  // determine if the participant is logged in with a valid student cookie (temporary or standard)
-  const isAuthenticatedParticipant =
-    cookie &&
-    (cookie.includes('participant_token=') ||
-      cookie.includes('temporary_participant_token='))
-
   // depending on the authentication state, add the response to the correct hatchet event queue
-  const eventName = isAuthenticatedParticipant
+  const eventName = participant
     ? 'response-received:authenticated'
     : 'response-received:anonymous'
   console.log(`Pushing event ${eventName}`, {
@@ -395,6 +378,12 @@ async function initializeService() {
     `Assessment mode: ${process.env.ASSESSMENT_MODE === 'true' ? 'enabled' : 'disabled'}`
   )
   console.log(`CORS origins: ${CORS_ALLOWED_ORIGINS.join(', ')}`)
+
+  // without the secret, every logged-in participant would silently be treated
+  // as anonymous and lose their points
+  if (!process.env.APP_SECRET) {
+    throw new Error('APP_SECRET is required to verify participant tokens')
+  }
 
   // test connection to Redis cache for standard responses
   console.log('Testing Redis (standard responses) connection...')

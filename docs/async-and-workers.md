@@ -98,7 +98,7 @@ replica ownership or replica counts.
 
 ## Response ingest (`apps/response-api`)
 
-Bare `http.createServer`, two routes: `GET /healthz` and `POST /AddResponse`. Non-assessment responses (`handleAddResponse`) emit `response-received:authenticated|anonymous`. The assessment path (`handleAddAssessmentResponse`) verifies a JWT correlation key, dedupes via `hget` on the assessment Redis, then emits `response-received:assessment`; audit-log events (`create-audit-log-entry`) are emitted throughout. Live-quiz vs assessment behavior switches on the `ASSESSMENT_MODE` env var.
+Bare `http.createServer`, two routes: `GET /healthz` and `POST /AddResponse`. Non-assessment responses (`handleAddResponse`) emit `response-received:authenticated|anonymous`. The API verifies the participant token with `APP_SECRET` and puts only the participant id and role in the event, because Hatchet stores event payloads; a missing or invalid token makes the response anonymous. The assessment path (`handleAddAssessmentResponse`) verifies a JWT correlation key, dedupes via `hget` on the assessment Redis, then emits `response-received:assessment`; it emits one audit-log event (`create-audit-log-entry`) per received answer plus one per rejection or failure. Later processing steps log inside their own task with the correlation id, since every extra event is another Hatchet task per answer. Live-quiz vs assessment behavior switches on the `ASSESSMENT_MODE` env var.
 
 ## Worker task catalog
 
