@@ -15,6 +15,8 @@ const http = require('node:http')
 const https = require('node:https')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
+const { EventEmitter, once } = require('node:events')
+const timers = require('node:timers/promises')
 const { StringDecoder } = require('node:string_decoder')
 const { Readable } = require('node:stream')
 
@@ -231,12 +233,15 @@ function parseProviderPause(value) {
 function createProviderAvailability(paused = false) {
   if (typeof paused !== 'boolean') throw invalidProviderPause()
   let reason = paused ? 'provider_paused' : null
+  const unavailable = new AbortController()
   return {
+    signal: unavailable.signal,
     get reason() {
       return reason
     },
     markPaymentRequired() {
       if (reason === null) reason = 'provider_payment_required'
+      unavailable.abort()
     },
     snapshot() {
       return {
@@ -1122,6 +1127,7 @@ function requestMistral(url, options) {
         resolve({
           status,
           ok: status >= 200 && status < 300,
+          retryAfter: response.headers['retry-after'],
           body: Readable.toWeb(response),
         })
       }
@@ -1377,6 +1383,61 @@ const OBSERVED_TOOLS = [
   'lookup_library_docs',
 ]
 
+function retryAfterMs(value) {
+  if (typeof value !== 'string') return 0
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+  const date = new Date(value)
+  return date.toUTCString() === value ? date.getTime() - Date.now() : 0
+}
+
+// OCR owns retries. One existing worker tests recovery before both can proceed.
+function createReviewThrottle(now, maxLifetimeMs, availability) {
+  const events = new EventEmitter()
+  let pauseUntil = 0
+  let backoffMs = 0
+  let probe = null
+
+  return {
+    async wait(request) {
+      if (!pauseUntil || availability.reason) return
+      const signal = AbortSignal.any([request, availability.signal])
+      try {
+        while (pauseUntil) {
+          signal.throwIfAborted()
+          const remaining = Math.ceil(pauseUntil - now())
+          if (remaining > 0) {
+            await timers.setTimeout(remaining, undefined, { signal })
+          } else if (probe) {
+            await once(events, 'release', { signal })
+          } else {
+            probe = request
+            return
+          }
+        }
+      } catch (error) {
+        throw providerAvailabilityError(availability.reason) ?? error
+      }
+    },
+    observe(request, response) {
+      if (response.status === 429) {
+        // Concurrent rejections extend one pause. Only a failed probe doubles it.
+        if (!pauseUntil) backoffMs = 30_000
+        else if (probe === request) backoffMs = Math.min(120_000, backoffMs * 2)
+        const retryMs = retryAfterMs(response.retryAfter)
+        const delay = Math.min(maxLifetimeMs, retryMs > 0 ? retryMs : backoffMs)
+        pauseUntil = Math.max(pauseUntil, now() + delay)
+      } else if (probe === request && pauseUntil <= now()) {
+        pauseUntil = 0
+      }
+    },
+    release(request) {
+      if (probe !== request) return
+      probe = null
+      events.emit('release')
+    },
+  }
+}
+
 async function startAdapter(options = {}) {
   const profile = providerConfig(options.provider)
   const apiKey = options.apiKey
@@ -1389,6 +1450,9 @@ async function startAdapter(options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxLifetimeMs = options.maxLifetimeMs ?? DEFAULT_MAX_LIFETIME_MS
   const now = options.now ?? (() => performance.now())
+  const throttle = options.onReviewDeadline
+    ? createReviewThrottle(now, maxLifetimeMs, availability)
+    : null
   const maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES
   const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES
   const journal = createUsageJournal(
@@ -1675,7 +1739,7 @@ async function startAdapter(options = {}) {
       } else diagnostics.omitted_conversation_requests += 1
     } else diagnostics.unattributed_requests += 1
     diagnostics[main ? 'main_requests' : 'auxiliary_requests'] += 1
-    const startedAt = now()
+    let startedAt
     const requestBytes = Buffer.byteLength(requestBody)
     for (const counter of counters) {
       counter.requests += 1
@@ -1741,8 +1805,11 @@ async function startAdapter(options = {}) {
     }, timeoutMs)
 
     try {
+      if (throttle) await throttle.wait(controller.signal)
+      controller.signal.throwIfAborted()
       const unavailable = providerAvailabilityError(availability.reason)
       if (unavailable) throw unavailable
+      startedAt = now()
       for (const counter of counters) counter.upstream_attempts += 1
       if (wrapUpTurn) firstWrapUpDispatch ??= attempt
       journal.write({ ...receipt, event: 'dispatch' })
@@ -1759,6 +1826,7 @@ async function startAdapter(options = {}) {
       if (!upstream || typeof upstream.status !== 'number') {
         throw new AdapterError('upstream_error', 'invalid upstream response')
       }
+      throttle?.observe(controller.signal, upstream)
       httpStatus =
         Number.isInteger(upstream.status) &&
         upstream.status >= 100 &&
@@ -1965,6 +2033,7 @@ async function startAdapter(options = {}) {
       fail(controller.signal.aborted ? 'cancelled' : responseFailure(error))
       sendAdapterError(res, error)
     } finally {
+      throttle?.release(controller.signal)
       journal.write({
         ...receipt,
         event: 'finished',
@@ -1979,7 +2048,8 @@ async function startAdapter(options = {}) {
         finish_reason: finishReason,
         http_status: httpStatus,
       })
-      const duration = Math.max(0, Math.round(now() - startedAt))
+      const duration =
+        startedAt === undefined ? 0 : Math.max(0, Math.round(now() - startedAt))
       for (const counter of counters) {
         counter.request_duration_ms += duration
         counter.max_request_duration_ms = Math.max(

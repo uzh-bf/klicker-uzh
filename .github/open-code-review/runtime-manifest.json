@@ -32,7 +32,7 @@
     ".github/actions/ocr-review/action.yml": "439b8b39e6bd5ef47ae0d0992dfc0a7dfa236bf5ab094db4d194239e90db9234",
     ".github/scripts/ocr-controller.cjs": "8b9582ab4dda9ed5411da65930753de2925d34ed4da0da532b15be6779c254db",
     ".github/scripts/ocr-draft-review.cjs": "647041d8350af8cd2c2976200d5e67bb8c3f3ad4fc6574543de6d13661134a10",
-    ".github/scripts/ocr-mistral-adapter.cjs": "f7f7fb247bba503a5f584e9392acf4b417e8ab1972957ebab75c7c30018509f2",
+    ".github/scripts/ocr-mistral-adapter.cjs": "5166e9499f244e38ab5d24aa2922801c5794ca1fb3411bc4c5b7b69e559409ed",
     ".github/scripts/ocr-review-tools.cjs": "8961dc58e348587f6dbcdc8dd839d61a8a980ea4655baf86414d850386a28816",
     ".github/scripts/ocr-review-shared.cjs": "c12e084ae9bd5459791e8cd78e7c11b60eb494e8c6bb5804e7d223e5228c9676",
     ".github/scripts/ocr-runtime-config.cjs": "dfa184aff7e6ad048696086637223437adeee79ced4bcfa90139468c122f16b9",

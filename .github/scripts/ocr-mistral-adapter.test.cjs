@@ -2317,6 +2317,8 @@ async function loadLoopbackTransport(t, handler) {
     Buffer,
     URL,
     AbortController,
+    AbortSignal,
+    Date,
     performance,
     setTimeout,
     clearTimeout,
@@ -3476,6 +3478,182 @@ test('default lifetime drains an active request once at 50 minutes', async (t) =
   await Promise.all([adapter.closed, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
+})
+
+// Use a fresh socket so pooled fetch timers cannot cross mock clocks.
+function manualRequest(adapter, signal) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      adapter.url + CHAT_PATH,
+      {
+        method: 'POST',
+        agent: false,
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + adapter.token,
+        },
+      },
+      (response) => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      }
+    )
+    request.on('error', reject)
+    request.end(
+      JSON.stringify({ messages: [{ role: 'user', content: 'synthetic' }] })
+    )
+  })
+}
+
+// Wait for a loopback request to reach the adapter without advancing mock time.
+async function received(adapter, count) {
+  const limit = performance.now() + 5000
+  while (adapter.diagnostics().requests < count) {
+    assert.ok(performance.now() < limit, 'request did not reach the adapter')
+    await new Promise(setImmediate)
+  }
+}
+
+test('manual workers share Retry-After and send one recovery request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const initial = Promise.withResolvers()
+  const probe = Promise.withResolvers()
+  const ok = completion({ role: 'assistant', content: 'synthetic' })
+  let calls = 0
+  const transport = await loadLoopbackTransport(t, async (req, res) => {
+    req.resume()
+    const attempt = ++calls
+    if (attempt <= 2) {
+      if (attempt === 2) initial.resolve()
+      await initial.promise
+      res.writeHead(429, { 'retry-after': attempt === 1 ? '45' : '5' })
+      return res.end('{}')
+    }
+    if (attempt === 3) await probe.promise
+    res.end(JSON.stringify(ok))
+  })
+  const adapter = await transport.startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  const first = await Promise.all([send(), send()])
+  assert.deepEqual(first, [502, 502])
+  const pending = Promise.all([send(), send()])
+  await received(adapter, 4)
+  t.mock.timers.tick(44_999)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+  probe.resolve()
+  assert.deepEqual(await pending, [200, 200])
+  const receipt = adapter.diagnostics()
+  assert.equal(receipt.upstream_attempts, 4)
+  assert.equal(receipt.failures.upstream_throttled, 2)
+  assert.equal(receipt.max_request_duration_ms, 0)
+  assert.equal(receipt.provider_availability.status, 'available')
+})
+
+test('persistent throttling backs off within the manual deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const headers = [
+    undefined,
+    'invalid',
+    undefined,
+    undefined,
+    new Date(500_000).toUTCString(),
+    '9999999999999',
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 600_000,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  assert.equal(await send(), 502)
+  for (const [index, end] of [30, 90, 210, 330, 500, 600].entries()) {
+    const request = send()
+    await received(adapter, index + 2)
+    t.mock.timers.tick(end * 1000 - Date.now() - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await request, end === 600 ? 410 : 502)
+  }
+  assert.equal(adapter.diagnostics().upstream_attempts, 6)
+  assert.equal(adapter.diagnostics().failures.upstream_throttled, 6)
+})
+
+test('a disconnected probe lets another waiting worker test recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const probe = Promise.withResolvers()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream(({ init }, n) => {
+      if (n === 1) return jsonResponse(429, {})
+      if (n === 2) {
+        probe.resolve()
+        return new Promise((_, reject) => {
+          init.signal.addEventListener('abort', () =>
+            reject(init.signal.reason)
+          )
+        })
+      }
+      return jsonResponse(
+        200,
+        completion({ role: 'assistant', content: 'synthetic' })
+      )
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const controller = new AbortController()
+  const cancelled = assert.rejects(manualRequest(adapter, controller.signal), {
+    name: 'AbortError',
+  })
+  await received(adapter, 2)
+  t.mock.timers.tick(30_000)
+  await probe.promise
+  const next = manualRequest(adapter)
+  await received(adapter, 3)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  controller.abort()
+  await cancelled
+  assert.equal(await next, 200)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+})
+
+test('payment refusal interrupts a manual rate-limit wait before dispatch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const availability = createProviderAvailability()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    availability,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: async () => jsonResponse(429, {}),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const queued = manualRequest(adapter)
+  await received(adapter, 2)
+  availability.markPaymentRequired()
+  assert.equal(await queued, 402)
+  assert.equal(adapter.diagnostics().upstream_attempts, 1)
 })
 
 test('manual expiry fails active and queued groups without provider retries', async (t) => {
