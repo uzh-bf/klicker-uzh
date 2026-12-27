@@ -543,21 +543,23 @@ test('lecturer runs two blocks with a concurrent class', async ({
     await page.getByTestId('activities-search-input').fill(quiz.name)
     await page.getByTestId('activities-search-input').press('Enter')
     await page.getByTestId('start-live-quiz-' + quiz.name).click()
-    const polls: number[][] = []
+    // Persisted queries use GET in production builds. Record counts only.
+    const polls: { at: number; counts: number[] }[] = []
     page.on('response', async (response) => {
       if (
         !response.url().includes('graphql') ||
-        response.request().method() !== 'POST'
+        !['GET', 'POST'].includes(response.request().method())
       )
         return
       const body = await response.json().catch(() => null)
       const update = body?.data?.cockpitQuiz
       if (update?.id === quiz.id && update.blocks)
-        polls.push(
-          update.blocks.map(
+        polls.push({
+          at: performance.now(),
+          counts: update.blocks.map(
             (b: { numOfParticipants: number }) => b.numOfParticipants
-          )
-        )
+          ),
+        })
     })
     const next = page.getByTestId('next-block-timeline')
     await expect(next).toBeVisible()
@@ -608,7 +610,10 @@ test('lecturer runs two blocks with a concurrent class', async ({
             index,
             accepted: latencies.length + 1,
             polls: polls.length,
-            last: polls.slice(-4),
+            last: polls.slice(-4).map(({ at, counts }) => ({
+              ageMs: Math.round(performance.now() - at),
+              counts,
+            })),
           })
         )
         throw error
