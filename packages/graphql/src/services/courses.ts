@@ -14,7 +14,9 @@ import {
 } from '@klicker-uzh/types'
 import {
   levelFromXp,
+  lockPermissionChanges,
   type PrismaTransactionClient,
+  propagateActivityToElements,
   recomputeDerivedPermissions,
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
@@ -2681,13 +2683,17 @@ export async function createCourse(
       },
     })
 
-    await recomputeDerivedPermissions(
-      {
-        courseId: newCourse.id,
-        userId: ctx.user.sub,
-      },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        {
+          courseId: newCourse.id,
+          userId: ctx.user.sub,
+        },
+        prisma
+      )
+    }
 
     return {
       ...newCourse,
@@ -3250,6 +3256,8 @@ export async function deleteCourse(
 
   const deletedCourse = await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       if (request) {
         // Claim the course row for this request. Besides rejecting stale events,
         // the update holds the row lock until the transaction completes.
@@ -3334,30 +3342,17 @@ export async function deleteCourse(
       }
 
       // trigger a recomputation of all permissions on element contained in the stacks of the deleted activities
-      // this action should be executed sequentially to avoid race conditions (same resource in multiple elements)
-      const elementIds = [
-        ...new Set([
-          ...course.practiceQuizzes.flatMap((quiz) =>
-            quiz.stacks.flatMap((stack) =>
-              stack.elements.map((instance) => instance.elementId)
-            )
-          ),
-          ...course.microLearnings.flatMap((ml) =>
-            ml.stacks.flatMap((stack) =>
-              stack.elements.map((instance) => instance.elementId)
-            )
-          ),
-          ...course.groupActivities.flatMap((ga) =>
-            ga.stacks.flatMap((stack) =>
-              stack.elements.map((instance) => instance.elementId)
-            )
-          ),
-        ]),
-      ]
-
-      for (const elementId of elementIds) {
-        await recomputeDerivedPermissions({ elementId }, prisma)
-      }
+      await propagateActivityToElements(
+        {
+          stacks: [
+            ...course.practiceQuizzes,
+            ...course.microLearnings,
+            ...course.groupActivities,
+          ].flatMap((activity) => activity.stacks),
+          updateAccessRequests: false,
+        },
+        prisma
+      )
 
       return { deleted, deletionCancelled: false }
     },
@@ -3447,6 +3442,8 @@ export async function removeCourse(
   // remove direct permission and recompute derived permissions for this course and user
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // remove the direct permission of the user on the course
       await prisma.course.update({
         where: { id },

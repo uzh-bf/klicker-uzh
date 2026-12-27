@@ -2,6 +2,7 @@ import { ContextWithUser } from '@/lib/context.js'
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType, SharingType, SortByType } from '@klicker-uzh/types'
 import {
+  lockPermissionChanges,
   PrismaTransactionClient,
   recomputeDerivedPermissions,
 } from '@klicker-uzh/util'
@@ -793,6 +794,8 @@ export async function applyActivityBatchOperations(
   // update live quizzes (including gamification / assessment flags & all instances - depending on the required updates)
   for (const liveQuiz of liveQuizzes) {
     const updatedLiveQuiz = await ctx.prisma.$transaction(async (tx) => {
+      await lockPermissionChanges(tx)
+
       // check if the course is different from before
       const isCourseChanged = !!newCourse && liveQuiz.courseId !== newCourse.id
 
@@ -910,6 +913,8 @@ export async function applyActivityBatchOperations(
     // update practice quizzes (including gamification / assessment flags & all instances - depending on the required updates)
     for (const practiceQuiz of practiceQuizzes) {
       const updatedPracticeQuiz = await ctx.prisma.$transaction(async (tx) => {
+        await lockPermissionChanges(tx)
+
         // check if the course is different from before
         const isCourseChanged =
           !!newCourse && practiceQuiz.courseId !== newCourse.id
@@ -979,6 +984,8 @@ export async function applyActivityBatchOperations(
     // update microlearnings (including gamification / assessment flags & all instances - depending on the required updates)
     for (const microLearning of microLearnings) {
       const updatedMicroLearning = await ctx.prisma.$transaction(async (tx) => {
+        await lockPermissionChanges(tx)
+
         // check if the course is different from before
         const isCourseChanged =
           !!newCourse && microLearning.courseId !== newCourse.id
@@ -1048,6 +1055,8 @@ export async function applyActivityBatchOperations(
     // update group activities (including gamification / assessment flags & all instances - depending on the required updates)
     for (const groupActivity of groupActivities) {
       const updatedGroupActivity = await ctx.prisma.$transaction(async (tx) => {
+        await lockPermissionChanges(tx)
+
         // check if the course is different from before
         const isCourseChanged =
           !!newCourse && groupActivity.courseId !== newCourse.id

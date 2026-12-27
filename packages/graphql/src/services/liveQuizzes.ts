@@ -17,6 +17,7 @@ import {
   getCachedBlockResults,
   getInitialInstanceResults,
   levelFromXp,
+  lockPermissionChanges,
   type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
@@ -505,7 +506,11 @@ export async function manipulateLiveQuiz(
       }
     }
 
-    await recomputeDerivedPermissions({ liveQuizId: upsertedQuiz.id }, prisma)
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions({ liveQuizId: upsertedQuiz.id }, prisma)
+    }
     return upsertedQuiz
   }
 
@@ -587,6 +592,8 @@ export async function removeLiveQuiz(
   // remove direct permission and recompute derived permissions for this live quiz and user
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       await prisma.liveQuiz.update({
         where: { id },
         data: { directPermissions: { deleteMany: { userId: ctx.user.sub } } },
@@ -2699,6 +2706,8 @@ export async function deleteLiveQuiz(
 
     const deletedLiveQuiz = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const quiz = await prisma.liveQuiz.update({
           where: { id, status: DB.PublicationStatus.ENDED },
           data: {
@@ -2736,6 +2745,8 @@ export async function deleteLiveQuiz(
 
     const deletedLiveQuiz = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const quiz = await hardDeleteLiveQuiz(
           {
             liveQuiz,

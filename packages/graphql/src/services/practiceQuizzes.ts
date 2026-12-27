@@ -6,9 +6,11 @@ import {
 } from '@klicker-uzh/types'
 import {
   getActivityInstanceConnectOrCreate,
+  lockPermissionChanges,
+  type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
-  type PrismaTransactionClient,
+  withPermissionChangeLock,
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
 import { GraphQLError } from 'graphql'
@@ -373,10 +375,14 @@ export async function manipulatePracticeQuiz(
       }
     }
 
-    await recomputeDerivedPermissions(
-      { practiceQuizId: upsertedQuiz.id },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        { practiceQuizId: upsertedQuiz.id },
+        prisma
+      )
+    }
 
     return upsertedQuiz
   }
@@ -669,13 +675,28 @@ export async function deletePracticeQuiz(
   ) {
     // Recheck publication status in the delete statement because the initial
     // read can become stale while the user confirms the batch.
+    // Update the derived permissions on all linked elements in the same
+    // transaction, since they cannot be derived from the deleted activity later
+    // on. Access requests depend on these permissions as well.
+    const deleteWithPermissions = (
+      where: DB.Prisma.PracticeQuizWhereUniqueInput
+    ) =>
+      withPermissionChangeLock(ctx.prisma, async (prisma) => {
+        const deleted = await prisma.practiceQuiz.delete({ where })
+        await propagateActivityToElements(
+          { stacks: practiceQuiz.stacks, updateAccessRequests: true },
+          prisma
+        )
+        return deleted
+      })
     const deletedItem = onlyIfUnpublished
       ? await deleteWithPublicationStatusGuard(() =>
-          ctx.prisma.practiceQuiz.delete({
-            where: { id, status: { in: UNPUBLISHED_ACTIVITY_STATUSES } },
+          deleteWithPermissions({
+            id,
+            status: { in: UNPUBLISHED_ACTIVITY_STATUSES },
           })
         )
-      : await ctx.prisma.practiceQuiz.delete({ where: { id } })
+      : await deleteWithPermissions({ id })
 
     if (!deletedItem) {
       return null
@@ -698,14 +719,6 @@ export async function deletePracticeQuiz(
       }
     }
 
-    // update derived permissions on all linked elements (to make sure that invalid derived permissions are also removed)
-    // this case cannot be handled by the permissions module, since the practice quiz is already hard deleted
-    // access requests need to be updated as well, since the derived permissions on elements might have changed
-    await propagateActivityToElements(
-      { stacks: practiceQuiz.stacks, updateAccessRequests: true },
-      ctx.prisma
-    )
-
     ctx.emitter.emit('invalidate', { typename: 'PracticeQuiz', id })
 
     return deletedItem
@@ -713,6 +726,8 @@ export async function deletePracticeQuiz(
     // if the practice quiz is published and has responses -> soft deletion
     const updatedPracticeQuiz = await ctx.prisma.$transaction(
       async (prisma) => {
+        await lockPermissionChanges(prisma)
+
         const quiz = await prisma.practiceQuiz.update({
           where: { id },
           data: {
@@ -759,6 +774,8 @@ export async function removePracticeQuiz(
   // remove direct permission and recompute derived permissions for this practice quiz and user
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       // remove the direct permission for the user
       await prisma.practiceQuiz.update({
         where: { id },

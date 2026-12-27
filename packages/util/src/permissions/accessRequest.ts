@@ -4,7 +4,7 @@
  */
 
 import * as DB from '@klicker-uzh/prisma/client'
-import { type PrismaTransactionClient } from '../types.js'
+import type { PrismaTransactionClient } from '../types.js'
 
 /**
  * This function updates access requests for a specific object type, potentially limited
@@ -516,6 +516,68 @@ export async function updateAccessRequestInstances(
         `Failed to update access requests: ${rejectedPromises
           .map((result) => result.reason?.message || 'Unknown error')
           .join(', ')}`
+      )
+    }
+  }
+}
+
+type AccessRequestObjectKey =
+  | 'answerCollectionId'
+  | 'elementId'
+  | 'courseId'
+  | 'liveQuizId'
+  | 'practiceQuizId'
+  | 'microLearningId'
+  | 'groupActivityId'
+
+/**
+ * Updates the access requests of many objects of the same type. Objects without
+ * any access request are skipped, because updating them never changes a row.
+ *
+ * @param params.objectKey - Foreign key that identifies the object type
+ * @param params.ids - IDs of the objects whose access requests should be updated
+ * @param params.userIds - Optional user IDs to limit the update to specific users
+ * @param params.findSoftDeletedIds - Returns the soft-deleted objects among the given IDs
+ * @param prisma - Prisma transaction client for database operations
+ */
+export async function updateAccessRequestInstancesBatch<
+  T extends string | number,
+>(
+  {
+    objectKey,
+    ids,
+    userIds,
+    findSoftDeletedIds,
+  }: {
+    objectKey: AccessRequestObjectKey
+    ids: T[]
+    userIds?: string[]
+    findSoftDeletedIds?: (ids: T[]) => Promise<{ id: T }[]>
+  },
+  prisma: PrismaTransactionClient
+) {
+  const requests = await prisma.accessRequest.findMany({
+    where: { [objectKey]: { in: ids } },
+    distinct: [objectKey],
+  })
+  if (requests.length === 0) {
+    return
+  }
+
+  const requestedIds = requests.map((request) => request[objectKey] as T)
+  const softDeletedIds = new Set(
+    (await findSoftDeletedIds?.(requestedIds))?.map((object) => object.id)
+  )
+
+  for (const id of requestedIds) {
+    for (const userId of userIds ?? [undefined]) {
+      await updateAccessRequestInstances(
+        {
+          [objectKey]: id,
+          userId,
+          objectSoftDeleted: softDeletedIds.has(id),
+        } as unknown as Parameters<typeof updateAccessRequestInstances>[0],
+        prisma
       )
     }
   }

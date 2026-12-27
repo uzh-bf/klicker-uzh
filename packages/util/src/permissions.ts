@@ -10,9 +10,11 @@ import { recomputeCoursePermissions } from './permissions/course.js'
 import { recomputeElementPermissions } from './permissions/element.js'
 import { recomputeGroupActivityPermissions } from './permissions/groupActivity.js'
 import { recomputeLiveQuizPermissions } from './permissions/liveQuiz.js'
+import { withPermissionChangeLock } from './permissions/lock.js'
 import { recomputeMicroLearningPermissions } from './permissions/microlearning.js'
 import { recomputePracticeQuizPermissions } from './permissions/practiceQuiz.js'
-import { type PrismaTransactionClient } from './types.js'
+import type { PrismaTransactionClient } from './types.js'
+
 export * from './permissions/accessRequest.js'
 export * from './permissions/answerCollection.js'
 export * from './permissions/catalog.js'
@@ -20,6 +22,7 @@ export * from './permissions/course.js'
 export * from './permissions/element.js'
 export * from './permissions/groupActivity.js'
 export * from './permissions/liveQuiz.js'
+export * from './permissions/lock.js'
 export * from './permissions/microlearning.js'
 export * from './permissions/practiceQuiz.js'
 export * from './permissions/util.js'
@@ -48,6 +51,7 @@ export * from './permissions/util.js'
  * @param params.microLearningId - ID of the microlearning to recompute permissions for
  * @param params.groupActivityId - ID of the group activity to recompute permissions for
  * @param params.userId - Optional user ID to limit recomputation to a specific user
+ * @param params.userIds - Optional user IDs to limit recomputation to several users at once
  * @param params.updateAccessRequests - Flag to update access requests for the object
  * @param prisma - Prisma transaction client for database operations
  * @returns Promise that resolves when the permission recomputation completes
@@ -65,6 +69,8 @@ export async function recomputeDerivedPermissions(
     groupActivityId,
     // optional user to limit the required recomputation
     userId,
+    // alternative to userId that covers several users in the same recomputation
+    userIds = typeof userId === 'undefined' ? undefined : [userId],
     // optional flag to update the access requests for the object under consideration
     updateAccessRequests = false,
   }: {
@@ -77,6 +83,7 @@ export async function recomputeDerivedPermissions(
     microLearningId?: string
     groupActivityId?: string
     userId?: string
+    userIds?: string[]
     updateAccessRequests?: boolean
   } & (
     | { catalogCollectionId: string }
@@ -90,47 +97,96 @@ export async function recomputeDerivedPermissions(
   ),
   prisma: PrismaTransactionClient
 ) {
-  if (typeof catalogCollectionId !== 'undefined') {
-    await recomputeCatalogCollectionPermissions(
-      { id: catalogCollectionId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof answerCollectionId !== 'undefined') {
-    await recomputeAnswerCollectionPermissions(
-      { id: answerCollectionId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof elementId !== 'undefined') {
-    await recomputeElementPermissions(
-      { id: elementId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof liveQuizId !== 'undefined') {
-    await recomputeLiveQuizPermissions(
-      { id: liveQuizId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof practiceQuizId !== 'undefined') {
-    await recomputePracticeQuizPermissions(
-      { id: practiceQuizId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof microLearningId !== 'undefined') {
-    await recomputeMicroLearningPermissions(
-      { id: microLearningId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof groupActivityId !== 'undefined') {
-    await recomputeGroupActivityPermissions(
-      { id: groupActivityId, userId, updateAccessRequests },
-      prisma
-    )
-  } else if (typeof courseId !== 'undefined') {
-    await recomputeCoursePermissions(
-      { id: courseId, userId, updateAccessRequests },
-      prisma
-    )
-  } else {
-    throw new Error('No object id defined')
+  const benchmarkEnabled = process.env.PERMISSION_RECOMPUTE_BENCHMARK === '1'
+  const benchmarkStartedAt = benchmarkEnabled ? performance.now() : undefined
+  let benchmarkOutcome: 'success' | 'error' = 'success'
+  let benchmarkObjectType = 'unknown'
+  let benchmarkObjectId: string | number | undefined
+
+  try {
+    await withPermissionChangeLock(prisma, async (prisma) => {
+      if (typeof catalogCollectionId !== 'undefined') {
+        benchmarkObjectType = 'catalogCollection'
+        benchmarkObjectId = catalogCollectionId
+        for (const scopedUserId of userIds ?? [undefined]) {
+          await recomputeCatalogCollectionPermissions(
+            {
+              id: catalogCollectionId,
+              userId: scopedUserId,
+              updateAccessRequests,
+            },
+            prisma
+          )
+        }
+      } else if (typeof answerCollectionId !== 'undefined') {
+        benchmarkObjectType = 'answerCollection'
+        benchmarkObjectId = answerCollectionId
+        await recomputeAnswerCollectionPermissions(
+          { id: answerCollectionId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof elementId !== 'undefined') {
+        benchmarkObjectType = 'element'
+        benchmarkObjectId = elementId
+        await recomputeElementPermissions(
+          { id: elementId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof liveQuizId !== 'undefined') {
+        benchmarkObjectType = 'liveQuiz'
+        benchmarkObjectId = liveQuizId
+        await recomputeLiveQuizPermissions(
+          { id: liveQuizId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof practiceQuizId !== 'undefined') {
+        benchmarkObjectType = 'practiceQuiz'
+        benchmarkObjectId = practiceQuizId
+        await recomputePracticeQuizPermissions(
+          { id: practiceQuizId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof microLearningId !== 'undefined') {
+        benchmarkObjectType = 'microLearning'
+        benchmarkObjectId = microLearningId
+        await recomputeMicroLearningPermissions(
+          { id: microLearningId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof groupActivityId !== 'undefined') {
+        benchmarkObjectType = 'groupActivity'
+        benchmarkObjectId = groupActivityId
+        await recomputeGroupActivityPermissions(
+          { id: groupActivityId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else if (typeof courseId !== 'undefined') {
+        benchmarkObjectType = 'course'
+        benchmarkObjectId = courseId
+        await recomputeCoursePermissions(
+          { id: courseId, userIds, updateAccessRequests },
+          prisma
+        )
+      } else {
+        throw new Error('No object id defined')
+      }
+    })
+  } catch (error) {
+    benchmarkOutcome = 'error'
+    throw error
+  } finally {
+    if (typeof benchmarkStartedAt !== 'undefined') {
+      console.info(
+        `PERMISSION_RECOMPUTE_BENCHMARK ${JSON.stringify({
+          objectType: benchmarkObjectType,
+          objectId: benchmarkObjectId,
+          mode: typeof userIds === 'undefined' ? 'object' : 'user',
+          durationMs: Number(
+            (performance.now() - benchmarkStartedAt).toFixed(2)
+          ),
+          outcome: benchmarkOutcome,
+        })}`
+      )
+    }
   }
 }

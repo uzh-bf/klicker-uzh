@@ -8,9 +8,11 @@ import type {
 import { ActivityType, ResponseCorrectness } from '@klicker-uzh/types'
 import {
   getActivityInstanceConnectOrCreate,
+  lockPermissionChanges,
   type PrismaTransactionClient,
   propagateActivityToElements,
   recomputeDerivedPermissions,
+  withPermissionChangeLock,
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
 import EventEmitter from 'events'
@@ -1067,10 +1069,14 @@ export async function manipulateGroupActivity(
     }
 
     // update all permissions linked to this group activity (since course might have changed on edit as well --> new derived permissions)
-    await recomputeDerivedPermissions(
-      { groupActivityId: upsertedActivity.id },
-      prisma
-    )
+    // callers with an own transaction recompute the permissions at its end, so
+    // the permission lock is not held while they create several objects
+    if (!transactionPrisma) {
+      await recomputeDerivedPermissions(
+        { groupActivityId: upsertedActivity.id },
+        prisma
+      )
+    }
 
     return upsertedActivity
   }
@@ -1908,25 +1914,36 @@ export async function deleteGroupActivity(
   ) {
     // Recheck publication status and instance state in the delete statement
     // because the initial read can become stale while the user confirms the batch.
+    // Update the derived permissions on all linked elements in the same
+    // transaction, since they cannot be derived from the deleted activity later
+    // on. Access requests depend on these permissions as well.
+    const deleteWithPermissions = (
+      where: DB.Prisma.GroupActivityWhereUniqueInput
+    ) =>
+      deleteWithPublicationStatusGuard(() =>
+        withPermissionChangeLock(ctx.prisma, async (prisma) => {
+          const deleted = await prisma.groupActivity.delete({ where })
+          await propagateActivityToElements(
+            { stacks: groupActivity.stacks, updateAccessRequests: true },
+            prisma
+          )
+          return deleted
+        })
+      )
     let deletedItem: DB.GroupActivity | null
     if (onlyIfUnpublished) {
-      deletedItem = await deleteWithPublicationStatusGuard(() =>
-        ctx.prisma.groupActivity.delete({
-          where: { id, status: { in: UNPUBLISHED_ACTIVITY_STATUSES } },
-        })
-      )
+      deletedItem = await deleteWithPermissions({
+        id,
+        status: { in: UNPUBLISHED_ACTIVITY_STATUSES },
+      })
     } else {
-      deletedItem = await deleteWithPublicationStatusGuard(() =>
-        ctx.prisma.groupActivity.delete({
-          where: {
-            id,
-            OR: [
-              { status: { in: UNPUBLISHED_ACTIVITY_STATUSES } },
-              { activityInstances: { none: {} } },
-            ],
-          },
-        })
-      )
+      deletedItem = await deleteWithPermissions({
+        id,
+        OR: [
+          { status: { in: UNPUBLISHED_ACTIVITY_STATUSES } },
+          { activityInstances: { none: {} } },
+        ],
+      })
     }
 
     if (deletedItem) {
@@ -1964,14 +1981,6 @@ export async function deleteGroupActivity(
           )
         }
       }
-
-      // update derived permissions on all linked elements (to make sure that invalid derived permissions are also removed)
-      // this case cannot be handled by the permissions module, since the group activity is already hard deleted
-      // access requests need to be updated as well, since the derived permissions on elements might have changed
-      await propagateActivityToElements(
-        { stacks: groupActivity.stacks, updateAccessRequests: true },
-        ctx.prisma
-      )
 
       ctx.emitter.emit('invalidate', { typename: 'GroupActivity', id })
       return deletedItem
@@ -2017,6 +2026,8 @@ export async function deleteGroupActivity(
           )
         }
       }
+
+      await lockPermissionChanges(prisma)
 
       // soft delete the group activity and remove all direct permissions
       const updatedActivity = await deleteWithPublicationStatusGuard(() =>
@@ -2070,6 +2081,8 @@ export async function removeGroupActivity(
   // remove direct permission and recompute derived permissions for this group activity and user
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockPermissionChanges(prisma)
+
       await prisma.groupActivity.update({
         where: { id },
         data: { directPermissions: { deleteMany: { userId: ctx.user.sub } } },
