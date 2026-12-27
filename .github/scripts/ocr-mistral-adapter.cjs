@@ -1442,9 +1442,10 @@ async function startAdapter(options = {}) {
   const draftContinuations = new Map()
   const skippedSnapshots = new Set()
   const pendingRequests = new Set()
-  const active = new Set()
+  const active = new Map()
   const sockets = new Set()
   let closing = null
+  let draining = false
   let resolveClosed
   const closed = new Promise((resolve) => {
     resolveClosed = resolve
@@ -1454,7 +1455,7 @@ async function startAdapter(options = {}) {
     if (closing) return closing
     closing = (async () => {
       clearTimeout(lifetime)
-      for (const controller of active) {
+      for (const controller of active.keys()) {
         try {
           controller.abort()
         } catch {
@@ -1502,6 +1503,14 @@ async function startAdapter(options = {}) {
     })
   }
 
+  function rejectExpired(res) {
+    // A closed socket or a 5xx makes the pinned SDK retry each queued group.
+    // A terminal response lets OCR record the unfinished items immediately.
+    sendJson(res, 410, {
+      error: { message: 'review window ended', code: 'review_window_ended' },
+    })
+  }
+
   async function handleChat(req, res) {
     let raw
     try {
@@ -1511,6 +1520,8 @@ async function startAdapter(options = {}) {
       sendAdapterError(res, error)
       return
     }
+    // Check after reading the bounded body, including a request spanning expiry.
+    if (draining) return rejectExpired(res)
     let body
     try {
       body = JSON.parse(raw)
@@ -1705,7 +1716,7 @@ async function startAdapter(options = {}) {
       recordFailure(counters, category)
     }
     const controller = new AbortController()
-    active.add(controller)
+    active.set(controller, res)
     const abort = () => {
       try {
         controller.abort()
@@ -2046,8 +2057,18 @@ async function startAdapter(options = {}) {
   })
 
   const baseUrl = `http://${LOOPBACK_HOST}:${server.address().port}`
-  const lifetime = setTimeout(() => {
-    close()
+  let lifetime = setTimeout(() => {
+    if (!options.onReviewDeadline) return close()
+    draining = true
+    for (const [controller, res] of active) {
+      rejectExpired(res)
+      controller.abort()
+    }
+    // Only the manual wrapper drains. Bound the listener even without its
+    // outer process timeout, and close earlier when the CLI returns.
+    lifetime = setTimeout(close, 40_000)
+    lifetime.unref?.()
+    options.onReviewDeadline()
   }, maxLifetimeMs)
   if (typeof lifetime.unref === 'function') lifetime.unref()
 
@@ -3347,6 +3368,14 @@ function configureAttempt(configPath, url, mcpConfig) {
 }
 
 async function commandRun(args, options = {}) {
+  let maxLifetimeMs
+  if (args[0] === '--final-lifetime-seconds') {
+    const seconds = args[1]
+    if (!/^[1-9][0-9]{0,3}$/.test(seconds) || Number(seconds) > 80 * 60)
+      throw new AdapterError('invalid_final_lifetime', 'invalid review window')
+    maxLifetimeMs = Number(seconds) * 1000
+    args = args.slice(2)
+  }
   let configPath
   if (args[0] === '--ocr-config') {
     if (!args[1] || args[2] !== '--') {
@@ -3363,6 +3392,10 @@ async function commandRun(args, options = {}) {
     throw new AdapterError('missing_command', 'run requires an executable')
   }
   const profile = providerConfig(process.env.OCR_ADAPTER_PROVIDER)
+  const finalReview =
+    Boolean(configPath) && argv[1] === 'review' && profile.name === 'moat-flash'
+  if (maxLifetimeMs && (!finalReview || argv[0] !== 'ocr'))
+    throw new AdapterError('invalid_final_lifetime', 'expected manual review')
   const availability = createProviderAvailability(
     parseProviderPause(process.env.OCR_PROVIDER_PAUSED)
   )
@@ -3374,14 +3407,24 @@ async function commandRun(args, options = {}) {
   const apiKey = requireEnv(profile.secret)
   let executionReceipt
   let progress
+  const review = maxLifetimeMs ? new AbortController() : null
+  function endReview() {
+    review.abort()
+    if (process.env.OCR_ADAPTER_PROGRESS_FD === '3') {
+      try {
+        fs.writeSync(3, 'OCR progress event=adapter_lifetime_expired\n')
+      } catch {
+        // Reporting cannot prevent the CLI from saving its checkpoint.
+      }
+    }
+  }
   const adapter = await startAdapter({
     apiKey,
     provider: profile.name,
     availability,
-    finalReviewContinuation:
-      Boolean(configPath) &&
-      argv[1] === 'review' &&
-      profile.name === 'moat-flash',
+    maxLifetimeMs,
+    finalReviewContinuation: finalReview,
+    onReviewDeadline: review ? endReview : undefined,
     onClose: (snapshot) => {
       executionReceipt = snapshot
     },
@@ -3421,6 +3464,8 @@ async function commandRun(args, options = {}) {
         head: reviewedHead,
         policy: process.env.TRUSTED_SHA,
         identityHead: process.env.HEAD_SHA,
+        signal: review?.signal,
+        maxLifetimeMs,
         statePath: process.env.OCR_ADVISOR_STATE_PATH,
         diagnosticsPath: process.env.OCR_ADVISOR_DIAGNOSTICS_PATH,
         apiKey,
