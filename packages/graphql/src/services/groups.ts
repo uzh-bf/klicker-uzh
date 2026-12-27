@@ -1138,31 +1138,39 @@ export const handleUpdateGroupAverageScores: HatchetHandlers['handleUpdateGroupA
       '[INFO] [UpdateGroupAverageScores] Updating average group scores for all participant groups in ongoing / future courses...'
     )
 
-    const groupsWithParticipants =
-      await globalCtx.prisma.participantGroup.findMany({
-        where: { course: { endDate: { gt: new Date() } } },
-        select: { id: true },
-      })
-
-    await executionCtx.logger.info(
-      `[INFO] [UpdateGroupAverageScores] Found ${groupsWithParticipants.length} participant groups in ongoing or future courses`
-    )
+    // Bound both the number of row locks and connection use during a sweep.
+    const batchSize = 50
+    const asOf = new Date()
+    let afterId: string | undefined
 
     try {
-      await Promise.all(
-        groupsWithParticipants.map(async (group) => {
-          const touchedGroupIds = await globalCtx.prisma.$transaction(
-            (prisma) => refreshParticipantGroupScores(prisma, { id: group.id })
-          )
-
-          touchedGroupIds.forEach((id) => {
-            globalCtx.emitter.emit('invalidate', {
-              typename: 'ParticipantGroup',
-              id,
-            })
-          })
+      while (true) {
+        const groups = await globalCtx.prisma.participantGroup.findMany({
+          where: {
+            course: { endDate: { gt: asOf } },
+            ...(afterId ? { id: { gt: afterId } } : {}),
+          },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: batchSize,
         })
-      )
+        if (groups.length === 0) break
+
+        const changed = await globalCtx.prisma.$transaction((prisma) =>
+          refreshParticipantGroupScores(prisma, {
+            id: { in: groups.map(({ id }) => id) },
+          })
+        )
+        for (const id of changed) {
+          globalCtx.emitter.emit('invalidate', {
+            typename: 'ParticipantGroup',
+            id,
+          })
+        }
+
+        if (groups.length < batchSize) break
+        afterId = groups.at(-1)!.id
+      }
 
       // send a heartbeat to the uptime monitor
       if (typeof process.env.HEARTBEAT_DAILY_GROUP_SCORES === 'string') {

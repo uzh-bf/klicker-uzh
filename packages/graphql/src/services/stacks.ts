@@ -60,6 +60,7 @@ import {
 import dayjs from 'dayjs'
 import { max, mean, median, min, quantileSeq, round, std } from 'mathjs'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { toLowerCase } from 'remeda'
 import type { Context } from '../lib/context.js'
 import { computeFsrsResult, type FsrsResult } from '../lib/spacedRepetition.js'
@@ -2533,162 +2534,92 @@ export async function respondToQuestion(
   },
   ctx: Context
 ) {
-  const result = await ctx.prisma.$transaction(async (prisma) => {
-    if (participation && ctx.user?.role === DB.UserRole.PARTICIPANT) {
-      // Join and scoring take the participation lock before creating a balance.
-      await prisma.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "Participation" WHERE "id" = ${participation.id} FOR UPDATE
+  return ctx.prisma.$transaction(async (prisma) => {
+    const participantId =
+      participation && ctx.user?.role === DB.UserRole.PARTICIPANT
+        ? ctx.user.sub
+        : undefined
+
+    // Response rows reference the instance. NO KEY UPDATE serializes the
+    // aggregate writers without blocking concurrent foreign key checks.
+    const lockInstance = () =>
+      prisma.$queryRaw(Prisma.sql`
+        SELECT "id" FROM "ElementInstance" WHERE "id" = ${id} FOR NO KEY UPDATE
       `)
+
+    if (!skipTracking) {
+      if (participantId && participation) {
+        // Serialize the student's award window with other submissions and joins.
+        await prisma.$queryRaw(Prisma.sql`
+          SELECT "id" FROM "Participation" WHERE "id" = ${participation.id} FOR UPDATE
+        `)
+      } else {
+        // Anonymous answers have only the shared aggregate to update.
+        await lockInstance()
+      }
     }
-    await prisma.$queryRaw(
-      Prisma.sql`
-        SELECT "id"
-        FROM "ElementInstance"
-        WHERE "id" = ${id}
-        FOR UPDATE
-      `
-    )
 
     const existingInstance = await getValidateElementInstance({
       prisma,
       id,
-      participantId:
-        ctx.user?.role === DB.UserRole.PARTICIPANT ? ctx.user?.sub : undefined,
+      participantId,
     })
+    if (!existingInstance?.elementData) return null
 
-    // if the instance does not exist or the elementData is not defined, return early
-    if (!existingInstance || !existingInstance?.elementData) {
-      return null
-    }
-
-    const existingResponse =
-      existingInstance.responses &&
-      existingInstance.responses.length > 0 &&
-      existingInstance.responses[0]
-        ? existingInstance.responses[0]
-        : null
-
-    // conver the case study solutions to object form for more efficient access
+    const existingResponse = existingInstance.responses?.[0] ?? null
     const caseStudySolutions =
       existingInstance.elementType === DB.ElementType.CASE_STUDY
-        ? convertCaseStudySolutionsObject({
-            instance: existingInstance,
-          })
+        ? convertCaseStudySolutionsObject({ instance: existingInstance })
         : undefined
 
-    // evaluate response correctness and compute updated instance results
-    const { correctness, results, modified } = updateQuestionResults({
-      existingInstance,
-      participation,
-      response,
-      caseStudySolutions,
-    })
+    function applyAnswer(instance: DB.ElementInstance) {
+      const { correctness, results, modified } = updateQuestionResults({
+        existingInstance: instance,
+        participation,
+        response,
+        caseStudySolutions,
+      })
+      if (!modified || results === null) return null
 
-    if (!modified || results === null) {
-      return null
+      const evaluation = computeQuestionEvaluation({
+        elementData: instance.elementData,
+        results: participation && !skipTracking ? results : instance.results,
+        anonymousResults:
+          !participation && !skipTracking ? results : instance.anonymousResults,
+        correctness,
+        multiplier: instance.options.pointsMultiplier,
+      })
+      return { correctness, results, evaluation }
     }
 
-    // average answer time computations if participant is logged in
-    const { newAverageResponseTime, newAverageInstanceTime } = participation
-      ? computeNewAverageTimes({
-          existingInstance,
-          existingResponse,
-          answerTime,
-        })
-      : {
-          newAverageInstanceTime: undefined,
-          newAverageResponseTime: answerTime,
-        }
+    let answer = applyAnswer(existingInstance)
+    if (!answer) return null
 
-    // compute updated instance statistics
-    const instanceInPracticeQuiz =
-      !!existingInstance.elementStack?.practiceQuizId
-    const statisticsUpdate = computeUpdatedInstanceStatistics({
-      participation,
-      existingResponse: existingResponse, // this is safe because we only use it inside the function if the participation is defined
-      newAverageInstanceTime,
-      answerCorrect: correctness === 1,
-      answerPartial: (correctness ?? 0) < 1 && (correctness ?? 0) > 0,
-      answerIncorrect: correctness === 0,
-      instanceInPracticeQuiz,
-    })
-
-    // update the element instance
-    const updatedInstance = !skipTracking
-      ? await prisma.elementInstance.update({
-          where: { id },
-          data: {
-            results: participation ? results : undefined,
-            anonymousResults: participation ? undefined : results,
-            instanceStatistics: statisticsUpdate,
-          },
-          include: {
-            elementStack: true,
-          },
-        })
-      : existingInstance
-
-    // compute question evaluation
-    const questionEval = computeQuestionEvaluation({
-      elementData: existingInstance.elementData,
-      results: updatedInstance.results,
-      anonymousResults: updatedInstance.anonymousResults,
-      correctness,
-      multiplier: updatedInstance.options.pointsMultiplier,
-    })
-
-    // processing of percentile into status of instance
+    let awards: ReturnType<typeof computeAwardedPointsAndXP> | undefined
+    const questionEval = answer.evaluation
     const percentile = questionEval?.percentile ?? 0
-    const status =
-      percentile === 0
-        ? StackFeedbackStatus.INCORRECT
-        : percentile === 1
-          ? StackFeedbackStatus.CORRECT
-          : StackFeedbackStatus.PARTIAL
-
-    // if participant is not logged in, return early and return the evaluation
-    if (
-      !questionEval ||
-      !participation ||
-      !ctx.user?.sub ||
-      ctx.user.role !== DB.UserRole.PARTICIPANT
-    ) {
-      return {
-        ...updatedInstance,
-        evaluation: questionEval
-          ? {
-              ...questionEval,
-              pointsAwarded: undefined,
-              newPointsFrom: undefined,
-              xpAwarded: undefined,
-              newXpFrom: undefined,
-            }
-          : undefined,
-        status,
-      }
+    if (participantId && participation && questionEval) {
+      awards = computeAwardedPointsAndXP({
+        score: questionEval.score ?? 0,
+        xp: questionEval.xp ?? 0,
+        existingResponse,
+        participation,
+        instance: existingInstance,
+      })
     }
 
-    // compute the awarded points & XP and all associated dates
-    const {
-      pointsAwarded,
-      newPointsFrom,
-      lastAwardedAt,
-      lastXpAwardedAt,
-      xpAwarded,
-      newXpFrom,
-    } = computeAwardedPointsAndXP({
-      score: questionEval.score ?? 0,
-      xp: questionEval.xp ?? 0,
-      existingResponse,
-      participation,
-      instance: updatedInstance,
-    })
-
-    // create a question response detail
-    if (!skipTracking) {
+    if (participantId && questionEval && awards && !skipTracking) {
+      const { correctness } = answer
+      const { pointsAwarded, lastAwardedAt, lastXpAwardedAt, xpAwarded } =
+        awards
+      const { newAverageResponseTime } = computeNewAverageTimes({
+        existingInstance,
+        existingResponse,
+        answerTime,
+      })
       // compute updated aggregated responses
       const newAggResponses = computeAggregatedResponsesQuestion({
-        instance: updatedInstance,
+        instance: existingInstance,
         existingResponse,
         response,
         correctness,
@@ -2697,7 +2628,7 @@ export async function respondToQuestion(
 
       if (!newAggResponses) {
         throw new Error(
-          `Failed to compute aggregated responses for question type ${updatedInstance.elementType}`
+          `Failed to compute aggregated responses for question type ${existingInstance.elementType}`
         )
       }
 
@@ -2710,7 +2641,7 @@ export async function respondToQuestion(
       await createQuestionResponseDetail({
         prisma,
         id,
-        participantId: ctx.user.sub,
+        participantId,
         courseId,
         response,
         score: questionEval.score ?? 0,
@@ -2718,16 +2649,16 @@ export async function respondToQuestion(
         xpAwarded,
         answerTime,
         practiceQuizId:
-          updatedInstance.elementStack?.practiceQuizId ?? undefined,
+          existingInstance.elementStack?.practiceQuizId ?? undefined,
         microLearningId:
-          updatedInstance.elementStack?.microLearningId ?? undefined,
+          existingInstance.elementStack?.microLearningId ?? undefined,
       })
 
       // upsert the question response
       await upsertQuestionResponse({
         prisma,
         id,
-        participantId: ctx.user.sub,
+        participantId,
         courseId,
         response,
         correctness: percentile,
@@ -2740,9 +2671,9 @@ export async function respondToQuestion(
         existingResponse,
         newAggResponses,
         practiceQuizId:
-          updatedInstance.elementStack?.practiceQuizId ?? undefined,
+          existingInstance.elementStack?.practiceQuizId ?? undefined,
         microLearningId:
-          updatedInstance.elementStack?.microLearningId ?? undefined,
+          existingInstance.elementStack?.microLearningId ?? undefined,
         resultFsrs,
       })
 
@@ -2750,7 +2681,7 @@ export async function respondToQuestion(
       if (xpAwarded > 0) {
         await incrementParticipantXp({
           prisma,
-          participantId: ctx.user.sub,
+          participantId,
           xpAwarded,
         })
       }
@@ -2760,7 +2691,7 @@ export async function respondToQuestion(
       if (typeof pointsAwarded === 'number' && pointsAwarded !== null) {
         await updateLeaderboardOnQuestionResponse({
           prisma,
-          participantId: ctx.user.sub,
+          participantId,
           courseId,
           pointsAwarded,
         })
@@ -2773,7 +2704,7 @@ export async function respondToQuestion(
       ) {
         await upsertDailyTimelineEntry({
           prisma,
-          participantId: ctx.user.sub,
+          participantId,
           courseId,
           xpAwarded,
           pointsAwarded: pointsAwarded ?? undefined,
@@ -2781,20 +2712,78 @@ export async function respondToQuestion(
       }
     }
 
+    let current = existingInstance
+    if (participantId && !skipTracking) {
+      // Only the aggregate update needs a shared lock. Another student can
+      // finish while we record personal history, points, XP and the timeline.
+      await lockInstance()
+      const latest = await getValidateElementInstance({ prisma, id })
+      if (
+        !latest ||
+        latest.elementId !== existingInstance.elementId ||
+        latest.elementType !== existingInstance.elementType ||
+        latest.elementStackId !== existingInstance.elementStackId ||
+        latest.elementStack?.practiceQuizId !==
+          existingInstance.elementStack?.practiceQuizId ||
+        latest.elementStack?.microLearningId !==
+          existingInstance.elementStack?.microLearningId ||
+        !isDeepStrictEqual(latest.elementData, existingInstance.elementData) ||
+        !isDeepStrictEqual(latest.options, existingInstance.options)
+      ) {
+        throw new Error('The question changed during submission')
+      }
+      current = latest
+      answer = applyAnswer(current)
+      if (!answer)
+        throw new Error('The question results changed during submission')
+    }
+
+    const updatedInstance = skipTracking
+      ? current
+      : await prisma.elementInstance.update({
+          where: { id },
+          data: {
+            results: participation ? answer.results : undefined,
+            anonymousResults: participation ? undefined : answer.results,
+            instanceStatistics: computeUpdatedInstanceStatistics({
+              participation,
+              existingResponse,
+              newAverageInstanceTime: participation
+                ? computeNewAverageTimes({
+                    existingInstance: current,
+                    existingResponse,
+                    answerTime,
+                  }).newAverageInstanceTime
+                : undefined,
+              answerCorrect: answer.correctness === 1,
+              answerPartial:
+                (answer.correctness ?? 0) < 1 && (answer.correctness ?? 0) > 0,
+              answerIncorrect: answer.correctness === 0,
+              instanceInPracticeQuiz: !!current.elementStack?.practiceQuizId,
+            }),
+          },
+          include: { elementStack: true },
+        })
+
     return {
       ...updatedInstance,
-      evaluation: {
-        ...questionEval,
-        pointsAwarded,
-        newPointsFrom,
-        xpAwarded,
-        newXpFrom,
-      },
-      status,
+      evaluation: answer.evaluation
+        ? {
+            ...answer.evaluation,
+            pointsAwarded: awards?.pointsAwarded,
+            newPointsFrom: awards?.newPointsFrom,
+            xpAwarded: awards?.xpAwarded,
+            newXpFrom: awards?.newXpFrom,
+          }
+        : undefined,
+      status:
+        percentile === 0
+          ? StackFeedbackStatus.INCORRECT
+          : percentile === 1
+            ? StackFeedbackStatus.CORRECT
+            : StackFeedbackStatus.PARTIAL,
     }
   })
-
-  return result
 }
 // #endregion
 

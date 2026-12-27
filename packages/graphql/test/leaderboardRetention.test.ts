@@ -13,6 +13,7 @@ import {
 } from '../src/services/courses.js'
 import {
   getParticipantGroups,
+  handleUpdateGroupAverageScores,
   joinParticipantGroup,
   leaveParticipantGroup,
 } from '../src/services/groups.js'
@@ -361,7 +362,7 @@ describe('leaderboard publication retains private balances', () => {
         instanceStatistics: { create: {} },
       },
     })
-    const respond = () =>
+    const respond = (client = prisma) =>
       respondToQuestion(
         {
           id: instance.id,
@@ -375,15 +376,8 @@ describe('leaderboard publication retains private balances', () => {
             ],
           },
         },
-        ctx
+        { ...ctx, prisma: client }
       )
-    const responses = await Promise.all([respond(), respond()])
-    const awarded = responses.map(
-      (result) => result?.evaluation?.pointsAwarded ?? 0
-    )
-    expect(awarded.filter((points) => points > 0)).toHaveLength(1)
-    const points = Math.max(...awarded)
-    expect(points).toBeGreaterThan(0)
     const anonymousResponse = () =>
       respondToQuestion(
         {
@@ -400,12 +394,81 @@ describe('leaderboard publication retains private balances', () => {
         },
         { ...ctx, user: undefined }
       )
+
+    // A lecturer edit racing with private writes must abort the whole answer.
+    const edited = prisma.$extends({
+      query: {
+        participant: {
+          async update({ args, query }) {
+            await prisma.elementInstance.update({
+              where: { id: instance.id },
+              data: { options: { ...instance.options, pointsMultiplier: 2 } },
+            })
+            return query(args)
+          },
+        },
+      },
+    })
+    await expect(respond(edited as typeof prisma)).rejects.toThrow()
+    expect(
+      await prisma.questionResponseDetail.count({
+        where: { elementInstanceId: instance.id },
+      })
+    ).toBe(0)
+    expect(
+      await prisma.questionResponse.count({
+        where: { elementInstanceId: instance.id },
+      })
+    ).toBe(0)
+    expect(
+      await prisma.leaderboardEntry.findUniqueOrThrow({
+        where: { id: courseEntry.id },
+      })
+    ).toMatchObject({ score: 140 })
+    expect(
+      await prisma.participant.findUniqueOrThrow({
+        where: { id: participantId },
+      })
+    ).toMatchObject({ xp: inactiveParticipation.participant.xp })
+    await prisma.elementInstance.update({
+      where: { id: instance.id },
+      data: { options: instance.options },
+    })
+
+    // Until this student's own writes finish, another answer to the same
+    // question must be able to commit. Its count must survive both updates.
+    let interleaved = false
+    const concurrent = prisma.$extends({
+      query: {
+        participant: {
+          async update({ args, query }) {
+            await anonymousResponse()
+            interleaved = true
+            return query(args)
+          },
+        },
+      },
+    })
+    const responses = await Promise.all([
+      respond(concurrent as typeof prisma),
+      respond(concurrent as typeof prisma),
+    ])
+    expect(interleaved).toBe(true)
+    expect(responses.map((r) => r?.evaluation?.numAnswers).sort()).toEqual([
+      2, 3,
+    ])
+    const awarded = responses.map(
+      (result) => result?.evaluation?.pointsAwarded ?? 0
+    )
+    expect(awarded.filter((points) => points > 0)).toHaveLength(1)
+    const points = Math.max(...awarded)
+    expect(points).toBeGreaterThan(0)
     await Promise.all([anonymousResponse(), anonymousResponse()])
     expect(
       await prisma.elementInstance.findUniqueOrThrow({
         where: { id: instance.id },
       })
-    ).toMatchObject({ anonymousResults: { total: 2 } })
+    ).toMatchObject({ results: { total: 2 }, anonymousResults: { total: 3 } })
     expect(
       await prisma.timelineEntry.findFirst({
         where: {
@@ -588,4 +651,108 @@ describe('leaderboard publication retains private balances', () => {
       groupActivityScore: 20,
     })
   }, 60000)
+
+  it('refreshes eligible groups in bounded transactions and invalidates only changed groups', async () => {
+    await requireDisposableDatabase(prisma)
+    const owner = randomUUID()
+    const ongoing = randomUUID()
+    const ended = randomUUID()
+    const groups = Array.from({ length: 101 }, () => randomUUID())
+    const expiredGroup = randomUUID()
+    const unchanged = randomUUID()
+    const emitter = new EventEmitter()
+    const invalidated: string[] = []
+    emitter.on('invalidate', ({ id }) => invalidated.push(id))
+    const scoped = prisma.$extends({
+      query: {
+        participantGroup: {
+          async findMany({ args, query }) {
+            return query({
+              ...args,
+              where: {
+                AND: [args.where ?? {}, { courseId: { in: [ongoing, ended] } }],
+              },
+            })
+          },
+        },
+      },
+    })
+    let transactions = 0
+    let inFlight = 0
+    let peak = 0
+    const transaction = scoped.$transaction.bind(scoped)
+    const db = {
+      participantGroup: scoped.participantGroup,
+      async $transaction(work: Parameters<typeof transaction>[0]) {
+        transactions++
+        peak = Math.max(peak, ++inFlight)
+        try {
+          return await transaction(work)
+        } finally {
+          inFlight--
+        }
+      },
+    }
+    const logger = { info: vi.fn(), error: vi.fn() }
+    vi.stubEnv('HEARTBEAT_DAILY_GROUP_SCORES', undefined)
+    try {
+      await prisma.user.create({
+        data: {
+          id: owner,
+          shortname: owner,
+          email: `${owner}@example.invalid`,
+        },
+      })
+      await prisma.course.createMany({
+        data: [ongoing, ended].map((id) => ({
+          id,
+          ownerId: owner,
+          name: 'Group refresh',
+          displayName: 'Group refresh',
+          authType: 'SSO' as const,
+          startDate: new Date(Date.now() - 86400000),
+          endDate: new Date(
+            Date.now() + (id === ongoing ? 86400000 : -3600000)
+          ),
+          groupDeadlineDate: new Date(),
+        })),
+      })
+      await prisma.participantGroup.createMany({
+        data: [...groups, expiredGroup, unchanged].map((id, code) => ({
+          id,
+          code,
+          name: 'Synthetic group',
+          courseId: id === expiredGroup ? ended : ongoing,
+          averageMemberScore: id === unchanged ? 0 : 20,
+        })),
+      })
+      const success = await handleUpdateGroupAverageScores(
+        {},
+        { prisma: db, emitter } as unknown as Parameters<
+          typeof handleUpdateGroupAverageScores
+        >[1],
+        { logger } as unknown as Parameters<
+          typeof handleUpdateGroupAverageScores
+        >[2]
+      )
+      expect(success).toBe(true)
+      expect(peak).toBe(1)
+      expect(transactions).toBeGreaterThan(1)
+      expect(transactions).toBeLessThan(groups.length)
+      expect(invalidated.sort()).toEqual(groups.sort())
+      expect(
+        await prisma.participantGroup.count({
+          where: { courseId: ongoing, averageMemberScore: { not: 0 } },
+        })
+      ).toBe(0)
+      expect(
+        await prisma.participantGroup.findUniqueOrThrow({
+          where: { id: expiredGroup },
+        })
+      ).toMatchObject({ averageMemberScore: 20 })
+    } finally {
+      vi.unstubAllEnvs()
+      await prisma.user.deleteMany({ where: { id: owner } })
+    }
+  })
 })

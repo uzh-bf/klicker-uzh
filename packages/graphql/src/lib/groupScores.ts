@@ -19,7 +19,7 @@ export async function refreshParticipantGroupScores(
     Prisma.sql`
       SELECT "id"
       FROM "ParticipantGroup"
-      WHERE "id"::text IN (${Prisma.join(groupIds)})
+      WHERE "id" = ANY(${groupIds}::uuid[])
       ORDER BY "id"
       FOR UPDATE
     `
