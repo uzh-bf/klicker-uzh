@@ -3412,29 +3412,26 @@ test('conversation diagnostics have a fixed bound without losing aggregate usage
 })
 
 test('close drains accounting and attempts diagnostics once before its closure receipt', async () => {
-  let started
-  const upstreamStarted = new Promise((resolve) => {
-    started = resolve
-  })
+  const started = Promise.withResolvers()
+  const upstream = Promise.withResolvers()
+  let clock = 0
   const snapshots = []
-  const fetchImpl = async (_url, init) => {
-    started()
-    await new Promise((_resolve, reject) => {
-      init.signal.addEventListener('abort', () =>
-        setTimeout(() => reject(new Error('private-upstream-error')), 25)
-      )
-    })
+  const fetchImpl = (_url, init) => {
+    started.resolve(init.signal)
+    return upstream.promise
   }
   const adapter = await startAdapter({
     apiKey: 'private-key',
     fetchImpl,
+    now: () => clock,
     onClose: (snapshot) => snapshots.push(snapshot),
   })
   const request = postJson(adapter, {
     messages: [{ role: 'user', content: 'private-prompt' }],
   }).catch(() => undefined)
-  await upstreamStarted
+  const signal = await started.promise
   const closing = adapter.close()
+  assert.equal(signal.aborted, true)
   assert.equal(
     (
       await postJson(adapter, {
@@ -3443,6 +3440,9 @@ test('close drains accounting and attempts diagnostics once before its closure r
     ).status,
     503
   )
+  assert.equal(snapshots.length, 0)
+  clock += 25
+  upstream.reject(new Error('private-upstream-error'))
   await Promise.all([closing, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
@@ -3476,6 +3476,41 @@ test('default lifetime drains an active request once at 50 minutes', async (t) =
   await Promise.all([adapter.closed, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
+})
+
+test('manual expiry fails active and queued groups without provider retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const started = Promise.withResolvers()
+  let dispatches = 0
+  const advisor = new AbortController()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 4000,
+    onReviewDeadline: () => advisor.abort(),
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        dispatches++
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
+  })
+  t.after(() => adapter.close())
+  const send = () =>
+    postJson(adapter, {
+      messages: [{ role: 'user', content: 'synthetic' }],
+    })
+  const active = send()
+  const signal = await started.promise
+  t.mock.timers.tick(4000)
+  assert.equal(signal.aborted, true)
+  assert.equal(advisor.signal.aborted, true)
+  assert.equal((await active).status, 410)
+  const queued = await Promise.all(Array.from({ length: 8 }, send))
+  for (const response of queued) assert.equal(response.status, 410)
+  assert.equal(dispatches, 1)
+  t.mock.timers.tick(40_000)
+  await adapter.closed
+  assert.equal(adapter.diagnostics().unfinished_requests, 0)
 })
 
 test('only a configured manual review accepts a bounded adapter lifetime', async (t) => {
