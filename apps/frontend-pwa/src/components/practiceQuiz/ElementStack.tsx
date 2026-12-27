@@ -6,6 +6,7 @@ import {
   FlashcardCorrectness,
   FlashcardCorrectnessType,
   GetPreviousStackEvaluationDocument,
+  GetStudyStreakParticipationDocument,
   RespondToElementStackDocument,
   type StackFeedbackStatus,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -29,6 +30,7 @@ import {
 } from 'react'
 import useComponentVisibleCounter from '../hooks/useComponentVisibleCounter'
 import useStackElementFeedbacks from '../hooks/useStackElementFeedbacks'
+import StudyStreakProgress from '../participant/StudyStreakProgress'
 import Bookmark from './Bookmark'
 import type { EmbedQuizNavigationState } from './embed'
 import InstanceHeader from './InstanceHeader'
@@ -108,6 +110,13 @@ function ElementStack({
 
   const [respondToElementStack, { loading: submittingResponse }] = useMutation(
     RespondToElementStackDocument
+  )
+  const { data: studyStreakData, refetch: refetchStudyStreak } = useQuery(
+    GetStudyStreakParticipationDocument,
+    {
+      variables: { courseId },
+      skip: previewOnly || !withParticipant || focusedPresentation,
+    }
   )
   const elementFeedbacks = useStackElementFeedbacks({
     instanceIds: stack.elements?.map((element) => element.id) ?? [],
@@ -362,6 +371,8 @@ function ElementStack({
     previewOnly,
   ])
 
+  const studyStreak = studyStreakData?.getParticipation?.studyStreak
+
   const handleContinue = useCallback(() => {
     setStudentResponse({})
 
@@ -509,6 +520,16 @@ function ElementStack({
       return
     }
 
+    if (
+      studyStreak?.isGoalActive &&
+      studyStreak.questionsToday < studyStreak.questionsPerPracticeDay
+    ) {
+      // the streak is a side note, so its refresh never holds up the student
+      refetchStudyStreak().catch((error) => {
+        console.error('Study streak progress refresh failed', { error })
+      })
+    }
+
     setStackStorage(
       Object.entries(studentResponse).reduce<StackStudentResponseType>(
         (acc, [key, value]) => {
@@ -557,11 +578,13 @@ function ElementStack({
     handleNextElement,
     onAllStacksCompletion,
     previewOnly,
+    refetchStudyStreak,
     respondToElementStack,
     setStackStorage,
     setStepStatus,
     stack.id,
     studentResponse,
+    studyStreak,
     totalSteps,
   ])
 
@@ -611,6 +634,12 @@ function ElementStack({
 
         {!focusedPresentation && (
           <>
+            {studyStreak?.isGoalActive && (
+              <div className="mb-4">
+                <StudyStreakProgress studyStreak={studyStreak} />
+              </div>
+            )}
+
             {!previewOnly && !hideBookmark && !embedded ? (
               <div className="flex flex-row items-center justify-between">
                 <div>{stack.displayName && <H2>{stack.displayName}</H2>}</div>

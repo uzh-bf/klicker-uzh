@@ -1,7 +1,8 @@
 import { faCalendar } from '@fortawesome/free-regular-svg-icons'
-import { faBolt, faCheck } from '@fortawesome/free-solid-svg-icons'
+import { faBolt, faCheck, faFire } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import type { StudyStreak } from '@klicker-uzh/graphql/dist/ops'
 import dayjs from 'dayjs'
-import utc from 'dayjs/plugin/utc'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
 import LinkButton from './common/LinkButton'
@@ -14,21 +15,27 @@ interface CourseElementProps {
     endDate: string
     isSubscribed: boolean
     displayName: string
+    studyStreak?: StudyStreak | null
   }
   pushDisabled?: boolean
   onSubscribeClick?: (subscribed: boolean, courseId: string) => void
 }
 
-function CourseElement({
-  disabled,
-  course,
-  pushDisabled,
-  onSubscribeClick,
-}: CourseElementProps) {
-  dayjs.extend(utc)
+function CourseElement({ disabled, course }: CourseElementProps) {
   const t = useTranslations()
   const isFuture = dayjs(course.startDate).isAfter(dayjs())
   const isPast = dayjs().isAfter(course.endDate)
+  const studyStreak = course.studyStreak
+  const isStreakVisible =
+    !!studyStreak?.isGoalActive &&
+    (studyStreak.currentWeeks > 0 || studyStreak.practiceDaysThisWeek > 0)
+  const formatDate = (date: string) =>
+    new Intl.DateTimeFormat('de-CH', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      timeZone: 'Europe/Zurich',
+    }).format(new Date(date))
 
   return (
     <div key={course.id} className="flex w-full flex-row items-stretch">
@@ -46,21 +53,42 @@ function CourseElement({
         href={disabled ? '' : `/course/${course.id}`}
         data={{ cy: `course-button-${course.displayName}` }}
       >
-        <div>
-          <div>{course.displayName}</div>
-          <div className="flex flex-row items-end justify-between">
-            <div className="text-xs">
-              {isFuture &&
-                t('shared.generic.startAt', {
-                  time: dayjs(course.startDate).local().format('DD.MM.YYYY'),
-                })}
-              {isPast &&
-                t('shared.generic.finishedAt', {
-                  time: dayjs(course.endDate).local().format('DD.MM.YYYY'),
-                })}
+        <div className="flex w-full items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div>{course.displayName}</div>
+            <div className="whitespace-nowrap text-xs text-slate-500">
+              {formatDate(course.startDate)} - {formatDate(course.endDate)}
             </div>
           </div>
+          {isStreakVisible && studyStreak.currentWeeks > 0 && (
+            <div
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-orange-700"
+              data-cy={`course-study-streak-${course.id}`}
+            >
+              <FontAwesomeIcon icon={faFire} aria-hidden="true" />
+              <span>
+                {t('pwa.general.studyStreakWeeks', {
+                  weeks: studyStreak.currentWeeks,
+                })}
+              </span>
+            </div>
+          )}
         </div>
+        {isStreakVisible && (
+          <div
+            className="mt-1 text-left text-xs text-slate-600"
+            data-cy={`course-study-streak-status-${course.id}`}
+          >
+            {studyStreak.practiceDaysThisWeek >= studyStreak.practiceDaysPerWeek
+              ? t('pwa.general.studyStreakWeekReached')
+              : studyStreak.isBreakWeek
+                ? t('pwa.general.studyStreakBreakWeek')
+                : t('pwa.general.studyStreakThisWeek', {
+                    days: studyStreak.practiceDaysThisWeek,
+                    goal: studyStreak.practiceDaysPerWeek,
+                  })}
+          </div>
+        )}
       </LinkButton>
       {/* // TODO: re-introduce icon for push notifications once they have been fixed */}
       {/* {onSubscribeClick && (

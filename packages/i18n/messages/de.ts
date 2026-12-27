@@ -1463,6 +1463,24 @@ Du nimmst derzeit **nicht** an der Kursrangliste teil. Das bedeutet, dass Du an 
 
 Andere Teilnehmende sehen nur Dein öffentliches **Teilnehmendenprofil**, einschließlich Deines Pseudonyms und der Gesamtpunktzahl/Erfolge in den Ranglisten. Du kannst Dein Profil vor anderen Teilnehmern verbergen, aber trotzdem an der Rangliste teilnehmen, wenn Du dies wünschst (siehe [hier](/editProfile)).
 `,
+      studyStreakCard: 'Lernserie',
+      studyStreakWeeks: '{weeks, plural, one {# Woche} other {# Wochen}}',
+      studyStreakLongest:
+        'Längste Serie: {weeks, plural, one {# Woche} other {# Wochen}}',
+      studyStreakSkips: 'Wochen, die Du aussetzen kannst: {skips}',
+      studyStreakThisWeek: 'Diese Woche: {days} von {goal} Übungstagen.',
+      studyStreakWeekReached: 'Du hast Dein Wochenziel erreicht.',
+      studyStreakBreakWeek:
+        'Vorlesungsfreie Woche: Deine Serie bleibt auch ohne Üben erhalten.',
+      studyStreakRemainingToday:
+        'Beantworte noch {remaining, plural, one {# Frage} other {# Fragen}}, damit heute als Übungstag zählt.',
+      studyStreakTodayCounts: 'Heute zählt als Übungstag.',
+      studyStreakQuestionsToday:
+        'Heute: {answered} von {questions} Fragen für einen Übungstag.',
+      studyStreakPractice: 'Jetzt üben',
+      studyStreakExplanation:
+        'Übe an {goal} Tagen pro Woche, um eine Serie aufzubauen. Ein Tag zählt, sobald Du {questions} verschiedene Fragen in Übungs-Quizzes oder Microlearnings beantwortet hast. Nur Du siehst Deine Serie.',
+      newAchievementReceipt: 'Neue Errungenschaft freigeschaltet!',
       activityPreview:
         'Sie sehen eine Vorschau der Aktivität {activity} "{name}" (Anzeigename "{displayName}"). Bitte beachten Sie, dass diese Vorschau als Test-Ansicht für Dozierende konzipiert wurde. Während die meisten Interaktionsfunktionalitäten unterstützt werden, werden keine eingereichten Antworten gespeichert oder in der Auswertungsansicht angezeigt.',
     },

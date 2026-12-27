@@ -101,6 +101,10 @@ interchangeably; a change to one is not a change to the other.
 single live quiz. Leaderboards exist only where gamification is enabled for the
 course.
 
+**Study streak**: The number of weeks in which a participant practised regularly
+in one course. It is private to the participant and awards neither points nor
+XP. It is unrelated to leaderboard participation.
+
 ## Identity and attestation
 
 **Assessment participation identity**: The given name, surname, and

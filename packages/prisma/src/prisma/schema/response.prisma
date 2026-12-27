@@ -113,6 +113,7 @@ model QuestionResponseDetail {
   @@index([microLearningId])
   @@index([practiceQuizId, participantId])
   @@index([microLearningId, participantId])
+  @@index([participationId, createdAt])
 }
 
 model LiveQuizResponse {

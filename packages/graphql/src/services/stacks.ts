@@ -707,7 +707,7 @@ async function respondToFlashcard(
     }
 
     // create question detail response
-    createFlashcardResponseDetail({
+    await createFlashcardResponseDetail({
       prisma,
       id,
       response,
