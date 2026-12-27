@@ -23,6 +23,7 @@ import ipaddr from 'ipaddr.js'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import { MANAGER_COOKIE_NAME } from './constants'
 import { decode } from './jwt'
+import { authEvent, createAuthCorrelationId } from './telemetry'
 
 const ATTEMPT_MS = 5 * 60 * 1000
 const CODE_MS = 60 * 1000
@@ -81,9 +82,35 @@ interface Attempt {
 }
 
 export class NativeAuthError extends Error {
-  constructor(public status = 400) {
+  constructor(
+    public status = 400,
+    readonly category:
+      | 'configuration'
+      | 'database'
+      | 'redis_connect' = 'configuration'
+  ) {
     super('native_auth_failed')
   }
+}
+
+export function nativeFailureStatus(
+  action: 'start' | 'exchange' | 'cancel' | 'complete',
+  error: unknown
+) {
+  const status = error instanceof NativeAuthError ? error.status : 503
+  if (status >= 500) {
+    authEvent('auth.native_failure', createAuthCorrelationId(), {
+      action,
+      outcome: 'infrastructure_error',
+      errorCategory:
+        error instanceof NativeAuthError
+          ? error.category
+          : error instanceof Error && error.message === 'Command timed out'
+            ? 'redis_timeout'
+            : 'dependency',
+    })
+  }
+  return status
 }
 
 // Only explicitly trusted connection peers may supply a client-address chain.
@@ -253,7 +280,9 @@ export class NativeHandoff {
       this.database,
       this.secret,
       evidence
-    )
+    ).catch(() => {
+      throw new NativeAuthError(503, 'database')
+    })
     if (!principal) throw new NativeAuthError(401)
     return {
       sub: principal.sub,
@@ -405,9 +434,9 @@ export async function nativeHandoff() {
       try {
         await redis.connect()
         return new NativeHandoff(redis, prisma, secret, origin.origin)
-      } catch (error) {
+      } catch {
         redis.disconnect()
-        throw error
+        throw new NativeAuthError(503, 'redis_connect')
       }
     })().catch((error: unknown) => {
       service = undefined
@@ -511,7 +540,7 @@ export async function nativeEndpoint(
     }
   } catch (error) {
     res
-      .status(error instanceof NativeAuthError ? error.status : 503)
+      .status(nativeFailureStatus(action, error))
       .json({ error: 'native_auth_failed' })
   }
 }

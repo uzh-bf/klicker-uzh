@@ -21,7 +21,6 @@ import { Button, toast, UserNotification } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
 import { useLocale, useTranslations } from 'next-intl'
-import { nativeRoute } from '../../lib/nativeRoute'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { findLast, sort } from 'remeda'
 import ResponsiveSheet from '../../components/common/ResponsiveSheet'
@@ -45,6 +44,8 @@ import SessionTabs, {
   type SessionTab,
 } from '../../components/session/SessionTabs'
 import StatsPanel from '../../components/session/StatsPanel'
+import { refetchAfterPending } from '../../lib/apollo'
+import { nativeRoute } from '../../lib/nativeRoute'
 
 function RunningLiveQuiz() {
   const t = useTranslations()
@@ -75,7 +76,7 @@ function RunningLiveQuiz() {
     data,
     error: sessionError,
     networkStatus,
-    refetch: refetchSession,
+    observable: sessionQuery,
   } = useQuery(GetControlLiveQuizSessionDocument, {
     variables: { id: quizId },
     pollInterval: 1000,
@@ -123,6 +124,7 @@ function RunningLiveQuiz() {
     previousData: previousQaData,
     loading: qaLoading,
     error: qaError,
+    observable: feedbackQuery,
     refetch: refetchQA,
   } = useQuery(GetControlLiveQuizFeedbacksDocument, {
     variables: { id: quizId },
@@ -181,8 +183,8 @@ function RunningLiveQuiz() {
     setRecovering(true)
     try {
       const [result, feedbackResult] = await Promise.all([
-        refetchSession(),
-        refetchQA(),
+        refetchAfterPending(sessionQuery),
+        refetchAfterPending(feedbackQuery),
       ])
       if (
         attempt === recovery.current.attempt &&
@@ -201,7 +203,7 @@ function RunningLiveQuiz() {
     } finally {
       recovery.current.refreshing = false
     }
-  }, [refetchSession, refetchQA])
+  }, [sessionQuery, feedbackQuery])
 
   useEffect(() => {
     const previous = observedSessionStatus.current

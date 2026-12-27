@@ -12,8 +12,9 @@ import {
 } from '@klicker-uzh/shared-components/src/constants'
 import { Button, Switch } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { refetchAfterPending } from '../../lib/apollo'
 import { cardClass } from '../common/styles'
 
 const PROJECTABLE_CHART_TYPES = [
@@ -45,8 +46,9 @@ function LeinwandCard({
 }: LeinwandCardProps) {
   const t = useTranslations()
   const [projectionState, setProjectionState] = useState<
-    'pending' | 'saved' | 'failed'
-  >('pending')
+    'initial' | 'pending' | 'saved' | 'failed'
+  >('initial')
+  const refreshVersion = useRef(0)
 
   // the evaluation card keeps this query fresh; read the selected question from cache
   const {
@@ -62,7 +64,7 @@ function LeinwandCard({
     data: displayData,
     error: displayError,
     loading: displayLoading,
-    refetch: refetchDisplay,
+    observable: displayQuery,
   } = useQuery(GetLiveQuizEvaluationDisplayDocument, {
     variables: { id: quizId },
     skip: isAssessment,
@@ -70,36 +72,40 @@ function LeinwandCard({
     fetchPolicy: 'cache-and-network',
   })
   const [updateDisplay, { loading: saving }] = useMutation(
-    UpdateEvaluationDisplayDocument,
-    { refetchQueries: [GetLiveQuizEvaluationDisplayDocument] }
+    UpdateEvaluationDisplayDocument
   )
-  const refreshProjection = useCallback(async () => {
-    setProjectionState('pending')
-    try {
-      const [displayResult, evaluationResult] = await Promise.all([
-        refetchDisplay(),
-        refetchEvaluation(),
-      ])
-      if (
-        !navigator.onLine ||
-        displayResult.error ||
-        displayResult.errors?.length ||
-        evaluationResult.error ||
-        evaluationResult.errors?.length
-      ) {
-        setProjectionState('failed')
-        return
+  const refreshProjection = useCallback(
+    async (includeEvaluation = true) => {
+      const version = ++refreshVersion.current
+      setProjectionState('pending')
+      try {
+        const [displayResult, evaluationResult] = await Promise.all([
+          refetchAfterPending(displayQuery),
+          includeEvaluation ? refetchEvaluation() : undefined,
+        ])
+        if (version !== refreshVersion.current) return
+        if (
+          !navigator.onLine ||
+          displayResult.error ||
+          displayResult.errors?.length ||
+          evaluationResult?.error ||
+          evaluationResult?.errors?.length
+        ) {
+          setProjectionState('failed')
+          return
+        }
+        setProjectionState('saved')
+      } catch {
+        if (version === refreshVersion.current) setProjectionState('failed')
       }
-      setProjectionState('saved')
-    } catch {
-      setProjectionState('failed')
-    }
-  }, [refetchDisplay, refetchEvaluation])
+    },
+    [displayQuery, refetchEvaluation]
+  )
 
   useEffect(() => {
     if (
       !isAssessment &&
-      projectionState !== 'failed' &&
+      projectionState === 'initial' &&
       displayData !== undefined &&
       !displayError &&
       !displayLoading
@@ -208,6 +214,8 @@ function LeinwandCard({
   }) => {
     if (controlsUnavailable) return
 
+    ++refreshVersion.current
+    setProjectionState('pending')
     const updated = await runAction(async () => {
       const result = await updateDisplay({
         variables: { quizId, instanceId: instance.id, ...changes },
@@ -216,23 +224,8 @@ function LeinwandCard({
         throw new Error('evaluation display setting was not updated')
       }
     })
-    if (!updated) {
-      setProjectionState('failed')
-      void refreshProjection()
-      return
-    }
-
-    setProjectionState('pending')
-    try {
-      const refreshed = await refetchDisplay()
-      if (!navigator.onLine || refreshed.error || refreshed.errors?.length) {
-        setProjectionState('failed')
-        return
-      }
-      setProjectionState('saved')
-    } catch {
-      setProjectionState('failed')
-    }
+    // On an uncertain command refresh both reads, including evaluation data.
+    await refreshProjection(!updated)
   }
 
   return (

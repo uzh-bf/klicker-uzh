@@ -92,6 +92,7 @@ test.describe
     const successfulReads = new Set<string>()
     const unexpectedOperations: string[] = []
     let failReads = true
+    let failOverview = false
     let holdFirstProfileFailure = true
     let markProfileRequestStarted!: () => void
     let releaseProfileFailure!: () => void
@@ -110,6 +111,12 @@ test.describe
         return
       }
 
+      if (failOverview && operationName === 'GetControlCourseOverview') {
+        await route.fulfill({
+          json: { errors: [{ message: 'Synthetic overview failure' }] },
+        })
+        return
+      }
       if (failReads) {
         interceptedFailures.add(route.request())
         failedReads.add(operationName)
@@ -217,7 +224,12 @@ test.describe
     failedReads.clear()
     successfulReads.clear()
     failReads = false
+    failOverview = true
     await startupError.getByTestId('control-startup-retry').click()
+    const retryOverview = page.getByTestId('control-overview-retry')
+    await expect(retryOverview).toBeVisible()
+    failOverview = false
+    await retryOverview.click()
     await waitForReads(successfulReads)
     await expect(startupError).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -753,7 +765,38 @@ test.describe
       'leinwand-show-percentages'
     )
     const percentagesBefore = await remoteProjectionToggle.isChecked()
-    await remoteProjectionToggle.click()
+    let savingDisplay = false
+    let releaseDisplay!: () => void
+    const displayHeld = new Promise<void>((resolve) => {
+      releaseDisplay = resolve
+    })
+    const holdDisplay = async (route: Route) => {
+      const operation = graphQLOperationName(route.request())
+      if (operation === 'UpdateEvaluationDisplay') savingDisplay = true
+      if (savingDisplay && operation === 'GetLiveQuizEvaluationDisplay') {
+        await displayHeld
+      }
+      await route.fallback()
+    }
+    await secondPage.route(graphQLRoute, holdDisplay)
+    try {
+      const readStarted = secondPage.waitForRequest(
+        (request) =>
+          savingDisplay &&
+          graphQLOperationName(request) === 'GetLiveQuizEvaluationDisplay'
+      )
+      await remoteProjectionToggle.click()
+      await readStarted
+      await expect(remoteProjectionToggle).toBeDisabled()
+    } finally {
+      releaseDisplay()
+      await secondPage.unroute(graphQLRoute, holdDisplay)
+    }
+    await expect(remoteProjectionToggle).toBeEnabled()
+    await expect(remoteProjectionToggle).toHaveAttribute(
+      'aria-checked',
+      String(!percentagesBefore)
+    )
     await expect(projectionToggle).toHaveAttribute(
       'aria-checked',
       String(!percentagesBefore),
@@ -864,12 +907,31 @@ test.describe
 
     // The server closes the block, but the response is lost and the first
     // authoritative refresh fails. Recovery must not replay the command.
+    let releaseOldPoll!: () => void
+    const oldPollHeld = new Promise<void>((resolve) => {
+      releaseOldPoll = resolve
+    })
+    let oldPollReady = false
     let lostCloseResponse = false
     let closeRequests = 0
+    let releaseRecovery!: () => void
+    const recoveryHeld = new Promise<void>((resolve) => {
+      releaseRecovery = resolve
+    })
     let failedSessionReads = 0
     let failSessionReads = true
     const loseCloseResponse = async (route: Route) => {
       const operationName = graphQLOperationName(route.request())
+      if (
+        !oldPollReady &&
+        operationName?.includes('GetControlLiveQuizSession')
+      ) {
+        const response = await route.fetch()
+        oldPollReady = true
+        await oldPollHeld
+        await route.fulfill({ response })
+        return
+      }
       if (operationName?.includes('DeactivateLiveQuizBlock')) {
         closeRequests += 1
         const response = await route.fetch()
@@ -884,6 +946,7 @@ test.describe
         operationName?.includes('GetControlLiveQuizSession')
       ) {
         failedSessionReads += 1
+        await recoveryHeld
         await route.fulfill({
           json: { errors: [{ message: 'Synthetic session read failure' }] },
         })
@@ -893,7 +956,19 @@ test.describe
     }
     await page.route(graphQLRoute, loseCloseResponse)
 
-    await page.getByTestId('deactivate-block').click()
+    try {
+      await expect.poll(() => oldPollReady).toBe(true)
+      await page.getByTestId('deactivate-block').click()
+      await expect(page.getByTestId('retry-control-state')).toBeVisible()
+    } finally {
+      releaseOldPoll()
+    }
+    try {
+      await expect.poll(() => failedSessionReads).toBeGreaterThan(0)
+      await expect(page.getByTestId('deactivate-block')).toBeDisabled()
+    } finally {
+      releaseRecovery()
+    }
     await expect.poll(() => failedSessionReads).toBeGreaterThanOrEqual(2)
     failSessionReads = false
     await expect(page.getByTestId('end-live-quiz')).toBeEnabled()

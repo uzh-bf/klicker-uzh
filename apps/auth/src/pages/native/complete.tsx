@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   NativeAuthError,
   nativeBrowserEvidence,
+  nativeFailureStatus,
   nativeHandoff,
   nativeLoginBinding,
 } from '@/lib/nativeHandoff'
@@ -213,7 +214,7 @@ export const getServerSideProps: GetServerSideProps<Props> = async ({
       throw new NativeAuthError(405)
     }
   } catch (error) {
-    res.statusCode = error instanceof NativeAuthError ? error.status : 503
+    res.statusCode = nativeFailureStatus('complete', error)
     props.failed = true
   }
   return { props }
