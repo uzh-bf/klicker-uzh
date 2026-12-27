@@ -3451,17 +3451,71 @@ test('close drains accounting and attempts diagnostics once before its closure r
   assert.doesNotMatch(JSON.stringify(snapshots), /private-/)
 })
 
-test('lifetime expiry uses the same single diagnostics callback', async () => {
+test('default lifetime drains an active request once at 50 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const snapshots = []
+  const started = Promise.withResolvers()
   const adapter = await startAdapter({
     apiKey: 'synthetic-key',
-    maxLifetimeMs: 20,
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
     onClose: (snapshot) => snapshots.push(snapshot),
   })
-  await adapter.closed
-  await adapter.close()
+  t.after(() => adapter.close())
+  t.mock.timers.tick(50 * 60 * 1000 - 1)
+  const request = postJson(adapter, {
+    messages: [{ role: 'user', content: 'synthetic' }],
+  }).catch(() => undefined)
+  const signal = await started.promise
+  assert.equal(signal.aborted, false)
+  t.mock.timers.tick(1)
+  assert.equal(signal.aborted, true)
+  await Promise.all([adapter.closed, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
+})
+
+test('only a configured manual review accepts a bounded adapter lifetime', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-window-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const config = path.join(directory, 'config.json')
+  const original = JSON.stringify({ llm: { model: MOAT_FLASH_MODEL } })
+  fs.writeFileSync(config, original, { mode: 0o600 })
+  fs.writeFileSync(
+    path.join(directory, 'ocr'),
+    '#!/usr/bin/env node\nsetTimeout(() => {}, 1300)\n',
+    { mode: 0o700 }
+  )
+  const env = {
+    PATH: directory + path.delimiter + process.env.PATH,
+    CMD_API_KEY: 'synthetic',
+    OCR_ADAPTER_PROVIDER: 'moat-flash',
+    OCR_ADAPTER_PROGRESS_FD: '3',
+  }
+  const command = ['--ocr-config', config, '--', 'ocr', 'review']
+  const run = (seconds, args = command) =>
+    runCli(['run', '--final-lifetime-seconds', seconds, ...args], env, {
+      liveProgress: true,
+    })
+  for (const invalid of ['0', '-1', '1.5', '4801', '1e3']) {
+    const result = await run(invalid)
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /invalid_final_lifetime/)
+  }
+  assert.equal((await run('1', ['--', 'ocr', 'review'])).code, 1)
+  assert.equal((await run('1', [...command.slice(0, -1), 'scan'])).code, 1)
+  for (const seconds of ['1', '4800']) {
+    const result = await run(seconds)
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(
+      result.live.includes('event=adapter_lifetime_expired'),
+      seconds === '1'
+    )
+    assert.equal(fs.readFileSync(config, 'utf8'), original)
+  }
 })
 
 test('close bounds an uncooperative request and marks its accounting incomplete', async () => {

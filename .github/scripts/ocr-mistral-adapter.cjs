@@ -1445,6 +1445,7 @@ async function startAdapter(options = {}) {
   const active = new Set()
   const sockets = new Set()
   let closing = null
+  let lifetimeExpired = false
   let resolveClosed
   const closed = new Promise((resolve) => {
     resolveClosed = resolve
@@ -1478,7 +1479,7 @@ async function startAdapter(options = {}) {
       }
       diagnostics.unfinished_requests = pendingRequests.size
       try {
-        options.onClose?.(snapshot())
+        options.onClose?.(snapshot(), lifetimeExpired)
       } catch {
         process.stderr.write('OCR adapter execution counters unavailable\n')
       }
@@ -2047,6 +2048,7 @@ async function startAdapter(options = {}) {
 
   const baseUrl = `http://${LOOPBACK_HOST}:${server.address().port}`
   const lifetime = setTimeout(() => {
+    lifetimeExpired = true
     close()
   }, maxLifetimeMs)
   if (typeof lifetime.unref === 'function') lifetime.unref()
@@ -3347,6 +3349,14 @@ function configureAttempt(configPath, url, mcpConfig) {
 }
 
 async function commandRun(args, options = {}) {
+  let maxLifetimeMs
+  if (args[0] === '--final-lifetime-seconds') {
+    const seconds = args[1]
+    if (!/^[1-9][0-9]{0,3}$/.test(seconds) || Number(seconds) > 80 * 60)
+      throw new AdapterError('invalid_final_lifetime', 'invalid review window')
+    maxLifetimeMs = Number(seconds) * 1000
+    args = args.slice(2)
+  }
   let configPath
   if (args[0] === '--ocr-config') {
     if (!args[1] || args[2] !== '--') {
@@ -3363,6 +3373,10 @@ async function commandRun(args, options = {}) {
     throw new AdapterError('missing_command', 'run requires an executable')
   }
   const profile = providerConfig(process.env.OCR_ADAPTER_PROVIDER)
+  const finalReview =
+    Boolean(configPath) && argv[1] === 'review' && profile.name === 'moat-flash'
+  if (maxLifetimeMs && (!finalReview || argv[0] !== 'ocr'))
+    throw new AdapterError('invalid_final_lifetime', 'expected manual review')
   const availability = createProviderAvailability(
     parseProviderPause(process.env.OCR_PROVIDER_PAUSED)
   )
@@ -3378,12 +3392,16 @@ async function commandRun(args, options = {}) {
     apiKey,
     provider: profile.name,
     availability,
-    finalReviewContinuation:
-      Boolean(configPath) &&
-      argv[1] === 'review' &&
-      profile.name === 'moat-flash',
-    onClose: (snapshot) => {
+    maxLifetimeMs,
+    finalReviewContinuation: finalReview,
+    onClose: (snapshot, expired) => {
       executionReceipt = snapshot
+      if (
+        expired &&
+        maxLifetimeMs &&
+        process.env.OCR_ADAPTER_PROGRESS_FD === '3'
+      )
+        fs.writeSync(3, 'OCR progress event=adapter_lifetime_expired\n')
     },
   })
   const childEnv = { ...process.env }
