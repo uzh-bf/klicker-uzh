@@ -116,6 +116,10 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.chatAssessment.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.chatAssessment.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}

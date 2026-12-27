@@ -30,14 +30,19 @@ const componentLabel = 'app.kubernetes.io/component'
 const tierLabel = 'klicker.uzh.ch/tier'
 const spreadField = 'topologySpreadConstraints'
 const expectedMaxSkew = 1
-const expectedWhenUnsatisfiable = 'ScheduleAnyway'
-const topologyKeys = ['topology.kubernetes.io/zone', 'kubernetes.io/hostname']
+const hostnameKey = 'kubernetes.io/hostname'
+const topologyKeys = ['topology.kubernetes.io/zone', hostnameKey]
+const expectedMinDomains = 2
+const expectedMatchLabelKeys = ['pod-template-hash']
 const deploymentSpreadPath = '$.spec.template.spec.topologySpreadConstraints'
 
 // The complete production contract. `origin` separates the workloads this
 // chart revision started rendering from the MCP workloads whose templates
 // already forwarded the value: the MCP pair keeps the constraints it already
 // rendered, so weakening them to satisfy this check is a regression.
+// `hardHostname` marks the workloads on the reserved assessment nodes. Their
+// hostname constraint must be DoNotSchedule: with a preference, all Pods move
+// to the surviving node during an outage and stay there afterwards.
 export const expectedSpread = [
   {
     component: 'hatchet-worker-general',
@@ -53,16 +58,37 @@ export const expectedSpread = [
     component: 'hatchet-worker-response-processor-assessment',
     valuesPath: 'hatchet.workers.responseProcessorAssessment',
     origin: 'this-change',
+    hardHostname: true,
   },
   {
     component: 'frontend-assessment',
     valuesPath: 'assessment.frontendPWA',
     origin: 'this-change',
+    hardHostname: true,
   },
   {
     component: 'backend-assessment',
     valuesPath: 'assessment.backendGraphql',
     origin: 'this-change',
+    hardHostname: true,
+  },
+  {
+    component: 'frontend-assessment-assets',
+    valuesPath: 'assessment.frontendPWA.releaseAssets',
+    origin: 'this-change',
+    hardHostname: true,
+  },
+  {
+    component: 'response-api-assessment',
+    valuesPath: 'assessment.responseApi',
+    origin: 'this-change',
+    hardHostname: true,
+  },
+  {
+    component: 'chat-assessment',
+    valuesPath: 'chatAssessment',
+    origin: 'this-change',
+    hardHostname: true,
   },
   {
     component: 'mcp-student',
@@ -163,8 +189,14 @@ export function findUnlistedSpreadFields(documents, label = 'production') {
     )
 }
 
-function evaluateConstraint({ component, tier }, topologyKey, constraint) {
+function evaluateConstraint(
+  { component, tier, hardHostname = false },
+  topologyKey,
+  constraint
+) {
   const failures = []
+  const hard = hardHostname && topologyKey === hostnameKey
+  const expectedWhenUnsatisfiable = hard ? 'DoNotSchedule' : 'ScheduleAnyway'
   const workload = workloadIdentity(component, tier)
   if (constraint?.maxSkew !== expectedMaxSkew) {
     failures.push(
@@ -178,8 +210,33 @@ function evaluateConstraint({ component, tier }, topologyKey, constraint) {
       `${component}: the ${topologyKey} constraint has ` +
         `whenUnsatisfiable ${JSON.stringify(
           constraint?.whenUnsatisfiable
-        )}, expected ${expectedWhenUnsatisfiable} (a hard policy can ` +
-        'leave pods unschedulable)'
+        )}, expected ${expectedWhenUnsatisfiable}`
+    )
+  }
+  if (hard && constraint?.minDomains !== expectedMinDomains) {
+    failures.push(
+      `${component}: the ${topologyKey} constraint has minDomains ` +
+        `${JSON.stringify(constraint?.minDomains)}, expected ` +
+        `${expectedMinDomains} (one remaining node would take every Pod)`
+    )
+  }
+  if (
+    hard &&
+    JSON.stringify(constraint?.matchLabelKeys) !==
+      JSON.stringify(expectedMatchLabelKeys)
+  ) {
+    failures.push(
+      `${component}: the ${topologyKey} constraint has matchLabelKeys ` +
+        `${JSON.stringify(constraint?.matchLabelKeys)}, expected ` +
+        `${JSON.stringify(expectedMatchLabelKeys)} (each revision must ` +
+        'spread on its own)'
+    )
+  }
+  if (hard && ![undefined, 'Ignore'].includes(constraint?.nodeTaintsPolicy)) {
+    failures.push(
+      `${component}: the ${topologyKey} constraint has nodeTaintsPolicy ` +
+        `${JSON.stringify(constraint.nodeTaintsPolicy)}; an unavailable node ` +
+        'must keep counting as a domain'
     )
   }
   const selected = constraint?.labelSelector?.matchLabels?.[componentLabel]

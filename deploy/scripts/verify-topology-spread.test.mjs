@@ -1,6 +1,6 @@
 // Negative cases for the chart's topology-spread verification. They prove the
 // assertions in verify-topology-spread.mjs fail on a wrong selector, a missing
-// zone constraint, a hard scheduling policy, an unlisted workload, or a
+// zone constraint, a wrong scheduling policy, an unlisted workload, or a
 // workload of another kind, and that the structural absence check ignores the
 // field name inside string data.
 import assert from 'node:assert/strict'
@@ -35,6 +35,14 @@ const spreadConstraints = (component) => [
   spreadConstraint(component, hostnameKey),
 ]
 
+const hardHostnameConstraint = (component, overrides = {}) =>
+  spreadConstraint(component, hostnameKey, {
+    whenUnsatisfiable: 'DoNotSchedule',
+    minDomains: 2,
+    matchLabelKeys: ['pod-template-hash'],
+    ...overrides,
+  })
+
 const deployment = (component, constraints) => ({
   kind: 'Deployment',
   metadata: { name: `app-klicker-${component}` },
@@ -51,7 +59,13 @@ const deployment = (component, constraints) => ({
 
 // The Deployment of one contract entry. A tiered entry, such as the PWA burst
 // tier, carries its tier pod label and names the tier in its selectors.
-const contractDeployment = ({ component, tier }) => {
+const contractDeployment = ({ component, tier, hardHostname }) => {
+  if (hardHostname) {
+    return deployment(component, [
+      spreadConstraint(component, zoneKey),
+      hardHostnameConstraint(component),
+    ])
+  }
   if (tier === undefined) {
     return deployment(component, spreadConstraints(component))
   }
@@ -87,7 +101,7 @@ const withConstraints = (documents, component, constraints) =>
 const failuresFor = (documents) =>
   evaluateSpreadContract(inspectRenderedDeployments(documents))
 
-// The production values that own a spread field, built from the same seven
+// The production values that own a spread field, built from the same
 // paths the chart reads. A nested entry per values path keeps the fixture
 // independent of the render.
 const valuesEntry = (valuesPath, component) =>
@@ -152,13 +166,13 @@ describe('topology spread contract', () => {
     )
   })
 
-  it('rejects a hard scheduling policy', () => {
+  it('rejects a hard zone policy', () => {
     const failures = failuresFor(
       withConstraints(renderedContract(), 'backend-assessment', [
         spreadConstraint('backend-assessment', zoneKey, {
           whenUnsatisfiable: 'DoNotSchedule',
         }),
-        spreadConstraint('backend-assessment', hostnameKey),
+        hardHostnameConstraint('backend-assessment'),
       ])
     )
     assert.ok(
@@ -171,6 +185,35 @@ describe('topology spread contract', () => {
       `unexpected failures: ${failures.join(' | ')}`
     )
   })
+
+  it('rejects a hard hostname policy outside the assessment workloads', () => {
+    const failures = failuresFor(
+      withConstraints(renderedContract(), 'mcp-student', [
+        spreadConstraint('mcp-student', zoneKey),
+        hardHostnameConstraint('mcp-student'),
+      ])
+    )
+    assert.equal(failures.length, 1, failures.join(' | '))
+    assert.match(failures[0], /mcp-student.*expected ScheduleAnyway/)
+  })
+
+  for (const [name, overrides, expected] of [
+    ['policy', { whenUnsatisfiable: 'ScheduleAnyway' }, /DoNotSchedule/],
+    ['minDomains', { minDomains: undefined }, /minDomains/],
+    ['matchLabelKeys', { matchLabelKeys: undefined }, /matchLabelKeys/],
+    ['nodeTaintsPolicy', { nodeTaintsPolicy: 'Honor' }, /nodeTaintsPolicy/],
+  ]) {
+    it(`rejects a weakened assessment hostname rule: ${name}`, () => {
+      const failures = failuresFor(
+        withConstraints(renderedContract(), 'backend-assessment', [
+          spreadConstraint('backend-assessment', zoneKey),
+          hardHostnameConstraint('backend-assessment', overrides),
+        ])
+      )
+      assert.equal(failures.length, 1, failures.join(' | '))
+      assert.match(failures[0], expected)
+    })
+  }
 
   it('rejects a maxSkew other than one', () => {
     const failures = failuresFor(
