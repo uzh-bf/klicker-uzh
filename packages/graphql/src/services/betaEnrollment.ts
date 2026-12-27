@@ -55,15 +55,11 @@ function capability(
   ctx: ContextWithUser,
   membership: boolean | null
 ): BetaEnrollmentCapability {
-  const signupAvailable =
-    ctx.user.catalystInstitutional || ctx.user.catalystIndividual
   return {
     membership,
-    signupAvailable,
-    mayChange:
-      hasFullAccess(ctx) &&
-      membership !== null &&
-      (membership || signupAvailable),
+    // Loaded clients only offer the opt-in when this is true.
+    signupAvailable: true,
+    mayChange: hasFullAccess(ctx) && membership !== null,
   }
 }
 
@@ -86,15 +82,6 @@ export async function setBetaEnrollment(
 ): Promise<BetaEnrollmentCapability> {
   if (!hasFullAccess(ctx)) {
     throw new GraphQLError('Beta enrollment requires full account access', {
-      extensions: { code: 'FORBIDDEN' },
-    })
-  }
-  if (
-    enabled &&
-    !ctx.user.catalystInstitutional &&
-    !ctx.user.catalystIndividual
-  ) {
-    throw new GraphQLError('Beta enrollment is not available', {
       extensions: { code: 'FORBIDDEN' },
     })
   }

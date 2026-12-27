@@ -24,7 +24,8 @@ import type { ICourse, ILeaderboardEntry } from '@/schema/course.js'
 import type { Context, ContextWithUser } from '../lib/context.js'
 import convertDateToUTCDatetime from '../lib/convertDateToUTCDatetime.js'
 import { refreshParticipantGroupScores } from '../lib/groupScores.js'
-import { computeRanks, orderStacks } from '../lib/util.js'
+import { orderStacks } from '../lib/spacedRepetition.js'
+import { computeRanks } from '../lib/util.js'
 import {
   calculateAssessmentCourseScores,
   getInstanceAvailablePoints,

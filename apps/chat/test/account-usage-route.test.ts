@@ -2064,6 +2064,35 @@ describe('assessment chat route', () => {
     )
   })
 
+  test('keeps the streamed text when the response stream reports the failure first', async () => {
+    let onResponseError!: (error: unknown) => string
+    mocks.streamText.mockImplementation((config) => {
+      mocks.streamConfig = config as Record<string, unknown>
+      return {
+        toUIMessageStreamResponse: (options: {
+          onError: typeof onResponseError
+        }) => {
+          onResponseError = options.onError
+          return new Response('{}', { status: 200 })
+        },
+      }
+    })
+    await POST(assessmentRequest(), params)
+
+    const { onChunk } = mocks.streamConfig as unknown as {
+      onChunk: (input: { chunk: { type: string; text?: string } }) => void
+    }
+    onChunk({ chunk: { type: 'text-delta', text: 'Partial answer.' } })
+    onResponseError(new Error('synthetic provider failure'))
+
+    expect(mocks.failChatTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        keepFailedMarker: true,
+        partialText: 'Partial answer.',
+      })
+    )
+  })
+
   test('records an exam answer without visible text as failed', async () => {
     const response = await POST(assessmentRequest(), params)
     expect(response.status).toBe(200)

@@ -467,6 +467,22 @@ describe('@klicker-uzh/grading', () => {
       correctAnswers: [3, 4, 5, 6, 7],
     })
     expect(grade11).toEqual(0)
+
+    // more answers than input fields never exceed full marks
+    const grade12 = gradeQuestionSelection({
+      numberOfInputs: 2,
+      response: [0, 1, 2, 3],
+      correctAnswers: [0, 1, 2, 3],
+    })
+    expect(grade12).toEqual(1)
+
+    // listing every option does not reach the correct ones beyond the fields
+    const grade13 = gradeQuestionSelection({
+      numberOfInputs: 2,
+      response: [0, 1, 2, 3],
+      correctAnswers: [2, 3],
+    })
+    expect(grade13).toEqual(0)
   })
 
   it('should grade CASE_STUDY questions correctly', () => {
