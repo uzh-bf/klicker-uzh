@@ -522,6 +522,7 @@ export interface IChatbot {
   authoringRevision?: ChatbotAuthoringRevisionProjection | null
   revisionStatus?: DB.ChatbotStatus | null
   revisionVersion?: number
+  unreviewedSince?: Date | null
 }
 
 export interface IChatbotKnowledgeBaseSummary {
@@ -761,6 +762,10 @@ export const Chatbot = ChatbotRef.implement({
     }),
     revisionVersion: t.int({
       resolve: (chatbot) => chatbot.revisionVersion ?? 0,
+    }),
+    unreviewedSince: t.expose('unreviewedSince', {
+      type: 'Date',
+      nullable: true,
     }),
     createdAt: t.expose('createdAt', { type: 'Date', nullable: true }),
     updatedAt: t.expose('updatedAt', { type: 'Date', nullable: true }),

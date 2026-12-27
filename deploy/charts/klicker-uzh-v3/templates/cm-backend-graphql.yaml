@@ -28,6 +28,9 @@ data:
   # Shared with the chat pod (cm-chat.yaml) so the lecturer-facing model
   # allow-list offers exactly the models the chat app can actually serve.
   CHAT_MODEL_REGISTRY_JSON: {{ .Values.chat.modelRegistry | toJson | quote }}
+  {{- if (.Values.chat).baseDirectPublicationEnabled }}
+  CHATBOT_BASE_DIRECT_PUBLICATION_ENABLED: "true"
+  {{- end }}
   {{- end }}
   HATCHET_CLIENT_TLS_STRATEGY: {{ .Values.hatchet.client.tlsStrategy | quote }}
   # Deprecated - kept for backward compatibility during transition

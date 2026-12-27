@@ -331,10 +331,15 @@ export function useChatResponse(
           // leak implementation detail)
           let errorDetail = `HTTP error! status: ${response.status}`
           let errorCode: string | null = null
+          let retryAfterSeconds: number | null = null
           try {
             const errorPayload = await response.json()
             errorCode =
               typeof errorPayload?.code === 'string' ? errorPayload.code : null
+            retryAfterSeconds =
+              typeof errorPayload?.retryAfterSeconds === 'number'
+                ? errorPayload.retryAfterSeconds
+                : null
             if (errorPayload?.error) {
               errorDetail = `${errorPayload.error}`
             } else if (errorPayload?.message) {
@@ -380,7 +385,14 @@ export function useChatResponse(
                   message:
                     errorCode === 'CHAT_TURN_IN_PROGRESS'
                       ? t('chat.response.turnInProgress')
-                      : t('chat.response.genericError'),
+                      : errorCode === 'CHAT_FAIR_USE_LIMIT_REACHED'
+                        ? t('chat.response.fairUseLimit', {
+                            minutes: Math.max(
+                              1,
+                              Math.ceil((retryAfterSeconds ?? 60) / 60)
+                            ),
+                          })
+                        : t('chat.response.genericError'),
                 },
               },
             ],
