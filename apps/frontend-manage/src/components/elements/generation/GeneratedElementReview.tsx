@@ -85,6 +85,15 @@ type QualityReasonKey =
   | 'review.qualityReasons.difficultyReviewRequired'
   | 'review.qualityReasons.difficultyValidationFailed'
   | 'review.qualityReasons.manualReviewRequired'
+  | 'review.qualityReasons.answerKey'
+  | 'review.qualityReasons.courseSupport'
+  | 'review.qualityReasons.topicMismatch'
+  | 'review.qualityReasons.answerCue'
+  | 'review.qualityReasons.sourceConflict'
+  | 'review.qualityReasons.repeatedQuestion'
+  | 'review.qualityReasons.unclear'
+  | 'review.qualityReasons.weakOptions'
+  | 'review.qualityReasons.wordingDifficulty'
   | 'review.qualityReasons.other'
   | 'review.qualityReasons.acceptedUnsaved'
 
@@ -98,6 +107,23 @@ const QUALITY_FLAG_REASON_KEYS = new Map<string, QualityReasonKey>([
     'review.qualityReasons.difficultyValidationFailed',
   ],
   ['manual_review_required', 'review.qualityReasons.manualReviewRequired'],
+  ['incorrect_answer', 'review.qualityReasons.answerKey'],
+  ['key_contradicted', 'review.qualityReasons.answerKey'],
+  ['distractor_entailed', 'review.qualityReasons.answerKey'],
+  ['blind_solver_key_mismatch', 'review.qualityReasons.answerKey'],
+  ['grounding_rejected', 'review.qualityReasons.courseSupport'],
+  ['grounding_partial', 'review.qualityReasons.courseSupport'],
+  ['topic_mismatch', 'review.qualityReasons.topicMismatch'],
+  ['out_of_scope', 'review.qualityReasons.topicMismatch'],
+  ['stem_key_overlap', 'review.qualityReasons.answerCue'],
+  ['key_without_course_knowledge', 'review.qualityReasons.answerCue'],
+  ['source_conflict', 'review.qualityReasons.sourceConflict'],
+  ['repeated_question', 'review.qualityReasons.repeatedQuestion'],
+  ['ambiguous', 'review.qualityReasons.unclear'],
+  ['insufficient_context', 'review.qualityReasons.unclear'],
+  ['weak_distractors', 'review.qualityReasons.weakOptions'],
+  ['weak_statements', 'review.qualityReasons.weakOptions'],
+  ['difficulty_from_wording', 'review.qualityReasons.wordingDifficulty'],
 ])
 
 // Quality flags are bounded but open-ended strings from the generation worker.
@@ -277,6 +303,31 @@ function citationPages(
   return pageTo !== null && pageTo !== undefined && pageTo !== pageFrom
     ? formatPages(pageFrom, pageTo)
     : formatPage(pageFrom)
+}
+
+function GeneratedDraftQualityReasons({
+  draft,
+}: {
+  draft: GeneratedElementDraftData
+}) {
+  const t = useTranslations('manage.elementGeneration')
+  if (draft.qualityFlags.length === 0) return null
+
+  return (
+    <section
+      className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4"
+      data-cy="generated-element-quality-reasons"
+    >
+      <h3 className="font-semibold text-amber-900">
+        {t('review.qualityAttention')}
+      </h3>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-900">
+        {draftQualityReasonKeys(draft).map((reasonKey) => (
+          <li key={reasonKey}>{t(reasonKey)}</li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function GeneratedDraftSources({
@@ -461,7 +512,10 @@ function GeneratedDraftEditor({
         },
       }}
       supplementaryContent={
-        <GeneratedDraftSources build={build} draft={draft} />
+        <>
+          <GeneratedDraftQualityReasons draft={draft} />
+          <GeneratedDraftSources build={build} draft={draft} />
+        </>
       }
       tagInput={
         isQuestion ? (

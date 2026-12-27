@@ -119,6 +119,10 @@ function extractCustomRedirectTarget(token: unknown): unknown {
   return custom[CUSTOM_REDIRECT_CLAIM_KEY]
 }
 
+export function isAllowedLaunchHost(host: string): boolean {
+  return isAllowedHost(host, getAllowedDomains())
+}
+
 function getAllowedDomains(): string[] {
   const allowedDomains = [process.env.COOKIE_DOMAIN, process.env.DF_DOMAIN]
     .filter((domain): domain is string => typeof domain === 'string')

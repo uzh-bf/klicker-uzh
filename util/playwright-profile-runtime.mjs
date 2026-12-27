@@ -281,6 +281,15 @@ export function buildGrowthBookCommand() {
   }
 }
 
+// Serves OPENAI_BASE_URL of the test apps, so the real chat routes answer
+// deterministically without a provider key.
+export function buildMockModelCommand() {
+  return {
+    command: 'node',
+    args: ['./playwright/util/mockModel.ts'],
+  }
+}
+
 // 'exit' and 'error' can both fire for one child, so each child's terminal
 // outcome is recorded at most once. The first non-benign failure wins, and
 // the final code is only produced after every child has been recorded.
@@ -366,6 +375,7 @@ function startRuntime(plan) {
   const commands = [
     ['test apps', buildStartCommand(plan)],
     ['mock GrowthBook server', buildGrowthBookCommand()],
+    ['mock model server', buildMockModelCommand()],
   ]
   const children = commands.map(([name, command]) => {
     const child = spawn(command.command, command.args, {

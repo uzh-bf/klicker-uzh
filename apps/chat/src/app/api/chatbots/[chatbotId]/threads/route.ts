@@ -1,10 +1,11 @@
 import type { AppLogger } from '@klicker-uzh/logging/node'
 import { type NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 import { createLoggedRoute } from '@/src/lib/server/requestLogging'
 import { resolveElearningThreadOrigin } from '@/src/services/elearningContext'
 import { ThreadService } from '@/src/services/threads'
-import { z } from 'zod'
 
 /**
  * Retrieves all chat threads for the authenticated participant ordered by most recently updated.
@@ -48,6 +49,13 @@ async function handlePOST(
     return authResult.response
   }
   const { participantId } = authResult
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    authResult.participantId
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
+  }
 
   try {
     const body = z

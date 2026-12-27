@@ -3108,7 +3108,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       betaFeaturesSignupClosed:
         'Neue Beta-Anmeldungen sind derzeit geschlossen. Informationen zu Beta-Features finden Sie weiterhin hier.',
       betaFeaturesEnrollmentRestricted:
-        'Mit diesem Konto oder dieser Anmeldung kann die Beta-Anmeldung nicht geändert werden. Neue Anmeldungen erfordern Catalyst und vollen Kontozugriff.',
+        'Mit diesem Konto oder dieser Anmeldung kann die Beta-Anmeldung nicht geändert werden. Dafür ist voller Kontozugriff erforderlich.',
       betaFeaturesConvergedOff: 'Der Beta-Zugang ist nicht mehr aktiv.',
       betaFeaturesConvergedOn: 'Der Beta-Zugang ist jetzt aktiv.',
       betaFeaturesEnrollment: 'Beta-Anmeldung',
@@ -3548,6 +3548,23 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
             'Die Schwierigkeitsprüfung war für dieses Element nicht erfolgreich.',
           manualReviewRequired:
             'Dieses Element wurde zur manuellen Prüfung markiert.',
+          answerKey:
+            'Eine Prüfung stellt den Lösungsschlüssel infrage. Kontrollieren Sie, welche Antworten korrekt sind.',
+          courseSupport:
+            'Das Kursmaterial stützt diese Frage nicht vollständig.',
+          topicMismatch:
+            'Die Frage passt möglicherweise nicht zum geplanten Thema.',
+          answerCue:
+            'Die Formulierung verrät möglicherweise die richtige Antwort.',
+          sourceConflict: 'Das Kursmaterial widerspricht sich in diesem Punkt.',
+          repeatedQuestion:
+            'Die Frage ist einer anderen in diesem Set sehr ähnlich.',
+          unclear:
+            'Die Frage ist möglicherweise mehrdeutig oder unvollständig.',
+          weakOptions:
+            'Einige falsche Antworten lassen sich möglicherweise zu leicht ausschliessen.',
+          wordingDifficulty:
+            'Die Schwierigkeit entsteht durch die Formulierung statt durch den Inhalt.',
           other: 'Weitere Qualitätsprüfungen haben dieses Element markiert.',
           acceptedUnsaved:
             'Angenommen, aber noch nicht in Ihrer Bibliothek gespeichert.',

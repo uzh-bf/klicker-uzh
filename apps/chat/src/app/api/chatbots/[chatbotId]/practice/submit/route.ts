@@ -6,6 +6,7 @@ import {
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { withChatbotAuth } from '@/src/lib/server/apiGuards'
+import { requireExamWindowOpen } from '@/src/lib/server/examWindowGuard'
 import { withRouteLogging } from '@/src/lib/server/requestLogging'
 import {
   StudentPracticeMcpToolError,
@@ -46,6 +47,13 @@ async function handlePOST(
   const authResult = await withChatbotAuth(req, chatbotId, log)
   if ('response' in authResult) {
     return authResult.response
+  }
+  const examWindowResult = await requireExamWindowOpen(
+    chatbotId,
+    authResult.participantId
+  )
+  if ('response' in examWindowResult) {
+    return examWindowResult.response
   }
 
   let body: unknown
