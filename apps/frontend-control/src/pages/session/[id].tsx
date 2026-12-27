@@ -20,7 +20,8 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { Button, toast, UserNotification } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
 import { useEffect, useState } from 'react'
 import { findLast, sort } from 'remeda'
 import ResponsiveSheet from '../../components/common/ResponsiveSheet'
@@ -48,6 +49,7 @@ import StatsPanel from '../../components/session/StatsPanel'
 function RunningLiveQuiz() {
   const t = useTranslations()
   const router = useRouter()
+  const locale = useLocale()
   const [endSheetOpen, setEndSheetOpen] = useState(false)
   const [tab, setTab] = useState<SessionTab>('control')
   // selected question of the evaluated block, shared by evaluation + Leinwand
@@ -63,23 +65,34 @@ function RunningLiveQuiz() {
 
   const quizId = router.query.id as string
 
-  const { loading, data } = useQuery(GetControlLiveQuizSessionDocument, {
+  const {
+    loading,
+    data,
+    error: sessionError,
+    refetch: refetchSession,
+  } = useQuery(GetControlLiveQuizSessionDocument, {
     variables: { id: quizId },
     pollInterval: 1000,
+    notifyOnNetworkStatusChange: true,
     skip: !quizId || !!ended,
   })
 
   // the session query only returns running quizzes; when it comes back empty
   // (e.g. after a reload once the quiz was ended), look up whether it ended
   const sessionMissing =
-    !!quizId && !ended && !loading && !data?.controlLiveQuiz
-  const { data: statusData, error: statusError } = useQuery(
-    GetControlLiveQuizStatusDocument,
-    {
-      variables: { id: quizId },
-      skip: !sessionMissing,
-    }
-  )
+    !!quizId &&
+    !ended &&
+    !!data &&
+    data.controlLiveQuiz === null &&
+    !sessionError
+  const {
+    data: statusData,
+    error: statusError,
+    refetch: refetchStatus,
+  } = useQuery(GetControlLiveQuizStatusDocument, {
+    variables: { id: quizId },
+    skip: !sessionMissing,
+  })
   const endedQuiz =
     statusData?.liveQuiz?.status === PublicationStatus.Ended
       ? statusData.liveQuiz
@@ -89,7 +102,7 @@ function RunningLiveQuiz() {
         name: endedQuiz.name,
         numOfBlocks: endedQuiz.blocks?.length ?? 0,
         backHref: endedQuiz.course
-          ? `/course/${endedQuiz.course.id}`
+          ? `/course/${encodeURIComponent(endedQuiz.course.id)}`
           : '/course/unassigned',
       }
     : null
@@ -208,12 +221,33 @@ function RunningLiveQuiz() {
           message={t('control.liveQuiz.errorLoadingLiveQuiz')}
           type="error"
         />
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Button
+            onClick={() => {
+              void refetchSession().catch(() => {})
+              if (sessionMissing) void refetchStatus().catch(() => {})
+            }}
+            data={{ cy: 'retry-load-live-quiz' }}
+            className={{ root: 'min-h-11' }}
+          >
+            {t('control.accessibility.retry')}
+          </Button>
+          <Button
+            onClick={() => void router.push(nativeRoute('/', locale))}
+            data={{ cy: 'back-to-control-courses' }}
+            className={{ root: 'min-h-11' }}
+          >
+            {t('control.accessibility.backHome')}
+          </Button>
+        </div>
       </Layout>
     )
   }
 
   const { id, name, course, isAssessmentEnabled } = data.controlLiveQuiz
-  const backHref = course ? `/course/${course.id}` : '/course/unassigned'
+  const backHref = course
+    ? `/course/${encodeURIComponent(course.id)}`
+    : '/course/unassigned'
   const blocks = sort(
     data.controlLiveQuiz.blocks ?? [],
     (a, b) => a.order - b.order
@@ -439,7 +473,8 @@ function RunningLiveQuiz() {
 export async function getStaticProps({ locale }: GetStaticPropsContext) {
   return {
     props: {
-      messages: (await import(`@klicker-uzh/i18n/messages/${locale}`)).default,
+      messages: (await import(`@klicker-uzh/i18n/messages/${locale ?? 'en'}`))
+        .default,
     },
   }
 }
@@ -447,7 +482,8 @@ export async function getStaticProps({ locale }: GetStaticPropsContext) {
 export function getStaticPaths() {
   return {
     paths: [],
-    fallback: 'blocking',
+    fallback:
+      process.env.NEXT_PUBLIC_CONTROL_BUNDLE === 'true' ? false : 'blocking',
   }
 }
 

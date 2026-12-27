@@ -10,7 +10,8 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import { Button, toast } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { useLocale, useTranslations } from 'next-intl'
 import ResponsiveSheet from '../common/ResponsiveSheet'
 import {
   outlineButtonClass,
@@ -31,6 +32,7 @@ interface StartLiveQuizSheetProps {
 
 function StartLiveQuizSheet({ quiz, onClose }: StartLiveQuizSheetProps) {
   const t = useTranslations()
+  const locale = useLocale()
   const router = useRouter()
   const [startLiveQuiz, { loading: startingLiveQuiz }] = useMutation(
     StartLiveQuizDocument,
@@ -66,7 +68,9 @@ function StartLiveQuizSheet({ quiz, onClose }: StartLiveQuizSheetProps) {
               if (!quiz) return
               try {
                 await startLiveQuiz({ variables: { id: quiz.id } })
-                router.push(`/session/${quiz.id}`)
+                router.push(
+                  nativeRoute(`/session/${encodeURIComponent(quiz.id)}`, locale)
+                )
               } catch {
                 onClose()
                 toast({

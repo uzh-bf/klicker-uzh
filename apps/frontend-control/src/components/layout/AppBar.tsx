@@ -2,7 +2,8 @@ import { faChevronLeft } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Button } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
-import { useTranslations } from 'next-intl'
+import { nativeRoute } from '../../lib/nativeRoute'
+import { useLocale, useTranslations } from 'next-intl'
 import { eyebrowClass, iconButtonClass } from '../common/styles'
 import PageContainer from './PageContainer'
 
@@ -16,12 +17,13 @@ interface AppBarProps {
 function AppBar({ title, eyebrow, backHref, actions }: AppBarProps) {
   const t = useTranslations()
   const router = useRouter()
+  const locale = useLocale()
 
   return (
     <div className="border-ctrl-hair bg-ctrl-bg sticky top-0 z-20 border-b pt-[env(safe-area-inset-top)]">
       <PageContainer className="flex items-center gap-3 py-2.5">
         <Button
-          onClick={() => router.push(backHref)}
+          onClick={() => router.push(nativeRoute(backHref, locale))}
           className={{ root: iconButtonClass }}
           aria-label={t('shared.generic.back')}
           data={{ cy: 'app-bar-back' }}

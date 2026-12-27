@@ -1,5 +1,5 @@
 {
-  "originHash" : "25f856353247ccc87695fda106c0c98729ced4b7ae9a886f15429125249d4448",
+  "originHash" : "171285320b152157d42805e578fcff9b727e23227e21762faa42282a2208a9fa",
   "pins" : [
     {
       "identity" : "capacitor-swift-pm",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "0b6882e9a3288342aacf36348e5a94e4f1dd7b13",
         "version" : "8.5.2"
+      }
+    },
+    {
+      "identity" : "keychain-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/evgenyneu/keychain-swift.git",
+      "state" : {
+        "revision" : "265806607b45687a3d646e4c9837c31c90f202e8",
+        "version" : "21.0.0"
       }
     }
   ],
