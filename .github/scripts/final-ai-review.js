@@ -69,6 +69,7 @@ const FINAL_REVIEW_POLICY_PATHS = Object.freeze(
     FINAL_STACK_REVIEW_SCHEMA_PATH,
     FINAL_STACK_REVIEW_WORKFLOW_PATH,
     '.github/scripts/final-ai-review.js',
+    '.github/scripts/run-final-ocr.sh',
     '.github/scripts/final-ai-review-shared.js',
     '.github/scripts/final-ai-stack-review.js',
     '.github/scripts/native-stack.js',
