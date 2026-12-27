@@ -48,6 +48,7 @@ type PromptContext = {
     direct: boolean
   }
   'image-description': { userContent: string }
+  'manage-question-suggestions': { maxDistractors: number }
   'document-pages-summary': { userContent: string; pageCount: number }
 }
 

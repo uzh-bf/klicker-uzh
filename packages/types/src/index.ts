@@ -1070,4 +1070,5 @@ export enum PointCorrectionType {
 export * from './chatContext.js'
 export * from './knowledgeGraph.js'
 export * from './manageAssistant.js'
+export * from './manageSuggestions.js'
 export * from './studentMcp.js'

@@ -29,6 +29,7 @@ import {
   useState,
 } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { useManageAssistantAvailable } from '../../featureFlags/ManageFeatureFlagProvider'
 import AnswerCollectionEditModal from '../../resources/answerCollections/AnswerCollectionEditModal'
 import ActivityLog from '../../sharing/ActivityLog'
 import AutoSaveMonitor from './AutoSaveMonitor'
@@ -38,6 +39,7 @@ import ElementExplanationField from './ElementExplanationField'
 import ElementFormErrors from './ElementFormErrors'
 import ElementformScoringSection from './ElementFormScoringSection'
 import ElementInformationFields from './ElementInformationFields'
+import ElementSuggestions from './ElementSuggestions'
 import ElementTypeMonitor from './ElementTypeMonitor'
 import InstanceUpdateSwitch from './InstanceUpdateSwitch'
 import AnswerFeedbackSetting from './options/AnswerFeedbackSetting'
@@ -129,6 +131,8 @@ function ElementEditForm({
   }
 }) {
   const t = useTranslations()
+  const suggestionsAvailable = useManageAssistantAvailable()
+  const [explanationRevision, setExplanationRevision] = useState(0)
   const [activeTab, setActiveTab] = useState('preview')
   const [discardChangesOpen, setDiscardChangesOpen] = useState(false)
   const [secondaryActionLoading, setSecondaryActionLoading] = useState(false)
@@ -336,6 +340,7 @@ function ElementEditForm({
                         setFieldValue={setFieldValue}
                       />
                       <ElementExplanationField
+                        revision={explanationRevision}
                         disabled={inputsDisabled}
                         values={values}
                         setFieldValue={setFieldValue}
@@ -370,11 +375,25 @@ function ElementEditForm({
                       {values.type === ElementType.Sc ||
                       values.type === ElementType.Mc ||
                       values.type === ElementType.Kprim ? (
-                        <ChoicesOptions
-                          inputsDisabled={inputsDisabled}
-                          values={values}
-                          setFieldValue={setFieldValue}
-                        />
+                        <>
+                          <ChoicesOptions
+                            inputsDisabled={inputsDisabled}
+                            values={values}
+                            setFieldValue={setFieldValue}
+                          />
+                          {suggestionsAvailable &&
+                          !inputsDisabled &&
+                          !isTemplate ? (
+                            <ElementSuggestions
+                              key={values.type}
+                              values={values}
+                              setFieldValue={setFieldValue}
+                              onExplanationReplaced={() =>
+                                setExplanationRevision((prev) => prev + 1)
+                              }
+                            />
+                          ) : null}
+                        </>
                       ) : null}
 
                       {values.type === ElementType.Numerical && (
