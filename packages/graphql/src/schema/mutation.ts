@@ -1449,6 +1449,8 @@ export const Mutation = builder.mutationType({
           status: t.arg({ type: ElementStatus, required: false }),
           multiplier: t.arg.int({ required: false }),
           basePoints: t.arg.boolean({ required: false }),
+          addTags: t.arg.stringList({ required: false }),
+          removeTags: t.arg.stringList({ required: false }),
           updateInstances: t.arg.boolean({ required: true }),
           updateTemplateInstances: t.arg.boolean({ required: true }),
         },

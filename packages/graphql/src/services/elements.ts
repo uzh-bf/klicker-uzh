@@ -821,6 +821,14 @@ export async function manipulateElement(
   }
 }
 
+function normalizeTagNames(tags?: string[] | null) {
+  return [
+    ...new Set(
+      (tags ?? []).map((tag) => tag.trim()).filter((tag) => tag.length > 0)
+    ),
+  ]
+}
+
 export async function applyElementBatchOperations(
   {
     elementIds,
@@ -829,6 +837,8 @@ export async function applyElementBatchOperations(
     status,
     multiplier,
     basePoints,
+    addTags,
+    removeTags,
     updateInstances,
     updateTemplateInstances,
   }: {
@@ -838,6 +848,8 @@ export async function applyElementBatchOperations(
     status?: DB.ElementStatus | null
     multiplier?: number | null
     basePoints?: boolean | null
+    addTags?: string[] | null
+    removeTags?: string[] | null
     updateInstances: boolean
     updateTemplateInstances: boolean
   },
@@ -846,6 +858,20 @@ export async function applyElementBatchOperations(
   if (elementIds.length === 0) {
     return 0
   }
+
+  const tagsToAdd = normalizeTagNames(addTags)
+  const tagsToRemove = normalizeTagNames(removeTags).filter(
+    (tag) => !tagsToAdd.includes(tag)
+  )
+  const tagsModified = tagsToAdd.length > 0 || tagsToRemove.length > 0
+
+  // tags are personal, changing them does not modify the element itself
+  const elementModified =
+    archive ||
+    unarchive ||
+    (typeof status !== 'undefined' && status !== null) ||
+    (typeof multiplier !== 'undefined' && multiplier !== null) ||
+    (typeof basePoints !== 'undefined' && basePoints !== null)
 
   // determine the required access level for the batch operation, depending on the selected actions
   let requiredPermissionLevels: DB.PermissionLevel[] = []
@@ -865,8 +891,11 @@ export async function applyElementBatchOperations(
       DB.PermissionLevel.ADMIN,
       DB.PermissionLevel.WRITE,
     ]
-  } else if (typeof status !== 'undefined' && status !== null) {
-    // changing status requires at least READ access
+  } else if (
+    (typeof status !== 'undefined' && status !== null) ||
+    tagsModified
+  ) {
+    // changing status or personal tags requires at least READ access
     requiredPermissionLevels = [
       DB.PermissionLevel.OWNER,
       DB.PermissionLevel.ADMIN,
@@ -915,6 +944,22 @@ export async function applyElementBatchOperations(
     return 0
   }
 
+  // create missing tags of the user upfront, since all elements share them
+  if (tagsToAdd.length > 0) {
+    await ctx.prisma.tag.createMany({
+      data: tagsToAdd.map((name) => ({ name, ownerId: ctx.user.sub })),
+      skipDuplicates: true,
+    })
+  }
+
+  const ownTagsToRemove =
+    tagsToRemove.length > 0
+      ? await ctx.prisma.tag.findMany({
+          where: { ownerId: ctx.user.sub, name: { in: tagsToRemove } },
+          select: { id: true },
+        })
+      : []
+
   // execute the required element updates and, if enabled, update the corresponding linked instances
   // needs to be sequential since element instance updates potentially include derived permission updates
   const updatedElements: DB.Element[] = []
@@ -925,7 +970,7 @@ export async function applyElementBatchOperations(
         const updatedElement = await tx.element.update({
           where: { id: element.id },
           data: {
-            version: { increment: 1 },
+            version: elementModified ? { increment: 1 } : undefined,
             isArchived: archive ? true : unarchive ? false : undefined,
             status: status ?? undefined,
             pointsMultiplier:
@@ -939,11 +984,19 @@ export async function applyElementBatchOperations(
                   ? basePoints
                   : false
                 : undefined,
+            tags: tagsModified
+              ? {
+                  connect: tagsToAdd.map((name) => ({
+                    ownerId_name: { ownerId: ctx.user.sub, name },
+                  })),
+                  disconnect: ownTagsToRemove.map(({ id }) => ({ id })),
+                }
+              : undefined,
           },
         })
 
         // if enabled, update the corresponding element instances
-        if (updateInstances) {
+        if (updateInstances && elementModified) {
           await updateElementInstances(
             {
               elementId: updatedElement.id,

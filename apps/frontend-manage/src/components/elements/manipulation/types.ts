@@ -138,6 +138,8 @@ export type ElementBatchOperationActions = {
   status?: ElementStatus
   multiplier?: string
   basePoints?: boolean
+  addTags?: string[]
+  removeTags?: string[]
   updateInstances: boolean
   updateTemplateInstances: boolean
 }
@@ -148,6 +150,8 @@ export const INITIAL_ELEMENT_BATCH_OPERATIONS: ElementBatchOperationActions = {
   status: undefined,
   multiplier: undefined,
   basePoints: undefined,
+  addTags: undefined,
+  removeTags: undefined,
   updateInstances: false,
   updateTemplateInstances: false,
 }

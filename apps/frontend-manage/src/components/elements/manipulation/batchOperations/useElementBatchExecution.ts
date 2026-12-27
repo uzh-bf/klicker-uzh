@@ -3,6 +3,7 @@ import {
   ApplyElementBatchOperationsDocument,
   type Element,
   ElementBatchSharingStatus,
+  GetUserTagsDocument,
   ShareElementsBatchDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { toast } from '@uzh-bf/design-system'
@@ -80,9 +81,14 @@ function useElementBatchExecution({
           status: selectedActions.status ?? undefined,
           multiplier: getMultiplierValue(selectedActions.multiplier),
           basePoints: selectedActions.basePoints ?? undefined,
+          addTags: selectedActions.addTags,
+          removeTags: selectedActions.removeTags,
           updateInstances: selectedActions.updateInstances,
           updateTemplateInstances: selectedActions.updateTemplateInstances,
         },
+        refetchQueries: selectedActions.addTags
+          ? [{ query: GetUserTagsDocument }]
+          : undefined,
       })
       const updatedCount = data?.applyElementBatchOperations
       return typeof updatedCount === 'number'
