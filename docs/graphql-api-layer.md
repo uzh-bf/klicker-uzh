@@ -2,7 +2,7 @@
 type: API Layer
 title: GraphQL API Layer
 description: Pothos code-first schema, the three-layer authorization pattern, service contract, operation naming, and the codegen ritual.
-timestamp: '2026-09-02'
+timestamp: '2026-10-25'
 tags:
   - backend
   - graphql
@@ -144,6 +144,15 @@ add a newly named operation for the updated client and leave the original
 operation document unchanged. Removing its old hash from `server.json` breaks
 already-open clients because arbitrary GraphQL operations are disabled outside
 development and test.
+
+Bundled Control builds also need their operations after web clients have moved
+on. Codegen merges indexed native release maps from
+`packages/graphql/retained-operations/` into the generated server map, rejecting
+invalid hashes, document pairs and schema incompatibilities. Keep each distributed
+TestFlight build supported for its full 90-day lifetime; dates never remove maps
+automatically. Capture and cumulative rollback qualification are described in the
+[native release procedure](../native/control/README.md#retain-operations-for-testflight-builds).
+
 The `userElements` and `userActivities` list fields accept optional
 `numEntries` and `offset` arguments. Finite page sizes pass both values;
 omitting both returns the current filtered result without a pagination limit.

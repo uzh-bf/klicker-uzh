@@ -6,6 +6,9 @@ const config: CodegenConfig = {
   schema: printSchema(schema),
   // schema: 'src/graphql/schema.graphql',
   documents: ['src/graphql/ops/**/*.graphql'],
+  hooks: {
+    afterAllFileWrite: ['tsx scripts/retainNativeOperations.ts merge'],
+  },
   generates: {
     './src/ops.ts': {
       // preset: 'client',
