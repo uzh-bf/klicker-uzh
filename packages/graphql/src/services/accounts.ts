@@ -21,7 +21,10 @@ import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
 } from '../lib/context.js'
-import { refreshParticipantGroupScores } from '../lib/groupScores.js'
+import {
+  lockParticipantGroups,
+  refreshParticipantGroupScores,
+} from '../lib/groupScores.js'
 import * as EmailService from '../services/email.js'
 import { seedDemoSelectionAndCaseStudyElements } from './demoQuestions.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -684,6 +687,12 @@ export async function deleteParticipantAccount(ctx: ContextWithUser) {
   if (process.env.ASSESSMENT_MODE === 'true') return false
 
   const groupIds = await ctx.prisma.$transaction(async (prisma) => {
+    // Match join and award ordering before deleting memberships by cascade.
+    await prisma.$queryRaw`
+      SELECT "id" FROM "Participation"
+      WHERE "participantId" = ${ctx.user.sub}::uuid
+      ORDER BY "id" FOR NO KEY UPDATE
+    `
     const participant = await prisma.participant.findUnique({
       where: { id: ctx.user.sub },
       select: {
@@ -693,6 +702,7 @@ export async function deleteParticipantAccount(ctx: ContextWithUser) {
     if (!participant) return null
 
     const ids = participant.participantGroups.map(({ id }) => id)
+    await lockParticipantGroups(prisma, ids)
     await prisma.participant.delete({ where: { id: ctx.user.sub } })
     if (ids.length === 0) return ids
 

@@ -25,7 +25,10 @@ import {
 } from 'unique-names-generator'
 import { v4 as uuidv4 } from 'uuid'
 import type { Context, ContextWithUser } from '../lib/context.js'
-import { refreshParticipantGroupScores } from '../lib/groupScores.js'
+import {
+  lockParticipantGroups,
+  refreshParticipantGroupScores,
+} from '../lib/groupScores.js'
 import {
   splitGroupsFinal,
   splitGroupsRunning,
@@ -632,7 +635,7 @@ export async function joinParticipantGroup(
       SELECT "id" FROM "Participation"
       WHERE "courseId" = ${courseId}::uuid
         AND "participantId" = ${ctx.user.sub}::uuid
-      FOR UPDATE
+      FOR NO KEY UPDATE
     `)
     const lockedGroups = await prisma.$queryRaw<{ id: string }[]>(
       Prisma.sql`
@@ -1178,9 +1181,10 @@ export const handleUpdateGroupAverageScores: HatchetHandlers['handleUpdateGroupA
       }
     } catch (e) {
       await executionCtx.logger.error(
-        `[ERROR] [UpdateGroupAverageScores] Failed to update average group scores with error: ${e || 'missing'}`
+        '[ERROR] [UpdateGroupAverageScores] Failed to update average group scores'
       )
-      return false
+      // Hatchet retries thrown errors. Already committed pages are idempotent.
+      throw e
     }
 
     await executionCtx.logger.info(
@@ -2376,6 +2380,10 @@ export async function finalizeGroupActivityGrading(
   }, {})
 
   await ctx.prisma.$transaction(async (prisma) => {
+    await lockParticipantGroups(
+      prisma,
+      gradedInstances.map(({ groupId }) => groupId)
+    )
     // increment groupActivityScore on participantGroup
     for (const instance of gradedInstances) {
       await prisma.participantGroup.update({

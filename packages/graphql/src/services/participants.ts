@@ -893,7 +893,7 @@ export async function upsertDailyTimelineEntry({
   xpAwarded?: number
   pointsAwarded?: number
 }) {
-  // find course participation of participant
+  // Resolve the participation once. The foreign keys protect the timeline write.
   const participation = await prisma.participation.findUnique({
     where: {
       courseId_participantId: {
@@ -901,6 +901,7 @@ export async function upsertDailyTimelineEntry({
         participantId,
       },
     },
+    select: { id: true },
   })
 
   // return early if participation does not exist
@@ -908,31 +909,25 @@ export async function upsertDailyTimelineEntry({
     return
   }
 
+  const now = new Date()
   await prisma.timelineEntry.upsert({
+    select: { id: true },
     where: {
       participationId_courseId_timestamp_type: {
         participationId: participation.id,
         courseId,
-        timestamp: new Date(),
+        timestamp: now,
         type: DB.TimelineEntryType.DAILY,
       },
     },
     create: {
       type: DB.TimelineEntryType.DAILY,
-      timestamp: new Date(),
+      timestamp: now,
       collectedPoints: pointsAwarded,
       collectedXp: xpAwarded,
-      computedAt: new Date(),
-      course: {
-        connect: {
-          id: courseId,
-        },
-      },
-      participation: {
-        connect: {
-          id: participation.id,
-        },
-      },
+      computedAt: now,
+      courseId,
+      participationId: participation.id,
     },
     update: {
       collectedPoints:
@@ -941,7 +936,7 @@ export async function upsertDailyTimelineEntry({
           : undefined,
       collectedXp:
         typeof xpAwarded === 'number' ? { increment: xpAwarded } : undefined,
-      computedAt: new Date(),
+      computedAt: now,
     },
   })
 }

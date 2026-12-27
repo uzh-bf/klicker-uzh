@@ -12,6 +12,7 @@ import {
   leaveCourseLeaderboard,
 } from '../src/services/courses.js'
 import {
+  finalizeGroupActivityGrading,
   getParticipantGroups,
   handleUpdateGroupAverageScores,
   joinParticipantGroup,
@@ -25,7 +26,10 @@ import {
   getCourseStudentTimelines,
   updateWeeklyTimelineEntriesCourse,
 } from '../src/services/participants.js'
-import { respondToQuestion } from '../src/services/stacks.js'
+import {
+  respondToElementStack,
+  respondToQuestion,
+} from '../src/services/stacks.js'
 
 const ownerId = randomUUID()
 const participantId = randomUUID()
@@ -43,6 +47,14 @@ const ctx = {
   user: { sub: participantId, role: UserRole.PARTICIPANT },
   emitter: new EventEmitter(),
 } as ContextWithUser
+
+// Simulate a second worker attempting to acquire the same group rows.
+async function availableGroups(ids: string[]) {
+  return prisma.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "ParticipantGroup"
+    WHERE "id" = ANY(${ids}::uuid[]) ORDER BY "id" FOR UPDATE SKIP LOCKED
+  `
+}
 
 describe('leaderboard publication retains private balances', () => {
   afterAll(async () => {
@@ -344,9 +356,21 @@ describe('leaderboard publication retains private balances', () => {
         },
       },
     })
+    const practice = await prisma.practiceQuiz.create({
+      data: {
+        ownerId,
+        courseId,
+        name: 'Practice',
+        displayName: 'Practice',
+        stacks: { create: { courseId, order: 0, type: 'PRACTICE_QUIZ' } },
+      },
+      include: { stacks: true },
+    })
+    const stackId = practice.stacks[0]!.id
     const instance = await prisma.elementInstance.create({
       data: {
         ownerId,
+        elementStackId: stackId,
         elementId: element.id,
         type: 'PRACTICE_QUIZ',
         elementType: 'SC',
@@ -366,6 +390,7 @@ describe('leaderboard publication retains private balances', () => {
       respondToQuestion(
         {
           id: instance.id,
+          stackId,
           courseId,
           answerTime: 1000,
           participation: inactiveParticipation,
@@ -382,6 +407,7 @@ describe('leaderboard publication retains private balances', () => {
       respondToQuestion(
         {
           id: instance.id,
+          stackId,
           courseId,
           answerTime: 1000,
           participation: null,
@@ -498,7 +524,53 @@ describe('leaderboard publication retains private balances', () => {
       where: { participantId, elementInstanceId: instance.id },
       data: { lastAwardedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
     })
-    expect((await respond())?.evaluation?.pointsAwarded).toBe(points)
+    const other = await prisma.course.create({
+      data: {
+        name: 'Second course',
+        displayName: 'Second course',
+        ownerId,
+        authType: 'SSO',
+        startDate: new Date(),
+        endDate: new Date(),
+        groupDeadlineDate: new Date(),
+        participations: { create: { participantId } },
+      },
+    })
+    const submission = {
+      stackId,
+      courseId,
+      stackAnswerTime: 1000,
+      responses: [
+        {
+          type: 'SC' as const,
+          instanceId: instance.id,
+          choicesResponse: [{ ix: 0, selected: true }],
+        },
+      ],
+    }
+    const [accepted, rejected] = await Promise.all([
+      respondToElementStack(submission, ctx),
+      respondToElementStack({ ...submission, courseId: other.id }, ctx),
+    ])
+    expect(rejected).toBeNull()
+    expect(accepted?.evaluations[0]?.pointsAwarded).toBe(points)
+    expect(
+      await prisma.leaderboardEntry.count({ where: { courseId: other.id } })
+    ).toBe(0)
+    expect(
+      await prisma.questionResponseDetail.count({
+        where: { participantId, elementInstanceId: instance.id },
+      })
+    ).toBe(3)
+    await expect(
+      respondToElementStack(
+        {
+          ...submission,
+          stackId: -1,
+        },
+        ctx
+      )
+    ).resolves.toBeNull()
     expect(
       (
         await prisma.participant.findUniqueOrThrow({
@@ -637,9 +709,28 @@ describe('leaderboard publication retains private balances', () => {
 
     await leaveCourseLeaderboard({ courseId }, ctx)
     expect((await groupState()).averageMemberScore).toBeGreaterThan(0)
+    const solo = await prisma.participantGroup.create({
+      data: {
+        courseId: other.id,
+        code: 1,
+        name: 'Solo',
+        participants: { connect: { id: participantId } },
+      },
+    })
+    const deleting = prisma.$extends({
+      query: {
+        participantGroup: {
+          async deleteMany({ args, query }) {
+            expect(await availableGroups([group.id, solo.id])).toEqual([])
+            return query(args)
+          },
+        },
+      },
+    })
     await expect(
       deleteParticipantAccount({
         ...ctx,
+        prisma: deleting as typeof prisma,
         res: { cookie: vi.fn() } as unknown as ContextWithUser['res'],
       })
     ).resolves.toBe(true)
@@ -650,7 +741,276 @@ describe('leaderboard publication retains private balances', () => {
       averageMemberScore: 0,
       groupActivityScore: 20,
     })
+    expect(
+      await prisma.participantGroup.findUnique({ where: { id: solo.id } })
+    ).toBeNull()
   }, 60000)
+
+  it.each([
+    'PRACTICE_QUIZ',
+    'MICROLEARNING',
+  ] as const)('lets group grading create the first daily timeline during a %s answer', async (type) => {
+    await requireDisposableDatabase(prisma)
+    const ownerId = randomUUID()
+    const participantId = randomUUID()
+    const courseId = randomUUID()
+    const ids = [randomUUID(), randomUUID()].sort().reverse()
+    const now = new Date()
+    const options = {
+      hasSampleSolution: true,
+      solutions: ['correct'],
+      restrictions: { maxLength: 20 },
+    }
+    const size = 500
+    try {
+      await prisma.user.create({
+        data: {
+          id: ownerId,
+          email: ownerId + '@example.invalid',
+          shortname: ownerId,
+        },
+      })
+      await prisma.participant.create({
+        data: {
+          id: participantId,
+          username: participantId,
+          password: 'unused',
+          xp: 0,
+        },
+      })
+      await prisma.course.create({
+        data: {
+          id: courseId,
+          name: 'Concurrent awards',
+          displayName: 'Concurrent awards',
+          ownerId,
+          authType: 'SSO',
+          startDate: now,
+          endDate: new Date(Date.now() + 86400000),
+          groupDeadlineDate: now,
+          participations: { create: { participantId } },
+        },
+      })
+      await prisma.achievement.createMany({
+        data: [{ id: 9, icon: ownerId, type: 'PARTICIPANT' }],
+        skipDuplicates: true,
+      })
+      const activity = await prisma.groupActivity.create({
+        data: {
+          ownerId,
+          courseId,
+          name: 'Groups',
+          displayName: 'Groups',
+          scheduledStartAt: now,
+          scheduledEndAt: now,
+          activityInstances: {
+            create: ids.map((id, code) => ({
+              group: {
+                create: {
+                  id,
+                  courseId,
+                  code,
+                  name: 'Group',
+                  participants:
+                    code === 0 ? { connect: { id: participantId } } : undefined,
+                },
+              },
+              decisions: [],
+              results: { passed: false, points: 1, grading: [] },
+            })),
+          },
+        },
+      })
+      const parent = {
+        ownerId,
+        courseId,
+        name: 'Open question',
+        displayName: 'Open question',
+      }
+      const { id: stackId } = await prisma.elementStack.create({
+        data: {
+          type,
+          order: 0,
+          ...(type === 'PRACTICE_QUIZ'
+            ? { practiceQuiz: { create: parent } }
+            : {
+                microLearning: {
+                  create: {
+                    ...parent,
+                    scheduledStartAt: now,
+                    scheduledEndAt: new Date(Date.now() + 86400000),
+                  },
+                },
+              }),
+        },
+      })
+      const element = await prisma.element.create({
+        data: {
+          ownerId,
+          name: 'Text',
+          content: 'Answer',
+          type: 'FREE_TEXT',
+          options,
+        },
+      })
+      const instance = await prisma.elementInstance.create({
+        data: {
+          ownerId,
+          elementId: element.id,
+          elementStackId: stackId,
+          order: 0,
+          type,
+          elementType: 'FREE_TEXT',
+          options: { pointsMultiplier: 2 },
+          elementData: {
+            ...element,
+            type: 'FREE_TEXT',
+            elementId: element.id,
+            id: String(element.id),
+            options,
+          },
+          results: { total: 0, responses: {} },
+          anonymousResults: {
+            total: size,
+            responses: Object.fromEntries(
+              Array.from({ length: size }, (_, i) => [
+                i,
+                { value: 'answer ' + i, count: 1 },
+              ])
+            ),
+          },
+          instanceStatistics: { create: {} },
+        },
+      })
+      const grading = prisma.$extends({
+        query: {
+          participantGroup: {
+            async update({ args, query }) {
+              expect(await availableGroups(ids)).toEqual([])
+              return query(args)
+            },
+          },
+        },
+      })
+      const concurrent = prisma.$extends({
+        query: {
+          participant: {
+            async update({ args, query }) {
+              await finalizeGroupActivityGrading(
+                { id: activity.id },
+                { ...ctx, prisma: grading as typeof prisma }
+              )
+              return query(args)
+            },
+          },
+        },
+      })
+      const student = { ...ctx, user: { ...ctx.user, sub: participantId } }
+      const response = {
+        type: 'FREE_TEXT' as const,
+        instanceId: instance.id,
+        freeTextResponse: 'Correct',
+      }
+      const input = {
+        stackId,
+        courseId,
+        stackAnswerTime: 1000,
+        responses: [response],
+      }
+      const preview = await respondToElementStack(
+        { ...input, isOwner: true },
+        student
+      )
+      expect(preview?.score).toBe(20)
+      await expect(
+        respondToElementStack(
+          {
+            ...input,
+            responses: [response, { ...response, instanceId: -1 }],
+          },
+          student
+        )
+      ).resolves.toBeNull()
+      await respondToElementStack(
+        {
+          ...input,
+          responses: [{ ...response, freeTextResponse: 'x'.repeat(21) }],
+        },
+        student
+      )
+      expect(
+        await prisma.questionResponse.count({
+          where: { elementInstanceId: instance.id },
+        })
+      ).toBe(0)
+      const answer = await respondToElementStack(input, {
+        ...student,
+        prisma: concurrent as typeof prisma,
+      })
+      expect(answer?.evaluations[0]).toMatchObject({
+        numAnswers: size + 1,
+        pointsAwarded: 20,
+        xpAwarded: 10,
+      })
+      if (type === 'MICROLEARNING') {
+        await expect(respondToElementStack(input, student)).resolves.toBeNull()
+      }
+      expect(
+        await prisma.participant.findUniqueOrThrow({
+          where: { id: participantId },
+        })
+      ).toMatchObject({ xp: 260 })
+      expect(
+        await prisma.timelineEntry.findMany({
+          where: { courseId },
+          select: { collectedPoints: true, collectedXp: true },
+        })
+      ).toEqual([{ collectedPoints: 20, collectedXp: 260 }])
+      expect(
+        await prisma.participantGroup.count({
+          where: { courseId, groupActivityScore: 1 },
+        })
+      ).toBe(2)
+    } finally {
+      await prisma.course.deleteMany({ where: { id: courseId } })
+      await prisma.participant.deleteMany({ where: { id: participantId } })
+      await prisma.achievement.deleteMany({ where: { icon: ownerId } })
+      await prisma.user.deleteMany({ where: { id: ownerId } })
+    }
+  }, 15000)
+
+  it('bounds simultaneous stack submissions and releases capacity after errors', async () => {
+    const attempts: number[] = []
+    let active = 0
+    let peak = 0
+    const burst = Array.from({ length: 30 }, (_, id) => id)
+    const db = {
+      elementStack: {
+        async findUnique({ where }: { where: { id: number } }) {
+          attempts.push(where.id)
+          peak = Math.max(peak, ++active)
+          await Promise.resolve()
+          active--
+          if (where.id % 2 === 0) throw new Error('Synthetic read failure')
+          return null
+        },
+      },
+    }
+    const answers = await Promise.allSettled(
+      burst.map((stackId) =>
+        respondToElementStack(
+          { stackId, courseId, responses: [], stackAnswerTime: 0 },
+          { ...ctx, prisma: db as unknown as typeof prisma }
+        )
+      )
+    )
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThan(10)
+    expect(attempts).toEqual(burst)
+    expect(answers.map((r) => r.status)).toEqual(
+      burst.map((i) => (i % 2 === 0 ? 'rejected' : 'fulfilled'))
+    )
+  })
 
   it('refreshes eligible groups in bounded transactions and invalidates only changed groups', async () => {
     await requireDisposableDatabase(prisma)
@@ -663,9 +1023,17 @@ describe('leaderboard publication retains private balances', () => {
     const emitter = new EventEmitter()
     const invalidated: string[] = []
     emitter.on('invalidate', ({ id }) => invalidated.push(id))
+    let failMiddleBatch = true
+    let transactions = 0
     const scoped = prisma.$extends({
       query: {
         participantGroup: {
+          async update({ args, query }) {
+            const updated = await query(args)
+            if (failMiddleBatch && transactions === 2)
+              throw new Error('Synthetic batch failure')
+            return updated
+          },
           async findMany({ args, query }) {
             return query({
               ...args,
@@ -677,7 +1045,6 @@ describe('leaderboard publication retains private balances', () => {
         },
       },
     })
-    let transactions = 0
     let inFlight = 0
     let peak = 0
     const transaction = scoped.$transaction.bind(scoped)
@@ -694,7 +1061,12 @@ describe('leaderboard publication retains private balances', () => {
       },
     }
     const logger = { info: vi.fn(), error: vi.fn() }
-    vi.stubEnv('HEARTBEAT_DAILY_GROUP_SCORES', undefined)
+    const heartbeat = vi.fn().mockResolvedValue(new Response())
+    vi.stubGlobal('fetch', heartbeat)
+    vi.stubEnv(
+      'HEARTBEAT_DAILY_GROUP_SCORES',
+      'https://example.invalid/heartbeat'
+    )
     try {
       await prisma.user.create({
         data: {
@@ -726,16 +1098,28 @@ describe('leaderboard publication retains private balances', () => {
           averageMemberScore: id === unchanged ? 0 : 20,
         })),
       })
-      const success = await handleUpdateGroupAverageScores(
-        {},
-        { prisma: db, emitter } as unknown as Parameters<
-          typeof handleUpdateGroupAverageScores
-        >[1],
-        { logger } as unknown as Parameters<
-          typeof handleUpdateGroupAverageScores
-        >[2]
-      )
-      expect(success).toBe(true)
+      const runSweep = () =>
+        handleUpdateGroupAverageScores(
+          {},
+          { prisma: db, emitter } as unknown as Parameters<
+            typeof handleUpdateGroupAverageScores
+          >[1],
+          { logger } as unknown as Parameters<
+            typeof handleUpdateGroupAverageScores
+          >[2]
+        )
+      await expect(runSweep()).rejects.toThrow('Synthetic batch failure')
+      expect(heartbeat).not.toHaveBeenCalled()
+      const committed = await prisma.participantGroup.findMany({
+        where: { id: { in: groups }, averageMemberScore: 0 },
+        select: { id: true },
+      })
+      expect(committed.length).toBeGreaterThan(0)
+      expect(committed.length).toBeLessThan(groups.length)
+      expect(invalidated.sort()).toEqual(committed.map(({ id }) => id).sort())
+      failMiddleBatch = false
+      await expect(runSweep()).resolves.toBe(true)
+      expect(heartbeat).toHaveBeenCalledTimes(1)
       expect(peak).toBe(1)
       expect(transactions).toBeGreaterThan(1)
       expect(transactions).toBeLessThan(groups.length)
@@ -752,6 +1136,7 @@ describe('leaderboard publication retains private balances', () => {
       ).toMatchObject({ averageMemberScore: 20 })
     } finally {
       vi.unstubAllEnvs()
+      vi.unstubAllGlobals()
       await prisma.user.deleteMany({ where: { id: owner } })
     }
   })

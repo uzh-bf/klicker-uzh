@@ -1,6 +1,18 @@
 import * as DB from '@klicker-uzh/prisma/client'
-import { Prisma } from '@klicker-uzh/prisma/client'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
+
+// Multi-group writers must acquire every affected row in the same order.
+export async function lockParticipantGroups(
+  prisma: PrismaTransactionClient,
+  groupIds: string[]
+) {
+  if (!groupIds.length) return
+  await prisma.$queryRaw`
+    SELECT "id" FROM "ParticipantGroup"
+    WHERE "id" = ANY(${groupIds}::uuid[])
+    ORDER BY "id" FOR UPDATE
+  `
+}
 
 export async function refreshParticipantGroupScores(
   prisma: PrismaTransactionClient,
@@ -15,15 +27,7 @@ export async function refreshParticipantGroupScores(
 
   if (groupIds.length === 0) return []
 
-  await prisma.$queryRaw(
-    Prisma.sql`
-      SELECT "id"
-      FROM "ParticipantGroup"
-      WHERE "id" = ANY(${groupIds}::uuid[])
-      ORDER BY "id"
-      FOR UPDATE
-    `
-  )
+  await lockParticipantGroups(prisma, groupIds)
 
   const groupsWithMembers = await prisma.participantGroup.findMany({
     where: { id: { in: groupIds } },

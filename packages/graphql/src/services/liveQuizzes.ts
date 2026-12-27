@@ -1835,7 +1835,7 @@ export async function endLiveQuiz(
               SELECT "id", "participantId", "isActive" FROM "Participation"
               WHERE "courseId" = ${quiz.courseId}::uuid
                 AND "participantId" = ANY(${ids}::uuid[])
-              ORDER BY "id" FOR UPDATE
+              ORDER BY "id" FOR NO KEY UPDATE
             `
             : []
           const byParticipant = new Map(
