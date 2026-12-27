@@ -159,17 +159,18 @@ wait_for_apps() {
 }
 
 stop_apps() {
-  local pid
+  local session
   [ -f "$STATE_DIR/apps.pid" ] || return 0
-  pid="$(cat "$STATE_DIR/apps.pid")"
-  # The apps run in their own process group, led by this turbo process.
-  if ps -o args= -p "$pid" 2>/dev/null | grep -q turbo; then
-    kill -- "-$pid" 2>/dev/null || true
+  session="$(cat "$STATE_DIR/apps.pid")"
+  # Turbo gives each task its own process group, but all of them stay in the
+  # session that `setsid` created.
+  if pgrep -s "$session" -f "turbo|$ROOT" >/dev/null; then
+    pkill -TERM -s "$session" || true
     for _ in $(seq 20); do
-      kill -0 -- "-$pid" 2>/dev/null || break
+      pgrep -s "$session" >/dev/null || break
       sleep 1
     done
-    ! kill -0 -- "-$pid" 2>/dev/null || kill -9 -- "-$pid" 2>/dev/null || true
+    pkill -KILL -s "$session" || true
     log 'Apps stopped.'
   fi
   rm -f "$STATE_DIR/apps.pid"
