@@ -3559,6 +3559,95 @@ test('manual workers share Retry-After and send one recovery request', async (t)
   assert.equal(receipt.provider_availability.status, 'available')
 })
 
+for (const status of [200, 429]) {
+  test(`manual workers can proceed on probe headers while a ${status} body stalls`, {
+    timeout: 5000,
+  }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+    const ok = completion({ role: 'assistant', content: 'synthetic' })
+    const body = Promise.withResolvers()
+    const adapter = await startAdapter({
+      apiKey: 'synthetic',
+      now: Date.now,
+      onReviewDeadline() {},
+      fetchImpl: upstream((_record, n) => {
+        if (n === 1) return jsonResponse(429, {})
+        if (n !== 2) return jsonResponse(200, ok)
+        const stream = new ReadableStream({
+          async start(controller) {
+            await body.promise
+            controller.enqueue(Buffer.from(JSON.stringify(ok)))
+            controller.close()
+          },
+        })
+        return new Response(stream, { status })
+      }),
+    })
+    t.after(() => adapter.close())
+    assert.equal(await manualRequest(adapter), 502)
+    const workers = Promise.all([
+      manualRequest(adapter),
+      manualRequest(adapter),
+    ])
+    await received(adapter, 3)
+    t.mock.timers.tick(30_000)
+    await new Promise(setImmediate)
+    const atHeaders = adapter.diagnostics().upstream_attempts
+    if (status === 429) {
+      t.mock.timers.tick(59_999)
+      await new Promise(setImmediate)
+      assert.equal(adapter.diagnostics().upstream_attempts, 2)
+      t.mock.timers.tick(1)
+      await new Promise(setImmediate)
+    }
+    const beforeBody = adapter.diagnostics().upstream_attempts
+    body.resolve()
+    assert.deepEqual(
+      (await workers).sort(),
+      status === 429 ? [200, 502] : [200, 200]
+    )
+    assert.equal(atHeaders, status === 429 ? 2 : 3)
+    assert.equal(beforeBody, 3)
+  })
+}
+
+test('manual throttling reads all HTTP dates in UTC and rejects invalid dates', {
+  timeout: 5000,
+}, async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2050, 0, 5, 12),
+  })
+  const headers = [
+    'Wednesday, 05-Jan-50 12:01:00 GMT',
+    'Wed Jan  5 12:02:00 2050',
+    'Wed, 05 Jan 2050 12:03:00 GMT',
+    'Wed, 31 Feb 2050 12:03:00 GMT',
+    'Tuesday, 05-Jan-00 12:18:00 GMT', // More than 50 years ahead means 2000.
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  for (const [index, seconds] of [60, 60, 60, 120, 120].entries()) {
+    const worker = manualRequest(adapter)
+    await received(adapter, index + 2)
+    t.mock.timers.tick(seconds * 1000 - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await worker, 502)
+  }
+})
+
 test('persistent throttling backs off within the manual deadline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const headers = [

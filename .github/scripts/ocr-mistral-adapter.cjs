@@ -1383,11 +1383,43 @@ const OBSERVED_TOOLS = [
   'lookup_library_docs',
 ]
 
+// Normalize the two legacy HTTP-date forms before checking the exact UTC
+// representation. Native parsing alone assumes local time for asctime and a
+// fixed century for two-digit years (RFC 9110 section 5.6.7).
+function normalizeHttpDate(value, now) {
+  const asctime =
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
+      value
+    )
+  if (asctime) {
+    const [, weekday, month, day, time, year] = asctime
+    return `${weekday}, ${day.replace(' ', '0')} ${month} ${year} ${time} GMT`
+  }
+
+  const rfc850 =
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
+      value
+    )
+  if (!rfc850) return value
+  const [, weekday, day, month, shortYear, time] = rfc850
+  const limit = new Date(now)
+  const lastYear = limit.getUTCFullYear() + 50
+  limit.setUTCFullYear(lastYear)
+  const year = lastYear - ((lastYear - Number(shortYear)) % 100)
+  const date = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`
+  // Beyond the 50-year cutoff the prior century applies, so the delay expired.
+  return Date.parse(date) > limit.getTime() ? '' : date
+}
+
 function retryAfterMs(value) {
   if (typeof value !== 'string') return 0
   if (/^\d+$/.test(value)) return Number(value) * 1000
-  const date = new Date(value)
-  return date.toUTCString() === value ? date.getTime() - Date.now() : 0
+  const now = Date.now()
+  const normalized = normalizeHttpDate(value, now)
+  const date = new Date(normalized)
+  return date > now && date.toUTCString() === normalized
+    ? date.getTime() - now
+    : 0
 }
 
 // OCR owns retries. One existing worker tests recovery before both can proceed.
@@ -1826,7 +1858,10 @@ async function startAdapter(options = {}) {
       if (!upstream || typeof upstream.status !== 'number') {
         throw new AdapterError('upstream_error', 'invalid upstream response')
       }
+      if (upstream.status === 402) availability.markPaymentRequired()
       throttle?.observe(controller.signal, upstream)
+      // The probe decision is final at headers, even if the body stalls.
+      throttle?.release(controller.signal)
       httpStatus =
         Number.isInteger(upstream.status) &&
         upstream.status >= 100 &&
@@ -1846,7 +1881,6 @@ async function startAdapter(options = {}) {
           reason: 'unknown',
         }
         diagnostics.last_upstream_error = rejection
-        if (upstream.status === 402) availability.markPaymentRequired()
         const details = upstreamErrorDetails(
           await drain(upstream, maxResponseBytes),
           profile.name,
