@@ -328,6 +328,7 @@ function ActivityEvaluation({
               ? (stacks[activeStack]?.stackActive ?? false)
               : false
           }
+          isAssessmentEnabled={isAssessmentEnabled ?? false}
           textSize={textSize}
           setTextSize={setTextSize}
           showSolution={showSolution}

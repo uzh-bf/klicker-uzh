@@ -1,7 +1,13 @@
-import type { ManageQuestionSuggestionsRequest } from '@klicker-uzh/types'
+import type {
+  ManageQuestionSuggestionsRequest,
+  ManageTalkingPointsRequest,
+} from '@klicker-uzh/types'
 import { MockLanguageModelV4 } from 'ai/test'
 import { describe, expect, test } from 'vitest'
-import { suggestForQuestion } from '@/src/services/manageSuggestionGeneration'
+import {
+  suggestForQuestion,
+  suggestTalkingPoints,
+} from '@/src/services/manageSuggestionGeneration'
 
 const request: ManageQuestionSuggestionsRequest = {
   task: 'question',
@@ -95,6 +101,51 @@ describe('question suggestions', () => {
     await expect(
       suggestForQuestion(request, {
         model: modelReturning('submit_question_suggestions', { feedbacks: 1 }),
+      })
+    ).rejects.toThrow()
+  })
+})
+
+describe('talking points', () => {
+  const results: ManageTalkingPointsRequest = {
+    task: 'talkingPoints',
+    type: 'SC',
+    content: request.content,
+    explanation: null,
+    totalAnswers: 3,
+    options: [
+      { text: 'Cash', correct: true, count: 1 },
+      { text: 'Equity', correct: false, count: 2 },
+    ],
+  }
+
+  test('gives the model shares and returns at most three points', async () => {
+    const model = modelReturning('submit_talking_points', {
+      talkingPoints: [' ', ' A ', 'B', 'C', 'D'],
+      followUpQuestion: ' ',
+    })
+
+    expect(await suggestTalkingPoints(results, { model })).toEqual({
+      talkingPoints: ['A', 'B', 'C'],
+      followUpQuestion: null,
+    })
+    const [message] = model.doGenerateCalls[0]!.prompt.filter(
+      ({ role }) => role === 'user'
+    )
+    const [part] = message!.content as { text: string }[]
+    expect(JSON.parse(part!.text).options).toEqual([
+      { text: 'Cash', correct: true, count: 1, percent: 33 },
+      { text: 'Equity', correct: false, count: 2, percent: 67 },
+    ])
+  })
+
+  test('fails when the model has no point to make', async () => {
+    await expect(
+      suggestTalkingPoints(results, {
+        model: modelReturning('submit_talking_points', {
+          talkingPoints: [''],
+          followUpQuestion: null,
+        }),
       })
     ).rejects.toThrow()
   })

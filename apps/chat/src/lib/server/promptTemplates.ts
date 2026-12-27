@@ -49,6 +49,7 @@ type PromptContext = {
   }
   'image-description': { userContent: string }
   'manage-question-suggestions': { maxDistractors: number }
+  'manage-talking-points': { statements: boolean }
   'document-pages-summary': { userContent: string; pageCount: number }
 }
 

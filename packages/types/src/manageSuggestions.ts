@@ -23,3 +23,31 @@ export type ManageQuestionSuggestions = {
   feedbacks: { option: number; text: string }[]
   explanation: string | null
 }
+
+export type ManageTalkingPointsRequest = {
+  task: 'talkingPoints'
+  type: 'SC' | 'MC' | 'KPRIM'
+  content: string
+  explanation: string | null
+  /** Aggregated results only: no participants and no text by students. */
+  totalAnswers: number
+  /** `correct` is null when the question has no sample solution. */
+  options: { text: string; correct: boolean | null; count: number }[]
+}
+
+export type ManageTalkingPoints = {
+  talkingPoints: string[]
+  followUpQuestion: string | null
+}
+
+/** Response of each request, by its `task`. */
+export type ManageSuggestionTasks = {
+  question: {
+    request: ManageQuestionSuggestionsRequest
+    response: ManageQuestionSuggestions
+  }
+  talkingPoints: {
+    request: ManageTalkingPointsRequest
+    response: ManageTalkingPoints
+  }
+}
