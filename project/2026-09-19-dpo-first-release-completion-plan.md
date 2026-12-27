@@ -13,7 +13,7 @@ This file owns execution/acceptance detail; the [DPO roadmap](./2026-09-06-dpo-i
 | R1 chat notices/settings    | [#6249](https://github.com/uzh-bf/klicker-uzh/pull/6249), `a254b24b34`, `v3-ai`                                                                                 | Verify the hosted candidate with registered, guest and assessment accounts after review.                                              |
 | R2 KB confirmations         | [#6282](https://github.com/uzh-bf/klicker-uzh/pull/6282), `c6bf18d22b`, `v3-ai`                                                                                 | Verify the migration and scoped ingestion and retrieval on the selected staging candidate.                                            |
 | R3 exports                  | [#6253](https://github.com/uzh-bf/klicker-uzh/pull/6253), `892e509868`, `v3-ai`                                                                                 | Review the release boundary and coordinate the shared migration with #6913.                                                           |
-| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `d7ed4dae4e`, `v3-ai`                                                                                 | Block closure timing accepted for this workload. Resolve the `courses.ts` conflict and repeat the classroom comparison.               |
+| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `ba52c57035`, `v3-ai`                                                                                 | Target integrated. Timing accepted. Track gateway failures and stale lecturer counts separately before rollout.                       |
 | R4 withdrawal / eligibility | [#6258](https://github.com/uzh-bf/klicker-uzh/pull/6258), `03fd350f2c` and [#6267](https://github.com/uzh-bf/klicker-uzh/pull/6267), `a0f2888dc1`, both `v3-ai` | Keep analytics disabled. Resolve correctness for mixed histories, remaining empty scopes and legacy first refusals before activation. |
 
 All six remain drafts. See the [active checkpoint](#active-execution-checkpoint) for verification by source revision and outstanding acceptance work.
@@ -255,7 +255,22 @@ The documentation vehicle changes only these two plans relative to its `v3` merg
 
 ### Active execution checkpoint
 
-**27 December — classroom simulation.** [The reusable Playwright simulation](https://github.com/uzh-bf/klicker-uzh/pull/7265) exercises local production test builds. The lecturer and one student use Chromium. The other 500 synthetic participants use signed sessions with up to 40 concurrent HTTP requests. Two quiz blocks use a four-second reading interval. Each run also checks 32 students on one practice question. The withdrawal condition runs the actual handler against the fixture queue and verifies progress during both answer bursts, both closures and the finish. It does not exercise the cron trigger.
+**27 December — integrated classroom recheck.** #6257 at `ba52c57035` includes `v3-ai` at `1a06e3114e`. The course service retains both spaced-repetition ordering and the all-member score refresh. The 37 focused tests passed. The comparison used the same 501-person workload described below and #6258 at `03fd350f2c`. The response API and response processor are unchanged.
+
+| Paced local build           | Answers/s | Request p95 | Close block | Finish quiz | Both closes and finish |
+| --------------------------- | --------: | ----------: | ----------: | ----------: | ---------------------: |
+| Target                      |      98.7 |      587 ms |      353 ms |    1,886 ms |                 2.60 s |
+| #6257 alone                 |      92.8 |      642 ms |      423 ms |      138 ms |                 1.01 s |
+| #6258 with cleanup          |      97.5 |      635 ms |      371 ms |      882 ms |                 1.64 s |
+| Both, cleanup idle (repeat) |      96.8 |      596 ms |      399 ms |      141 ms |                 0.97 s |
+| Both, cleanup active        |      93.5 |      592 ms |      393 ms |      126 ms |                 0.93 s |
+
+Each row uses three successful runs. The final column takes the median of the per-run totals. The first idle set passed twice and failed once with five HTTP 502s in the second block. The simulator did not replay votes. The table uses three fresh idle runs. All six additional rapid runs with cleanup passed. The observed change in block closure remains within the accepted trade-off. Short local samples on shared hardware cannot establish throughput equivalence or production capacity.
+
+- **Gateway.** Invalid POSTs on the original endpoint returned 14 HTTP 502s in a batch of 40 after 5,996 ms idle. The server closed an idle connection after 6,007 ms. A local-only control shifted closure to 3,504 ms and failures to around 3.5 seconds. The six-second batches passed. The test override was removed. Address upstream connection reuse at the local proxy and verify near both sides of the cutoff. Keep submissions free of automatic retries and consent lookups.
+- **Lecturer tally.** The simulator now records recent GET and POST counts and their age on timeout. A single injected failed poll recovered. Holding a poll reproduced a stale display after 501 acknowledgements. In a separate delay test the lecturer saw 120 while the API returned 501, then caught up on delivery. The original 449 incident lacks a poll trace. Check bounded recovery for a hung read and repeat the delayed-poll control before rollout. Keep this separate from answer delivery.
+
+**27 December — initial classroom simulation on `a0d3be158e`.** [The reusable Playwright simulation](https://github.com/uzh-bf/klicker-uzh/pull/7265) exercises local production test builds. The lecturer and one student use Chromium. The other 500 synthetic participants use signed sessions with up to 40 concurrent HTTP requests. Two quiz blocks use a four-second reading interval. Each run also checks 32 students on one practice question. The withdrawal condition runs the actual handler against the fixture queue and verifies progress during both answer bursts, both closures and the finish. It does not exercise the cron trigger.
 
 | Local build                  | Accepted answers/s | Request p95 | Close block | Finish quiz | Practice burst |
 | ---------------------------- | -----------------: | ----------: | ----------: | ----------: | -------------: |
@@ -268,9 +283,7 @@ Medians cover six blocks and three finishes per condition. An extra baseline set
 
 **Block closure timing accepted for this workload.** With both drafts and active cleanup, median block closure took 395 ms, up 82 ms from the baseline. Across the two blocks, the median combined time to close both blocks and finish the quiz fell from 1.55 s to 0.89 s. Track both measures in future runs and continue to check live answer collection separately.
 
-**Remaining work for #6257.** Resolve the `courses.ts` conflict and rerun the classroom comparison against the integrated target. The local combination on `a0d3be158e` retained both `orderStacks` from `spacedRepetition` and `refreshParticipantGroupScores` from `groupScores`. The measurements predate the Next.js update on `v3-ai` at `1a06e3114e`. #6258 alone showed no consistent slowdown in this sample.
-
-**Separate rapid-transition failures.** Two rapid classroom runs saw HTTP 502s. An idle-connection control reproduced them on the original response endpoint without either draft or withdrawal activity around six seconds idle. Another run stalled at 449 on screen despite 501 authenticated results in Redis. Diagnose both paths before treating rapid transitions as verified. Keep consent queries out of live submission and processing.
+The initial rapid tests included two runs with HTTP 502s and one where the lecturer saw 449 despite 501 authenticated results in Redis. The integrated recheck above supersedes the initial conflict and performance follow-ups.
 
 **21 December.** The six candidates above combine in a temporary Git merge on `v3-ai` at `f227133884`. The combined tree contains the KB confirmation, analytics generation and export receipt migrations. This verifies source compatibility only. The [staging route](./2026-09-06-dpo-integration-roadmap.md#integration-and-release-route) has a separate chat argument conflict. Keep every draft open for review.
 
