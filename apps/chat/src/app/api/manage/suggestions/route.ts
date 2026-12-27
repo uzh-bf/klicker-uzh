@@ -1,14 +1,22 @@
+import type { ManageSuggestionAvailability } from '@klicker-uzh/types'
 import { type NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
 import { readBoundedJson } from '@/src/lib/server/manageChatRequest'
 import { getRequiredManageOrigin } from '@/src/services/manageProposals'
 import {
-  manageSuggestionsRequestSchema,
+  questionSuggestionsRequestSchema,
   suggestForQuestion,
   suggestTalkingPoints,
+  talkingPointsRequestSchema,
 } from '@/src/services/manageSuggestionGeneration'
+import {
+  areTagSuggestionsConfigured,
+  suggestTags,
+  tagSuggestionsRequestSchema,
+} from '@/src/services/manageTagSuggestions'
 import { createRateLimiter } from '@/src/services/rateLimiter'
 
 export const runtime = 'nodejs'
@@ -17,6 +25,26 @@ export const maxDuration = 60
 const MAX_BODY_BYTES = 256 * 1024
 const BODY_TIMEOUT_MS = 10_000
 const SUGGESTION_TIMEOUT_MS = 50_000
+
+const requestSchema = z.discriminatedUnion('task', [
+  questionSuggestionsRequestSchema,
+  talkingPointsRequestSchema,
+  tagSuggestionsRequestSchema,
+])
+
+function createSuggestions(
+  request: z.infer<typeof requestSchema>,
+  options: { abortSignal: AbortSignal }
+) {
+  switch (request.task) {
+    case 'question':
+      return suggestForQuestion(request, options)
+    case 'talkingPoints':
+      return suggestTalkingPoints(request, options)
+    case 'tags':
+      return suggestTags(request, options)
+  }
+}
 
 // Best-effort, per-pod limit for each lecturer (see rateLimiter.ts).
 const suggestionRateLimiter = createRateLimiter(30, 10 * 60 * 1000)
@@ -51,6 +79,17 @@ export function OPTIONS() {
       'Access-Control-Allow-Headers': 'Content-Type',
     },
   })
+}
+
+/** Tells the Manage app which optional suggestions this deployment offers. */
+export function GET() {
+  if (isAssessmentMode()) return new NextResponse(null, { status: 404 })
+  return NextResponse.json(
+    {
+      tags: areTagSuggestionsConfigured(),
+    } satisfies ManageSuggestionAvailability,
+    { headers: corsHeaders() }
+  )
 }
 
 /** Stateless: neither the request nor the suggestions are stored here. */
@@ -91,20 +130,19 @@ export async function POST(req: NextRequest) {
       body.error === 'TOO_LARGE' ? 413 : body.error === 'TIMEOUT' ? 408 : 400
     )
   }
-  const request = manageSuggestionsRequestSchema.safeParse(body.value)
+  const request = requestSchema.safeParse(body.value)
   if (!request.success) return errorResponse('INVALID_REQUEST', 400)
+  if (request.data.task === 'tags' && !areTagSuggestionsConfigured()) {
+    return errorResponse('NOT_AVAILABLE', 403)
+  }
 
   try {
-    const options = {
+    const suggestions = await createSuggestions(request.data, {
       abortSignal: AbortSignal.any([
         req.signal,
         AbortSignal.timeout(SUGGESTION_TIMEOUT_MS),
       ]),
-    }
-    const suggestions =
-      request.data.task === 'question'
-        ? await suggestForQuestion(request.data, options)
-        : await suggestTalkingPoints(request.data, options)
+    })
     return NextResponse.json(suggestions, { headers: corsHeaders() })
   } catch (error) {
     // Only the error name: provider errors can repeat the question.

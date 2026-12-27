@@ -4045,6 +4045,10 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       GRIDDisplay: 'Anzeige als Raster',
       feedbackPlaceholder: 'Feedback eingeben…',
       addAnswer: 'Neue Antwort hinzufügen',
+      tagSuggestions: {
+        request: 'Tags vorschlagen',
+        empty: 'Keiner Ihrer Tags passt eindeutig.',
+      },
       suggestions: {
         open: 'Mit KI vorschlagen',
         description:
