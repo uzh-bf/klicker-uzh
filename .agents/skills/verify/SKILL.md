@@ -29,15 +29,15 @@ devrouter ensure <checkout> --profile manage,pwa --json
 | Chat                                      | `chat`, plus `ai` for answers, `mcp` for tools |
 | Edu-ID login                              | add `eduid`                                    |
 
-A new worktree has an empty database. Add `--initialize-new` to its first `ensure` only; the [initialization contract](../../../.devcontainer/README.md#fresh-disposable-database-initialization) explains why a failed attempt cannot be repeated.
+A new worktree has an empty database. Add `--initialize-new` to its first `ensure` only, and run that one in the background: it downloads images and packages for several minutes. If it fails, that worktree cannot repeat it ([initialization contract](../../../.devcontainer/README.md#fresh-disposable-database-initialization)); fix the cause, then start over in a new worktree at the same commit.
 
 Done when `ensure` succeeds. If it fails, switch to [`klicker-environment-doctor`](../klicker-environment-doctor/SKILL.md). If the app still cannot start, report the change as **not verified** and name the blocker; passing tests do not change that.
 
 ## 3. Use it
 
-Drive the browser with `npx agent-browser@0.32.2`. Log in with the seeded accounts in [AGENTS.md](../../../AGENTS.md#test-credentials-local-seeded-db-only).
+Drive the browser with `npx --prefer-offline agent-browser@0.32.2`; without the flag, every call can wait on the npm registry. Log in with the seeded accounts in [AGENTS.md](../../../AGENTS.md#test-credentials-local-seeded-db-only).
 
-Go through every line from step 1 by clicking from the start page, the way the user gets there. Then try each counter-case. Take a screenshot of each result and open it: a page can pass a text check and still look broken.
+Go through every line from step 1 by clicking from the start page, the way the user gets there. Then try each counter-case. Take a screenshot of each result and open it: the changed spot must be in the picture, and a page can pass a text check and still look broken. Success messages vanish before the next call, so run the click and the screenshot in one `batch` call.
 
 When the change writes data, reload the page and confirm that the result is still there.
 
