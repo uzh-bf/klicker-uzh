@@ -6,7 +6,7 @@ import {
   PublicationStatus,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
-import { UserNotification } from '@uzh-bf/design-system'
+import { Button, UserNotification } from '@uzh-bf/design-system'
 import type { GetStaticPropsContext } from 'next'
 import { useLocale, useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
@@ -35,12 +35,13 @@ function Index() {
   const client = useApolloClient()
   // quizzes are started and ended on other screens, so revalidate on every
   // visit instead of showing a stale running banner or stale counts
-  const { loading, data: currentData } = useQuery(
-    GetControlCourseOverviewDocument,
-    {
-      fetchPolicy: 'cache-and-network',
-    }
-  )
+  const {
+    loading,
+    data: currentData,
+    refetch,
+  } = useQuery(GetControlCourseOverviewDocument, {
+    fetchPolicy: 'cache-and-network',
+  })
   const { data: currentRunningData } = useQuery(
     GetUserRunningLiveQuizzesDocument,
     {
@@ -83,6 +84,13 @@ function Index() {
           className={{ root: 'text-base' }}
           message={t('control.home.errorLoadingCourse')}
         />
+        <Button
+          onClick={() => void refetch().catch(() => {})}
+          data={{ cy: 'control-overview-retry' }}
+          className={{ root: 'mt-3 min-h-11' }}
+        >
+          {t('control.accessibility.retry')}
+        </Button>
       </Layout>
     )
   }

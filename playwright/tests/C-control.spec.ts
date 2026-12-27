@@ -91,6 +91,7 @@ test.describe
     const successfulReads = new Set<string>()
     const unexpectedOperations: string[] = []
     let failReads = true
+    let failOverview = false
     let holdFirstProfileFailure = true
     let markProfileRequestStarted!: () => void
     let releaseProfileFailure!: () => void
@@ -109,6 +110,12 @@ test.describe
         return
       }
 
+      if (failOverview && operationName === 'GetControlCourseOverview') {
+        await route.fulfill({
+          json: { errors: [{ message: 'Synthetic overview failure' }] },
+        })
+        return
+      }
       if (failReads) {
         interceptedFailures.add(route.request())
         failedReads.add(operationName)
@@ -216,7 +223,12 @@ test.describe
     failedReads.clear()
     successfulReads.clear()
     failReads = false
+    failOverview = true
     await startupError.getByTestId('control-startup-retry').click()
+    const retryOverview = page.getByTestId('control-overview-retry')
+    await expect(retryOverview).toBeVisible()
+    failOverview = false
+    await retryOverview.click()
     await waitForReads(successfulReads)
     await expect(startupError).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

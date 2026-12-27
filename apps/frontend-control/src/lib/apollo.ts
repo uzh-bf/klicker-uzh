@@ -61,9 +61,11 @@ function createIsomorphLink(nativeToken?: string | null) {
       ) ?? '/'
     }`
     if (isNativeControl()) {
+      if (nativeToken !== nativeAccessToken()) return
       const locale =
         new URLSearchParams(window.location.search).get('locale') ?? undefined
       nativeSignOut ??= logoutNativeSession().then(({ storageCleared }) => {
+        if (nativeAccessToken()) return
         void Router.push(
           nativeRoute(
             target + (storageCleared ? '' : '&storage=unavailable'),

@@ -15,11 +15,11 @@ import { randomBytes } from 'node:crypto'
 const values = (list: string) => new Set(list.split(' '))
 const allowed = {
   event: values(
-    'auth.request auth.initiation auth.initiation_rejected auth.callback_rejected auth.callback_context auth.callback_destination auth.account_handling auth.redirect auth.failure_recovery auth.student_session_lookup auth.helper.invitation auth.helper.affiliation auth.helper.participant auth.helper.notification auth.nextauth_error auth.nextauth_warning auth.configuration'
+    'auth.native_failure auth.request auth.initiation auth.initiation_rejected auth.callback_rejected auth.callback_context auth.callback_destination auth.account_handling auth.redirect auth.failure_recovery auth.student_session_lookup auth.helper.invitation auth.helper.affiliation auth.helper.participant auth.helper.notification auth.nextauth_error auth.nextauth_warning auth.configuration'
   ),
   method: values('GET POST PUT PATCH DELETE OPTIONS HEAD'),
   action: values(
-    'signin signout callback session csrf providers error verify-request unknown invitation_lookup invitation_accept invitation_process user_affiliation_link participant_affiliation_link participant_account_link notification'
+    'start exchange cancel complete signin signout callback session csrf providers error verify-request unknown invitation_lookup invitation_accept invitation_process user_affiliation_link participant_affiliation_link participant_account_link notification'
   ),
   provider: values('eduid credentials'),
   audience: values('participant lecturer'),
@@ -27,7 +27,7 @@ const allowed = {
     'stored default start linked allowed fallback resolved provider_error duplicate_state invalid_state_param no_state_match ambiguous_state_match contradictory_audience participant_restart infrastructure_error profile_missing participant_missing participant_link_failed affiliation_link_failed participant_affiliation_link_failed lookup_skipped lookup_missed no_eligible_invitations pending_invitations_found no_pending_invitations invitation_accept_failed invitation_processing_failed invitation_auto_accept_failed library_error library_warning configuration_error notification_failed'
   ),
   error: values(
-    'missing oversized malformed scheme credentials insecure host duplicate_state invalid_state_param no_state_match ambiguous_state_match P1001 OAuthCallback oauth_callback oauth_signin credentials_callback session adapter configuration database account provider_profile invitation affiliation notification'
+    'redis_connect redis_timeout dependency missing oversized malformed scheme credentials insecure host duplicate_state invalid_state_param no_state_match ambiguous_state_match P1001 OAuthCallback oauth_callback oauth_signin credentials_callback session adapter configuration database account provider_profile invitation affiliation notification'
   ),
 }
 
@@ -139,7 +139,11 @@ export function authEvent(
   const route =
     safeEvent === 'auth.student_session_lookup'
       ? '/api/student-session'
-      : '/api/auth/[...nextauth]'
+      : safeEvent === 'auth.native_failure'
+        ? fields.action === 'complete'
+          ? '/native/complete'
+          : '/api/native/[action]'
+        : '/api/auth/[...nextauth]'
   const record: Record<string, unknown> = {
     ts: new Date().toISOString(),
     event: safeEvent,
