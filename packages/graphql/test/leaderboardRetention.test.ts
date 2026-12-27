@@ -747,9 +747,14 @@ describe('leaderboard publication retains private balances', () => {
   }, 60000)
 
   it.each([
-    'PRACTICE_QUIZ',
-    'MICROLEARNING',
-  ] as const)('lets group grading create the first daily timeline during a %s answer', async (type) => {
+    { type: 'PRACTICE_QUIZ', correct: true },
+    { type: 'MICROLEARNING', correct: true },
+    { type: 'PRACTICE_QUIZ', correct: false },
+    { type: 'MICROLEARNING', correct: false },
+  ] as const)('lets group grading create the first daily timeline during a $type answer (correct=$correct)', async ({
+    type,
+    correct,
+  }) => {
     await requireDisposableDatabase(prisma)
     const ownerId = randomUUID()
     const participantId = randomUUID()
@@ -892,24 +897,36 @@ describe('leaderboard publication retains private balances', () => {
           },
         },
       })
+      const grade = () =>
+        finalizeGroupActivityGrading(
+          { id: activity.id },
+          { ...ctx, prisma: grading as typeof prisma }
+        )
+      // An incorrect answer awards no XP. In that case, interleave after the
+      // first private balance has been inserted but before timeline creation.
       const concurrent = prisma.$extends({
         query: {
           participant: {
             async update({ args, query }) {
-              await finalizeGroupActivityGrading(
-                { id: activity.id },
-                { ...ctx, prisma: grading as typeof prisma }
-              )
+              if (correct) await grade()
+              return query(args)
+            },
+          },
+          timelineEntry: {
+            async upsert({ args, query }) {
+              if (!correct) await grade()
               return query(args)
             },
           },
         },
       })
+      const points = correct ? 20 : 0
+      const xp = correct ? 10 : 0
       const student = { ...ctx, user: { ...ctx.user, sub: participantId } }
       const response = {
         type: 'FREE_TEXT' as const,
         instanceId: instance.id,
-        freeTextResponse: 'Correct',
+        freeTextResponse: correct ? 'Correct' : 'Other',
       }
       const input = {
         stackId,
@@ -921,7 +938,7 @@ describe('leaderboard publication retains private balances', () => {
         { ...input, isOwner: true },
         student
       )
-      expect(preview?.score).toBe(20)
+      expect(preview?.score).toBe(points)
       await expect(
         respondToElementStack(
           {
@@ -949,9 +966,18 @@ describe('leaderboard publication retains private balances', () => {
       })
       expect(answer?.evaluations[0]).toMatchObject({
         numAnswers: size + 1,
-        pointsAwarded: 20,
-        xpAwarded: 10,
+        pointsAwarded: points,
+        xpAwarded: xp,
       })
+      expect(
+        await prisma.participation.findUniqueOrThrow({
+          where: { courseId_participantId: { courseId, participantId } },
+          select: {
+            isActive: true,
+            courseLeaderboard: { select: { score: true } },
+          },
+        })
+      ).toEqual({ isActive: false, courseLeaderboard: { score: points } })
       if (type === 'MICROLEARNING') {
         await expect(respondToElementStack(input, student)).resolves.toBeNull()
       }
@@ -959,13 +985,13 @@ describe('leaderboard publication retains private balances', () => {
         await prisma.participant.findUniqueOrThrow({
           where: { id: participantId },
         })
-      ).toMatchObject({ xp: 260 })
+      ).toMatchObject({ xp: 250 + xp })
       expect(
         await prisma.timelineEntry.findMany({
           where: { courseId },
           select: { collectedPoints: true, collectedXp: true },
         })
-      ).toEqual([{ collectedPoints: 20, collectedXp: 260 }])
+      ).toEqual([{ collectedPoints: points, collectedXp: 250 + xp }])
       expect(
         await prisma.participantGroup.count({
           where: { courseId, groupActivityScore: 1 },
@@ -1010,6 +1036,68 @@ describe('leaderboard publication retains private balances', () => {
     expect(answers.map((r) => r.status)).toEqual(
       burst.map((i) => (i % 2 === 0 ? 'rejected' : 'fulfilled'))
     )
+  })
+
+  it('drops abandoned and expired waiters before any query and preserves on-time microlearning submissions', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const started: number[] = []
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const end = new Date(Date.now() + 10_500)
+    const db = {
+      elementStack: {
+        async findUnique({ where }: { where: { id: number } }) {
+          started.push(where.id)
+          await blocked
+          return { microLearning: { scheduledEndAt: end }, elements: [] }
+        },
+      },
+      participation: { findUnique: async () => null },
+    }
+    const submit = (stackId: number, res = new EventEmitter()) =>
+      respondToElementStack(
+        { stackId, courseId, responses: [], stackAnswerTime: 0 },
+        {
+          ...ctx,
+          prisma: db as unknown as typeof prisma,
+          res: res as ContextWithUser['res'],
+        }
+      )
+    const running = Array.from({ length: 6 }, (_, i) => submit(i))
+    const abandoned = new EventEmitter()
+    try {
+      const cancelled = submit(6, abandoned)
+      const expired = Promise.allSettled(
+        Array.from({ length: 1023 }, (_, i) => submit(i + 7))
+      )
+      await expect(submit(1030)).rejects.toMatchObject({
+        extensions: { code: 'STACK_SUBMISSION_BUSY' },
+      })
+      abandoned.emit('close')
+      await expect(cancelled).resolves.toBeNull()
+      expect(abandoned.listenerCount('close')).toBe(0)
+      vi.advanceTimersByTime(10_000)
+      expect(
+        (await expired).every(
+          (r) =>
+            r.status === 'rejected' &&
+            r.reason.extensions.code === 'STACK_SUBMISSION_BUSY'
+        )
+      ).toBe(true)
+      const onTime = submit(1031)
+      vi.advanceTimersByTime(1000)
+      const late = submit(1032)
+      release()
+      await Promise.all(running)
+      await expect(onTime).resolves.toMatchObject({ id: 1031 })
+      await expect(late).resolves.toBeNull()
+      expect(started).toEqual([0, 1, 2, 3, 4, 5, 1031, 1032])
+    } finally {
+      release()
+      vi.useRealTimers()
+    }
   })
 
   it('refreshes eligible groups in bounded transactions and invalidates only changed groups', async () => {

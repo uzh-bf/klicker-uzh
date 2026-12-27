@@ -58,6 +58,7 @@ import {
   PrismaTransactionClient,
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
+import { GraphQLError } from 'graphql'
 import { max, mean, median, min, quantileSeq, round, std } from 'mathjs'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -2189,29 +2190,21 @@ async function incrementParticipantXp({
 async function updateLeaderboardOnQuestionResponse({
   prisma,
   participantId,
-  participationId,
   courseId,
   pointsAwarded,
 }: {
   prisma: PrismaTransactionClient
   participantId: string
-  participationId: number
   courseId: string
   pointsAwarded: number
 }) {
-  const entry = await prisma.leaderboardEntry.upsert({
+  return prisma.leaderboardEntry.upsert({
     where: {
       type_participantId_courseId: { type: 'COURSE', courseId, participantId },
     },
     create: { type: 'COURSE', courseId, participantId, score: pointsAwarded },
     update: { score: { increment: pointsAwarded } },
     select: { id: true },
-  })
-  // The enrollment is already locked. Link a new private balance without
-  // touching publication or re-reading the course and participant.
-  await prisma.participation.updateMany({
-    where: { id: participationId, courseLeaderboardId: null },
-    data: { courseLeaderboardId: entry.id },
   })
 }
 
@@ -2362,16 +2355,15 @@ export async function respondToQuestion(
         })
       }
 
-      if (pointsAwarded !== null) {
-        await updateLeaderboardOnQuestionResponse({
-          prisma,
-          participantId,
-          participationId: participation.id,
-          courseId,
-          pointsAwarded,
-        })
-      }
-
+      const balance =
+        pointsAwarded === null
+          ? null
+          : await updateLeaderboardOnQuestionResponse({
+              prisma,
+              participantId,
+              courseId,
+              pointsAwarded,
+            })
       if (xpAwarded > 0 || pointsAwarded !== null) {
         await upsertDailyTimelineEntry({
           prisma,
@@ -2379,6 +2371,15 @@ export async function respondToQuestion(
           courseId,
           xpAwarded,
           pointsAwarded: pointsAwarded ?? undefined,
+        })
+      }
+
+      // Linking a first balance upgrades the participation lock. Do this
+      // after the timeline so concurrent group awards can check its foreign key.
+      if (balance) {
+        await prisma.participation.updateMany({
+          where: { id: participation.id, courseLeaderboardId: null },
+          data: { courseLeaderboardId: balance.id },
         })
       }
     }
@@ -2773,23 +2774,65 @@ export interface RespondToElementStackInput {
 // acquiring connections, leaving room in the default ten-connection pool
 // for other work. Live votes never pass through the stack service.
 const MAX_CONCURRENT_STACK_SUBMISSIONS = 6
-const waitingStackSubmissions: Array<() => void> = []
+// Allow two 501-student bursts, without retaining requests indefinitely.
+const MAX_WAITING_STACK_SUBMISSIONS = 1024
+const STACK_WAIT_MS = 10_000
+const waitingStackSubmissions = new Set<() => void>()
 let activeStackSubmissions = 0
+
+function stackBusy() {
+  return new GraphQLError('Stack submission queue is busy', {
+    extensions: { code: 'STACK_SUBMISSION_BUSY' },
+  })
+}
+
+function waitForStackSlot(res: Context['res']) {
+  if (waitingStackSubmissions.size >= MAX_WAITING_STACK_SUBMISSIONS)
+    throw stackBusy()
+
+  return new Promise<boolean>((resolve, reject) => {
+    function cleanup() {
+      waitingStackSubmissions.delete(start)
+      clearTimeout(timer)
+      res?.off('close', cancel)
+    }
+    function start() {
+      cleanup()
+      resolve(true)
+    }
+    function cancel() {
+      cleanup()
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(stackBusy())
+    }, STACK_WAIT_MS)
+    res?.once('close', cancel)
+    waitingStackSubmissions.add(start)
+  })
+}
 
 export async function respondToElementStack(
   input: RespondToElementStackInput,
   ctx: Context
 ) {
+  // Queueing must not turn a submission received before the deadline into
+  // a late answer. Use server time, never the client's answer duration.
+  const receivedAt = Date.now()
+  if (ctx.res?.destroyed) return null
   if (activeStackSubmissions < MAX_CONCURRENT_STACK_SUBMISSIONS) {
     activeStackSubmissions++
-  } else {
-    await new Promise<void>((resolve) => waitingStackSubmissions.push(resolve))
+  } else if (!(await waitForStackSlot(ctx.res))) {
+    return null
   }
   try {
-    return await submitElementStack(input, ctx)
+    if (ctx.res?.destroyed) return null
+    if (Date.now() - receivedAt >= STACK_WAIT_MS) throw stackBusy()
+    return await submitElementStack(input, ctx, receivedAt)
   } finally {
     // Hand the slot directly to the oldest waiter, including on rollback.
-    const next = waitingStackSubmissions.shift()
+    const [next] = waitingStackSubmissions
     if (next) next()
     else activeStackSubmissions--
   }
@@ -2803,7 +2846,8 @@ async function submitElementStack(
     stackAnswerTime,
     isOwner,
   }: RespondToElementStackInput,
-  ctx: Context
+  ctx: Context,
+  receivedAt: number
 ) {
   // Validate the whole submission before writing the first answer. An
   // instance cannot be credited through a different course or stack.
@@ -2837,7 +2881,7 @@ async function submitElementStack(
     participantId &&
     stack.microLearning &&
     (stack.elements.some((element) => element.responses.length > 0) ||
-      dayjs().isAfter(dayjs(stack.microLearning.scheduledEndAt)))
+      dayjs(receivedAt).isAfter(dayjs(stack.microLearning.scheduledEndAt)))
   ) {
     return null
   }
