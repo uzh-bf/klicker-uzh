@@ -1,7 +1,7 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHAT_GUEST_SESSION_STORAGE_KEY } from '@/src/hooks/useChatGuestTokenBootstrap'
 import { authedFetch } from '@/src/lib/client/authedFetch'
 import { PWA_CHAT_EMBED_SESSION_STORAGE_KEY } from '@/src/lib/pwaEmbedAuth'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 describe('authedFetch', () => {
   let originalFetch: typeof globalThis.fetch
@@ -30,6 +30,30 @@ describe('authedFetch', () => {
       value: originalSessionStorage,
     })
     vi.restoreAllMocks()
+  })
+
+  it.each([
+    [403, 'PARTICIPANT_DATA_USE_COMPLETION_REQUIRED'],
+    [412, 'PARTICIPANT_DATA_USE_DISCLOSURE_CHANGED'],
+  ] as const)('loads a fresh notice for %s without replaying a request', async (status, error) => {
+    const reload = vi.fn()
+    vi.stubGlobal('window', { location: { reload } })
+    try {
+      const send = vi
+        .fn()
+        .mockResolvedValue(Response.json({ error }, { status }))
+      globalThis.fetch = send
+      await expect(authedFetch('/api/test')).rejects.toThrow()
+      expect(reload).toHaveBeenCalledOnce()
+      expect(send).toHaveBeenCalledOnce()
+      send.mockResolvedValueOnce(
+        Response.json({ error: 'Not enrolled' }, { status: 403 })
+      )
+      expect((await authedFetch('/api/test')).status).toBe(403)
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('passes through to fetch unchanged when sessionStorage has no token', async () => {
