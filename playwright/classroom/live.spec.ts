@@ -40,6 +40,17 @@ if (!Number.isInteger(size) || size < 4 || size > 600) {
   throw new Error('CLASSROOM_SIZE must be an integer from 4 to 600')
 }
 
+const practiceSize = Number(
+  process.env.CLASSROOM_PRACTICE_SIZE ?? Math.min(size, 32)
+)
+if (!Number.isInteger(practiceSize) || practiceSize < 2 || practiceSize > size)
+  throw new Error(
+    'CLASSROOM_PRACTICE_SIZE must be between 2 and the class size'
+  )
+const stalledPolls = Number(process.env.CLASSROOM_STALLED_POLLS ?? 0)
+if (!Number.isInteger(stalledPolls) || stalledPolls < 0 || stalledPolls > 3)
+  throw new Error('CLASSROOM_STALLED_POLLS must be an integer from 0 to 3')
+
 const student = (sub: string) => ({
   sub,
   role: 'PARTICIPANT' as const,
@@ -313,7 +324,7 @@ async function checkPractice(
   expect(data.variables.stackId).toBe(practice.stacks[0].id)
   const url = accepted.url()
   expect([pwa, `https://api.${domain}`]).toContain(new URL(url).origin)
-  const count = Math.min(tokens.length, 32)
+  const count = practiceSize
   const start = performance.now()
   const results = await Promise.all(
     tokens.slice(1, count).map(async (token) => {
@@ -561,6 +572,8 @@ test('lecturer runs two blocks with a concurrent class', async ({
           ),
         })
     })
+    let stalled = 0
+    let firstStall = 0
     const next = page.getByTestId('next-block-timeline')
     await expect(next).toBeVisible()
     let subscribed = false
@@ -592,6 +605,23 @@ test('lecturer runs two blocks with a concurrent class', async ({
       expect((await accepted.json()).status).toBe('ok')
       const example = accepted.request().postDataJSON()
       expect(String(example.instanceId)).toBe(String(instance.id))
+      if (index === 0 && stalledPolls) {
+        // Let the browser's first vote reach the screen, then hold only
+        // persisted lecturer reads. The client must cancel them to recover.
+        await expect.poll(() => polls.at(-1)?.counts[0]).toBe(1)
+        await page.route(
+          (url) =>
+            url.origin === `https://api.${domain}` &&
+            url.searchParams.get('operationName') === 'GetCockpitQuiz',
+          (route) => {
+            if (route.request().method() !== 'GET' || stalled >= stalledPolls)
+              return route.continue()
+            if (!stalled) firstStall = performance.now()
+            stalled++
+          }
+        )
+        await expect.poll(() => stalled).toBeGreaterThan(0)
+      }
       const sweep = await startSweep(db, ids, courseId, ownerId, index, sweeps)
       const submit = performance.now()
       const { failures, latencies } = await submitBurst(
@@ -619,6 +649,7 @@ test('lecturer runs two blocks with a concurrent class', async ({
         throw error
       })
       const counted = performance.now()
+      if (index === 0 && stalledPolls) expect(stalled).toBe(stalledPolls)
       const checkClose = await startSweep(
         db,
         ids,
@@ -670,6 +701,9 @@ test('lecturer runs two blocks with a concurrent class', async ({
         p95: latencies[Math.ceil(latencies.length * 0.95) - 1],
         throughput: (latencies.length * 1000) / (ack - submit),
         counted: counted - submit,
+        ...(index === 0 && stalledPolls
+          ? { stalledPolls, recoveryMs: counted - firstStall }
+          : {}),
         closed: closed - startedClose,
       }
       metrics.push(result)
