@@ -21,6 +21,7 @@ import { useMemo } from 'react'
 import { isDeepEqual } from 'remeda'
 import util from 'util'
 import { createManageApolloCache } from './apolloCache'
+import { cockpitQueryTimeout } from './cockpitQueryTimeout'
 import {
   STALE_QUERY_RELOAD_STORAGE_KEY,
   shouldReloadForStalePersistedQuery,
@@ -190,7 +191,13 @@ function createIsomorphLink() {
       link
     )
 
-    return from([retryLink, errorLink, ...persistedLink, link])
+    return from([
+      retryLink,
+      errorLink,
+      ...persistedLink,
+      cockpitQueryTimeout,
+      link,
+    ])
   }
 
   return from([errorLink, ...persistedLink, link])

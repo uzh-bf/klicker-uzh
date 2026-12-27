@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.org/schema.json",
+  "globalPassThroughEnv": ["KLICKER_DEVCONTAINER"],
   "globalEnv": [
     "CHAT_ASSESSMENT_MODE",
     "CHAT_ASSESSMENT_ONLY_MODEL_IDS",
