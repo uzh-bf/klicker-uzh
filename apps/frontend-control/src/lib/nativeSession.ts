@@ -40,9 +40,11 @@ let session: StoredSession | null = null
 let endReason: 'expired' | null = null
 export const nativeSessionEndReason = () => endReason
 let initializing: Promise<boolean> | undefined
+let clearing: Promise<void> | undefined
 let expiry: ReturnType<typeof setTimeout> | undefined
 let attempt:
   | {
+      startSent: boolean
       transaction?: string
       state: string
       cancelSecret: string
@@ -123,7 +125,12 @@ async function request<Result = unknown>(
       },
       body: JSON.stringify(body),
     })
-    if (!response.ok) throw new Error('AUTH_FAILED')
+    if (!response.ok) {
+      if (action === 'start' && response.status < 500 && attempt) {
+        attempt.startSent = false
+      }
+      throw new Error('AUTH_FAILED')
+    }
     return response.status === 204 ? null : ((await response.json()) as Result)
   } finally {
     requestAbort.done()
@@ -261,8 +268,17 @@ export async function restoreNativeSession() {
   return Boolean(nativeAccessToken())
 }
 export async function clearNativeSession() {
-  activate(null)
-  await SecureStorage.remove('session', false)
+  if (!clearing) {
+    clearing = Promise.resolve()
+      .then(async () => {
+        await SecureStorage.remove('session', false)
+      })
+      .finally(() => {
+        clearing = undefined
+      })
+    activate(null)
+  }
+  await clearing
 }
 export async function logoutNativeSession() {
   let storageCleared = true
@@ -282,7 +298,7 @@ export async function cancelNativeLogin() {
     current.cancelling = (async () => {
       await bridge.cancel().catch(() => {})
       try {
-        if (!current.transaction) return true
+        if (!current.transaction) return !current.startSent
         await request('cancel', {
           client_id: CLIENT,
           transaction: current.transaction,
@@ -302,6 +318,7 @@ export async function loginNativeSession() {
     verifier = random(),
     cancelSecret = random()
   const current = {
+    startSent: false,
     transaction: undefined as string | undefined,
     state,
     cancelSecret,
@@ -312,17 +329,28 @@ export async function loginNativeSession() {
   attempt = current
   try {
     await restoreNativeSession()
+    // Do not let an earlier account's delayed removal erase the next login.
+    if (clearing) {
+      try {
+        await clearing
+      } catch {
+        throw new Error('STORAGE_FAILED')
+      }
+    }
     if (session) {
       const result = await logoutNativeSession()
       if (!result.storageCleared) throw new Error('STORAGE_FAILED')
     }
     const digest = await hash(cancelSecret)
+    const challenge = base64url(await hash(verifier))
+    if (current.cancelled) throw new Error('AUTH_CANCELLED')
+    current.startSent = true
     const created = await request<StartResponse>(
       'start',
       {
         client_id: CLIENT,
         state,
-        challenge: base64url(await hash(verifier)),
+        challenge,
         cancel_digest: Array.from(digest, (b) =>
           b.toString(16).padStart(2, '0')
         ).join(''),

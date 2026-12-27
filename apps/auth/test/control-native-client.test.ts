@@ -110,9 +110,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('native authentication works without newer AbortSignal helpers', async () => {
-  vi.stubGlobal('AbortSignal', class {})
-  const issued = syntheticSession()
+function mockNativeSignIn(issued: ReturnType<typeof syntheticSession>) {
   let state = ''
   native.authenticate.mockImplementation(async () => ({
     url: `ch.uzh.klicker.control:/auth/callback?state=${state}&code=${'h'.repeat(43)}`,
@@ -131,7 +129,12 @@ test('native authentication works without newer AbortSignal helpers', async () =
       return Response.json(issued)
     })
   )
+}
 
+test('native authentication works without newer AbortSignal helpers', async () => {
+  vi.stubGlobal('AbortSignal', class {})
+  const issued = syntheticSession()
+  mockNativeSignIn(issued)
   const client = await importClient()
   try {
     await expect(client.loginNativeSession()).resolves.toBeUndefined()
@@ -166,7 +169,7 @@ test('native authentication timeout aborts and releases its timer', async () => 
 
   const client = await importClient()
   const login = client.loginNativeSession()
-  const rejected = expect(login).rejects.toThrow('AUTH_FAILED')
+  const rejected = expect(login).rejects.toThrow('HANDOFF_UNCONFIRMED')
   try {
     await vi.waitFor(() => expect(startSignal).toBeDefined())
     await vi.advanceTimersByTimeAsync(10_000)
@@ -205,6 +208,25 @@ test.each([
   )
   expect(actions).toEqual(['start', 'cancel'])
   expect(client.nativeAccessToken()).toBeNull()
+})
+
+test('cancelling an unanswered start cannot confirm server cleanup', async () => {
+  const client = await importClient()
+  vi.mocked(fetch).mockImplementationOnce(
+    (_url, init) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted'))
+        )
+      })
+  )
+  const result = expect(client.loginNativeSession()).rejects.toThrow(
+    'HANDOFF_UNCONFIRMED'
+  )
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+  await expect(client.cancelNativeLogin()).resolves.toBe(false)
+  await result
+  expect(native.authenticate).not.toHaveBeenCalled()
 })
 
 test('concurrent cancellation shares one transaction cleanup request', async () => {
@@ -495,6 +517,63 @@ test('native GraphQL transport sends its credential without browser cookies', as
     expect(new Headers(init?.headers).get('Authorization')).toBe(
       `Bearer ${client.issued.access_token}`
     )
+  } finally {
+    client.apollo.stop()
+    await client.session.clearNativeSession()
+  }
+})
+
+test('sign-in waits for a pending keychain removal before storing the next session', async () => {
+  const client = await importClient()
+  storage.getItem.mockResolvedValue(JSON.stringify(syntheticSession()))
+  await client.restoreNativeSession()
+  let finishRemoval!: () => void
+  storage.remove.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishRemoval = resolve
+      })
+  )
+  const logout = client.logoutNativeSession()
+  await vi.waitFor(() => expect(finishRemoval).toBeDefined())
+  const next = syntheticSession({ claims: { sub: 'next-account' } })
+  mockNativeSignIn(next)
+  const login = client.loginNativeSession()
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    finishRemoval()
+    await logout
+    await login
+  }
+  expect(client.nativeAccessToken()).toBe(next.access_token)
+  await client.clearNativeSession()
+})
+
+test('a late unauthorized response cannot sign out a replacement account', async () => {
+  const client = await nativeTransport()
+  let respond!: (response: Response) => void
+  vi.mocked(fetch).mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        respond = resolve
+      })
+  )
+  const outcome = client.apollo
+    .query({ query: client.UserProfileDocument })
+    .catch(() => null)
+  try {
+    await vi.waitFor(() => expect(respond).toBeDefined())
+    await client.session.logoutNativeSession()
+    const next = syntheticSession({ claims: { sub: 'another-lecturer' } })
+    mockNativeSignIn(next)
+    await client.session.loginNativeSession()
+    expect(next.access_token).not.toBe(client.issued.access_token)
+    respond(Response.json({ errors: [{ message: 'Unauthorized' }] }))
+    await outcome
+    expect(client.session.nativeAccessToken()).toBe(next.access_token)
+    expect(nativeRouter.push).not.toHaveBeenCalled()
   } finally {
     client.apollo.stop()
     await client.session.clearNativeSession()

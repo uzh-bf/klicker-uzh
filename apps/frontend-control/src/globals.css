@@ -443,7 +443,10 @@
 @media (prefers-contrast: more) {
   :root {
     --color-ctrl-border: var(--color-ctrl-muted);
-    --color-ctrl-hair: var(--color-ctrl-muted);
+  }
+
+  .border-ctrl-hair {
+    border-color: var(--color-ctrl-border);
   }
 }
 
