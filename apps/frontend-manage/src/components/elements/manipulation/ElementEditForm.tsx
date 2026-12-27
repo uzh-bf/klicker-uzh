@@ -38,6 +38,7 @@ import ElementExplanationField from './ElementExplanationField'
 import ElementFormErrors from './ElementFormErrors'
 import ElementformScoringSection from './ElementFormScoringSection'
 import ElementInformationFields from './ElementInformationFields'
+import ElementTitleSuggestion from './ElementTitleSuggestion'
 import ElementTypeMonitor from './ElementTypeMonitor'
 import InstanceUpdateSwitch from './InstanceUpdateSwitch'
 import AnswerFeedbackSetting from './options/AnswerFeedbackSetting'
@@ -54,6 +55,7 @@ import useValidationSchema from './useValidationSchema'
 
 function ElementEditForm({
   isTemplate = false,
+  allowedTypes,
   inputsDisabled = false,
   templateId,
   preserveDraftOnDismiss = false,
@@ -84,6 +86,8 @@ function ElementEditForm({
   inputsDisabled?: boolean
   // flag to highlight template mode
   isTemplate?: boolean
+  // element types offered during creation (all types if not specified)
+  allowedTypes?: ElementType[]
   templateId?: string
   // flag to preserve dirty drafts when the modal is dismissed (creation only)
   preserveDraftOnDismiss?: boolean
@@ -313,6 +317,9 @@ function ElementEditForm({
                     setAutoSavedElement={setAutoSavedElement}
                   />
                 )}
+                {mode === ElementEditMode.CREATE && !isTemplate && (
+                  <ElementTitleSuggestion />
+                )}
                 <ElementTypeMonitor
                   elementType={values.type ?? ElementType.Sc}
                   setElementDataTypename={setElementDataTypename}
@@ -324,6 +331,7 @@ function ElementEditForm({
                       <ElementInformationFields
                         tagInput={tagInput}
                         isTemplate={isTemplate}
+                        allowedTypes={allowedTypes}
                         elementId={elementId}
                         inputsDisabled={inputsDisabled}
                         mode={mode}

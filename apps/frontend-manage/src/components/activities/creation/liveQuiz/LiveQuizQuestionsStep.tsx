@@ -19,6 +19,8 @@ interface LiveQuizQuestionsStepProps extends LiveQuizWizardStepProps {
   acceptedTypes: ElementType[]
   selection: Record<number, Element>
   resetSelection: () => void
+  onCreateElement: (blockIx: number) => void
+  onChooseFromLibrary: () => void
   onDisabledReasonChange: (reason?: string) => void
 }
 
@@ -37,6 +39,8 @@ function LiveQuizQuestionsStep({
   closeWizard,
   selection,
   resetSelection,
+  onCreateElement,
+  onChooseFromLibrary,
   onDisabledReasonChange,
 }: LiveQuizQuestionsStepProps) {
   const t = useTranslations()
@@ -113,6 +117,8 @@ function LiveQuizQuestionsStep({
                         replace={replace}
                         selection={selection}
                         resetSelection={resetSelection}
+                        onCreateElement={onCreateElement}
+                        onChooseFromLibrary={onChooseFromLibrary}
                         error={errors.blocks as any}
                         outdatedInstances={outdatedInstances}
                         refetchOutdatedInstances={refetch}

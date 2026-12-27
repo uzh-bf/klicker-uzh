@@ -17,7 +17,9 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { useTranslations } from 'next-intl'
 import { useMemo } from 'react'
 import GroupActivityWizard from './creation/groupActivity/GroupActivityWizard'
-import LiveQuizWizard from './creation/liveQuiz/LiveQuizWizard'
+import LiveQuizWizard, {
+  type LiveQuizElementCreation,
+} from './creation/liveQuiz/LiveQuizWizard'
 import MicroLearningWizard from './creation/microLearning/MicroLearningWizard'
 import PracticeQuizWizard from './creation/practiceQuiz/PracticeQuizWizard'
 
@@ -44,6 +46,7 @@ interface ActivityCreationProps {
   selection: Record<number, Element | undefined>
   resetSelection: () => void
   restoreSelection: (selection: Record<number, Element>) => void
+  elementCreation: LiveQuizElementCreation
 }
 
 function ActivityCreation({
@@ -56,6 +59,7 @@ function ActivityCreation({
   selection,
   resetSelection,
   restoreSelection,
+  elementCreation,
 }: ActivityCreationProps) {
   const t = useTranslations()
   const { data: dataLiveQuiz, loading: liveLoading } = useQuery(
@@ -240,6 +244,7 @@ function ActivityCreation({
             selection={selectedElements}
             resetSelection={resetSelection}
             restoreSelection={restoreSelection}
+            elementCreation={elementCreation}
             editMode={editMode === ActivityType.LiveQuiz}
             duplicationMode={duplicationMode === ActivityType.LiveQuiz}
           />

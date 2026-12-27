@@ -40,15 +40,13 @@ function useElementFormInitialValues({
           hasSampleSolution: false,
           hasAnswerFeedbacks: false,
           displayMode: ElementDisplayMode.List,
-          choices: [
-            {
-              id: nanoid(),
-              ix: 0,
-              value: undefined,
-              correct: false,
-              feedback: '',
-            },
-          ],
+          choices: [0, 1].map((ix) => ({
+            id: nanoid(),
+            ix,
+            value: undefined,
+            correct: false,
+            feedback: '',
+          })),
         },
       }
     }

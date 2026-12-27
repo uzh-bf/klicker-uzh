@@ -4237,7 +4237,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'In diesem Schritt können Sie Einstellungen für das Live Quiz erfassen.',
       liveQuizBlocks: 'Fragen & Blöcke',
       liveQuizDragDrop:
-        'Fügen Sie mittels Drag&Drop auf das Plus-Icon Fragen zu Ihren Blöcken hinzu. Neue Blöcke können entweder ebenfalls durch Drag&Drop auf das entsprechende Feld oder durch Klicken auf den Button erstellt werden.',
+        'Klicken Sie auf das Plus-Icon, um eine Frage zu erstellen oder aus der Bibliothek zu wählen, oder ziehen Sie Fragen mittels Drag&Drop darauf. Neue Blöcke können entweder ebenfalls durch Drag&Drop auf das entsprechende Feld oder durch Klicken auf den Button erstellt werden.',
       liveQuizCreationFailed: 'Anpassen des Live Quizzes fehlgeschlagen...',
       liveQuizEditingFailed: 'Erstellen des Live Quizzes fehlgeschlagen...',
       liveQuizName:
@@ -4271,6 +4271,15 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       liveQuizStudentDocs:
         'Für weitere Informationen zur Studierenden-Ansicht, besuchen Sie die <link>Studierenden-Dokumentation</link>.',
       liveQuizStartNow: 'Jetzt starten',
+      addQuestionToBlock: 'Frage zu Block {number} hinzufügen',
+      addNewQuestion: 'Neue Frage',
+      chooseFromLibrary: 'Aus Bibliothek wählen',
+      chooseFromLibraryHint:
+        'Wählen Sie eine oder mehrere Fragen in der Liste aus und fügen Sie diese mit dem orangen Button unter dem Block hinzu.',
+      questionSavedAndAdded:
+        'Die Frage wurde gespeichert und zum Live Quiz hinzugefügt.',
+      liveQuizStartFailed:
+        'Das Live Quiz konnte nicht gestartet werden. Bitte versuchen Sie es erneut.',
       liveQuizAdvancedSettings: 'Erweiterte Einstellungen',
       liveQuizCustomizedGrading: 'Benutzerdefinierte Bewertung',
       liveQuizPointsExplanation:

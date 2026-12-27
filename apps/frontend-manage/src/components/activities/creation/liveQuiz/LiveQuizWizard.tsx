@@ -20,6 +20,7 @@ import {
   resolveActivityWizardMode,
   useActivityWizardRecovery,
 } from '@lib/activityWizardRecovery'
+import { addElementToBlocks } from '@lib/liveQuizBlocks'
 import useCoursesGamificationSplit from '@lib/hooks/useCoursesGamificationSplit'
 import { Button, toast } from '@uzh-bf/design-system'
 import type { FormikProps } from 'formik'
@@ -28,15 +29,20 @@ import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import {
   type Dispatch,
+  type RefObject,
   type SetStateAction,
   useCallback,
+  useEffect,
   useRef,
   useState,
 } from 'react'
 import * as yup from 'yup'
 import type { ElementSelectCourse } from '../../ActivityCreation'
 import CompletionStep from '../CompletionStep'
-import WizardLayout, { type LiveQuizFormValues } from '../WizardLayout'
+import WizardLayout, {
+  type ElementInstanceFormInput,
+  type LiveQuizFormValues,
+} from '../WizardLayout'
 import LiveQuizDescriptionStep from './LiveQuizDescriptionStep'
 import LiveQuizInformationStep from './LiveQuizInformationStep'
 import LiveQuizQuestionsStep from './LiveQuizQuestionsStep'
@@ -54,6 +60,19 @@ const acceptedTypes = [
   ElementType.Selection,
   ElementType.CaseStudy,
 ]
+
+const QUESTIONS_STEP = 3
+
+// connects the element creation on the library page with the open wizard
+export interface LiveQuizElementCreation {
+  // set by the wizard as long as created elements can be added to the quiz
+  targetRef: RefObject<{
+    acceptedTypes: ElementType[]
+    addElement: (element: ElementInstanceFormInput, blockIx?: number) => void
+  } | null>
+  onCreateElement: (blockIx: number) => void
+  onChooseFromLibrary: () => void
+}
 
 export interface LiveQuizWizardStepProps {
   editMode: boolean
@@ -100,6 +119,7 @@ interface LiveQuizWizardProps {
   resetSelection: () => void
   restoreSelection: (selection: Record<number, Element>) => void
   closeWizard: () => void
+  elementCreation: LiveQuizElementCreation
   editMode: boolean
   duplicationMode: boolean
 }
@@ -112,6 +132,7 @@ function LiveQuizWizard({
   resetSelection,
   restoreSelection,
   closeWizard,
+  elementCreation,
   editMode,
   duplicationMode,
 }: LiveQuizWizardProps) {
@@ -310,6 +331,104 @@ function LiveQuizWizard({
       lifecycle: { isCompleted: isWizardCompleted, close: closeWizard },
     })
 
+  // The mounted step owns its form state independently of the wizard data,
+  // and overwrites the latter on navigation, so both have to be updated.
+  const addElement = useCallback(
+    (element: ElementInstanceFormInput, blockIx?: number) => {
+      const form = formRef.current
+      if (!form) return
+
+      const blocks = addElementToBlocks(form.values.blocks, element, blockIx)
+      form.setFieldValue('blocks', blocks)
+      setFormData((prev) => ({ ...prev, blocks }))
+    },
+    []
+  )
+
+  // add elements that are created while the wizard is open to the quiz
+  const { targetRef } = elementCreation
+  useEffect(() => {
+    if (isWizardCompleted) return
+
+    targetRef.current = { acceptedTypes, addElement }
+
+    return () => {
+      targetRef.current = null
+    }
+  }, [addElement, isWizardCompleted, targetRef])
+
+  // suggest the name as display name until the user enters a different one
+  const suggestedDisplayName = useRef('')
+  const withSuggestedDisplayName = (
+    values: LiveQuizFormValues
+  ): LiveQuizFormValues => {
+    if (
+      editMode ||
+      (values.displayName &&
+        values.displayName !== suggestedDisplayName.current)
+    ) {
+      return values
+    }
+
+    suggestedDisplayName.current = values.name
+    return { ...values, displayName: values.name }
+  }
+
+  // place elements that were selected beforehand into the still empty quiz
+  const withSelectedElements = (
+    values: LiveQuizFormValues
+  ): LiveQuizFormValues => {
+    if (values.blocks.some((block) => block.elements.length > 0)) return values
+
+    return {
+      ...values,
+      blocks: Object.values(selection)
+        .filter((element) => acceptedTypes.includes(element.type))
+        .reduce(
+          (blocks, element) =>
+            addElementToBlocks(blocks, {
+              id: element.id,
+              title: element.name,
+              type: element.type,
+              hasSampleSolution:
+                'options' in element
+                  ? (element.options.hasSampleSolution ?? false)
+                  : true,
+              existingInstanceId: null,
+              duplicateInstance: false,
+            }),
+          values.blocks
+        ),
+    }
+  }
+
+  const goToStep = (step: number, newValues?: Partial<LiveQuizFormValues>) => {
+    let values = { ...formData, ...newValues }
+
+    if (activeStep === 0) {
+      values = withSuggestedDisplayName(values)
+    }
+
+    if (step === QUESTIONS_STEP && activeStep !== QUESTIONS_STEP) {
+      const { blocks } = values
+      values = withSelectedElements(values)
+
+      if (values.blocks !== blocks) {
+        // unsupported elements stay selected, so that they do not disappear
+        restoreSelection(
+          Object.fromEntries(
+            Object.entries(selection).filter(
+              ([, element]) => !acceptedTypes.includes(element.type)
+            )
+          )
+        )
+      }
+    }
+
+    setFormData(values)
+    setActiveStep(step)
+  }
+
   const handleSubmit = useCallback(
     (values: LiveQuizFormValues) => {
       return submitLiveQuizForm({
@@ -352,7 +471,7 @@ function LiveQuizWizard({
       title={title}
       editMode={editMode}
       activeStep={activeStep}
-      setActiveStep={setActiveStep}
+      setActiveStep={(step) => goToStep(step, formRef.current?.values)}
       disabledFrom={findIndex(stepValidity, (valid) => !valid) + 1}
       workflowItems={workflowItems}
       isCompleted={isWizardCompleted}
@@ -391,7 +510,7 @@ function LiveQuizWizard({
             <Button
               data={{ cy: 'quick-start' }}
               onClick={async () => {
-                await startLiveQuiz({
+                const result = await startLiveQuiz({
                   variables: {
                     id:
                       creationData?.createLiveQuiz?.id ??
@@ -432,7 +551,17 @@ function LiveQuizWizard({
                       status: PublicationStatus.Published,
                     },
                   },
-                })
+                }).catch(() => null)
+
+                if (!result?.data?.startLiveQuiz) {
+                  toast({
+                    type: 'error',
+                    message: t('manage.activityWizard.liveQuizStartFailed'),
+                    options: { duration: 6000 },
+                  })
+                  return
+                }
+
                 router.push(
                   `/quizzes/${creationData?.createLiveQuiz?.id ?? editingData?.editLiveQuiz?.id}/cockpit`
                 )
@@ -457,10 +586,9 @@ function LiveQuizWizard({
           stepValidity={stepValidity}
           validationSchema={nameValidationSchema}
           setStepValidity={setStepValidity}
-          onNextStep={(newValues: Partial<LiveQuizFormValues>) => {
-            setFormData((prev) => ({ ...prev, ...newValues }))
-            setActiveStep((currentStep) => currentStep + 1)
-          }}
+          onNextStep={(newValues: Partial<LiveQuizFormValues>) =>
+            goToStep(activeStep + 1, newValues)
+          }
           closeWizard={closeWizardAndClearSnapshot}
         />,
         <LiveQuizDescriptionStep
@@ -473,10 +601,9 @@ function LiveQuizWizard({
           stepValidity={stepValidity}
           validationSchema={descriptionValidationSchema}
           setStepValidity={setStepValidity}
-          onNextStep={(newValues: Partial<LiveQuizFormValues>) => {
-            setFormData((prev) => ({ ...prev, ...newValues }))
-            setActiveStep((currentStep) => currentStep + 1)
-          }}
+          onNextStep={(newValues: Partial<LiveQuizFormValues>) =>
+            goToStep(activeStep + 1, newValues)
+          }
           onPrevStep={(newValues: Partial<LiveQuizFormValues>) => {
             setFormData((prev) => ({ ...prev, ...newValues }))
             setActiveStep((currentStep) => currentStep - 1)
@@ -497,10 +624,9 @@ function LiveQuizWizard({
           nonGamifiedCourses={nonGamifiedCourses}
           assessmentCourses={assessmentCourses}
           setStepValidity={setStepValidity}
-          onNextStep={(newValues: Partial<LiveQuizFormValues>) => {
-            setFormData((prev) => ({ ...prev, ...newValues }))
-            setActiveStep((currentStep) => currentStep + 1)
-          }}
+          onNextStep={(newValues: Partial<LiveQuizFormValues>) =>
+            goToStep(activeStep + 1, newValues)
+          }
           onPrevStep={(newValues: Partial<LiveQuizFormValues>) => {
             setFormData((prev) => ({ ...prev, ...newValues }))
             setActiveStep((currentStep) => currentStep - 1)
@@ -512,6 +638,8 @@ function LiveQuizWizard({
           editMode={editMode}
           selection={selection}
           resetSelection={resetSelection}
+          onCreateElement={elementCreation.onCreateElement}
+          onChooseFromLibrary={elementCreation.onChooseFromLibrary}
           formRef={formRef}
           formData={formData}
           acceptedTypes={acceptedTypes}

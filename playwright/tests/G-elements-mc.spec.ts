@@ -44,7 +44,7 @@ test.describe('Test creation and editing functionalities for Multiple Choice ele
     await setElementStatus(page, statusLabels.ready)
     await fillEditorField(page, 'insert-question-text', MC.content)
 
-    // Fill all 4 choices (first slot exists, add-new-answer for slots 1-3)
+    // Fill all 4 choices (missing slots are added)
     await addAnswerChoices(page, MC.choices, 0)
 
     await page.getByTestId('insert-question-title').click()

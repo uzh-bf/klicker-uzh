@@ -7,11 +7,16 @@ import { randomUUID } from 'node:crypto'
 import { getPrisma } from '../global-setup.js'
 import { expect, test as baseTest } from '../util/fixtures.js'
 import {
+  fillAnswerField,
   fillEditorField,
   saveElement,
   switchElementType,
 } from '../util/fixtures/elements.js'
-import { elementTypeLabels, statusLabels } from '../util/messages.js'
+import {
+  elementTypeLabels,
+  enMessages as messages,
+  statusLabels,
+} from '../util/messages.js'
 
 type TestPrismaClient = Awaited<ReturnType<typeof getPrisma>>
 
@@ -343,6 +348,77 @@ test.describe('Question library first-use baseline', () => {
 
     await page.getByTestId('elements-clear-search').click()
     await expect(elementCard).toBeVisible()
+  })
+
+  test('adds questions created in the live quiz wizard to the quiz', async ({
+    page,
+    loginFactory,
+    firstUseLecturer,
+  }) => {
+    await loginFactory({
+      email: firstUseLecturer.email,
+      sub: firstUseLecturer.id,
+      role: 'USER',
+      scope: 'ACCOUNT_OWNER',
+      catalystInstitutional: false,
+      catalystIndividual: false,
+    })
+    await chooseDemoContent(page, false)
+
+    const quizName = `First Quiz ${firstUseLecturer.shortname}`
+    await page.getByTestId('create-live-quiz').click()
+    await page.getByTestId('insert-live-quiz-name').fill(quizName)
+    await page.getByTestId('next-or-submit').click()
+    await expect(page.getByTestId('insert-live-display-name')).toHaveValue(
+      quizName
+    )
+    await page.getByTestId('next-or-submit').click()
+    await page.getByTestId('next-or-submit').click()
+    await expect(page.getByTestId('next-or-submit')).toBeDisabled()
+
+    // create the first question from the block itself, without a manual title
+    await page.getByTestId('add-element-block-0').click()
+    await page.getByTestId('create-element-block-0').click()
+    await page.getByTestId('select-question-type').click()
+    await expect(
+      page.getByTestId(`select-question-type-${elementTypeLabels.flashcard}`)
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await fillEditorField(page, 'insert-question-text', 'First question')
+    await expect(page.getByTestId('insert-question-title')).toHaveValue(
+      'First question'
+    )
+    await fillAnswerField(page, 0, 'Yes')
+    await fillAnswerField(page, 1, 'No')
+    await saveElement(page)
+    await expect(page.getByTestId('element-0-block-0')).toContainText(
+      'First question'
+    )
+
+    // a question created from the library is asked in a separate block
+    await page.getByTestId('create-question').click()
+    await switchElementType(page, elementTypeLabels.content)
+    await fillEditorField(page, 'insert-question-text', 'Second element')
+    await saveElement(page)
+    await expect(page.getByTestId('element-0-block-1')).toContainText(
+      'Second element'
+    )
+
+    await page.getByTestId('next-or-submit').click()
+
+    // a failed start keeps the lecturer on the completion screen
+    await page.route('**/api/graphql', async (route) => {
+      if (route.request().postData()?.includes('"StartLiveQuiz"')) {
+        await route.fulfill({ json: { data: { startLiveQuiz: null } } })
+      } else {
+        await route.fallback()
+      }
+    })
+    await page.getByTestId('quick-start').click()
+    await expect(
+      page.getByText(messages.manage.activityWizard.liveQuizStartFailed)
+    ).toBeVisible()
+    await expect(page).not.toHaveURL(/cockpit/)
   })
 
   test('routes the empty-state action through saved-draft recovery', async ({
