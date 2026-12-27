@@ -865,6 +865,23 @@ describe('native start client-address quotas', () => {
       expect.objectContaining({ status: 503 })
     )
   })
+  test('reports unavailable native services without recording raw errors', async () => {
+    const sensitive = random()
+    vi.spyOn(endpointService, 'start').mockRejectedValueOnce(
+      new Error(sensitive)
+    )
+    const result = await start('192.0.2.200')
+    expect(result.statusCode).toBe(503)
+    expect(result.telemetry).toHaveLength(1)
+    expect(JSON.stringify(result.telemetry)).not.toContain(sensitive)
+    expect(result.telemetry[0]).toMatchObject({
+      event: 'auth.native_failure',
+      requestId: expect.stringMatching(/^na-[a-f0-9]{12}$/),
+      action: 'start',
+      errorCategory: 'dependency',
+    })
+  })
+
   test('invalid trust blocks start while exchange and cancel still dispatch', async () => {
     vi.stubEnv('CONTROL_NATIVE_TRUSTED_PROXY_CIDRS', 'invalid')
     expect((await start('192.0.2.200')).statusCode).toBe(503)
