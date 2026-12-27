@@ -1558,122 +1558,129 @@ Your data will never be shared with other parties beside the above and will neve
     studentDocs: {
       assessmentInstanceWarning:
         'Please note that you are currently in the <b>assessment instance</b> of KlickerUZH. The following documentation refers to the regular student application, which may differ from the assessment instance.',
-      pageList: `
-In this documentation you will find the most important information about KlickerUZH in your course:
-
-[Feature Overview](docs/features)
-[First Login & Account Setup](docs/login)
-[App installation](docs/appSetup)
-      `,
-      featuresTitle: 'Feature Overview',
-      features: `
-KlickerUZH offers a comprehensive set of functionalities for course participants. This overview summarizes the most important ones. The specific activities that are available to you depend on the content offered by your lecturers (e.g., whether group activities or a challenge are available) and will be communicated to you directly by them.
-
-#### Polls and Live Quizzes
-
-![Live Quiz _on the left_](/img/06_live_quiz.png)
-
-During the lecture, you have the possibility to answer questions asked by the lecturers through live quizzes in the KlickerUZH app, via your LMS (e.g., OLAT under the "Live Quiz" module), or directly at
-\`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\`. Results are shown live in the lecturer evaluation view and can be presented and discussed once the answering time has expired.
-
-No login is required to answer questions during a live quiz. However, using a KlickerUZH account, you can participate in the course challenge and collect points. If available, you can also join the KlickerUZH course with your Klicker account, allowing us to directly display a list of all ongoing live quizzes to you.
-If you want to collect points in one specific gamified quiz only, KlickerUZH also offers you the possibility to define a temporary pseudonym and avatar.
-
-#### Live Q&A and Real-time Feedback
-
-![Live Q&A and Feedback _on the right_](/img/06_live_quiz.png)
-
-Have a question or want to give direct feedback on the lecture? Live Q&A lets you ask questions to the lecturer or teaching assistants during the lecture — even when participating remotely. In addition, you may provide direct feedback on the speed and difficulty of the lecture via two simple sliders.
-
-Participation is possible at \`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\` (also anonymously) or via the KlickerUZH app. Availability of the live Q&A and live feedback functionalities depends on whether the lecturer enables these features during a live quiz.
-
-#### Practice Quizzes, Microlearning, and Flashcards
-
-![Practice Quiz in OLAT](/img/07_practice_quiz.png)
-
-Practice quizzes, microlearnings, and flashcards help you repeat course content outside of lecture time and receive immediate feedback. Practice quizzes (optionally with flashcards) are available at any time and can be repeated arbitrarily often; microlearnings are available only once and within a limited time frame. All elements are accessible via the KlickerUZH app or via links provided by your lecturers (also supporting anonymous participation).
-
-While answering questions, logged-in participants can set personal bookmarks on important questions to build a private study pool. If you spot issues with a question, use the flagging function to report them to your lecturers.
-
-#### Groups and Group Activities
-
-Some courses use group activities that can only be solved collaboratively. Lecturers may enable randomized group creation and specify a preferred group size. Once groups are formed and a group activity is published, hints are distributed across group members, and the group can solve the activity together within a limited time window (one submission per group). Group formation and activities are available to participants with a KlickerUZH account.
-
-Within a group, you can compare your points with your peers; together you can also compare your group's performance with other groups. The total group score combines points from group activities with the aggregated points of all group members.
-
-#### Courses, Leaderboards, and Achievements
-
-Lecturers can enable course leaderboards and define challenges and achievements. By joining a leaderboard, you collect points across activities and can see your rank, level, XP, and achievements (if allowed by your privacy settings). By activating anonymous participation in your profile settings, you can hide your profile from other participants while still participating in the leaderboard.
-
-#### Challenge and Scoring
-
-![Leaderboard (for gamified courses) and course information](/img/08_gamification.png)
-
-All activities in KlickerUZH can be part of a gamified challenge. As part of the challenge, you collect points for the course leaderboard (if you participate while logged in), experience points, and achievements.
-
-The following activities are part of the challenge:
-
-- Polls and Live Quizzes: 10 points per participation in a question and up to 50 bonus points for fast and correct answers. The fastest correct answer receives the most points. Lecturers may customize the scoring scheme or apply multipliers to individual activities / questions; for more information, please contact your lecturers.
-- Practice Quizzes: 10 points are awarded if the first answer to a question is correct. On repetition, the same amount of points is awarded only after the specified lock time.
-- Microlearnings: 10 points are awarded for a correct answer to a question. Microlearnings cannot be repeated.
-- Group Activities: By default, up to 25 points can be awarded per question in the group activity. Group activities are graded manually by the lecturers alongside the pass/fail decision.
-- Achievements: Certain achievements (e.g., winning a large live quiz) yield bonus points. Achievements are awarded automatically or manually by lecturers.
-- Multipliers: Question- and activity-level multipliers (e.g., 2x/3x/4x) increase the awarded points. In asynchronous activities (practice quizzes and microlearnings), activity multipliers are displayed at the beginning of the activity.
-`,
-      firstLoginTitle: 'First Login & Account Setup',
-      firstLogin: `
-If you are participating in KlickerUZH activities for the first time, you can register for a KlickerUZH participant account. A KlickerUZH participant account allows you to easily manage and access the learning content of your courses using KlickerUZH, add important elements to your private repetition library, and participate in the gamified elements of your courses. For practice quizzes, accounts are required to unlock core functionalities like spaced repetition practice modes (only available with accounts for data protection reasons). Depending on the technical setup of your course, you can proceed as follows:
-
-#### Courses with LMS integration (e.g., OLAT)
-
-Open the KlickerUZH module in the OLAT course of your lecture. To manage your KlickerUZH account or create a new one, click on "Manage account" within the KlickerUZH module. Please note that this block might be named differently in your course; your lecturers will inform you about this.
-
-![](/img/01_create_account.png)
-
-If you already have a valid KlickerUZH account and joined the course (either using the PIN or by visiting the account management block), simply visit any of the KlickerUZH activities in the LMS course and you should be logged in automatically. In case you are not logged in automatically, you can log in using the button on the top right.
-
-If no KlickerUZH account exists for you yet, you will be greeted by a welcome page, which will allow you to create a new account. On this page you set an (anonymous) username and password, as well as your personal avatar.
-
-#### Courses without LMS integration
-
-If you already have a KlickerUZH account (e.g., from other courses), open the KlickerUZH app and click "Join course" on your home screen. Enter the 9-digit PIN you received from your lecturers. You are now part of the course and can participate in all activities.
-
-![](/img/05_join_course.png)
-
-If you are participating in a course with KlickerUZH for the first time, open the access link you received from the lecturers of your course (e.g.,
-\`https://pwa.klicker.uzh.ch/course/XYZ/join?pin=111111111\`). You can use this to create a new KlickerUZH account with an (anonymous) username and password. With this data you can then log in and create your personal avatar, as well as participate in activities.
-
-#### Anonymous participation
-
-In general, it is also possible to participate anonymously in all activities of KlickerUZH except group activities. For live quizzes, you can access the running quizzes of an account via
-\`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\`. Practice quizzes and microlearnings are available via direct links provided by lecturers. When accessing KlickerUZH via the OLAT integration, you can choose to create an account and will thereafter be logged in automatically. Without a KlickerUZH account, your participation in embedded activities will remain anonymous.
-`,
-      appSetupTitle: 'App Installation',
-      appSetup: `
-In order to be able to access KlickerUZH from anywhere, we offer a KlickerUZH mobile application. The app allows you to easily manage and access the learning content of your courses (using KlickerUZH), as well as add important elements to your private repetition library and participate in the gamified elements (challenge). In addition, you can activate the push notifications for microlearning in your courses.
-
-You can set up the KlickerUZH app as follows:
-
-#### Android
-
-You can download the KlickerUZH app from the Google Play store using the following link:
-
-[https://play.google.com/store/apps/details?id=ch.uzh.bf.klicker.pwa](https://play.google.com/store/apps/details?id=ch.uzh.bf.klicker.pwa)
-
-After installation, you should find the app on your home screen and can log in as usual. You can enable push notifications for your courses by clicking on the bell icon of the respective course, after which you will be informed about, e.g., new microlearning units.
-
-#### iOS
-
-Since the KlickerUZH app is not yet available in the iOS App Store, follow these instructions to add the app to your home screen. The version added to the home screen then behaves like a regular app.
-
-1. Open the following link on your smartphone: [{pwa_url}/login]({pwa_url}/login)
-2. Use the share dialogue and click on the button “Add to Home Screen / “Zum Startbildschirm zufügen”.
-3. Accept that the app is being installed. Once the app is installed, you should be redirected to the log-in. You will also find a new KlickerUZH icon on your home screen.
-`,
+      title: 'Student guide',
+      practice: {
+        title: 'Practise the questions you are about to forget',
+        description:
+          "The Practice Pool collects the questions from all practice quizzes in your course. It starts with what you haven't answered yet, then brings back what you are least likely to remember.",
+        start: 'Practise {name}',
+        allCourses: 'All courses',
+        login: 'Log in to practise',
+        noCourses:
+          'None of your courses has practice questions yet. You can join another course with a PIN from your lecturers.',
+      },
+      demo: {
+        title: 'Try it with one card',
+        question: 'What is opportunity cost?',
+        answer:
+          'The value of the best alternative you give up when you make a choice.',
+        flip: 'Turn the card',
+        nextRoundTitle: 'One week later, your next round',
+        nextRoundDescription:
+          'You answered “{answer}”. In this example, the bars show how likely you are to remember each topic.',
+        again: 'Answer differently',
+        unanswered: 'not answered yet',
+        topicNew: 'Bond prices',
+        topicOwn: 'Opportunity cost',
+        topicInflation: 'Inflation and real returns',
+        topicPresentValue: 'Net present value',
+        topicDiversification: 'Diversification',
+      },
+      why: {
+        title: 'Short rounds over several weeks beat one long session',
+        description:
+          'Testing yourself and spreading practice over time were the two study strategies rated most useful in a <link>review of ten common techniques</link>. A round has up to 25 question sets, and you can stop at any time. You need an account, because the order depends on your own earlier answers.',
+      },
+      install: {
+        title: 'Put KlickerUZH on your home screen',
+        description:
+          'It opens like an app and takes you straight to your courses, practice and live quizzes.',
+        desktop: 'Computer',
+        button: 'Install KlickerUZH',
+        iosOpen: 'Open {url} in Safari.',
+        iosShare: 'Tap the Share icon.',
+        iosAdd: 'Choose “Add to Home Screen”, then “Add”.',
+        iosLogin: 'Open KlickerUZH from your home screen and log in once.',
+        androidFallback:
+          'If nothing happens, open the browser menu and choose “Install app” or “Add to Home screen”.',
+        androidMenu:
+          'Open {url} in Chrome, then open the browser menu and choose “Install app” or “Add to Home screen”.',
+        desktopScan:
+          'Scan the code with your phone to open this page there and install KlickerUZH.',
+      },
+      features: {
+        title: 'What else you can do',
+        availability:
+          'Your lecturers decide which of these your course offers.',
+        live: {
+          title: 'Answer live in the lecture',
+          description:
+            'Answer questions, ask your own in the Q&A and tell your lecturers when it is too fast. Running quizzes appear on your home page.',
+          action: 'Running quizzes',
+        },
+        chatbot: {
+          title: 'Ask the course chatbot',
+          description:
+            'It works with your course material and can explain, give hints or quiz you. You find it in your course.',
+          action: 'My courses',
+        },
+        microlearning: {
+          title: 'Do a microlearning',
+          description:
+            'A short set of questions that is available for a limited time.',
+          action: 'Open microlearnings',
+        },
+        practiceQuiz: {
+          title: 'Repeat a practice quiz',
+          description:
+            'Go through one topic as often as you like, with feedback on each answer.',
+          action: 'Choose a quiz',
+        },
+        bookmarks: {
+          title: 'Save questions for later',
+          description:
+            'Bookmark a question and come back to it before the exam.',
+          action: 'My bookmarks',
+        },
+        groups: {
+          title: 'Work as a group',
+          description:
+            'Everyone gets different hints, and you hand in one solution together.',
+          action: 'My courses',
+        },
+      },
+      help: {
+        title: 'Help',
+        account: {
+          question: 'How do I get an account?',
+          answer:
+            '<p>Open KlickerUZH through your course in OLAT, or use the link from your lecturers. You choose a password and a username, which can be a pseudonym.</p><p>If you already have an account, choose “Join Course” on the home page and enter the 9-digit PIN from your lecturers.</p>',
+        },
+        anonymous: {
+          question: 'Can I take part without an account?',
+          answer:
+            '<p>Yes, in most live quizzes, practice quizzes and microlearnings. Group activities, bookmarks and the Practice Pool need an account.</p>',
+        },
+        points: {
+          question: 'How do points work?',
+          answer:
+            '<ul><li>Live quizzes: 10 points for taking part in a question, and up to 50 more for fast, correct answers.</li><li>Practice quizzes: 10 points for a correct answer. You can earn them again after the waiting time set for the quiz.</li><li>Microlearnings: 10 points for a correct answer, once.</li><li>Group activities: usually up to 25 points per question, graded by your lecturers.</li></ul><p>Lecturers can change the scoring of live quizzes and multiply points. Some achievements also give points.</p>',
+        },
+        leaderboard: {
+          question: 'Who can see my name on the leaderboard?',
+          answer:
+            '<p>Joining a leaderboard is your choice. In your profile you can also choose to appear as “Anonymous” to other students.</p>',
+        },
+        mistake: {
+          question: 'I found a mistake in a question',
+          answer:
+            '<p>Use the comment icon on the question in a practice quiz or microlearning. Your lecturers receive your message.</p>',
+        },
+      },
     },
     login: {
       installAndroid:
-        'Install the KlickerUZH app on your phone to receive push notifications when new learning content is available.',
+        'Install KlickerUZH on your phone to open your courses and practice directly from your home screen.',
       installIOS:
         "Open the Share dialog and click 'Add to Home Screen' to install the KlickerUZH app on your phone.",
       createAccountJoin: 'Create Account & Join Course',

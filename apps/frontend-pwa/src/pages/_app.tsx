@@ -11,6 +11,7 @@ import '@fortawesome/fontawesome-svg-core/styles.css'
 import { getMessageFallback, onError, routing } from '@klicker-uzh/i18n'
 import { sourceSansPro } from '@klicker-uzh/shared-components/src/font'
 import { useApollo } from '@lib/apollo'
+import { captureInstallPrompt } from '@lib/installPrompt'
 import { init, push } from '@socialgouv/matomo-next'
 import { Toaster } from '@uzh-bf/design-system'
 import { Locale, NextIntlClientProvider } from 'next-intl'
@@ -22,6 +23,8 @@ import 'katex/dist/katex.min.css'
 import '../globals.css'
 
 config.autoAddCss = false
+
+if (typeof window !== 'undefined') captureInstallPrompt()
 
 const MATOMO_URL = process.env.NEXT_PUBLIC_MATOMO_URL
 const MATOMO_SITE_ID = process.env.NEXT_PUBLIC_MATOMO_SITE_ID

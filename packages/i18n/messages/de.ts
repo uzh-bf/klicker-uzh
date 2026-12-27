@@ -1585,122 +1585,131 @@ Deine Daten werden niemals an weitere Parteien weitergegeben und nicht für komm
     studentDocs: {
       assessmentInstanceWarning:
         'Bitte beachten Sie, dass Sie sich aktuell in der <b>Assessment-Instanz</b> von KlickerUZH befinden. Die nachfolgende Dokumentation bezieht sich auf die reguläre Studierenden-Applikation, welche sich von der Assessment-Instanz unterscheiden kann.',
-      pageList: `
-In dieser Dokumentation finden Sie die wichtigsten Informationen zu KlickerUZH in Ihrem Kurs:
-
-- [Features im Überblick](docs/features)
-- [Erster Login & Accounteinrichtung](docs/login)
-- [App Installation](docs/appSetup)
-      `,
-      featuresTitle: 'Features im Überblick',
-      features: `
-KlickerUZH bietet Ihnen als Kursteilnehmende eine umfassende Reihe von Funktionalitäten. Diese Übersicht fasst die wichtigsten davon zusammen. Welche Funktionen konkret zur Verfügung stehen, hängt von den durch Ihre Dozierenden bereitgestellten Inhalten ab (z. B. ob Gruppenaktivitäten oder eine Challenge aktiviert sind) und wird Ihnen direkt von diesen mitgeteilt.
-
-#### Umfragen und Live-Quiz
-
-![Live-Quiz _auf der linken Seite_](/img/06_live_quiz.png)
-
-Während der Vorlesung können Sie die von den Dozierenden in Live Quizzes gestellten Fragen in der KlickerUZH-App, über Ihr LMS (z. B. OLAT unter dem Modul "Live Quiz") oder direkt unter
-\`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\` beantworten. Die Resultate werden live in der Auswertung angezeigt und können nach Ablauf der Antwortzeit präsentiert und kommentiert werden.
-
-Zur Teilnahme an einem Live Quiz benötigen Sie keinen Login. Mit einem KlickerUZH‑Account können Sie jedoch an der Kurs‑Challenge teilnehmen und Punkte sammeln. Falls verfügbar, können Sie auch dem KlickerUZH‑Kurs mit Ihrem Klicker‑Account beitreten, sodass Ihnen direkt eine Liste aller laufenden Live‑Quizzes angezeigt wird.
-Möchten Sie nur in einem spezifischen gamifizierten Quiz Punkte sammeln, bietet Ihnen KlickerUZH auch die Möglichkeit, ein temporäres Pseudonym und Avatar zu definieren.
-
-#### Live Q&A und Echtzeit-Feedback
-
-![Live Q&A und Feedback _auf der rechten Seite_](/img/06_live_quiz.png)
-
-Haben Sie eine Frage oder möchten Sie direktes Feedback zur Vorlesung geben? Mit dem Live‑Q&A können Sie den Dozierenden oder Assistierenden während der Vorlesung Fragen stellen – auch bei Teilnahme aus der Ferne. Zusätzlich können Sie direktes Feedback zum Tempo und zur Schwierigkeit der Vorlesung geben.
-
-Die Teilnahme ist unter \`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\` (auch anonym) oder über die KlickerUZH‑App möglich. Die Verfügbarkeit des Live Q&A und Live Feedbacks hängt davon ab, ob die Dozierenden diese Funktionen im Live‑Quiz aktivieren.
-
-#### Übungsquizzes, Microlearnings und Flashcards
-
-![Übungsquiz in OLAT](/img/07_practice_quiz.png)
-
-Übungsquizzes, Microlearnings und Flashcards helfen Ihnen, Kursinhalte ausserhalb der Vorlesungszeit zu wiederholen und direktes Feedback zu erhalten. Übungsquizzes (optional mit Flashcards) sind jederzeit verfügbar und beliebig oft wiederholbar; Microlearnings sind nur einmal und in einem begrenzten Zeitfenster verfügbar. Alle Elemente sind über die KlickerUZH‑App oder über von den Dozierenden bereitgestellte Links zugänglich (einschliesslich anonymer Teilnahme).
-
-Während der Beantwortung können eingeloggte Teilnehmende persönliche Lesezeichen setzen und so einen privaten Übungspool aufbauen. Bei inhaltlichen Problemen mit eingebundenen Fragen können Sie über die "Fehler melden"-Funktion eine direkt Rückmeldung an die Dozierenden geben.
-
-#### Gruppen und Gruppenaktivitäten
-
-Einige Kurse setzen Gruppenaktivitäten ein, die nur kollaborativ gelöst werden können. Dozierende können eine zufällige Gruppenzuteilung aktivieren und eine bevorzugte Gruppengrösse vorgeben. Sobald die Gruppen gebildet und eine Gruppenaktivität publiziert ist, werden Hinweise auf die Gruppenmitglieder verteilt. Die Gruppe kann die Aktivität innerhalb eines begrenzten Zeitfensters gemeinsam lösen (eine Abgabe pro Gruppe). Gruppenbildung und Gruppenaktivitäten stehen nur Teilnehmenden mit KlickerUZH‑Account zur Verfügung.
-
-Innerhalb einer Gruppe können Sie Ihre Punkte mit Ihren Mitstudierenden vergleichen; als Gruppe können Sie sich zudem mit anderen Gruppen messen. Die Gesamtpunktzahl Ihrer Gruppe setzt sich zusammen aus Punkten aus Gruppenaktivitäten und den aggregierten Punkten aller Gruppenmitglieder.
-
-#### Kurse, Leaderboards und Errungenschaften
-
-Dozierende können Kurs‑Leaderboards aktivieren, Challenges definieren und Errungenschaften vergeben. Durch den Beitritt zum Leaderboard sammeln Sie Punkte auf Kurs-Ebene und sehen Rang, Level, XP und Errungenschaften (wenn kompatibel mit Ihren Datenschutz‑Einstellungen). Durch die Aktivierung der anonymen Teilnahme in den Profileinstellungen können Sie Ihr Profil für andere Teilnehmende ausblenden und dennoch am Leaderboard teilnehmen.
-
-#### Challenge und Punktevergabe
-
-![Leaderboard (bei gamifizierten Kursen) und Kursinformationen](/img/08_gamification.png)
-
-Alle Aktivitäten in KlickerUZH können Teil einer gamifizierten Challenge sein. Dabei sammeln Sie – sofern Sie im eingeloggten Zustand teilnehmen – Punkte für die Kursrangliste, Erfahrungspunkte und Errungenschaften.
-
-Folgende Aktivitäten sind Teil der Challenge:
-
-- Umfragen und Live Quizzes: 10 Punkte pro Teilnahme an einer Frage und bis zu 50 Bonuspunkte für schnelle und korrekte Antworten. Die schnellste korrekte Antwort erhält die meisten Punkte. Dozierende können das Punkteschema anpassen oder Multiplikatoren auf einzelne Aktivitäten/Fragen anwenden; für weitere Informationen wenden Sie sich bitte an Ihre Dozierenden.
-- Übungs-Quizzes: 10 Punkte werden vergeben, wenn die erste Antwort auf eine Frage korrekt ist. Bei Wiederholung wird die gleiche Punktzahl nach Ablauf der festgelegten Sperrzeit vergeben.
-- Microlearnings: 10 Punkte werden für eine korrekte Antwort auf eine Frage vergeben. Microlearnings können nicht wiederholt werden.
-- Gruppenaktivitäten: Standardmäßig können pro Frage in der Gruppenaktivität bis zu 25 Punkte vergeben werden. Gruppenaktivitäten werden von den Dozierenden manuell bewertet.
-- Errungenschaften: Bestimmte Errungenschaften (z. B. ein erster Platz in einem Live Quizzes) bringen Bonuspunkte ein. Errungenschaften werden automatisch oder manuell von den Dozierenden vergeben.
-- Multiplikatoren: Fragen- und Aktivitäts-Multiplikatoren (z. B. 2x/3x/4x) erhöhen die vergebenen Punkte. In asynchronen Aktivitäten (Übungs-Quizzes und Microlearnings) werden Aktivitäts-Multiplikatoren zu Beginn der Aktivität angezeigt.
-`,
-      firstLoginTitle: 'Erster Login & Accounteinrichtung',
-      firstLogin: `
-Wenn Sie zum ersten Mal an KlickerUZH‑Aktivitäten teilnehmen, können Sie ein KlickerUZH‑Teilnehmendenkonto erstellen. Damit verwalten und nutzen Sie die Lerninhalte Ihrer Kurse, bauen eine private Wiederholungsbibliothek auf und nehmen an gamifizierten Elementen teil. In Übungsquizzes ermöglichen Accounts die Nutzung der Spaced Repetition Funktionalität (anderenfalls aus Datenschutzgründen nicht nutzbar). Abhängig vom technischen Setup Ihres Kurses gehen Sie wie folgt vor:
-
-#### Kurse mit LMS‑Integration (z. B. OLAT)
-
-Öffnen Sie das KlickerUZH‑Modul im OLAT‑Kurs Ihrer Lehrveranstaltung. Um Ihr KlickerUZH‑Konto zu verwalten oder ein neues zu erstellen, klicken Sie auf "Konto verwalten" innerhalb des KlickerUZH‑Moduls. Bitte beachten Sie, dass dieser Block auch anders benannt sein kann; fragen Sie im Zweifelsfall Ihre Dozierenden.
-
-![](/img/01_create_account.png)
-
-Wenn Sie bereits ein KlickerUZH‑Konto besitzen und dem Kurs beigetreten sind (mit dem PIN oder über die Account Management-Seite), besuchen Sie eine der KlickerUZH‑Aktivitäten im LMS‑Kurs – Sie sollten automatisch eingeloggt sein. Falls nicht, nutzen Sie den Button oben rechts.
-
-Wenn noch kein KlickerUZH‑Konto für Sie existiert, werden Sie von einer Willkommensseite begrüsst, auf der Sie ein neues Konto erstellen können (anonymer Benutzername, Passwort, persönlicher Avatar).
-
-#### Kurse ohne LMS‑Integration
-
-Wenn Sie bereits ein KlickerUZH‑Konto haben (z. B. aus anderen Kursen), öffnen Sie die KlickerUZH‑App und klicken Sie auf der Hauptansicht unterhalb der Kursliste auf "Kurs beitreten". Geben Sie die 9‑stellige PIN ein, die Sie von Ihren Dozierenden erhalten haben. Sie sind nun Teil des Kurses und können an allen Aktivitäten teilnehmen.
-
-![](/img/05_join_course.png)
-
-Wenn Sie zum ersten Mal an einem Kurs mit KlickerUZH teilnehmen, öffnen Sie den Zugangslink, den Sie von den Dozierenden erhalten (z. B.
-\`https://pwa.klicker.uzh.ch/course/XYZ/join?pin=111111111\`). Darüber können Sie ein neues KlickerUZH‑Konto erstellen (anonymer Benutzername und Passwort), sich einloggen, Ihren Avatar festlegen und an Aktivitäten teilnehmen.
-
-#### Anonyme Teilnahme
-
-Grundsätzlich ist eine anonyme Teilnahme an allen Aktiväten in KlickerUZH ausser Gruppenaktivitäten möglich. Für Live‑Quizzes finden Sie die laufenden Quizzes eines Accounts unter
-\`https://pwa.klicker.uzh.ch/join/&lt;shortname&gt;\`. Practice Quizzes und Microlearnings sind über direkte Links zugänglich, die von den Dozierenden bereitgestellt werden. Beim Zugriff über die OLAT‑Integration können Sie ein Konto erstellen und werden danach automatisch eingeloggt. Ohne KlickerUZH‑Konto bleibt Ihre Teilnahme an eingebetteten Aktivitäten anonym.
-`,
-      appSetupTitle: 'App Installation',
-      appSetup: `
-Um von überall auf KlickerUZH zugreifen zu können, gibt es eine KlickerUZH-App. Mit der App können Sie die Lerninhalte Ihrer Kurse (mit KlickerUZH) einfach verwalten und darauf zugreifen, sowie wichtige Elemente zu Ihrer privaten Wiederholungsbibliothek hinzufügen und an den gamifizierten Elementen (Challenge) teilnehmen. Außerdem können Sie die Push-Benachrichtigungen für Microlearnings in Ihren Kursen aktivieren.
-
-Sie können die KlickerUZH-App wie folgt einrichten:
-
-#### Android
-
-Sie können die KlickerUZH-App im Google Play Store unter folgendem Link herunterladen:
-
-[https://play.google.com/store/apps/details?id=ch.uzh.bf.klicker.pwa](https://play.google.com/store/apps/details?id=ch.uzh.bf.klicker.pwa)
-
-Nach der Installation sollten Sie die App auf Ihrem Startbildschirm sehen und können sich wie gewohnt einloggen. Sie können Push-Benachrichtigungen für Ihre Kurse aktivieren, indem Sie auf das Glockensymbol des jeweiligen Kurses klicken, woraufhin Sie z.B. über neue Microlearning-Einheiten informiert werden.
-
-#### iOS
-
-Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie dieser Anleitung, um die App auf Ihrem Startbildschirm hinzuzufügen. Die installierte App verhält sich daraufhin wie eine gewöhnliche App.
-
-1. Öffnen Sie den folgenden Link auf Ihrem Smartphone: [{pwa_url}/login]({pwa_url}/login)
-2. Nutzen Sie den Teilen-Dialog und klicken Sie auf "Add to Home Screen" / "Zum Startbildschirm zufügen".
-3. Akzeptieren Sie, dass die App installiert wird. Sobald die App installiert ist, sollten Sie zum Log-in weitergeleitet werden. Sie werden auch ein neues KlickerUZH-Symbol auf Ihrem Startbildschirm finden.
-`,
+      title: 'Anleitung für Studierende',
+      practice: {
+        title: 'Üben Sie die Fragen, die Sie bald vergessen',
+        description:
+          'Der Übungspool sammelt die Fragen aus allen Übungs-Quizzes Ihres Kurses. Er beginnt mit dem, was Sie noch nicht beantwortet haben, und bringt dann zurück, woran Sie sich am wenigsten erinnern dürften.',
+        start: '{name} üben',
+        allCourses: 'Alle Kurse',
+        login: 'Einloggen und üben',
+        noCourses:
+          'Keiner Ihrer Kurse hat bisher Übungsfragen. Mit einer PIN Ihrer Dozierenden können Sie einem weiteren Kurs beitreten.',
+      },
+      demo: {
+        title: 'Probieren Sie es mit einer Karte',
+        question: 'Was sind Opportunitätskosten?',
+        answer:
+          'Der Wert der besten Alternative, auf die Sie bei einer Entscheidung verzichten.',
+        flip: 'Karte umdrehen',
+        nextRoundTitle: 'Eine Woche später: Ihre nächste Runde',
+        nextRoundDescription:
+          'Sie haben «{answer}» geantwortet. Die Balken zeigen in diesem Beispiel, wie wahrscheinlich Sie sich an ein Thema erinnern.',
+        again: 'Anders antworten',
+        unanswered: 'noch nicht beantwortet',
+        topicNew: 'Anleihenpreise',
+        topicOwn: 'Opportunitätskosten',
+        topicInflation: 'Inflation und reale Rendite',
+        topicPresentValue: 'Nettobarwert',
+        topicDiversification: 'Diversifikation',
+      },
+      why: {
+        title:
+          'Kurze Runden über mehrere Wochen schlagen eine lange Lernsitzung',
+        description:
+          'Sich selbst abzufragen und das Üben über die Zeit zu verteilen, wurden in einer <link>Übersicht über zehn gängige Lerntechniken</link> als die beiden nützlichsten bewertet. Eine Runde umfasst bis zu 25 Fragensets, und Sie können jederzeit aufhören. Sie brauchen einen Account, weil die Reihenfolge von Ihren eigenen früheren Antworten abhängt.',
+      },
+      install: {
+        title: 'KlickerUZH auf Ihrem Startbildschirm',
+        description:
+          'KlickerUZH öffnet sich dann wie eine App und führt Sie direkt zu Ihren Kursen, zum Üben und zu Live-Quizzes.',
+        desktop: 'Computer',
+        button: 'KlickerUZH installieren',
+        iosOpen: 'Öffnen Sie {url} in Safari.',
+        iosShare: 'Tippen Sie auf das Teilen-Symbol.',
+        iosAdd: 'Wählen Sie «Zum Home-Bildschirm» und dann «Hinzufügen».',
+        iosLogin:
+          'Öffnen Sie KlickerUZH über den Home-Bildschirm und loggen Sie sich einmal ein.',
+        androidFallback:
+          'Falls nichts passiert, öffnen Sie das Browsermenü und wählen Sie «App installieren» oder «Zum Startbildschirm hinzufügen».',
+        androidMenu:
+          'Öffnen Sie {url} in Chrome, dann das Browsermenü, und wählen Sie «App installieren» oder «Zum Startbildschirm hinzufügen».',
+        desktopScan:
+          'Scannen Sie den Code mit Ihrem Handy, um diese Seite dort zu öffnen und KlickerUZH zu installieren.',
+      },
+      features: {
+        title: 'Was Sie sonst noch tun können',
+        availability:
+          'Ihre Dozierenden entscheiden, was davon in Ihrem Kurs verfügbar ist.',
+        live: {
+          title: 'Live in der Vorlesung antworten',
+          description:
+            'Beantworten Sie Fragen, stellen Sie eigene im Q&A und melden Sie, wenn es zu schnell geht. Laufende Quizzes erscheinen auf Ihrer Startseite.',
+          action: 'Laufende Quizzes',
+        },
+        chatbot: {
+          title: 'Den Kurs-Chatbot fragen',
+          description:
+            'Er arbeitet mit Ihrem Kursmaterial und kann erklären, Hinweise geben oder Sie abfragen. Sie finden ihn in Ihrem Kurs.',
+          action: 'Meine Kurse',
+        },
+        microlearning: {
+          title: 'Ein Microlearning lösen',
+          description:
+            'Ein kurzes Set von Fragen, das für begrenzte Zeit verfügbar ist.',
+          action: 'Offene Microlearnings',
+        },
+        practiceQuiz: {
+          title: 'Ein Übungs-Quiz wiederholen',
+          description:
+            'Gehen Sie ein Thema so oft durch, wie Sie möchten, mit Feedback zu jeder Antwort.',
+          action: 'Quiz auswählen',
+        },
+        bookmarks: {
+          title: 'Fragen für später merken',
+          description:
+            'Setzen Sie ein Bookmark auf eine Frage und kommen Sie vor der Prüfung darauf zurück.',
+          action: 'Meine Bookmarks',
+        },
+        groups: {
+          title: 'In der Gruppe arbeiten',
+          description:
+            'Alle erhalten unterschiedliche Hinweise, und Sie geben gemeinsam eine Lösung ab.',
+          action: 'Meine Kurse',
+        },
+      },
+      help: {
+        title: 'Hilfe',
+        account: {
+          question: 'Wie erhalte ich einen Account?',
+          answer:
+            '<p>Öffnen Sie KlickerUZH über Ihren Kurs in OLAT oder über den Link Ihrer Dozierenden. Sie wählen ein Passwort und einen Benutzernamen, der auch ein Pseudonym sein kann.</p><p>Haben Sie bereits einen Account, wählen Sie auf der Startseite «Kurs beitreten» und geben Sie die 9-stellige PIN Ihrer Dozierenden ein.</p>',
+        },
+        anonymous: {
+          question: 'Kann ich ohne Account teilnehmen?',
+          answer:
+            '<p>Ja, bei den meisten Live-Quizzes, Übungs-Quizzes und Microlearnings. Für Gruppenaktivitäten, Bookmarks und den Übungspool brauchen Sie einen Account.</p>',
+        },
+        points: {
+          question: 'Wie funktionieren die Punkte?',
+          answer:
+            '<ul><li>Live-Quizzes: 10 Punkte für die Teilnahme an einer Frage und bis zu 50 weitere für schnelle, korrekte Antworten.</li><li>Übungs-Quizzes: 10 Punkte für eine korrekte Antwort. Nach der Wartezeit des Quizzes können Sie sie erneut erhalten.</li><li>Microlearnings: einmalig 10 Punkte für eine korrekte Antwort.</li><li>Gruppenaktivitäten: in der Regel bis zu 25 Punkte pro Frage, bewertet durch Ihre Dozierenden.</li></ul><p>Dozierende können die Punktevergabe in Live-Quizzes anpassen und Punkte multiplizieren. Auch einige Errungenschaften geben Punkte.</p>',
+        },
+        leaderboard: {
+          question: 'Wer sieht meinen Namen auf dem Leaderboard?',
+          answer:
+            '<p>Sie entscheiden selbst, ob Sie einem Leaderboard beitreten. In Ihrem Profil können Sie zudem festlegen, dass andere Studierende Sie nur als «Anonym» sehen.</p>',
+        },
+        mistake: {
+          question: 'Ich habe einen Fehler in einer Frage gefunden',
+          answer:
+            '<p>Nutzen Sie das Kommentar-Symbol bei der Frage im Übungs-Quiz oder Microlearning. Ihre Dozierenden erhalten Ihre Nachricht.</p>',
+        },
+      },
     },
     login: {
       installAndroid:
-        'Installieren Sie die KlickerUZH App auf Ihrem Handy, um Push-Benachrichtigungen zu erhalten, wenn neue Lerninhalte verfügbar sind.',
+        'Installieren Sie KlickerUZH auf Ihrem Handy, um Ihre Kurse und das Üben direkt vom Startbildschirm aus zu öffnen.',
       installIOS:
         "Öffnen Sie den Share-Dialog und klicken Sie auf 'Zum Startbildschirm hinzufügen', um die KlickerUZH App auf Ihrem Handy zu installieren.",
       createAccountJoin: 'Account erstellen & Kurs beitreten',
