@@ -757,9 +757,20 @@ A confirmed numeric upstream HTTP 402 latches provider unavailability for that
 review invocation. Subsequent main and advisor requests are refused locally;
 already-dispatched requests may finish and retain their usage. The adapter
 returns a fixed payment error instead of translating it into a transient 502.
-Rate limits and server errors retain their existing retry behavior. The payment
-status does not identify whether an allowance, credit balance or billing setting
-caused the rejection.
+The payment status does not identify whether an allowance, credit balance or
+billing setting caused the rejection.
+
+During a manual individual or stack code review, an HTTP 429 pauses both OCR
+workers within that attempt. The adapter honors a positive `Retry-After` in
+seconds or an HTTP date. Otherwise the first pause lasts 30 seconds and repeated
+throttling doubles it up to two minutes. One waiting request tests recovery.
+The SDK still owns retries. Waiting uses the existing request and review time
+limits and counts toward neither upstream attempts nor provider latency.
+Preflight, advisor and topology calls keep their existing behavior.
+
+A finding can quote a source line containing backticks by using a longer
+backtick delimiter on both sides. Resume and publication validate the same
+three-line prefix. A valid finding cannot make incomplete coverage publishable.
 
 Draft runs emit `OCR availability status=unavailable` and preserve valid partial
 findings. An early rejection can leave no OCR result; coverage and cost remain

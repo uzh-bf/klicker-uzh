@@ -1852,6 +1852,24 @@ test('a late checkpoint reuses completed work and accounts for both attempts', (
     path: `src/file-${i}.ts`,
     fingerprint: (100 + i).toString(16).padStart(64, '0'),
   }))
+  const finding = {
+    path: selected[0].path,
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'medium',
+    content: [
+      'Confidence: 75/100',
+      'Autofix: manual',
+      'Motivating line: ``    const label = `item-${id}` + suffix``',
+      'Synthetic finding.',
+    ].join('\n'),
+  }
+  for (const result of [initial, resumed]) {
+    result.comments = [finding]
+    result.summary.comments = 1
+  }
+  assert.throws(() => validateOCRResult(initial), /terminal status/)
   const reused = selected.slice(0, 80)
   const completed = selected.slice(80)
   initial.summary.files_reviewed = selected.length
@@ -1882,6 +1900,7 @@ test('a late checkpoint reuses completed work and accounts for both attempts', (
     assert.equal(run.process.status, 0, run.process.stderr)
     const merged = JSON.parse(run.output)
     validateOCRResult(merged)
+    assert.deepEqual(merged.comments, [finding])
     assert.equal(merged.resume.reused_files, reused.length)
     assert.equal(merged.resume.rerun_files, completed.length)
     assert.equal(merged.summary.total_tokens, 500)
@@ -1940,6 +1959,39 @@ test('incremental stack ranges reclaim time but cannot reset the resume allowanc
   assert.equal(blocked.output, null)
   assert.equal(blocked.calls.match(/^review /gm).length, 3)
   assert.match(blocked.githubOutput, /validation_failure=true/)
+})
+
+test('motivating lines require one nonempty code span and the original confidence floor', () => {
+  function validate(span, confidence = 75) {
+    const result = completeReviewResult([
+      {
+        path: 'src/example.ts',
+        start_line: 1,
+        end_line: 1,
+        category: 'bug',
+        severity: 'high',
+        content: `Confidence: ${confidence}/100\nAutofix: manual\nMotivating line: ${span}\nSynthetic finding.`,
+      },
+    ])
+    validateOCRResult(result)
+  }
+  validate('``` const value = "``" ```')
+  validate('`` `example` ``')
+  assert.throws(() => validate('`` `example` ``', 74), /confidence score/)
+  for (const span of [
+    'no delimiters',
+    '``',
+    '` `',
+    '``missing`',
+    '`extra``',
+    '`one` `two`',
+    '``one`` ``two``',
+    '`value` trailing text',
+    '`split\nline`',
+    '`split\rline`',
+  ]) {
+    assert.throws(() => validate(span), /motivating line/)
+  }
 })
 
 test('plans one resume from a valid partial OCR session', () => {
