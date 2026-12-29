@@ -10,7 +10,7 @@ permissions:
 
 # A single, short-lived admission binds the cell to the preceding branch tip.
 env:
-  ADMISSION: standard-b ccc4898c9900bcdb7361e125c42c57d8f2ed6b89 1798573560
+  ADMISSION: xfast-a c52367549e4ca6dda8c58b826ece9da5f09b15b3 1798575113
 
 jobs:
   prepare:
