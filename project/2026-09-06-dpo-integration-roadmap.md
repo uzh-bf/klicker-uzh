@@ -1,6 +1,6 @@
 # DPO integration roadmap
 
-## Current direction — 27 December 2026
+## Current direction — 29 December 2026
 
 The account notices, stored choices and profile settings have shipped. The next release covers registered and guest chat onboarding (#6249) and lecturer material confirmations (#6282). Both remain drafts for review. The fourteen lecturer setup layers are already on `v3-ai`.
 
@@ -79,11 +79,13 @@ Each release needs current source checks/review, named merge authority, staging 
 
 **21 December.** All six drafts combine locally on `f227133884`. The two performance follow-ups batch quiz completion and allow classroom XP updates during withdrawal cleanup. At that point #6257 was awaiting a comparison under classroom load. The [execution checkpoint](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records the two-file ingestion and retrieval check, mobile dialogs, synthetic database, download and scoring tests, and remaining review items. Review chat and KB first. Keep the release decision separate from later exports, optional analytics and leaderboard changes.
 
-**27 December.** [Private points #6257](https://github.com/uzh-bf/klicker-uzh/pull/6257) includes `v3-ai` through `1a06e3114e`. Its scoring follow-up is on the draft at `bfbfee2a4d`. Course and stack checks protect awards, group updates use a consistent lock order, and a limit on concurrent practice submissions helps preserve database capacity for other requests. The live response path remains independent of optional choices. [Classroom reliability #7272](https://github.com/uzh-bf/klicker-uzh/pull/7272) and the [simulator #7265](https://github.com/uzh-bf/klicker-uzh/pull/7265) remain separate drafts. See the [tested revisions and remaining checks](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint).
+**27 December.** [Private points #6257](https://github.com/uzh-bf/klicker-uzh/pull/6257) includes `v3-ai` through `1a06e3114e`. Its scoring follow-up reached `bfbfee2a4d`. Course and stack checks protect awards, group updates use a consistent lock order, and a limit on concurrent practice submissions helps preserve database capacity for other requests. The live response path remains independent of optional choices. [Classroom reliability #7272](https://github.com/uzh-bf/klicker-uzh/pull/7272) and the [simulator #7265](https://github.com/uzh-bf/klicker-uzh/pull/7265) remain separate drafts. See the [tested revisions and remaining checks](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint).
+
+**29 December.** [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257) now guards one microlearning attempt per enrolled student and stack. In the [two-question service test](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint), 501 students each submitted twice. Each student received one accepted attempt. Practice retries and live vote collection remain separate.
 
 **After this release**
 
 1. Identify external KB import writers and test missing provenance. Define when changed audiences require fresh confirmation for existing materials. Keep published bylines outside the exception until the DPO clarifies attribution.
 2. Review #6253’s attested downloads and the distinction between a release receipt and client delivery. Keep assessment independent of optional choices. Recheck research eligibility at release and settle transcript media scope before including that class.
 3. The combined #6258 and #6267 test verified withdrawal and excluded legacy summaries after a first refusal and later opt-in. Resolve correctness for attempts spanning a choice change and prove retirement of empty scopes before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
-4. Reconcile the outstanding #6257 conversations before merge. On an authorized staging candidate, repeat classroom checks with concurrent courses and verify private accrual, rank eligibility and deletion. Keep LA activation separate.
+4. Review the #6257 microlearning correction and reconcile open conversations before merge. On an authorized staging candidate, repeat classroom checks with concurrent courses and verify private accrual, rank eligibility and deletion. Keep LA activation separate.
