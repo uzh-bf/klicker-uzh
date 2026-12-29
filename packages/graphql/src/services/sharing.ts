@@ -1431,75 +1431,36 @@ export async function cancelObjectSharingRequest(
   },
   ctx: ContextWithUser
 ) {
-  // verify that the user has requested access to the collection
-  const requests = await ctx.prisma.accessRequest.findMany({
-    where: {
-      userId: ctx.user.sub,
-      answerCollectionId,
-      elementId,
-      courseId,
-      liveQuizId,
-      practiceQuizId,
-      microLearningId,
-      groupActivityId,
-    },
-  })
-
-  if (requests.length === 0) {
-    return false
+  // Unsupported object types have no request target. Never turn an empty
+  // selector into a query for every pending request belonging to this user.
+  const target = {
+    answerCollectionId,
+    elementId,
+    courseId,
+    liveQuizId,
+    practiceQuizId,
+    microLearningId,
+    groupActivityId,
   }
+  if (Object.values(target).every((id) => id == null)) return false
+  const { objectType, objectId } = getAuditLogObjectType(target)
+  if (objectType === null || objectId === null) return false
+
+  const where = { userId: ctx.user.sub, ...target }
+  const requests = await ctx.prisma.accessRequest.findMany({ where })
+  if (requests.length === 0) return false
 
   await ctx.prisma.$transaction(async (prisma) => {
-    // remove the access request
-    await prisma.accessRequest.deleteMany({
-      where: {
-        userId: ctx.user.sub,
-        answerCollectionId,
-        elementId,
-        courseId,
-        liveQuizId,
-        practiceQuizId,
-        microLearningId,
-        groupActivityId,
+    await prisma.accessRequest.deleteMany({ where })
+    await prisma.auditLogEntry.create({
+      data: {
+        type: DB.AuditLogType.REQUEST_CANCELLED,
+        objectType,
+        objectId,
+        sourceUserId: ctx.user.sub,
+        message: `Access request cancelled for ${objectType} (ID ${objectId}) by user ${ctx.user.sub}.`,
       },
     })
-
-    // create an audit log entry for the deleted access request
-    const { objectType, objectId } = getAuditLogObjectType({
-      answerCollectionId,
-      elementId,
-      courseId,
-      liveQuizId,
-      practiceQuizId,
-      microLearningId,
-      groupActivityId,
-    })
-
-    if (objectType !== null && objectId !== null) {
-      await prisma.auditLogEntry.create({
-        data: {
-          type: DB.AuditLogType.REQUEST_CANCELLED,
-          objectType,
-          objectId,
-          sourceUserId: ctx.user.sub,
-          message: `Access request cancelled for ${objectType} (ID ${objectId}) by user ${ctx.user.sub}.`,
-        },
-      })
-    } else {
-      throw new Error(
-        `Could not determine object type or ID for audit log entry. Request ID: ${answerCollectionId}, Details: ${JSON.stringify(
-          {
-            answerCollectionId,
-            elementId,
-            courseId,
-            liveQuizId,
-            practiceQuizId,
-            microLearningId,
-            groupActivityId,
-          }
-        )}`
-      )
-    }
   })
 
   // invalidate all access requests that were deleted

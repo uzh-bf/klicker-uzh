@@ -173,10 +173,7 @@ function createReaderContext(
         })),
       },
       kB: {
-        findUnique: vi.fn(async () => ({
-          ...readableKnowledgeBase,
-          id: READABLE_KB_ID,
-        })),
+        findUnique: vi.fn(async () => readableKnowledgeBase),
         findMany: knowledgeBaseFindMany,
       },
       kBResource: { groupBy: vi.fn(async () => []) },
@@ -195,7 +192,7 @@ function createReaderContext(
 describe('Chatbot knowledge-base reader projections', () => {
   it('redacts editor unreadable metadata and derives owner availability independently', async () => {
     const editorWritable = knowledgeBase(
-      'kb-editor-writable',
+      READABLE_KB_ID,
       'Editor writable',
       EDITOR_ID,
       [{ userId: BOT_OWNER_ID, permissionLevel: PermissionLevel.READ }]
@@ -280,6 +277,7 @@ describe('Chatbot knowledge-base reader projections', () => {
       chatbotId: CHATBOT_ID,
       chatbotName: 'Reader test chatbot',
       chatbotStatus: 'DRAFT',
+      canAttach: true,
       enabledKbs: projectedChatbot?.enabledKnowledgeBases?.map(
         ({ bindingId, id, name, available, canEdit }) => ({
           bindingId,

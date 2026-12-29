@@ -132,7 +132,7 @@ function ChatbotCreditPolicy({
   const [saveSuccess, setSaveSuccess] = useState(false)
   const clearSaveSuccess = useCallback(() => setSaveSuccess(false), [])
   const editable =
-    chatbot.isOwner !== false && isChatbotRevisionEditable(chatbot)
+    chatbot.isOwner === true && isChatbotRevisionEditable(chatbot)
   const revisionPending = isChatbotRevisionPending(chatbot)
   const formDisabled =
     !editable ||

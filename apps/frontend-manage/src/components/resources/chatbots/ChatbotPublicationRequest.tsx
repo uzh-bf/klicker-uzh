@@ -230,7 +230,7 @@ function ChatbotPublicationRequest({
     useChatbotRevisionReload()
 
   const editable =
-    chatbot.isOwner !== false &&
+    chatbot.isOwner === true &&
     !isChatbotRevisionPending(chatbot) &&
     (chatbot.status === ChatbotStatus.Draft ||
       chatbot.status === ChatbotStatus.Rejected ||
@@ -307,7 +307,7 @@ function ChatbotPublicationRequest({
     }
   }
 
-  if (pending && chatbot.isOwner !== false) {
+  if (pending && chatbot.isOwner === true) {
     return (
       <div className="space-y-3" data-cy="chatbot-publication-request">
         <ChatbotPublicationReadOnly chatbot={chatbot} />

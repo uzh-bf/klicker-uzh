@@ -11,6 +11,7 @@ import { useState } from 'react'
 import AiBetaUnavailable from '../../../components/AiBetaUnavailable'
 import Layout from '../../../components/Layout'
 import ObjectSharingModalWrapper from '../../../components/sharing/ObjectSharingModalWrapper'
+import SharedResourceAccess from '../../../components/sharing/SharedResourceAccess'
 import { useAiFeaturesEnabled } from '../../../lib/hooks/useAiFeaturesEnabled'
 import {
   AiSettingsModeSwitch,
@@ -32,9 +33,9 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
       : undefined
   const { data: chatbotData } = useQuery(QGetChatbotsInfoWithSharingDocument, {
     skip: !requestedChatbotId || !aiFeaturesEnabled,
+    fetchPolicy: 'network-only',
   })
-  // The way back is offered only for one of the lecturer's own chatbots and is
-  // built from that chatbot, never from the raw query parameter.
+  // Build the link from a currently accessible chatbot, including shared ones.
   const chatbot = chatbotData?.getChatbotsInfo?.find(
     ({ id }) => id === requestedChatbotId
   )
@@ -63,6 +64,7 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
             backLink={backLink}
             advanced={settingsMode === 'advanced'}
             onShare={setSharingTarget}
+            accessBadge={SharedResourceAccess}
           />
           {sharingTarget ? (
             <ObjectSharingModalWrapper

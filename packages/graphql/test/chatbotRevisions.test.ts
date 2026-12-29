@@ -45,6 +45,10 @@ describe('chatbot authoring revision transitions', () => {
       ...contexts.userTwoCtx,
       featureFlags: owner.featureFlags,
     }
+    await dependencies.prisma.user.update({
+      where: { id: editor.user.sub },
+      data: { aiFeaturesEnabled: true },
+    })
     admin = {
       ...editor,
       user: { ...contexts.userTwoCtx.user, role: UserRole.ADMIN },
@@ -1707,6 +1711,96 @@ describe('chatbot authoring revision transitions', () => {
       version: 1,
       description: 'Edited through the group grant',
     })
+  })
+
+  it('keeps the bot owner on a disclaimer replaced by an editor', async () => {
+    const bot = await seed()
+    await grantChatbotPermission(bot.id, PermissionLevel.WRITE)
+    await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: bot.revisionVersion,
+        input: {
+          disclaimer: {
+            expectedDisclaimerId: bot.disclaimerId,
+            title: 'Updated by the teaching team',
+            introText: 'Revised introduction.',
+          },
+        },
+      },
+      editor
+    )
+    const saved = await read(bot.id)
+    const id = saved.draftConfig?.disclaimerId as string
+    expect(id).not.toBe(bot.disclaimerId)
+    await expect(
+      dependencies.prisma.chatbotDisclaimer.findUniqueOrThrow({ where: { id } })
+    ).resolves.toMatchObject({ ownerId: owner.user.sub })
+  })
+
+  it('keeps publication details, enrollment and exam windows private on shared reads and saves', async () => {
+    const bot = await seed()
+    const submission = {
+      publicationUseCase: 'Synthetic owner submission',
+      expectedStudentCount: 20,
+      reviewComment: 'Synthetic private review',
+    }
+    await grantChatbotPermission(bot.id, PermissionLevel.WRITE)
+    await dependencies.prisma.course.update({
+      where: { id: bot.courseId! },
+      data: { authType: 'SSO', pinCode: null, isAssessmentEnabled: true },
+    })
+    await dependencies.prisma.chatbot.update({
+      where: { id: bot.id },
+      data: { ...submission, examDurationMinutes: 45 },
+    })
+    const saved = await service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: bot.revisionVersion,
+        input: { metadata: { description: 'Edited in a shared draft' } },
+      },
+      editor
+    )
+    const redacted = {
+      publicationUseCase: null,
+      expectedStudentCount: null,
+      reviewComment: null,
+    }
+    expect(saved).toMatchObject({ ...redacted, authoringRevision: redacted })
+    expect((await service.getChatbotsInfo(editor))?.[0]).toMatchObject({
+      ...redacted,
+      authoringRevision: redacted,
+      courses: [{ numOfParticipants: null }],
+      examSchedule: null,
+    })
+    expect((await service.getChatbotsInfo(owner))?.[0]).toMatchObject({
+      ...submission,
+      authoringRevision: submission,
+      courses: [{ numOfParticipants: expect.any(Number) }],
+      examSchedule: { durationMinutes: 45 },
+    })
+  })
+
+  it('denies a shared editor after their account loses AI access', async () => {
+    const bot = await seed()
+    await grantChatbotPermission(bot.id, PermissionLevel.WRITE)
+    await dependencies.prisma.user.update({
+      where: { id: editor.user.sub },
+      data: { aiFeaturesEnabled: false },
+    })
+    await expect(service.getChatbotsInfo(editor)).resolves.toBeNull()
+    await expect(
+      service.saveChatbotRevision(
+        {
+          chatbotId: bot.id,
+          expectedRevisionVersion: bot.revisionVersion,
+          input: { metadata: { description: 'Should not persist' } },
+        },
+        editor
+      )
+    ).rejects.toMatchObject({ extensions: { code: 'AI_BETA_ACCESS_REQUIRED' } })
+    expect((await read(bot.id)).revisionVersion).toBe(bot.revisionVersion)
   })
 
   it('returns a redacted shared projection and keeps response examples owner-only', async () => {

@@ -105,6 +105,16 @@ describe('providerRefusalTransform non-text parts', () => {
       await run([start, textStart, delta, source, textEnd, finish])
     ).toEqual([start, source, textStart, delta, textEnd, finish])
   })
+
+  test('releases held text unchanged when the step fails', async () => {
+    const onSubstitute = vi.fn()
+    const [start, textStart, delta, , finish] = step(['Cut off'], {})
+    const error = { type: 'error', error: new Error('dropped') } as Part
+    const parts = [start, textStart, delta, error, finish]
+
+    expect(await run(parts, onSubstitute)).toEqual(parts)
+    expect(onSubstitute).not.toHaveBeenCalled()
+  })
 })
 
 describe('providerRefusalDeflection', () => {

@@ -1,16 +1,14 @@
 import { useMutation } from '@apollo/client'
 import {
-  GetAnswerCollectionsInfoDocument,
-  GetCatalogCollectionInfoDocument,
-  GetCatalogObjectsDocument,
-  GetCatalogSharingRequestsDocument,
-  GetKbWithPermissionLevelDocument,
   GetObjectPermissionsDocument,
-  GetUserKbsWithPermissionLevelDocument,
   ObjectType,
   PermissionLevel,
   ShareObjectDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import {
+  invalidateSharedResource,
+  sharingRefetchQueries,
+} from './useObjectPermissions'
 
 // function to revoke the permission for a certain object
 function useObjectSharing({
@@ -69,7 +67,9 @@ function useObjectSharing({
         },
         update: (cache, { data }) => {
           // verify that the sharing action was successful
-          if (!data?.shareObject) return
+          const grant = data?.shareObject
+          if (!grant) return
+          invalidateSharedResource(cache, objectType, objectId)
 
           // update the list of permissions for the given object
           cache.updateQuery(
@@ -79,46 +79,29 @@ function useObjectSharing({
             },
             (qData) => {
               if (!qData?.getObjectPermissions) return qData
+              const { permissions } = qData.getObjectPermissions
+              const existing = permissions.findIndex(
+                (permission) => permission.permissionId === grant.permissionId
+              )
               return {
                 getObjectPermissions: {
                   ...qData.getObjectPermissions,
-                  permissions: [
-                    ...qData.getObjectPermissions.permissions,
-                    data.shareObject!,
-                  ],
+                  permissions:
+                    existing < 0
+                      ? [...permissions, grant]
+                      : permissions.map((permission, index) =>
+                          index === existing ? grant : permission
+                        ),
                 },
               }
             }
           )
         },
-        // TODO: evaluate if more evolved and type-dependent cache updates are helpful here performance-wise
-        refetchQueries: [
-          { query: GetCatalogSharingRequestsDocument },
-          {
-            query: GetCatalogObjectsDocument,
-            variables: { catalogCollectionId },
-          },
-          ...(objectType === ObjectType.CatalogCollection
-            ? [
-                {
-                  query: GetCatalogCollectionInfoDocument,
-                  variables: { catalogCollectionId: objectId },
-                },
-              ]
-            : []),
-          ...(objectType === ObjectType.AnswerCollection
-            ? [{ query: GetAnswerCollectionsInfoDocument }]
-            : []),
-          ...(objectType === ObjectType.Kb
-            ? [
-                {
-                  query: GetKbWithPermissionLevelDocument,
-                  variables: { id: String(objectId) },
-                },
-                { query: GetUserKbsWithPermissionLevelDocument },
-              ]
-            : []),
-        ],
+        refetchQueries: sharingRefetchQueries({
+          objectId,
+          objectType,
+          catalogCollectionId,
+        }),
       })
 
       if (typeof res?.data?.shareObject?.permissionId !== 'undefined') {

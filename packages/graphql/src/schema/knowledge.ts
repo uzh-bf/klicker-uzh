@@ -193,6 +193,8 @@ interface IKB extends DB.KB {
   metrics?: IKBMetrics
   permissionLevel: DB.PermissionLevel
   isOwner: boolean
+  ownerShortname?: string
+  numSharedUsers?: number
 }
 
 export const KBRef = builder.objectRef<IKB>('KB')
@@ -215,6 +217,8 @@ export const KB = KBRef.implement({
     }),
     permissionLevel: t.expose('permissionLevel', { type: PermissionLevel }),
     isOwner: t.exposeBoolean('isOwner'),
+    ownerShortname: t.exposeString('ownerShortname', { nullable: true }),
+    numSharedUsers: t.exposeInt('numSharedUsers', { nullable: true }),
     materialsReadiness: t.field({
       type: KBMaterialsReadinessRef,
       nullable: true,
@@ -338,6 +342,7 @@ interface IKBChatbotBinding {
   chatbotId: string
   chatbotName: string
   chatbotStatus: DB.ChatbotStatus
+  canAttach: boolean
   enabledKbId: string | null
   enabledKbName: string | null
   enabledKbs: {
@@ -356,6 +361,7 @@ export const KBChatbotBinding = KBChatbotBindingRef.implement({
     chatbotId: t.exposeID('chatbotId'),
     chatbotName: t.exposeString('chatbotName'),
     chatbotStatus: t.expose('chatbotStatus', { type: ChatbotStatus }),
+    canAttach: t.exposeBoolean('canAttach'),
     enabledKbId: t.exposeID('enabledKbId', {
       nullable: true,
       deprecationReason: 'Use enabledKbs for all attached knowledge bases.',

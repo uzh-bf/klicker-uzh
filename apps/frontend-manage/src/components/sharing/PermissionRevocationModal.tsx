@@ -13,6 +13,7 @@ interface PermissionRevocationModalProps {
   objectType: ObjectType
   onClose: () => void
   onRevocation: () => Promise<void>
+  isOwn?: boolean
   username?: string
   userGroup?: string
 }
@@ -39,13 +40,14 @@ function PermissionRevocationModal({
   objectType,
   onClose,
   onRevocation,
+  isOwn = false,
   username,
   userGroup,
 }: PermissionRevocationModalProps) {
   const t = useTranslations()
   const [isRevoking, setIsRevoking] = useState(false)
   const revokingKnowledgeBase = objectType === ObjectType.Kb
-  const previewEnabled = revokingKnowledgeBase && username != null
+  const previewEnabled = revokingKnowledgeBase && (isOwn || username != null)
   const {
     data: previewData,
     loading: previewLoading,
@@ -84,7 +86,11 @@ function PermissionRevocationModal({
       open
       hideCloseButton
       onClose={onClose}
-      title={t('manage.sharing.revokeDirectPermission')}
+      title={
+        isOwn
+          ? t('manage.sharing.modifyOwnPermissionsTitle')
+          : t('manage.sharing.revokeDirectPermission')
+      }
       secondaryLabel={t('shared.generic.cancel')}
       onSecondaryAction={onClose}
       dataSecondaryAction={{ cy: 'cancel-revocation' }}
@@ -98,27 +104,33 @@ function PermissionRevocationModal({
       dataCloseButton={{ cy: 'close-permission-revocation-modal' }}
     >
       <div className="mb-4 mt-2">
-        <p className="mb-2 text-base">
-          {username
-            ? t.rich(
-                revokingKnowledgeBase
-                  ? 'manage.sharing.revokeKbUserPermission'
-                  : 'manage.sharing.revokeUserPermission',
-                {
-                  username,
-                  b: (text) => <b>{text}</b>,
-                }
-              )
-            : t.rich(
-                revokingKnowledgeBase
-                  ? 'manage.sharing.revokeKbGroupPermission'
-                  : 'manage.sharing.revokeGroupPermission',
-                {
-                  groupName: userGroup!,
-                  b: (text) => <b>{text}</b>,
-                }
-              )}
-        </p>
+        {isOwn ? (
+          <p className="mb-2 text-sm" data-cy="remove-own-access-warning">
+            {t('manage.sharing.removeOwnPermissionsWarning')}
+          </p>
+        ) : (
+          <p className="mb-2 text-base">
+            {username
+              ? t.rich(
+                  revokingKnowledgeBase
+                    ? 'manage.sharing.revokeKbUserPermission'
+                    : 'manage.sharing.revokeUserPermission',
+                  {
+                    username,
+                    b: (text) => <b>{text}</b>,
+                  }
+                )
+              : t.rich(
+                  revokingKnowledgeBase
+                    ? 'manage.sharing.revokeKbGroupPermission'
+                    : 'manage.sharing.revokeGroupPermission',
+                  {
+                    groupName: userGroup!,
+                    b: (text) => <b>{text}</b>,
+                  }
+                )}
+          </p>
+        )}
         <p className="text-sm text-gray-600">
           {revokingKnowledgeBase
             ? t('manage.sharing.knowledgeBaseRevocationWarning')

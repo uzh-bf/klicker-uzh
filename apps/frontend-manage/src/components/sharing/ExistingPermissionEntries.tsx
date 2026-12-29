@@ -56,6 +56,7 @@ function ExistingPermissionEntries({
   const [revocationModal, setRevocationModal] = useState<{
     open: boolean
     permissionId?: number
+    isOwn?: boolean
     username?: string
     userGroup?: string
   }>({
@@ -93,7 +94,7 @@ function ExistingPermissionEntries({
     username?: string,
     userGroup?: string
   ) => {
-    if (isOwn) {
+    if (isOwn && type !== ObjectType.Kb) {
       setModifyOwnPermissionsModal({
         open: true,
         permissionId,
@@ -103,6 +104,7 @@ function ExistingPermissionEntries({
       setRevocationModal({
         open: true,
         permissionId,
+        isOwn,
         username,
         userGroup,
       })
@@ -125,7 +127,10 @@ function ExistingPermissionEntries({
 
   // confirm permission revocation
   const confirmRevocation = async () => {
-    await onPermissionRemoval(revocationModal.permissionId!, false)
+    await onPermissionRemoval(
+      revocationModal.permissionId!,
+      revocationModal.isOwn ?? false
+    )
   }
 
   return (
@@ -172,7 +177,6 @@ function ExistingPermissionEntries({
           onConfirm={confirmModifyOwnPermissions}
           action={modifyOwnPermissionsModal.action}
           newPermissionLevel={modifyOwnPermissionsModal.newPermissionLevel}
-          objectType={type}
         />
       )}
       {revocationModal.open && (
@@ -183,6 +187,7 @@ function ExistingPermissionEntries({
             setRevocationModal({ ...revocationModal, open: false })
           }
           onRevocation={confirmRevocation}
+          isOwn={revocationModal.isOwn}
           username={revocationModal.username}
           userGroup={revocationModal.userGroup}
           objectType={type}

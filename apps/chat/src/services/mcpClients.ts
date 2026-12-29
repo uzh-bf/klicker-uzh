@@ -279,7 +279,9 @@ function createFreshDocQueryAuthorization(
   })
 
   return async () => {
-    if (snapshot.kbIds.length === 0 || !snapshot.sessionId) return
+    if (snapshot.kbIds.length === 0 || !snapshot.sessionId?.trim()) {
+      throw new RequiredMCPUnavailableError('scope_violation')
+    }
     await assertCurrentChatbotKnowledgeAccess(snapshot)
   }
 }
@@ -624,9 +626,12 @@ async function loadServerTools(
     const usedNames = new Set<string>()
 
     Object.entries(rawTools).forEach(([toolName, toolDefinition]) => {
+      // The source export is for backend jobs. The service refuses it for chat
+      // tokens, so offering it to a model could only waste a call.
       const allowed = runtimePolicy.required
         ? toolName === requiredRawToolName
-        : isToolAllowed(toolName, config.allowedTools || [])
+        : toolName !== 'doc_query_source_text' &&
+          isToolAllowed(toolName, config.allowedTools || [])
 
       if (allowed) {
         const modelToolName = runtimePolicy.required

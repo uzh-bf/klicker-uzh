@@ -708,6 +708,7 @@ describe('KB retention maintenance', () => {
           graphBundleSha256: null,
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
+          sources: [{ blobName: 'graph-sources/recording.md' }],
           elementGenerationBuilds: [],
           cleanedAt: NOW,
           kb: { ownerId: OWNER_ID },
@@ -743,6 +744,10 @@ describe('KB retention maintenance', () => {
       })
     )
     expect(deleteBlob).toHaveBeenCalledWith(OWNER_ID, GRAPHML_BLOB_NAME)
+    expect(deleteBlob).toHaveBeenCalledWith(
+      OWNER_ID,
+      'graph-sources/recording.md'
+    )
     expect(prisma.kBGraphBuild.updateMany).toHaveBeenCalledWith({
       where: {
         id: BUILD_ID,
@@ -779,6 +784,7 @@ describe('KB retention maintenance', () => {
           },
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [
             {
               id: generationBuildId,
@@ -878,6 +884,7 @@ describe('KB retention maintenance', () => {
           graphManifestArtifact: null,
           generationArtifactsPurgedAt: null,
           cleanedAt: NOW,
+          sources: [],
           elementGenerationBuilds: [],
           kb: { ownerId: OWNER_ID },
         },

@@ -260,7 +260,11 @@ async function reconcileLateKBGraphSuccess(
     ORDER BY resource."id" ASC
     FOR UPDATE OF resource
   `
-  const currentDigest = await computeKBContentDigest(prisma, build.kbId)
+  const currentDigest = await computeKBContentDigest(
+    prisma,
+    build.kbId,
+    build.id
+  )
   if (currentDigest !== build.sourceContentDigest) {
     return {
       eligible: false,
@@ -339,6 +343,18 @@ export async function settleKBGraphBuildCost(
       build,
       'The KB graph result could not be matched to a complete reservation.',
       'KB_GRAPH_RESERVATION_INCOMPLETE',
+      finishedAt
+    )
+  }
+
+  // The provider run ended without emitting a terminal result. Nothing can be
+  // validated or metered, so this is recorded apart from a contract violation.
+  if (rawResult === null || rawResult === undefined) {
+    return markCostNeedsHumanReview(
+      prisma,
+      build,
+      'The KB graph provider run ended without a terminal result.',
+      'KB_GRAPH_RESULT_MISSING',
       finishedAt
     )
   }
@@ -457,7 +473,7 @@ export async function settleKBGraphBuildCost(
       await prisma.$queryRaw`SELECT "id" FROM "public"."KBResource" WHERE "kbId" = CAST(${build.kbId} AS UUID) ORDER BY "id" FOR UPDATE`
       sourceCurrent =
         build.sourceContentDigest ===
-          (await computeKBContentDigest(prisma, build.kbId)) &&
+          (await computeKBContentDigest(prisma, build.kbId, build.id)) &&
         (await prisma.kBResource.count({
           where: {
             kbId: build.kbId,

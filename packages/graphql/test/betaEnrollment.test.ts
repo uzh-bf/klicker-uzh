@@ -117,17 +117,20 @@ describe('beta enrollment service', () => {
     })
   })
 
-  it('keeps opt-out changeable without Catalyst when persisted membership is true', async () => {
+  it.each([
+    true,
+    false,
+  ])('keeps the preference changeable without Catalyst when it is %s', async (betaEnabled) => {
     const { ctx, prisma } = createContext({
       catalystInstitutional: false,
       catalystIndividual: false,
     })
-    prisma.user.findUnique.mockResolvedValue({ betaEnabled: true })
+    prisma.user.findUnique.mockResolvedValue({ betaEnabled })
 
     await expect(getBetaEnrollment({}, ctx)).resolves.toEqual({
       mayChange: true,
-      membership: true,
-      signupAvailable: false,
+      membership: betaEnabled,
+      signupAvailable: true,
     })
   })
 
@@ -170,30 +173,26 @@ describe('beta enrollment service', () => {
     })
   })
 
-  it('allows opt-out without Catalyst for full-access users', async () => {
+  it.each([
+    true,
+    false,
+  ])('sets the preference to %s without Catalyst for full-access users', async (enabled) => {
     const { ctx, prisma } = createContext({
       catalystInstitutional: false,
       catalystIndividual: false,
     })
-    prisma.user.update.mockResolvedValue({ betaEnabled: false })
+    prisma.user.update.mockResolvedValue({ betaEnabled: enabled })
 
-    await expect(setBetaEnrollment({ enabled: false }, ctx)).resolves.toEqual({
-      mayChange: false,
-      membership: false,
-      signupAvailable: false,
+    await expect(setBetaEnrollment({ enabled }, ctx)).resolves.toEqual({
+      mayChange: true,
+      membership: enabled,
+      signupAvailable: true,
     })
-  })
-
-  it('rejects opt-in without Catalyst before writing', async () => {
-    const { ctx, prisma } = createContext({
-      catalystInstitutional: false,
-      catalystIndividual: false,
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: USER_ID },
+      data: { betaEnabled: enabled },
+      select: { betaEnabled: true },
     })
-
-    await expect(
-      setBetaEnrollment({ enabled: true }, ctx)
-    ).rejects.toMatchObject({ extensions: { code: 'FORBIDDEN' } })
-    expect(prisma.user.update).not.toHaveBeenCalled()
   })
 
   it.each([

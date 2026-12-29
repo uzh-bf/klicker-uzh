@@ -113,7 +113,7 @@ export async function getPublishedKnowledgeGraph(
     graphName: build.graphName,
     isStale:
       build.sourceContentDigest !==
-      (await computeKBContentDigest(prisma, kbId)),
+      (await computeKBContentDigest(prisma, kbId, build.id)),
     sources: build.sources.map((source) => ({
       resourceId: source.resourceId,
       title: source.title,

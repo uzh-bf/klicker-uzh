@@ -4,6 +4,7 @@ import type { FeatureFlagKey } from '@klicker-uzh/feature-flags'
 import { getDefaultKBGraphDomainCatalog } from '@klicker-uzh/knowledge-graph'
 import { prisma as prismaClient } from '@klicker-uzh/prisma'
 import {
+  AuditLogType,
   KBGraphBuildStatus,
   KBIngestionOperation,
   KBIngestionStatus,
@@ -1119,6 +1120,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         chatbotId: chatbot.id,
         chatbotName: chatbot.name,
         chatbotStatus: chatbot.status,
+        canAttach: true,
         enabledKbId: kb.id,
         enabledKbName: kb.name,
         enabledKbs: [
@@ -1578,6 +1580,14 @@ describe('Integration tests for knowledge base CRUD', () => {
     expect(revoked?.knowledgeBaseOptions).toEqual([
       { id: kb.id, name: kb.name, available: false },
     ])
+    await expect(
+      getKbChatbotBindings({ kbId: kb.id }, userOneCtx)
+    ).resolves.toEqual([
+      expect.objectContaining({ chatbotId: chatbot.id, canAttach: false }),
+    ])
+    await expect(
+      attachKbToChatbot({ kbId: kb.id, chatbotId: chatbot.id }, userOneCtx)
+    ).rejects.toMatchObject({ extensions: { code: 'KB_OWNER_READ_REQUIRED' } })
 
     await prisma.permission.create({
       data: {
@@ -1590,6 +1600,11 @@ describe('Integration tests for knowledge base CRUD', () => {
       where: { kbId: kb.id, userId: userTwoCtx.user.sub },
     })
     const [restored] = (await getChatbotsInfo(userOneCtx)) ?? []
+    await expect(
+      getKbChatbotBindings({ kbId: kb.id }, userOneCtx)
+    ).resolves.toEqual([
+      expect.objectContaining({ chatbotId: chatbot.id, canAttach: true }),
+    ])
     expect(restored?.enabledKnowledgeBases).toEqual([
       expect.objectContaining({
         id: kb.id,
@@ -2177,10 +2192,23 @@ describe('Integration tests for knowledge base CRUD', () => {
       )
     const accepted = await requestKbFileUpload(file, userTwoCtx)
     expect(accepted.containerName).toBe(`kb-${userOneCtx.user.sub}`)
+    expect(new URL(accepted.uploadSasURL).searchParams.get('sp')).toBe('c')
     const resource = await confirm(accepted.blobName)
     expect(containerName).toBe(accepted.containerName)
     expect(resource.kbId).toBe(kb.id)
     expect(resource.blobHref).toContain(`/${accepted.containerName}/`)
+    await expect(confirm(accepted.blobName)).resolves.toMatchObject({
+      id: resource.id,
+    })
+    const auditWhere = { type: AuditLogType.KB_MODIFIED, objectId: kb.id }
+    await expect(
+      prisma.auditLogEntry.findMany({ where: auditWhere })
+    ).resolves.toEqual([
+      expect.objectContaining({
+        sourceUserId: userTwoCtx.user.sub,
+        message: expect.stringContaining(resource.id),
+      }),
+    ])
     const pending = await requestKbFileUpload(file, userTwoCtx)
     await revokeObjectAccess(
       { kbId: kb.id, permissionId: grant!.permissionId },
@@ -2189,6 +2217,7 @@ describe('Integration tests for knowledge base CRUD', () => {
     blobExists.mockClear()
     await expect(confirm(pending.blobName)).rejects.toThrow()
     expect(blobExists).not.toHaveBeenCalled()
+    expect(await prisma.auditLogEntry.count({ where: auditWhere })).toBe(1)
     expect(await prisma.kBResource.count({ where: { kbId: kb.id } })).toBe(1)
   })
 
@@ -2213,6 +2242,17 @@ describe('Integration tests for knowledge base CRUD', () => {
     )
 
     const listing = await getUserKbsConnection({}, userTwoCtx)
+    const owner = await prisma.user.findUniqueOrThrow({
+      where: { id: userOneCtx.user.sub },
+      select: { shortname: true },
+    })
+    const entry = listing.items.find((item) => item.id === kb.id)
+    expect(entry?.ownerShortname).toBe(owner.shortname)
+    expect(entry?.numSharedUsers).toBeUndefined()
+    const ownListing = await getUserKbsConnection({}, userOneCtx)
+    expect(
+      ownListing.items.find((item) => item.id === kb.id)?.numSharedUsers
+    ).toBe(1)
     expect(listing.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -2288,7 +2328,7 @@ describe('Integration tests for knowledge base CRUD', () => {
     const uploadUrl = new URL(ticket.uploadSasURL)
     expect(uploadUrl.origin).toBe('https://blob.klicker.localhost')
     expect(uploadUrl.pathname).toBe('/kbtestaccount')
-    expect(uploadUrl.searchParams.get('sp')).toBe('cw')
+    expect(uploadUrl.searchParams.get('sp')).toBe('c')
     expect(uploadUrl.searchParams.get('sr')).toBe('b')
     const expiry = Date.parse(uploadUrl.searchParams.get('se') ?? '')
     expect(expiry).toBeGreaterThan(Date.now() + 14 * 60 * 1000)
@@ -3164,6 +3204,7 @@ describe('Integration tests for knowledge base CRUD', () => {
       },
       userOneCtx
     )
+    expect(new URL(ticket.uploadSasURL).searchParams.get('sp')).toBe('c')
     await expect(
       requestKbFileUpload(
         {

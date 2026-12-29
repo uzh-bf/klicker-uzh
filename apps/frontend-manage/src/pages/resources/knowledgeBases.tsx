@@ -6,6 +6,7 @@ import { useState } from 'react'
 import AiBetaUnavailable from '../../components/AiBetaUnavailable'
 import Layout from '../../components/Layout'
 import ObjectSharingModalWrapper from '../../components/sharing/ObjectSharingModalWrapper'
+import SharedResourceAccess from '../../components/sharing/SharedResourceAccess'
 import { useAiFeaturesEnabled } from '../../lib/hooks/useAiFeaturesEnabled'
 
 function KnowledgeBasesPage() {
@@ -20,7 +21,10 @@ function KnowledgeBasesPage() {
     <Layout displayName={t('kb.title')}>
       {aiFeaturesEnabled ? (
         <>
-          <KnowledgeBaseManager onShare={setSharingTarget} />
+          <KnowledgeBaseManager
+            onShare={setSharingTarget}
+            accessBadge={SharedResourceAccess}
+          />
           {sharingTarget ? (
             <ObjectSharingModalWrapper
               objectUuid={sharingTarget.id}

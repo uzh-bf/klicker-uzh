@@ -14,11 +14,19 @@ function mockPrisma(
     id: string
     activeContentSha256: string | null
     status?: 'PROCESSING'
-  }[]
+  }[],
+  importedSources: { resourceId: string; contentSha256: string }[] = []
 ) {
   const findMany = vi.fn().mockResolvedValue(resources)
   return {
-    prisma: { kBResource: { findMany } } as unknown as PrismaClient,
+    prisma: {
+      kBResource: { findMany },
+      kBGraphBuildSource: {
+        findMany: vi.fn(async ({ where }) =>
+          where.buildId === 'build-id' ? importedSources : []
+        ),
+      },
+    } as unknown as PrismaClient,
     findMany,
   }
 }
@@ -27,7 +35,7 @@ describe('KB content digest', () => {
   it('covers every course-content resource that has active serving content', async () => {
     const { prisma, findMany } = mockPrisma([])
 
-    await computeKBContentDigest(prisma, 'kb-id')
+    await computeKBContentDigest(prisma, 'kb-id', 'build-id')
 
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -51,9 +59,27 @@ describe('KB content digest', () => {
       },
     ])
 
-    await expect(computeKBContentDigest(prisma, 'kb-id')).resolves.toBe(
+    await expect(
+      computeKBContentDigest(prisma, 'kb-id', 'build-id')
+    ).resolves.toBe(
       hashKBContentDigestEntries([
         { resourceId: 'resource-a', contentSha256: 'sha-a' },
+      ])
+    )
+  })
+
+  it('covers the imported sources of the compared build in one order', async () => {
+    const { prisma } = mockPrisma(
+      [{ id: 'b', activeContentSha256: 'sha-b' }],
+      [{ resourceId: 'a', contentSha256: 'sha-a' }]
+    )
+
+    await expect(
+      computeKBContentDigest(prisma, 'kb-id', 'build-id')
+    ).resolves.toBe(
+      hashKBContentDigestEntries([
+        { resourceId: 'a', contentSha256: 'sha-a' },
+        { resourceId: 'b', contentSha256: 'sha-b' },
       ])
     )
   })
@@ -111,7 +137,9 @@ describe('KB content digest', () => {
       { id: 'b', activeContentSha256: null },
     ])
 
-    await expect(computeKBContentDigest(prisma, 'kb-id')).resolves.toBe(
+    await expect(
+      computeKBContentDigest(prisma, 'kb-id', 'build-id')
+    ).resolves.toBe(
       hashKBContentDigestEntries([{ resourceId: 'a', contentSha256: 'sha-a' }])
     )
   })

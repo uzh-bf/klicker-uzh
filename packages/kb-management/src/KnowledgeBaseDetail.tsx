@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client'
+import { faShare } from '@fortawesome/free-solid-svg-icons'
 import {
   GetKbWithPermissionLevelDocument,
   PermissionLevel,
@@ -15,12 +16,14 @@ import KnowledgeBaseQuestionReadiness from './components/KnowledgeBaseQuestionRe
 import KnowledgeBaseResourceList from './components/KnowledgeBaseResourceList'
 import KnowledgeGraphPanel from './components/KnowledgeGraphPanel'
 import { getGraphQLErrorCode } from './graphqlError'
+import type { KnowledgeBaseAccessBadge } from './KnowledgeBaseManager'
 
 function KnowledgeBaseDetail({
   kbId,
   backLink,
   advanced = false,
   onShare,
+  accessBadge: AccessBadge,
 }: {
   kbId: string
   // Advanced mode adds usage and quota figures, resource search and filters,
@@ -32,6 +35,7 @@ function KnowledgeBaseDetail({
   // being prepared. The caller owns and validates the target.
   backLink?: { href: string; label: string; message: string }
   onShare?: (knowledgeBase: { id: string; name: string }) => void
+  accessBadge?: KnowledgeBaseAccessBadge
 }) {
   const t = useTranslations()
   const format = useFormatter()
@@ -146,7 +150,15 @@ function KnowledgeBaseDetail({
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
-        <H1 className={{ root: 'min-w-0 break-words' }}>{data.getKb.name}</H1>
+        <div className="min-w-0">
+          <H1 className={{ root: 'break-words' }}>{data.getKb.name}</H1>
+          {AccessBadge ? (
+            <AccessBadge
+              name={data.getKb.name}
+              permissionLevel={permissionLevel}
+            />
+          ) : null}
+        </div>
         {onShare && canManageAccess ? (
           <Button
             onClick={() =>
@@ -154,6 +166,7 @@ function KnowledgeBaseDetail({
             }
             data={{ cy: 'share-knowledge-base-detail' }}
           >
+            <Button.Icon icon={faShare} />
             <Button.Label>{t('manage.sharing.shareKB')}</Button.Label>
           </Button>
         ) : null}

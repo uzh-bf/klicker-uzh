@@ -8,7 +8,7 @@ import GrantedPermissionsTable from './GrantedPermissionsTable'
 import PermissionsTable from './PermissionsTable'
 import PropagatedPermissionsTable from './PropagatedPermissionsTable'
 import useDerivedObjectPermissions from './useDerivedObjectPermissions'
-import useObjectPermissions from './useObjectPermissions'
+import useObjectPermissions, { isAiResource } from './useObjectPermissions'
 import useObjectSharing from './useObjectSharing'
 import usePermissionLevelChange from './usePermissionLevelChange'
 import usePermissionRevocation from './usePermissionRevocation'
@@ -71,12 +71,20 @@ function ObjectSharingModal({
     permissions,
     ownerPermission,
     isOwner,
+    recheckManagementAccess,
     loading: permissionsLoading,
   } = useObjectPermissions({
     objectId,
     objectType,
     skip: !open,
   })
+
+  async function closeIfManagementLost() {
+    if (!isAiResource(objectType) || isOwner) return
+    // Sharing can also update an existing group grant. Keep the dialog open
+    // only if the server confirms the caller still has management access.
+    if (!(await recheckManagementAccess())) onClose()
+  }
 
   // get all permissions that have already been granted for this object
   const { derivedPermissions, loading: derivedPermissionsLoading } =
@@ -152,11 +160,12 @@ function ObjectSharingModal({
             newPermissionLevel,
             newPropagation,
           }) => {
-            await onPermissionLevelChange({
+            const changed = await onPermissionLevelChange({
               permissionId,
               newPermissionLevel,
               newPropagation,
             })
+            if (changed) await closeIfManagementLost()
           }}
           onPermissionRemoval={async (permissionId, isOwn) => {
             try {
@@ -165,6 +174,7 @@ function ObjectSharingModal({
                 isOwn,
               })
               if (success) {
+                await closeIfManagementLost()
                 toast({
                   type: 'success',
                   message: t('manage.sharing.accessRemovalSuccessful'),
@@ -177,7 +187,11 @@ function ObjectSharingModal({
               onRemovalFailure()
             }
           }}
-          shareObjectCallback={async (values) => await onShareObject(values)}
+          shareObjectCallback={async (values) => {
+            const shared = await onShareObject(values)
+            if (shared) await closeIfManagementLost()
+            return shared
+          }}
           onOwnershipTransfer={onOwnershipTransfer}
         />
       </div>

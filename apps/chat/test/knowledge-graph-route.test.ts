@@ -27,6 +27,7 @@ vi.mock('@klicker-uzh/knowledge-graph', () => ({
 }))
 
 vi.mock('@/src/lib/server/apiGuards', () => ({
+  authorizeIdentityForChatbot: vi.fn(),
   withChatbotAuth: boundaries.withChatbotAuth,
 }))
 
@@ -158,8 +159,14 @@ afterEach(() => vi.unstubAllEnvs())
 describe('chatbot graph binding selection', () => {
   const secondKbId = '44444444-4444-4444-8444-444444444444'
   const bindings = [
-    { kbId, kb: { name: 'First synthetic graph' } },
-    { kbId: secondKbId, kb: { name: 'Second synthetic graph' } },
+    {
+      kbId,
+      kb: { name: 'First synthetic graph', knowledgeGraphEnabled: true },
+    },
+    {
+      kbId: secondKbId,
+      kb: { name: 'Second synthetic graph', knowledgeGraphEnabled: true },
+    },
   ]
 
   async function reader() {
@@ -184,11 +191,52 @@ describe('chatbot graph binding selection', () => {
         where: {
           chatbotId,
           isEnabled: true,
-          kb: { deletedAt: null, knowledgeGraphEnabled: true },
+          kb: { deletedAt: null },
         },
       })
     )
     expect(boundaries.getPublishedKnowledgeGraph).not.toHaveBeenCalled()
+  })
+
+  it('checks all enabled bindings while offering only graph-enabled choices', async () => {
+    const runtime = await reader()
+    const access = await vi.importActual<
+      typeof import('../src/lib/server/chatbotKnowledgeAccess')
+    >('../src/lib/server/chatbotKnowledgeAccess')
+    boundaries.assertKnowledgeAccess.mockImplementation(
+      access.assertCurrentChatbotKnowledgeAccess
+    )
+    const mixed = bindings.map(({ kbId: id, kb }) => ({
+      kbId: id,
+      kb: { ...kb, ownerId: 'owner', knowledgeGraphEnabled: id === kbId },
+    }))
+    const client = {
+      kBChatbot: { findMany: vi.fn().mockResolvedValue(mixed) },
+      chatbot: {
+        findUnique: vi.fn().mockResolvedValue({
+          ownerId: 'owner',
+          knowledgeBases: mixed,
+        }),
+      },
+    }
+    await runtime.getPublishedKnowledgeGraphForChatbot(
+      client as never,
+      chatbotId
+    )
+    expect(boundaries.getPublishedKnowledgeGraph).toHaveBeenCalledWith(
+      client,
+      kbId
+    )
+    await expect(
+      runtime.getPublishedKnowledgeGraphForChatbot(
+        client as never,
+        chatbotId,
+        secondKbId
+      )
+    ).rejects.toMatchObject({
+      choices: [{ id: kbId, name: mixed[0]!.kb.name }],
+    })
+    expect(boundaries.getPublishedKnowledgeGraph).toHaveBeenCalledTimes(1)
   })
 
   it.each([

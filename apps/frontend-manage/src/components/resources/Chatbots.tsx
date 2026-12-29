@@ -52,8 +52,8 @@ function Chatbots() {
   })
   // A knowledge base page links here with `createForKb` to create a chatbot
   // that uses it. The id is kept in state because workspace navigation drops
-  // the parameter from the URL, and only a knowledge base the lecturer owns
-  // opens the creation flow; an unknown id is ignored.
+  // the parameter from the URL. The KB lookup requires current Read access,
+  // including direct and group grants. Ignore unknown or inaccessible IDs.
   const requestedCreateForKbId =
     typeof router.query?.createForKb === 'string'
       ? router.query.createForKb

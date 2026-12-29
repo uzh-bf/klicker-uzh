@@ -1,0 +1,14 @@
+query QGetKbChatbotBindingsWithSharing($kbId: ID!) {
+  getKbChatbotBindings(kbId: $kbId) {
+    chatbotId
+    chatbotName
+    chatbotStatus
+    canAttach
+    enabledKbs {
+      bindingId
+      id
+      name
+      available
+    }
+  }
+}

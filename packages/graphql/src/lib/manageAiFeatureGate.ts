@@ -1,6 +1,10 @@
 import type { FeatureFlagAttributes } from '@klicker-uzh/feature-flags'
 import { GraphQLError } from 'graphql'
-import type { ContextWithUser, FeatureFlagEvaluator } from './context.js'
+import type {
+  ContextWithUser,
+  FeatureFlagEvaluator,
+  PrismaTransactionContextWithUser,
+} from './context.js'
 import type { FeatureFlagAccount } from './featureFlags.js'
 
 export type ManageAiCapabilityState =
@@ -53,7 +57,7 @@ function decideManageAiCapability(
 }
 
 export async function getManageAiCapability(
-  ctx: ContextWithUser
+  ctx: PrismaTransactionContextWithUser
 ): Promise<ManageAiCapabilityState> {
   const account = await ctx.prisma.user.findUnique({
     select: { aiFeaturesEnabled: true, betaEnabled: true },
@@ -107,7 +111,7 @@ export function assertManageAiCapability(
 }
 
 export async function assertManageAiEnabled(
-  ctx: ContextWithUser
+  ctx: PrismaTransactionContextWithUser
 ): Promise<void> {
   assertManageAiCapability(await getManageAiCapability(ctx))
 }

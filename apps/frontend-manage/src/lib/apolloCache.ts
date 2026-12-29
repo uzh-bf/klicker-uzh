@@ -1,4 +1,4 @@
-import { InMemoryCache } from '@apollo/client'
+import { InMemoryCache } from '@apollo/client/core/index.js'
 
 // Generated draft answer choices carry their per-question label ("A" to "E")
 // as their id, so the same id repeats across the drafts of one build and
@@ -10,6 +10,10 @@ export function createManageApolloCache() {
   return new InMemoryCache({
     typePolicies: {
       GeneratedElementChoice: { keyFields: false },
+      // The id identifies the KB. Its binding and eligibility depend on the
+      // chatbot and its owner, so keep these projections on their parent.
+      ChatbotKnowledgeBaseSummary: { keyFields: false },
+      ChatbotKnowledgeBasePickerOption: { keyFields: false },
     },
   })
 }
