@@ -11,6 +11,7 @@ const {
   workflowRunIdFromUrl,
   workflowRunUrl,
 } = require('./final-ai-review-shared')
+const { RECOVERABLE_ADVISOR_ERRORS } = require('./ocr-review-tools.cjs')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -44,7 +45,7 @@ const {
   resolveNativeStackMembership: resolveStackMembership,
 } = require('./native-stack.js')
 
-const STACK_REVIEW_COMMAND = '/final-review-stack'
+const STACK_REVIEW_COMMAND = '/review-stack'
 const {
   MOAT_URL,
   callMistral,
@@ -494,7 +495,7 @@ function parseStackCleanEvidence(body) {
 }
 
 function isStackReviewCommand(body) {
-  return body === STACK_REVIEW_COMMAND
+  return body === STACK_REVIEW_COMMAND || body === '/final-review-stack'
 }
 
 function safeRepositoryPath(value) {
@@ -514,7 +515,7 @@ function stackPlan(membership, context) {
       eligible: false,
       reason:
         membership?.reason ||
-        'a verified native stack with at least two ready layers is required',
+        'a verified native stack with at least two open layers is required',
     }
   }
   const top = membership.members.at(-1).pull
@@ -579,7 +580,6 @@ function canUseStackReviewBaseAdvance(membership, context) {
     !membership.members.every(
       ({ pull, record }, index) =>
         pull.state === 'open' &&
-        !pull.draft &&
         pull.base.repo?.full_name === repositoryName(context) &&
         pull.head.repo?.full_name === repositoryName(context) &&
         record.number === pull.number &&
@@ -1738,7 +1738,7 @@ async function initializeStackReview({ github, context, trustedSha }) {
     context,
     sha: topShas[0],
     state: 'pending',
-    description: `Manual ${FINAL_STACK_REVIEW_MODEL} stack review required for this verified stack`,
+    description: 'CommandCode stack review available via /review-stack',
   })
   return true
 }
@@ -2563,38 +2563,6 @@ function rangeAttestsFinding(range, filePath, startLine, endLine) {
   )
 }
 
-function validateFindingComment(comment, index, knownPaths) {
-  const filePath = String(comment?.path ?? '')
-  const startLine = Number(comment?.start_line)
-  const endLine = Number(comment?.end_line)
-  const category = String(comment?.category ?? '')
-  const severity = String(comment?.severity ?? '')
-  const content = String(comment?.content ?? '')
-  if (
-    !safeRepositoryPath(filePath) ||
-    !knownPaths.has(filePath) ||
-    !Number.isSafeInteger(startLine) ||
-    !Number.isSafeInteger(endLine) ||
-    startLine < 1 ||
-    endLine < startLine ||
-    !FINDING_CATEGORIES.has(category) ||
-    !FINDING_SEVERITIES.has(severity) ||
-    !/^Confidence: \d{1,3}\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: `[^`\r\n]*`/u.test(
-      content
-    )
-  ) {
-    throw new Error(`Cumulative OCR finding ${index + 1} is invalid`)
-  }
-  return {
-    category,
-    content,
-    endLine,
-    path: filePath,
-    severity,
-    startLine,
-  }
-}
-
 function validateTopologyResult(
   result,
   manifest,
@@ -2739,10 +2707,6 @@ function renderStackReview({
   workflowSha,
   workflowRunId,
 }) {
-  const code =
-    mode === 'incremental'
-      ? validateCombinedOCRResult(codeResult)
-      : validateProducerOCRResultForStack(codeResult)
   const manifest = manifestBundle.manifest
   const manifestDigest =
     manifestBundle.manifest_digest ?? manifestBundle.manifestDigest
@@ -2750,6 +2714,10 @@ function renderStackReview({
     manifest.path_index.map((entry) => [entry.filename, entry])
   )
   const knownPaths = new Set(pathEntries.keys())
+  const code =
+    mode === 'incremental'
+      ? validateCombinedOCRResult(codeResult, knownPaths)
+      : validateProducerOCRResultForStack(codeResult, knownPaths)
   const effectiveReviewRanges = reviewRanges
   if (
     mode === 'incremental' &&
@@ -2772,13 +2740,20 @@ function renderStackReview({
     effectiveReviewRanges.map((range) => range.layer_number)
   )
   const codeComments = code.comments.map((comment, index) => {
-    const validated = validateFindingComment(comment, index, knownPaths)
-    const entry = pathEntries.get(validated.path)
+    const {
+      path,
+      start_line: startLine,
+      end_line: endLine,
+      category,
+      severity,
+      content,
+    } = comment
+    const entry = pathEntries.get(path)
     const owners = entry?.layers ?? []
     const layerNumbers =
       mode === 'incremental'
         ? comment.stack_layer_numbers
-        : findingLayerNumbers(entry, validated.startLine, validated.endLine)
+        : findingLayerNumbers(entry, startLine, endLine)
     if (
       mode === 'incremental' &&
       (!Array.isArray(layerNumbers) ||
@@ -2802,16 +2777,24 @@ function renderStackReview({
         effectiveReviewRanges.find(
           (range) => range.layer_number === layerNumbers[0]
         ),
-        validated.path,
-        validated.startLine,
-        validated.endLine
+        path,
+        startLine,
+        endLine
       )
     ) {
       throw new Error(
         `Incremental OCR finding ${index + 1} is outside its repair range`
       )
     }
-    return { ...validated, layerNumbers }
+    return {
+      path,
+      startLine,
+      endLine,
+      category,
+      severity,
+      content,
+      layerNumbers,
+    }
   })
   const topology = validateTopologyResult(
     topologyResult,
@@ -2922,7 +2905,7 @@ function renderStackReview({
   }
   const sections = [
     `<!-- ${STACK_REVIEW_SCHEMA} ${encodeMetadata(metadata)} -->`,
-    `## Final AI stack review · ${FINAL_STACK_REVIEW_MODEL} (max reasoning)`,
+    `## CommandCode stack review · ${FINAL_STACK_REVIEW_MODEL} (max reasoning)`,
     '',
     effectiveReviewRanges.length <= 1
       ? `Reviewed verified stack ${manifest.stack_id} from \`${reviewStart.slice(0, 12)}\` to \`${headSha.slice(0, 12)}\`.`
@@ -3039,7 +3022,7 @@ function topologyPrompt({ manifest, codeSummary, mode, reviewRanges }) {
     `The entire review job shares at most ${MAX_TOPOLOGY_ADVISOR_CALLS} consultations through ${ADVISOR_TOOL_NAME}, including consultations already used by the code pass. Make one tool call in a turn. If advice is unavailable, retain the evidence gap and continue your own review. When the tool is absent, return only the requested JSON object. Advice is evidence that you must verify against the supplied source.`,
     'A topology finding must depend on an interaction between stack layers. Omit single-layer concerns and any failure mode already reported by the code pass.',
     'Return only the requested JSON object. Report only verified merge-blocking correctness, security, data, contract, or operational failures supported by supplied diffs, a changed path, and valid owning layer numbers. Omit claims that require unavailable source or execution context. Do not report style preferences, speculative verification requests, or non-blocking follow-up suggestions.',
-    'Every finding content must begin with three consecutive lines in this format:\nConfidence: <n>/100\nAutofix: mechanical|manual|not-applicable\nMotivating line: `<text>`\nUse confidence 50-100 for critical findings and 75-100 otherwise.',
+    'Every finding content must begin with three consecutive lines in this format:\nConfidence: <n>/100\nAutofix: mechanical|manual|not-applicable\nMotivating line: `<text>`\nUse confidence 50-100 for critical findings and 75-100 otherwise. Use one code span with a backtick delimiter longer than any backtick run in the source. Add a space inside each delimiter if the source starts or ends with a backtick.',
     `Stack manifest and code coverage: ${evidence}`,
   ].join('\n\n')
 }
@@ -3403,6 +3386,8 @@ async function callTopologyModel({
         }
         if (
           !Array.isArray(advice?.content) ||
+          (advice.isError !== undefined &&
+            typeof advice.isError !== 'boolean') ||
           advice.content.length !== 1 ||
           advice.content[0]?.type !== 'text' ||
           typeof advice.content[0].text !== 'string' ||
@@ -3412,21 +3397,7 @@ async function callTopologyModel({
         }
         if (
           advice.isError === true &&
-          ![
-            'invalid_source',
-            'invalid_range',
-            'source_unavailable',
-            'context_too_large',
-            'invalid_question',
-            'advisor_quota_exhausted',
-            'advisor_unavailable',
-            'advisor_output_truncated',
-            'invalid_advice',
-            'response_too_large',
-            'broker_unavailable',
-            'cancelled',
-            'tool_failed',
-          ].includes(advice.content[0].text)
+          !RECOVERABLE_ADVISOR_ERRORS.includes(advice.content[0].text)
         ) {
           throw new Error('Topology advisor returned invalid advice')
         }
@@ -3602,8 +3573,7 @@ function decideStackStatus({
 }) {
   if (!eligible || currentHead !== reviewedHead) {
     return {
-      description:
-        'Stack changed; run /final-review-stack for the current snapshot',
+      description: 'Stack changed; run /review-stack for the current snapshot',
       state: 'error',
     }
   }

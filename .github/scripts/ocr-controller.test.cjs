@@ -79,8 +79,7 @@ test('the donor caller passes the actual published release contract and frozen p
       policy,
       revision: release.revision,
       runtimeRepository: release.repository,
-      activation:
-        "github.event.action != 'synchronize' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.event.pull_request.head.ref, 'sync/')",
+      activation: 'false',
     }),
     { profile: 'draft-v1', revision: release.revision }
   )
@@ -92,7 +91,7 @@ test('the OCR runtime pin is fetched and qualified before contract tests', () =>
   const workflow = YAML.parse(
     fs.readFileSync(path.join(ROOT, '.github/workflows/check.yml'), 'utf8')
   )
-  const steps = workflow.jobs['check-suite'].steps
+  const steps = workflow.jobs.check.steps
   const pinIndex = steps.findIndex((step) => step.id === 'ocr_runtime_pin')
   const contractIndex = steps.findIndex(
     (step) =>

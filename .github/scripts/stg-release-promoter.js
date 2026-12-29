@@ -111,6 +111,9 @@ const PUBLICATION_RECORD_SCHEMA_VERSION = 1
 // be bound to the revision that produced it.
 const REVISION_LABEL = 'org.opencontainers.image.revision'
 
+// The suites whose selection evidence admission validates. A source branch that
+// has not merged the single-job workflows yet still runs its suite and selector
+// as jobs of their own (schema version 1).
 const CI_SUITE_JOBS = Object.freeze({
   'test-graphql.yml': ['test-graphql'],
   'test-unit.yml': ['test-unit'],
@@ -119,6 +122,22 @@ const CI_SUITE_JOBS = Object.freeze({
     'intl-production-smoke (frontend-pwa)',
     'intl-production-smoke (frontend-manage)',
   ],
+})
+
+// The suite steps of the workflows that select, test and report in their
+// terminal job (schema version 2), as step id to step name. The evidence names
+// the ids, while GitHub reports the observed steps by name only.
+const CI_SELECTION_STEP = Object.freeze({
+  select: 'Record the suite selection',
+})
+const CI_SUITE_STEPS = Object.freeze({
+  'test-graphql.yml': { suite: 'Run tests' },
+  'test-unit.yml': { suite: 'Test util package' },
+  'test-olat-api.yml': { suite: 'Run tests using Docker' },
+  'test-intl-production.yml': {
+    pwa: 'Build and render frontend-pwa through the production provider',
+    manage: 'Build and render frontend-manage through the production provider',
+  },
 })
 
 const REQUIRED_CI_WORKFLOWS = Object.freeze(
@@ -148,7 +167,9 @@ const REQUIRED_CI_WORKFLOWS = Object.freeze(
               id: `test-playwright-execution ${PLAYWRIGHT_ROUTE_JOBS.hosted.shards}${i + 1}, ${PLAYWRIGHT_SHARD_COUNT})`,
             })),
           ]
-        : [{ id }, ...(CI_SUITE_JOBS[file] ?? []).map((id) => ({ id }))],
+        : // validateCiSelection proves the suites, because they are separate jobs
+          // or steps of this terminal job depending on the evidence schema.
+          [{ id }],
   }))
 )
 
@@ -886,11 +907,18 @@ async function collectWorkflowEvidence({
         }
       : {}),
     jobs: verifiedJobs,
-    observedJobs: jobs.map(({ id, name, status, conclusion }) => ({
+    observedJobs: jobs.map(({ id, name, status, conclusion, steps }) => ({
       id,
       name,
       status,
       conclusion,
+      ...(CI_SUITE_STEPS[path.basename(workflow.path)] && {
+        steps: (steps ?? []).map((step) => ({
+          name: step.name,
+          status: step.status,
+          conclusion: step.conclusion,
+        })),
+      }),
     })),
     path: workflow.path,
     run: {
@@ -1125,6 +1153,59 @@ async function collectScanAdmission({
   throw new Error('bounded scan admission did not reach a terminal state')
 }
 
+// The candidate writes the evidence itself, so GitHub's own record of the
+// terminal job has to confirm the job and each named step. A run that also
+// reports a separate suite or selector job did not come from a single-job
+// workflow.
+function validateCiSelectionSteps(evidence, workflow) {
+  const file = path.basename(workflow.path)
+  const expectedSuites = CI_SUITE_STEPS[file]
+  if (!expectedSuites) throw new Error('unknown CI suite')
+  const observed = workflow.observedJobs ?? []
+  const terminal = observed.filter((job) => job.name === workflow.jobs[0].name)
+  const separate = new Set(['filter', ...CI_SUITE_JOBS[file]])
+  if (
+    terminal.length !== 1 ||
+    terminal[0].status !== 'completed' ||
+    terminal[0].conclusion !== 'success' ||
+    evidence.jobs.length !== 0 ||
+    observed.some((job) => separate.has(job.name))
+  ) {
+    throw new Error('CI selection does not match actual jobs')
+  }
+  const expected = [
+    'selection:select:success',
+    ...Object.keys(expectedSuites).map((id) => `suite:${id}:success`),
+  ]
+  const actual = Array.isArray(evidence.steps)
+    ? evidence.steps.map(
+        (step) => `${step?.role}:${step?.name}:${step?.result}`
+      )
+    : []
+  if (
+    actual.length !== expected.length ||
+    expected.some((entry) => !actual.includes(entry))
+  ) {
+    throw new Error(
+      'selected CI suite did not succeed or selection is unproven'
+    )
+  }
+  for (const name of Object.values({
+    ...CI_SELECTION_STEP,
+    ...expectedSuites,
+  })) {
+    const steps = (terminal[0].steps ?? []).filter((step) => step.name === name)
+    if (
+      steps.length !== 1 ||
+      steps[0].status !== 'completed' ||
+      steps[0].conclusion !== 'success'
+    ) {
+      throw new Error('CI selection does not match actual steps')
+    }
+  }
+  return evidence
+}
+
 function validateCiSelection(
   evidence,
   workflow,
@@ -1133,7 +1214,7 @@ function validateCiSelection(
   sourceBranch
 ) {
   if (
-    evidence?.schemaVersion !== 1 ||
+    ![1, 2].includes(evidence?.schemaVersion) ||
     evidence.repository !== repository ||
     evidence.workflow?.path !== workflow.path ||
     evidence.workflow?.terminalJob !== workflow.jobs[0].name ||
@@ -1145,9 +1226,14 @@ function validateCiSelection(
     evidence.decision?.outcome !== 'pass' ||
     evidence.reuse != null ||
     evidence.selection?.state !== 'run' ||
-    !Array.isArray(evidence.jobs) ||
-    evidence.jobs.length === 0
+    !Array.isArray(evidence.jobs)
   ) {
+    throw new Error('invalid CI selection evidence')
+  }
+  if (evidence.schemaVersion === 2) {
+    return validateCiSelectionSteps(evidence, workflow)
+  }
+  if (evidence.jobs.length === 0) {
     throw new Error('invalid CI selection evidence')
   }
   const expectedSuites = CI_SUITE_JOBS[path.basename(workflow.path)]
@@ -2599,6 +2685,8 @@ module.exports = {
   readCiEvidence,
   resolveInputs,
   validateCiSelection,
+  CI_SELECTION_STEP,
+  CI_SUITE_STEPS,
   REQUIRED_CI_WORKFLOWS,
   APPROVED_PUSH_BRANCHES,
   STAGING_IMAGE_TARGETS,

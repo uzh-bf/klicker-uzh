@@ -15,6 +15,8 @@ const http = require('node:http')
 const https = require('node:https')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
+const { EventEmitter, once } = require('node:events')
+const timers = require('node:timers/promises')
 const { StringDecoder } = require('node:string_decoder')
 const { Readable } = require('node:stream')
 
@@ -231,12 +233,15 @@ function parseProviderPause(value) {
 function createProviderAvailability(paused = false) {
   if (typeof paused !== 'boolean') throw invalidProviderPause()
   let reason = paused ? 'provider_paused' : null
+  const unavailable = new AbortController()
   return {
+    signal: unavailable.signal,
     get reason() {
       return reason
     },
     markPaymentRequired() {
       if (reason === null) reason = 'provider_payment_required'
+      unavailable.abort()
     },
     snapshot() {
       return {
@@ -1122,6 +1127,7 @@ function requestMistral(url, options) {
         resolve({
           status,
           ok: status >= 200 && status < 300,
+          retryAfter: response.headers['retry-after'],
           body: Readable.toWeb(response),
         })
       }
@@ -1377,6 +1383,93 @@ const OBSERVED_TOOLS = [
   'lookup_library_docs',
 ]
 
+// Normalize the two legacy HTTP-date forms before checking the exact UTC
+// representation. Native parsing alone assumes local time for asctime and a
+// fixed century for two-digit years (RFC 9110 section 5.6.7).
+function normalizeHttpDate(value, now) {
+  const asctime =
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
+      value
+    )
+  if (asctime) {
+    const [, weekday, month, day, time, year] = asctime
+    return `${weekday}, ${day.replace(' ', '0')} ${month} ${year} ${time} GMT`
+  }
+
+  const rfc850 =
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
+      value
+    )
+  if (!rfc850) return value
+  const [, weekday, day, month, shortYear, time] = rfc850
+  const limit = new Date(now)
+  const lastYear = limit.getUTCFullYear() + 50
+  limit.setUTCFullYear(lastYear)
+  const year = lastYear - ((lastYear - Number(shortYear)) % 100)
+  const date = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`
+  // Beyond the 50-year cutoff the prior century applies, so the delay expired.
+  return Date.parse(date) > limit.getTime() ? '' : date
+}
+
+function retryAfterMs(value) {
+  if (typeof value !== 'string') return 0
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+  const now = Date.now()
+  const normalized = normalizeHttpDate(value, now)
+  const date = new Date(normalized)
+  return date > now && date.toUTCString() === normalized
+    ? date.getTime() - now
+    : 0
+}
+
+// OCR owns retries. One existing worker tests recovery before both can proceed.
+function createReviewThrottle(now, maxLifetimeMs, availability) {
+  const events = new EventEmitter()
+  let pauseUntil = 0
+  let backoffMs = 0
+  let probe = null
+
+  return {
+    async wait(request) {
+      if (!pauseUntil || availability.reason) return
+      const signal = AbortSignal.any([request, availability.signal])
+      try {
+        while (pauseUntil) {
+          signal.throwIfAborted()
+          const remaining = Math.ceil(pauseUntil - now())
+          if (remaining > 0) {
+            await timers.setTimeout(remaining, undefined, { signal })
+          } else if (probe) {
+            await once(events, 'release', { signal })
+          } else {
+            probe = request
+            return
+          }
+        }
+      } catch (error) {
+        throw providerAvailabilityError(availability.reason) ?? error
+      }
+    },
+    observe(request, response) {
+      if (response.status === 429) {
+        // Concurrent rejections extend one pause. Only a failed probe doubles it.
+        if (!pauseUntil) backoffMs = 30_000
+        else if (probe === request) backoffMs = Math.min(120_000, backoffMs * 2)
+        const retryMs = retryAfterMs(response.retryAfter)
+        const delay = Math.min(maxLifetimeMs, retryMs > 0 ? retryMs : backoffMs)
+        pauseUntil = Math.max(pauseUntil, now() + delay)
+      } else if (probe === request && pauseUntil <= now()) {
+        pauseUntil = 0
+      }
+    },
+    release(request) {
+      if (probe !== request) return
+      probe = null
+      events.emit('release')
+    },
+  }
+}
+
 async function startAdapter(options = {}) {
   const profile = providerConfig(options.provider)
   const apiKey = options.apiKey
@@ -1389,6 +1482,9 @@ async function startAdapter(options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxLifetimeMs = options.maxLifetimeMs ?? DEFAULT_MAX_LIFETIME_MS
   const now = options.now ?? (() => performance.now())
+  const throttle = options.onReviewDeadline
+    ? createReviewThrottle(now, maxLifetimeMs, availability)
+    : null
   const maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES
   const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES
   const journal = createUsageJournal(
@@ -1442,9 +1538,10 @@ async function startAdapter(options = {}) {
   const draftContinuations = new Map()
   const skippedSnapshots = new Set()
   const pendingRequests = new Set()
-  const active = new Set()
+  const active = new Map()
   const sockets = new Set()
   let closing = null
+  let draining = false
   let resolveClosed
   const closed = new Promise((resolve) => {
     resolveClosed = resolve
@@ -1454,7 +1551,7 @@ async function startAdapter(options = {}) {
     if (closing) return closing
     closing = (async () => {
       clearTimeout(lifetime)
-      for (const controller of active) {
+      for (const controller of active.keys()) {
         try {
           controller.abort()
         } catch {
@@ -1502,6 +1599,14 @@ async function startAdapter(options = {}) {
     })
   }
 
+  function rejectExpired(res) {
+    // A closed socket or a 5xx makes the pinned SDK retry each queued group.
+    // A terminal response lets OCR record the unfinished items immediately.
+    sendJson(res, 410, {
+      error: { message: 'review window ended', code: 'review_window_ended' },
+    })
+  }
+
   async function handleChat(req, res) {
     let raw
     try {
@@ -1511,6 +1616,8 @@ async function startAdapter(options = {}) {
       sendAdapterError(res, error)
       return
     }
+    // Check after reading the bounded body, including a request spanning expiry.
+    if (draining) return rejectExpired(res)
     let body
     try {
       body = JSON.parse(raw)
@@ -1664,7 +1771,7 @@ async function startAdapter(options = {}) {
       } else diagnostics.omitted_conversation_requests += 1
     } else diagnostics.unattributed_requests += 1
     diagnostics[main ? 'main_requests' : 'auxiliary_requests'] += 1
-    const startedAt = now()
+    let startedAt
     const requestBytes = Buffer.byteLength(requestBody)
     for (const counter of counters) {
       counter.requests += 1
@@ -1705,7 +1812,7 @@ async function startAdapter(options = {}) {
       recordFailure(counters, category)
     }
     const controller = new AbortController()
-    active.add(controller)
+    active.set(controller, res)
     const abort = () => {
       try {
         controller.abort()
@@ -1730,8 +1837,11 @@ async function startAdapter(options = {}) {
     }, timeoutMs)
 
     try {
+      if (throttle) await throttle.wait(controller.signal)
+      controller.signal.throwIfAborted()
       const unavailable = providerAvailabilityError(availability.reason)
       if (unavailable) throw unavailable
+      startedAt = now()
       for (const counter of counters) counter.upstream_attempts += 1
       if (wrapUpTurn) firstWrapUpDispatch ??= attempt
       journal.write({ ...receipt, event: 'dispatch' })
@@ -1748,6 +1858,10 @@ async function startAdapter(options = {}) {
       if (!upstream || typeof upstream.status !== 'number') {
         throw new AdapterError('upstream_error', 'invalid upstream response')
       }
+      if (upstream.status === 402) availability.markPaymentRequired()
+      throttle?.observe(controller.signal, upstream)
+      // The probe decision is final at headers, even if the body stalls.
+      throttle?.release(controller.signal)
       httpStatus =
         Number.isInteger(upstream.status) &&
         upstream.status >= 100 &&
@@ -1767,7 +1881,6 @@ async function startAdapter(options = {}) {
           reason: 'unknown',
         }
         diagnostics.last_upstream_error = rejection
-        if (upstream.status === 402) availability.markPaymentRequired()
         const details = upstreamErrorDetails(
           await drain(upstream, maxResponseBytes),
           profile.name,
@@ -1954,6 +2067,7 @@ async function startAdapter(options = {}) {
       fail(controller.signal.aborted ? 'cancelled' : responseFailure(error))
       sendAdapterError(res, error)
     } finally {
+      throttle?.release(controller.signal)
       journal.write({
         ...receipt,
         event: 'finished',
@@ -1968,7 +2082,8 @@ async function startAdapter(options = {}) {
         finish_reason: finishReason,
         http_status: httpStatus,
       })
-      const duration = Math.max(0, Math.round(now() - startedAt))
+      const duration =
+        startedAt === undefined ? 0 : Math.max(0, Math.round(now() - startedAt))
       for (const counter of counters) {
         counter.request_duration_ms += duration
         counter.max_request_duration_ms = Math.max(
@@ -2046,8 +2161,18 @@ async function startAdapter(options = {}) {
   })
 
   const baseUrl = `http://${LOOPBACK_HOST}:${server.address().port}`
-  const lifetime = setTimeout(() => {
-    close()
+  let lifetime = setTimeout(() => {
+    if (!options.onReviewDeadline) return close()
+    draining = true
+    for (const [controller, res] of active) {
+      rejectExpired(res)
+      controller.abort()
+    }
+    // Only the manual wrapper drains. Bound the listener even without its
+    // outer process timeout, and close earlier when the CLI returns.
+    lifetime = setTimeout(close, 40_000)
+    lifetime.unref?.()
+    options.onReviewDeadline()
   }, maxLifetimeMs)
   if (typeof lifetime.unref === 'function') lifetime.unref()
 
@@ -3347,6 +3472,14 @@ function configureAttempt(configPath, url, mcpConfig) {
 }
 
 async function commandRun(args, options = {}) {
+  let maxLifetimeMs
+  if (args[0] === '--final-lifetime-seconds') {
+    const seconds = args[1]
+    if (!/^[1-9][0-9]{0,3}$/.test(seconds) || Number(seconds) > 80 * 60)
+      throw new AdapterError('invalid_final_lifetime', 'invalid review window')
+    maxLifetimeMs = Number(seconds) * 1000
+    args = args.slice(2)
+  }
   let configPath
   if (args[0] === '--ocr-config') {
     if (!args[1] || args[2] !== '--') {
@@ -3363,6 +3496,10 @@ async function commandRun(args, options = {}) {
     throw new AdapterError('missing_command', 'run requires an executable')
   }
   const profile = providerConfig(process.env.OCR_ADAPTER_PROVIDER)
+  const finalReview =
+    Boolean(configPath) && argv[1] === 'review' && profile.name === 'moat-flash'
+  if (maxLifetimeMs && (!finalReview || argv[0] !== 'ocr'))
+    throw new AdapterError('invalid_final_lifetime', 'expected manual review')
   const availability = createProviderAvailability(
     parseProviderPause(process.env.OCR_PROVIDER_PAUSED)
   )
@@ -3374,14 +3511,24 @@ async function commandRun(args, options = {}) {
   const apiKey = requireEnv(profile.secret)
   let executionReceipt
   let progress
+  const review = maxLifetimeMs ? new AbortController() : null
+  function endReview() {
+    review.abort()
+    if (process.env.OCR_ADAPTER_PROGRESS_FD === '3') {
+      try {
+        fs.writeSync(3, 'OCR progress event=adapter_lifetime_expired\n')
+      } catch {
+        // Reporting cannot prevent the CLI from saving its checkpoint.
+      }
+    }
+  }
   const adapter = await startAdapter({
     apiKey,
     provider: profile.name,
     availability,
-    finalReviewContinuation:
-      Boolean(configPath) &&
-      argv[1] === 'review' &&
-      profile.name === 'moat-flash',
+    maxLifetimeMs,
+    finalReviewContinuation: finalReview,
+    onReviewDeadline: review ? endReview : undefined,
     onClose: (snapshot) => {
       executionReceipt = snapshot
     },
@@ -3421,6 +3568,8 @@ async function commandRun(args, options = {}) {
         head: reviewedHead,
         policy: process.env.TRUSTED_SHA,
         identityHead: process.env.HEAD_SHA,
+        signal: review?.signal,
+        maxLifetimeMs,
         statePath: process.env.OCR_ADVISOR_STATE_PATH,
         diagnosticsPath: process.env.OCR_ADVISOR_DIAGNOSTICS_PATH,
         apiKey,

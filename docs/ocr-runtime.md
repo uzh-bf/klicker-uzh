@@ -12,11 +12,11 @@ The action owns the repeated draft execution and publication steps. The
 The operator procedure remains `rs-ocr`; the model-facing procedure remains
 `.agents/skills/ocr-reviewer/SKILL.md`.
 
-Klicker's draft workflow selects the action through the full commit SHA in
-`.github/workflows/check-ocr-review.yml`. It retains one repository-owned
-job with the existing admission and execution policy; repeated draft steps live
-in that pinned release. Individual/stack final controllers retain their existing
-execution and admission. Other callers migrate independently after donor
+Klicker keeps a tested reference caller in
+`.github/workflows/check-ocr-review.yml` for adopters of automatic
+draft review. Klicker's own draft and stack reviews run on request through
+the [manual review workflow](ci-and-deployment.md#ai-review-routing).
+Other callers migrate independently after donor
 qualification. Native GitLab still needs a qualified trusted controller and
 publisher for its selected instance; the Node runtime alone does not establish
 that support.
@@ -263,3 +263,24 @@ its actual policy/runtime identities before claiming live acceptance. An extra
 paid replay remains separately authorized. Roll back by selecting the previous
 qualified action/config/skill set through a source revert; changes to live
 activation or credentials retain their own authority.
+
+### Compare two recorded reviews
+
+Run `node util/compare-ocr-runs.mjs FIRST_RUN_ID SECOND_RUN_ID` with an
+authenticated GitHub CLI and `unzip`. The optional third argument selects an
+`OWNER/REPO` using the same workflows. Both runs must have finished. The command reads the latest
+attempt of each run and prints JSON with both measurements and their differences
+(second minus first). It checks the repository, PR, reviewed head and actual
+from/to commits. Stack comparisons also check the frozen stack identity and
+ordered ranges. A target-branch advance can leave the reviewed range identical.
+
+The lifecycle draft workflow supplies its frozen identity in the seven-day
+diagnostics artifact. The individual and stack command jobs supply their
+review range in the producing job log. Stack runs also use the frozen identity
+from the same attempt’s stack start job. Expired or missing identity prevents a
+comparison. Unavailable metrics are `null`. First-finding time starts at
+`review_started` and ends at the first completed `code_comment` tool call.
+Usable advice counts broker-validated answers. A tool call can complete with
+an error. Costs use the local adapter’s pinned MOAT reference rates. When some
+attempts have no usage receipt, the reported-response subtotal covers only
+priced responses and the complete estimate remains unknown.

@@ -6,6 +6,7 @@ const { execFileSync } = require('node:child_process')
 const test = require('node:test')
 const {
   ADVISOR_MAX_ATTEMPTS,
+  RECOVERABLE_ADVISOR_ERRORS,
   advisorTool,
   createAdvisorAllowance,
   startFocusedAdvisor,
@@ -156,6 +157,7 @@ function providerAdvice(overrides = {}) {
     })
   )
 }
+const syntheticAdvisorKey = 'dummy-advisor-key'
 const question = {
   question: 'Check the source invariant.',
   context: [{ path: 'source.js', start_line: 1, end_line: 1 }],
@@ -749,6 +751,47 @@ test('advisorTool exports the broker function schema without sharing mutable sta
   ])
 })
 
+test('advisor broker publishes recognized errors and sanitizes unknown codes', async (t) => {
+  const source = fixture(t)
+  let code
+  const { tool } = await client(t, {
+    ...source,
+    allowance: {
+      snapshot: () => ({
+        schema: 'ocr-advisor-allowance/v1',
+        head: source.head,
+        policy: source.policy,
+        attempted: 0,
+        lifetimes: 1,
+      }),
+      startLifetime() {},
+      reserve() {
+        throw Object.assign(Error('synthetic failure'), { code })
+      },
+    },
+  })
+  for (code of [...RECOVERABLE_ADVISOR_ERRORS, 'invalid_advisor_allowance']) {
+    const { result } = await tool('ask_review_advisor', question)
+    assert.deepEqual(result, {
+      isError: true,
+      content: [{ type: 'text', text: code }],
+    })
+  }
+  for (code of [
+    'unknown_advisor_error',
+    'docs_unavailable',
+    'diagnostics_unavailable',
+    'invalid_tool_call',
+    null,
+  ]) {
+    const { result } = await tool('ask_review_advisor', question)
+    assert.deepEqual(result, {
+      isError: true,
+      content: [{ type: 'text', text: 'tool_failed' }],
+    })
+  }
+})
+
 test('persistent advisor allowance survives two broker lifecycles and changed files fail closed', async (t) => {
   const source = fixture(t)
   const directory = fs.mkdtempSync(
@@ -948,7 +991,7 @@ test('focused advisor persists two lifetimes, expects receipts, and sends only s
     policy: source.policy,
     statePath,
     diagnosticsPath,
-    apiKey: 'synthetic-api-key',
+    apiKey: syntheticAdvisorKey,
     availability,
     deadlineMs: Date.now() + 30000,
     fetchImpl: async (_url, init) => {
@@ -1004,7 +1047,7 @@ test('focused advisor persists two lifetimes, expects receipts, and sends only s
     policy: source.policy,
     statePath,
     diagnosticsPath,
-    apiKey: 'synthetic-api-key',
+    apiKey: syntheticAdvisorKey,
     deadlineMs: Date.now() + 30000,
     fetchImpl: async (_url, init) => {
       providerCalls.push(JSON.parse(init.body))
@@ -1068,6 +1111,59 @@ test('focused advisor persists two lifetimes, expects receipts, and sends only s
     assert.equal(fs.statSync(file).mode & 0o777, 0o600)
 })
 
+test('focused advisor rejects unrecognized error codes from the broker', async (t) => {
+  const source = fixture(t)
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'ocr-focused-errors-')
+  )
+  const statePath = path.join(directory, 'allowance.json')
+  const previousTemp = process.env.RUNNER_TEMP
+  process.env.RUNNER_TEMP = directory
+  t.after(() => {
+    if (previousTemp === undefined) delete process.env.RUNNER_TEMP
+    else process.env.RUNNER_TEMP = previousTemp
+  })
+  createAdvisorAllowance({ ...source, statePath, initialize: true })
+  const focused = await startFocusedAdvisor({
+    ...source,
+    statePath,
+    diagnosticsPath: path.join(directory, 'diagnostics.jsonl'),
+    apiKey: syntheticAdvisorKey,
+  })
+  t.after(async () => {
+    await focused.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
+  const fetchBroker = globalThis.fetch
+  let code
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { method, id } = JSON.parse(options.body)
+    if (method !== 'tools/call') return fetchBroker(url, options)
+    return Response.json({
+      jsonrpc: '2.0',
+      id,
+      result: { isError: true, content: [{ type: 'text', text: code }] },
+    })
+  })
+  const consult = () =>
+    focused.consult({
+      id: code,
+      type: 'function',
+      function: {
+        name: 'ask_review_advisor',
+        arguments: JSON.stringify(question),
+      },
+    })
+  for (code of [...RECOVERABLE_ADVISOR_ERRORS, 'invalid_advisor_allowance']) {
+    assert.deepEqual(await consult(), {
+      isError: true,
+      content: [{ type: 'text', text: code }],
+    })
+  }
+  code = 'unknown_advisor_error'
+  await assert.rejects(consult(), { code: 'invalid_advisor_result' })
+})
+
 test('focused advisor signal aborts the provider and broker response wait', async (t) => {
   const source = fixture(t)
   const directory = fs.mkdtempSync(
@@ -1097,7 +1193,7 @@ test('focused advisor signal aborts the provider and broker response wait', asyn
     policy: source.policy,
     statePath,
     diagnosticsPath,
-    apiKey: 'synthetic-api-key',
+    apiKey: syntheticAdvisorKey,
     signal: controller.signal,
     deadlineMs: Date.now() + 30000,
     fetchImpl: async (_url, init) => {

@@ -33,7 +33,7 @@ const {
   visibleMarkdown,
 } = require('./ocr-review-shared.cjs')
 
-const FINAL_REVIEW_COMMAND = '/final-review'
+const FINAL_REVIEW_COMMAND = '/review-draft'
 const FINAL_REVIEW_CONTEXT = 'final-ai-review'
 const {
   MOAT_FLASH_MODEL,
@@ -49,7 +49,7 @@ const DISPOSITION_SCHEMA = 'final-ai-disposition/v1'
 const FINAL_REVIEW_WORKFLOW_PATH =
   '.github/workflows/check-ocr-final-review.yml'
 const FINAL_REVIEW_CLEAN_STATUS_PREFIX = `${FINAL_REVIEW_MODEL} final review clean; evidence=`
-const FINAL_REVIEW_REQUIRED_DESCRIPTION = `Manual ${FINAL_REVIEW_MODEL} final review required for this head`
+const REVIEW_AVAILABLE_DESCRIPTION = `CommandCode review available via /review-draft`
 const FINAL_REVIEW_CLEAN_EVIDENCE_SCHEMA = 'final-ai-clean-evidence/v1'
 const FINAL_REVIEW_CLEAN_EVIDENCE_CHECK_NAME = 'Final AI clean evidence'
 const OCR_RUN_MANIFEST_SCHEMA = 'ocr.run-manifest/v1'
@@ -69,6 +69,7 @@ const FINAL_REVIEW_POLICY_PATHS = Object.freeze(
     FINAL_STACK_REVIEW_SCHEMA_PATH,
     FINAL_STACK_REVIEW_WORKFLOW_PATH,
     '.github/scripts/final-ai-review.js',
+    '.github/scripts/run-final-ocr.sh',
     '.github/scripts/final-ai-review-shared.js',
     '.github/scripts/final-ai-stack-review.js',
     '.github/scripts/native-stack.js',
@@ -113,7 +114,7 @@ const FINDING_CATEGORIES = new Set([
 const FINDING_SEVERITIES = new Set(['critical', 'high', 'medium', 'low'])
 const DISPOSITION_STATES = new Set(['fixed', 'follow-up', 'rejected'])
 const FINDING_CONTENT_PREFIX_RE =
-  /^Confidence: (\d{1,3})\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: `([^`\r\n]+)`(?:\n|$)/
+  /^Confidence: (\d{1,3})\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: ([^\n]*)(?:\n|$)/
 
 function buildFinalReviewEvidenceDigest(value) {
   return sha256(JSON.stringify(value))
@@ -530,7 +531,7 @@ function buildPlanContext({ from, to, cwd }) {
 }
 
 function isFinalReviewCommand(body) {
-  return body === FINAL_REVIEW_COMMAND
+  return body === FINAL_REVIEW_COMMAND || body === '/final-review'
 }
 
 function isTrustedPermission(permission) {
@@ -702,7 +703,6 @@ function isEligibleDefaultPull({ pull, context, baseSha, headSha }) {
   const repository = repositoryName(context)
   return (
     pull.state === 'open' &&
-    !pull.draft &&
     isEligibleBaseBranch({ baseRef: pull.base.ref, context }) &&
     pull.base.repo.full_name === repository &&
     pull.head.repo?.full_name === repository &&
@@ -750,7 +750,6 @@ async function resolvePullEligibility({
 
   if (
     pull.state !== 'open' ||
-    pull.draft ||
     (baseSha && pull.base.sha !== baseSha) ||
     (headSha && pull.head.sha !== headSha) ||
     pull.base.repo.full_name !== repositoryName(context)
@@ -996,7 +995,7 @@ function reviewPolicySettings() {
   return {
     commands: {
       individual: FINAL_REVIEW_COMMAND,
-      stack: '/final-review-stack',
+      stack: '/review-stack',
     },
     contexts: {
       individual: FINAL_REVIEW_CONTEXT,
@@ -1821,12 +1820,12 @@ async function buildReviewPlan({ github, context, pull, trustedSha }) {
 async function initializeFinalReview({ github, context, core }) {
   const pull = context.payload.pull_request
   let state = 'pending'
-  let description = FINAL_REVIEW_REQUIRED_DESCRIPTION
+  let description = REVIEW_AVAILABLE_DESCRIPTION
 
   if (pull.state !== 'open') {
     state = 'error'
     description = 'Final review is unavailable for a closed pull request'
-  } else if (!pull.draft) {
+  } else {
     try {
       const eligibility = await resolvePullEligibility({
         github,
@@ -1886,7 +1885,7 @@ async function authorizeFinalReview({ github, context, core, trustedSha }) {
   const plan = await buildReviewPlan({ github, context, pull, trustedSha })
   if (!plan.eligible) {
     return deny(
-      'Final review requires an open, ready PR targeting the default branch, a designated consolidation branch, or a verified native stack'
+      'Final review requires an open PR targeting the default branch, a designated consolidation branch, or a verified native stack'
     )
   }
   if (
@@ -1995,6 +1994,19 @@ function fencedBlock(value) {
   return `${fence}\n${value}\n${fence}`
 }
 
+function isSourceSpan(line) {
+  if (!line.startsWith('`') || !line.endsWith('`') || line.includes('\r'))
+    return false
+  const runs = line.match(/`+/g)
+  const fence = runs[0]
+  return (
+    runs.length >= 2 &&
+    runs.at(-1) === fence &&
+    runs.slice(1, -1).every((run) => run.length < fence.length) &&
+    line.slice(fence.length, -fence.length).trim().length > 0
+  )
+}
+
 function validateFinding(comment, index) {
   if (!comment || typeof comment !== 'object' || Array.isArray(comment)) {
     throw new Error(`Finding ${index + 1} is not an object`)
@@ -2037,6 +2049,9 @@ function validateFinding(comment, index) {
   const threshold = severity === 'critical' ? 50 : 75
   if (!confidenceMatch || confidence < threshold || confidence > 100) {
     throw new Error(`Finding ${index + 1} has an invalid confidence score`)
+  }
+  if (!isSourceSpan(confidenceMatch[3])) {
+    throw new Error(`Finding ${index + 1} has an invalid motivating line`)
   }
   if (
     Object.hasOwn(comment, 'suggestion_code') &&
@@ -2280,7 +2295,7 @@ function validateOCRResult(result) {
   }
   validateOCRResumeEnvelope(result, coverage, 'Complete OCR result')
 
-  result.comments.forEach((comment, index) => validateFinding(comment, index))
+  result.comments.forEach(validateFinding)
   return result
 }
 
@@ -2537,7 +2552,7 @@ function planOCRResume(result, maxTokensBudget) {
   if (result.comments.length > 100) {
     throw new Error('Partial OCR result has too many comments')
   }
-  result.comments.forEach((comment, index) => validateFinding(comment, index))
+  result.comments.forEach(validateFinding)
   if (hasOCRBudgetExhaustion(result, coverage)) {
     throw ocrRejection(
       'budget_exhausted',
@@ -2817,7 +2832,7 @@ function renderFinalReviewChunks(result, headSha, reviewMetadata = {}) {
   const header = [
     marker,
     metadataMarker,
-    `## Final AI review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
+    `## CommandCode draft review · ${FINAL_REVIEW_MODEL} (max reasoning)`,
     '',
     `Reviewed commit \`${headSha.slice(0, 12)}\`. This is a single diff-led operational review, not a full production-readiness audit.`,
     '',
@@ -2962,7 +2977,7 @@ function decideFinalStatus({
   ) {
     return {
       state: 'error',
-      description: 'PR range changed; run /final-review for the current range',
+      description: 'PR range changed; run /review-draft for the current range',
     }
   }
   if (
@@ -2999,7 +3014,7 @@ function canFinalizeLatestStatus(latestStatus, context) {
     !latestStatus?.target_url ||
     latestStatus.target_url === workflowRunUrl(context) ||
     (latestStatus.state === 'pending' &&
-      latestStatus.description === FINAL_REVIEW_REQUIRED_DESCRIPTION)
+      latestStatus.description === REVIEW_AVAILABLE_DESCRIPTION)
   )
 }
 
