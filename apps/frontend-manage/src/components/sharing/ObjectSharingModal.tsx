@@ -130,13 +130,13 @@ function ObjectSharingModal({
       dataCloseButton={{ cy: 'close-share-object' }}
       className={{ content: 'h-max max-w-5xl pb-0' }}
     >
-      <div>
+      <div className="wrap-anywhere">
         {t.rich(`manage.sharing.infoSharing${objectType}`, {
           objectName,
           b: (text) => <b>{text}</b>,
         })}
       </div>
-      <div className="my-4">
+      <div className="my-4 min-w-0 overflow-x-auto pb-1">
         <PermissionsTable objectType={objectType} />
       </div>
 

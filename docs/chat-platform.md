@@ -1695,20 +1695,21 @@ audience, key ID, and private key come from `DOC_QUERY_SCOPE_ISSUER`,
 non-KB MCP servers retain their existing behavior.
 
 [KB and chatbot grants](./adr/0058-share-knowledge-bases-and-chatbots.md)
-are independent. Connecting a KB requires chatbot Write and KB Read for both
-the editor and the chatbot owner. For each protected retrieval,
+are independent. Connecting a KB requires chatbot Write for the editor and
+KB Read for both the editor and the chatbot owner. For each protected retrieval,
 `apps/chat/src/lib/server/chatbotKnowledgeAccess.ts:assertCurrentChatbotKnowledgeAccess`
-checks the complete binding set and the bot owner's current access. Losing the
-last grant on any selected KB pauses retrieval for the whole set, including
-in an open chat. Restoring access reactivates the selection. Existing answers
-remain readable under the thread's access rules.
+checks the requested scope against the complete set of enabled bindings and
+the bot owner's current access. Losing the owner's last KB grant pauses
+retrieval, including in an open chat. Restoring access reactivates the
+selection. Existing answers remain readable under the thread's access rules.
 
-Manage hides KB details from a collaborator without Read. An editor can
-still disconnect that binding by its ID. In the same transaction,
-`packages/graphql/src/services/knowledge.ts:detachKbFromChatbot` removes
-that KB from the active multi-KB configurations or disables retrieval when
-the final binding is removed. Selecting a replacement in Manage replaces
-the entire set.
+The [partial unique index](./data-and-migrations.md#schema-level-gotchas)
+`KBChatbot_one_enabled_per_chatbot_key` permits one enabled KB per chatbot.
+A multi-ID tool scope alone cannot authorize more bindings. Manage hides KB
+details from a collaborator without Read. An editor can still disconnect
+that binding by its ID. `packages/graphql/src/services/knowledge.ts:detachKbFromChatbot`
+disables retrieval when the selection is removed. Earlier disabled bindings
+stay disabled until an editor explicitly reconnects one.
 
 `attachKbToChatbot` keeps the stored retrieval rows aligned with the mode keys
 the chatbot has approved. It upserts the required `doc_query` row for Tutor and

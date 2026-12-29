@@ -53,9 +53,6 @@ function KnowledgeBaseChatbotBindings({
   )
   const replacing = replacementKb != null
   function replacementWarning() {
-    if ((selectedBinding?.enabledKbs.length ?? 0) > 1) {
-      return t('kb.chatbotReplacementAllWarning')
-    }
     return replacementKb?.name
       ? t('kb.chatbotReplacementWarning', { kbName: replacementKb.name })
       : t('kb.chatbotReplacementHiddenWarning')

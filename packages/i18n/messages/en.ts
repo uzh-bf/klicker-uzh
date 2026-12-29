@@ -2449,10 +2449,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     createdAt: 'Created',
     chatbotsTitle: 'Connected chatbots',
     chatbotsDescription:
-      'Choose a chatbot. Its owner also needs Read access to this knowledge base.',
+      'A chatbot can use one knowledge base at a time. Its owner also needs Read access to this knowledge base.',
     chatbotOwnerNeedsRead: '{name} (owner needs Read access)',
-    chatbotReplacementAllWarning:
-      'Connecting this knowledge base replaces all the chatbot’s current connections.',
     chatbotsLoadError: 'The chatbots could not be loaded.',
     noChatbots: 'Create a chatbot before connecting a knowledge base.',
     chatbotSelectLabel: 'Chatbot',
@@ -5560,6 +5558,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'The chatbot owner no longer has Read access to this knowledge base. New retrieval is paused until access is restored or the selection is replaced.',
       chatbotKnowledgeBaseUnavailableOptions:
         'Knowledge bases marked as unavailable cannot be attached because this chatbot’s owner does not have Read access.',
+      chatbotKnowledgeBaseShareFirst:
+        'New knowledge bases are private. Give the chatbot owner Read access, then select the knowledge base here.',
       chatbotKnowledgeBaseCreatedNotConnected:
         'The knowledge base “{kbName}” was created but could not be connected to this chatbot. Retry the connection to use it here.',
       chatbotKnowledgeBaseCardReusable:

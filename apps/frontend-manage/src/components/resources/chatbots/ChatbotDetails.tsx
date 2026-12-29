@@ -1408,27 +1408,32 @@ function ChatbotDetails({
       connectedKnowledgeBaseUnavailable ||
       (materialsReadiness?.failedResourceCount ?? 0) > 0,
   })
-  const materialsSummary = connectedKnowledgeBaseRedacted
-    ? t('manage.resources.chatbotSummaryMaterialsRedacted')
-    : connectedKnowledgeBase
-      ? [
-          t('manage.resources.chatbotSummaryMaterialsConnected', {
-            name: connectedKnowledgeBase.name ?? '',
-          }),
-          connectedKnowledgeBaseUnavailable
-            ? t('manage.resources.chatbotSummaryMaterialsUnavailable')
-            : null,
-          materialsReadiness
-            ? t('manage.resources.chatbotSummaryMaterialsReadiness', {
-                total: materialsReadiness.visibleResourceCount,
-                ready: materialsReadiness.servingResourceCount,
-                failed: materialsReadiness.failedResourceCount,
-              })
-            : null,
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : t('manage.resources.chatbotSummaryMaterialsNone')
+  function getMaterialsSummary() {
+    if (!connectedKnowledgeBase) {
+      return t('manage.resources.chatbotSummaryMaterialsNone')
+    }
+    if (connectedKnowledgeBaseRedacted) {
+      return t('manage.resources.chatbotSummaryMaterialsRedacted')
+    }
+    const parts = [
+      t('manage.resources.chatbotSummaryMaterialsConnected', {
+        name: connectedKnowledgeBase.name ?? '',
+      }),
+    ]
+    if (connectedKnowledgeBaseUnavailable) {
+      parts.push(t('manage.resources.chatbotSummaryMaterialsUnavailable'))
+    }
+    if (materialsReadiness) {
+      parts.push(
+        t('manage.resources.chatbotSummaryMaterialsReadiness', {
+          total: materialsReadiness.visibleResourceCount,
+          ready: materialsReadiness.servingResourceCount,
+          failed: materialsReadiness.failedResourceCount,
+        })
+      )
+    }
+    return parts.join(' ')
+  }
 
   // A chatbot created before the suggestion existed has no stored student
   // information; its editor then starts from the suggested text, which still
@@ -2008,17 +2013,22 @@ function ChatbotDetails({
             id="materials"
             title={sectionTitles.materials}
             status={materialsStatus}
-            summary={materialsSummary}
+            summary={getMaterialsSummary()}
             applyLabel={materialsApplyLabel}
             open={openSections.includes('materials')}
             onOpenChange={(open) => setSetupSectionOpen('materials', open)}
           >
-            <p className="text-sm text-gray-600">
-              {t('manage.resources.chatbotDraftStepMaterialsDescription')}
-            </p>
+            {isEditor &&
+            !paused &&
+            chatbot.status !== ChatbotStatus.Published ? (
+              <p className="text-sm text-gray-600">
+                {t('manage.resources.chatbotDraftStepMaterialsDescription')}
+              </p>
+            ) : null}
             <ChatbotKnowledgeBaseSetup
               key={chatbot.id}
               chatbotId={chatbot.id}
+              isOwner={isOwner}
               chatbotStatus={chatbot.status}
               courseIds={chatbot.courses?.map(({ id }) => id) ?? []}
               connectedKnowledgeBase={connectedKnowledgeBase}

@@ -1820,6 +1820,67 @@ describe('Integration tests for knowledge base CRUD', () => {
     })
   })
 
+  it('does not reactivate a previous KB when the replacement loses Read and is disconnected', async () => {
+    const previous = await createKb({ name: 'Core' }, userOneCtx)
+    const shared = await createKb({ name: 'Extensions' }, userTwoCtx)
+    const course = await seedCourse({}, userOneCtx)
+    const { id: chatbotId } = await prisma.chatbot.create({
+      data: {
+        name: 'Tutor',
+        ownerId: userOneCtx.user.sub,
+        courseId: course.id,
+      },
+    })
+    const grant = await prisma.permission.create({
+      data: {
+        kbId: shared.id,
+        userId: userOneCtx.user.sub,
+        permissionLevel: PermissionLevel.READ,
+      },
+    })
+    await attachKbToChatbot({ kbId: previous.id, chatbotId }, userOneCtx)
+    const replacement = await attachKbToChatbot(
+      { kbId: shared.id, chatbotId },
+      userOneCtx
+    )
+    const bindingId = replacement.enabledKbs[0]!.bindingId
+    await prisma.permission.delete({ where: { id: grant.id } })
+    const [bot] = (await getChatbotsInfo(userOneCtx)) ?? []
+    expect(bot?.enabledKnowledgeBases).toEqual([
+      expect.objectContaining({
+        bindingId,
+        id: null,
+        name: null,
+        available: false,
+      }),
+    ])
+    await detachKbFromChatbot({ chatbotId, bindingId }, userOneCtx)
+    await expect(
+      prisma.kBChatbot.findMany({
+        where: { chatbotId },
+        select: { kbId: true, isEnabled: true },
+      })
+    ).resolves.toEqual([{ kbId: previous.id, isEnabled: false }])
+    await expect(
+      prisma.chatbotMCPConfig.count({
+        where: { chatbotId, isEnabled: true, mcpServer: { name: 'KB' } },
+      })
+    ).resolves.toBe(0)
+
+    await attachKbToChatbot({ kbId: previous.id, chatbotId }, userOneCtx)
+    const active = await prisma.chatbotMCPConfig.findMany({
+      where: { chatbotId, isEnabled: true, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
+    })
+    expect(
+      resolveMcpScope(
+        active,
+        'tutor',
+        active.filter((config) => config.chatMode === 'tutor')
+      )
+    ).toEqual([previous.id])
+  })
+
   it('detaches the binding and disables KB MCP configurations', async () => {
     const kb = await createKb({ name: 'Finance notes' }, userOneCtx)
     const course = await seedCourse({}, userOneCtx)

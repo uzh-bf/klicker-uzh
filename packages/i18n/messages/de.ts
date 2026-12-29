@@ -2491,10 +2491,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     createdAt: 'Erstellt',
     chatbotsTitle: 'Verknüpfte Chatbots',
     chatbotsDescription:
-      'Wählen Sie einen Chatbot. Auch die Person, der der Chatbot gehört, benötigt Lesezugriff auf diese Wissensdatenbank.',
+      'Ein Chatbot kann jeweils eine Wissensdatenbank verwenden. Auch die Person, der der Chatbot gehört, benötigt Lesezugriff auf diese Wissensdatenbank.',
     chatbotOwnerNeedsRead: '{name} (Lesezugriff für den Besitzer erforderlich)',
-    chatbotReplacementAllWarning:
-      'Wenn Sie diese Wissensdatenbank verknüpfen, ersetzen Sie alle bisherigen Verknüpfungen des Chatbots.',
     chatbotsLoadError: 'Die Chatbots konnten nicht geladen werden.',
     noChatbots:
       'Erstellen Sie einen Chatbot, bevor Sie eine Wissensdatenbank verknüpfen.',
@@ -5693,6 +5691,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Der Eigentümer des Chatbots hat keine Leserechte mehr auf diese Wissensdatenbank. Neue Abrufe sind pausiert, bis die Rechte wiederhergestellt oder die Auswahl ersetzt wird.',
       chatbotKnowledgeBaseUnavailableOptions:
         'Als nicht verfügbar markierte Wissensdatenbanken können nicht verknüpft werden, weil der Eigentümer dieses Chatbots keine Leserechte hat.',
+      chatbotKnowledgeBaseShareFirst:
+        'Neue Wissensdatenbanken sind privat. Geben Sie der Person, der der Chatbot gehört, Lesezugriff. Wählen Sie die Wissensdatenbank dann hier aus.',
       chatbotKnowledgeBaseCreatedNotConnected:
         'Die Wissensdatenbank „{kbName}“ wurde erstellt, konnte aber nicht mit diesem Chatbot verknüpft werden. Versuchen Sie die Verknüpfung erneut, um sie hier zu verwenden.',
       chatbotKnowledgeBaseCardReusable:
