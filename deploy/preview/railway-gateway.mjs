@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { createServer, request as httpRequest, STATUS_CODES } from 'node:http'
 import { isIP } from 'node:net'
 import { pathToFileURL } from 'node:url'
@@ -37,6 +37,77 @@ const UNTRUSTED_FORWARDING_HEADERS = new Set([
   'true-client-ip',
   'cf-connecting-ip',
 ])
+
+// Only the public HTTP contracts of the routed services cross this boundary.
+const RESPONSE_HEADERS = [
+  'accept-ranges',
+  'allow',
+  'cache-control',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-location',
+  'content-md5',
+  'content-range',
+  'content-type',
+  'date',
+  'etag',
+  'expires',
+  'last-modified',
+  'link',
+  'location',
+  'pragma',
+  'ratelimit-limit',
+  'ratelimit-policy',
+  'ratelimit-remaining',
+  'ratelimit-reset',
+  'retry-after',
+  'set-cookie',
+  'vary',
+  'www-authenticate',
+  // Browser security and cross-origin requests
+  'access-control-allow-credentials',
+  'access-control-allow-headers',
+  'access-control-allow-methods',
+  'access-control-allow-origin',
+  'access-control-expose-headers',
+  'access-control-max-age',
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'cross-origin-embedder-policy',
+  'cross-origin-opener-policy',
+  'cross-origin-resource-policy',
+  'permissions-policy',
+  'referrer-policy',
+  'strict-transport-security',
+  'x-content-type-options',
+  'x-frame-options',
+  'x-robots-tag',
+  // Next.js navigation, streaming Chat and Blob uploads
+  'x-action-not-found',
+  'x-action-redirect',
+  'x-action-revalidated',
+  'x-middleware-rewrite',
+  'x-nextjs-cache',
+  'x-nextjs-postponed',
+  'x-nextjs-prerender',
+  'x-nextjs-redirect',
+  'x-nextjs-rewritten-path',
+  'x-nextjs-rewritten-query',
+  'x-nextjs-stale-time',
+  'x-accel-buffering',
+  'x-vercel-ai-data-stream',
+  'x-vercel-ai-ui-message-stream',
+  'x-ms-blob-content-md5',
+  'x-ms-blob-type',
+  'x-ms-client-request-id',
+  'x-ms-content-crc64',
+  'x-ms-error-code',
+  'x-ms-request-id',
+  'x-ms-request-server-encrypted',
+  'x-ms-version',
+]
 
 const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 const GENERATION_PATTERN = /^[a-f0-9]{24}$/
@@ -202,25 +273,15 @@ function requestHeaders(request, publicHost, clientAddress) {
   return outgoing
 }
 
-function responseHeaders(rawHeaders) {
-  const connectionTokens = connectionHeaderTokens(rawHeaders)
-  const outgoing = []
-
-  for (let index = 0; index < rawHeaders.length; index += 2) {
-    const name = rawHeaders[index]
-    const normalizedName = name.toLowerCase()
-
-    if (
-      HOP_BY_HOP_HEADERS.has(normalizedName) ||
-      connectionTokens.has(normalizedName)
-    ) {
-      continue
+function copyResponseHeaders(incoming, response) {
+  const connectionTokens = connectionHeaderTokens(incoming.rawHeaders)
+  const headers = incoming.headersDistinct
+  for (const name of RESPONSE_HEADERS) {
+    if (!connectionTokens.has(name) && Object.hasOwn(headers, name)) {
+      // Keep each Set-Cookie field separate, including cookies with Expires.
+      response.setHeader(name, headers[name])
     }
-
-    outgoing.push(name, rawHeaders[index + 1])
   }
-
-  return outgoing
 }
 
 function respondWithoutLogging(request, response, statusCode) {
@@ -336,10 +397,8 @@ export function createGatewayServer(config, dependencies = {}) {
     upstreamRequest.on('response', (incoming) => {
       responded = true
       upstreamResponse = incoming
-      response.writeHead(
-        incoming.statusCode ?? 502,
-        responseHeaders(incoming.rawHeaders)
-      )
+      copyResponseHeaders(incoming, response)
+      response.writeHead(incoming.statusCode ?? 502)
       response.flushHeaders()
       response.socket?.setNoDelay(true)
 
@@ -418,9 +477,13 @@ export function createGatewayServer(config, dependencies = {}) {
       fail()
     })
     handshake.on('upgrade', (response, peer, peerHead) => {
-      const accept = createHash('sha1')
-        .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-        .digest('base64')
+      // RFC 6455 §§4.1 and 10.8 require this exact public challenge response.
+      // Access was checked separately before initiating the upgrade.
+      const accept = hash(
+        'sha1',
+        key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
+        'base64'
+      )
       if (
         client.destroyed ||
         now() >= config.expiresAt ||

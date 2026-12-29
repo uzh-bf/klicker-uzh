@@ -465,6 +465,12 @@ uses `KLICKER_PREVIEW_FIXTURE_SCOPE=core` for Blob setup and receives no
 MCP transport credentials. Auth authorities with no selected destination
 use a reserved invalid hostname to suppress application defaults.
 
+The gateway forwards only the response headers listed in `RESPONSE_HEADERS`
+in [railway-gateway.mjs](./railway-gateway.mjs). If a service needs another
+browser-facing header, add it there and exercise it through the gateway.
+Headers named by `Connection` stay on the upstream connection. Each
+`Set-Cookie` value reaches the browser as a separate field.
+
 These are installation instructions only. No timer or provider credentials are
 installed by this package. The trusted operator must verify image support,
 private storage, edge headers, wildcard routing, browser login and actual

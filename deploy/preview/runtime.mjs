@@ -135,7 +135,7 @@ async function main() {
         '--blobPort',
         '10000',
         '--location',
-        '/tmp/azurite',
+        '/var/lib/klicker-azurite',
         '--disableProductStyleUrl',
         '--disableTelemetry',
       ],

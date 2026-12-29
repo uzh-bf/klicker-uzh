@@ -8,12 +8,11 @@ const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const chat = createRequire(path.join(root, 'apps/chat/package.json'))
 const prisma = createRequire(path.join(root, 'packages/prisma/package.json'))
 const graphql = createRequire(path.join(root, 'packages/graphql/package.json'))
-const typescript = prisma('typescript')
-const { nodeFileTrace, resolve } = chat('next/dist/compiled/@vercel/nft')
 
 function javascript(source, filename) {
   if (!filename.endsWith('.ts')) return source
   if (filename.endsWith('.d.ts')) return ''
+  const typescript = prisma('typescript')
   const text = typescript.transpileModule(source, {
     fileName: filename,
     compilerOptions: {
@@ -30,7 +29,7 @@ function javascript(source, filename) {
 
 export async function prepareFixtures(output) {
   assert.ok(path.isAbsolute(output), 'Expected an absolute output path')
-  await fs.mkdir(output)
+  const { nodeFileTrace, resolve } = chat('next/dist/compiled/@vercel/nft')
   const cli = prisma.resolve('prisma/build/index.js')
   const dynamic = {
     '@azure/storage-blob': graphql.resolve('@azure/storage-blob'),
@@ -147,37 +146,64 @@ export async function prepareFixtures(output) {
     createRequire(cli).resolve('@prisma/engines/package.json')
   )
   await includeTree(path.relative(root, engines))
+  await copyFixtureFiles(root, output, files)
+  return { files: files.size, allowedTraceWarnings: trace.warnings.size }
+}
+
+function checkBuildPath(base, filename) {
+  const relative = path.relative(base, filename)
+  assert.ok(
+    !path.isAbsolute(relative) && !relative.split(path.sep).includes('..'),
+    'Dependency escapes the build tree'
+  )
+  assert.ok(
+    !relative
+      .split(path.sep)
+      .some((part) => part === '_local' || part.startsWith('.env')),
+    'Local data and environment files cannot enter the helper image'
+  )
+}
+
+export async function copyFixtureFiles(base, output, files) {
+  await fs.mkdir(output)
+  const links = []
   for (const relative of files) {
-    assert.ok(!path.isAbsolute(relative) && !relative.startsWith('../'))
-    assert.ok(
-      !relative
-        .split(path.sep)
-        .some((part) => part === '_local' || part.startsWith('.env')),
-      'Local data and environment files cannot enter the helper image'
-    )
-    const source = path.join(root, relative)
+    assert.ok(!path.isAbsolute(relative))
+    const source = path.resolve(base, relative)
+    checkBuildPath(base, source)
+    checkBuildPath(base, await fs.realpath(path.dirname(source)))
     const target = path.join(output, relative.replace(/\.ts$/, '.js'))
     await fs.mkdir(path.dirname(target), { recursive: true })
-    const stat = await fs.lstat(source)
-    if (stat.isSymbolicLink()) {
+    let file
+    try {
+      file = await fs.open(
+        source,
+        fs.constants.O_RDONLY |
+          fs.constants.O_NOFOLLOW |
+          fs.constants.O_NONBLOCK
+      )
+    } catch (error) {
+      if (error.code !== 'ELOOP') throw error
       const link = await fs.readlink(source)
       const destination = path.resolve(path.dirname(source), link)
-      assert.ok(
-        destination.startsWith(root + path.sep),
-        'Dependency link escapes the build tree'
-      )
-      await fs.symlink(path.relative(path.dirname(source), destination), target)
-    } else if (/\.[cm]?[jt]s$/.test(relative)) {
-      await fs.writeFile(
-        target,
-        javascript(await fs.readFile(source, 'utf8'), source),
-        {
-          mode: stat.mode,
-        }
-      )
-    } else await fs.copyFile(source, target)
+      checkBuildPath(base, destination)
+      checkBuildPath(base, await fs.realpath(destination))
+      links.push([path.relative(path.dirname(source), destination), target])
+      continue
+    }
+    try {
+      const stat = await file.stat()
+      assert.ok(stat.isFile(), 'Expected a regular fixture file')
+      const data = source.endsWith('.ts')
+        ? javascript(await file.readFile('utf8'), source)
+        : await file.readFile()
+      await fs.writeFile(target, data, { mode: stat.mode & 0o777, flag: 'wx' })
+    } finally {
+      await file.close()
+    }
   }
-  return { files: files.size, allowedTraceWarnings: trace.warnings.size }
+  // A copied dependency link must never redirect a subsequent output write.
+  for (const [link, target] of links) await fs.symlink(link, target)
 }
 
 if (

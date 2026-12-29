@@ -1,10 +1,48 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 
 import {
   bindFixtureEndpoint,
   fixtureConfiguration,
 } from './configure-fixtures.mjs'
+import { copyFixtureFiles } from './prepare-fixtures.mjs'
+
+test('fixture packaging preserves confined dependency links and executable bytes', async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-build-'))
+  t.after(() => fs.rm(base, { recursive: true, force: true }))
+  const root = await fs.realpath(base)
+  const output = path.join(root, 'output')
+  const bytes = Buffer.from([0, 255, 128])
+  await fs.mkdir(path.join(root, 'dependency'))
+  await fs.writeFile(path.join(root, 'dependency/tool'), bytes, { mode: 0o755 })
+  await fs.symlink('dependency', path.join(root, 'alias'))
+  await copyFixtureFiles(root, output, ['alias', 'dependency/tool'])
+  assert.equal(await fs.readlink(path.join(output, 'alias')), 'dependency')
+  const tool = path.join(output, 'alias/tool')
+  assert.deepEqual(await fs.readFile(tool), bytes)
+  await fs.access(tool, fs.constants.X_OK)
+})
+
+test('fixture packaging refuses local data, escaping links and non-files', async (t) => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'preview-build-'))
+  t.after(() => fs.rm(base, { recursive: true, force: true }))
+  const root = path.join(await fs.realpath(base), 'source')
+  await fs.mkdir(root)
+  await fs.mkdir(path.join(root, 'directory'))
+  await fs.writeFile(path.join(root, '.env.test'), 'synthetic')
+  await fs.symlink('.env.test', path.join(root, 'alias'))
+  await fs.symlink('..', path.join(root, 'outside'))
+  const rejected = ['alias', 'outside', 'outside/file', 'directory']
+  for (const [index, name] of rejected.entries()) {
+    await assert.rejects(
+      copyFixtureFiles(root, path.join(base, String(index)), [name]),
+      /Local data|escapes the build tree|regular fixture file/
+    )
+  }
+})
 
 const OWNER_ID = 'synthetic-owner'
 const COURSE_ID = 'synthetic-course'

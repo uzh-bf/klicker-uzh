@@ -13,5 +13,6 @@ RUN apk upgrade --no-cache \
 
 COPY deploy/preview/runtime.mjs /app/deploy/preview/runtime.mjs
 
-ENV HOME=/tmp
+ENV HOME=/var/lib/klicker-azurite
+RUN mkdir -m 0700 "$HOME" && chown 65532:65532 "$HOME"
 USER 65532:65532

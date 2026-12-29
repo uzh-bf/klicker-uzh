@@ -227,6 +227,21 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
       }
       upstreamResponse.statusCode = 201
       upstreamResponse.setHeader('Content-Type', 'application/json')
+      upstreamResponse.setHeader('Connection', 'keep-alive, LiNk')
+      upstreamResponse.setHeader('Link', '</internal>; rel=preload')
+      upstreamResponse.setHeader('X-Private-Upstream', 'internal')
+      upstreamResponse.setHeader(
+        'Content-Security-Policy',
+        "frame-ancestors 'none'"
+      )
+      upstreamResponse.setHeader('Vary', 'Origin, RSC')
+      upstreamResponse.setHeader(
+        'Access-Control-Allow-Origin',
+        `https://${MANAGE_HOST}`
+      )
+      upstreamResponse.setHeader('X-Ms-Request-Id', 'blob-request')
+      upstreamResponse.setHeader('X-Vercel-AI-UI-Message-Stream', 'v1')
+      upstreamResponse.setHeader('Location', '/created')
       upstreamResponse.setHeader('Set-Cookie', [
         'first=one; Path=/; HttpOnly',
         'second=two; Path=/; SameSite=Lax',
@@ -256,6 +271,20 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
 
     assert.equal(response.statusCode, 201)
     assert.equal(response.body, '{"ok":true}')
+    assert.equal(response.headers.link, undefined)
+    assert.equal(response.headers['x-private-upstream'], undefined)
+    assert.equal(
+      response.headers['content-security-policy'],
+      "frame-ancestors 'none'"
+    )
+    assert.equal(response.headers.vary, 'Origin, RSC')
+    assert.equal(
+      response.headers['access-control-allow-origin'],
+      `https://${MANAGE_HOST}`
+    )
+    assert.equal(response.headers['x-ms-request-id'], 'blob-request')
+    assert.equal(response.headers['x-vercel-ai-ui-message-stream'], 'v1')
+    assert.equal(response.headers.location, '/created')
     assert.deepEqual(response.headers['set-cookie'], [
       'first=one; Path=/; HttpOnly',
       'second=two; Path=/; SameSite=Lax',

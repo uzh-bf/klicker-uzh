@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { hatchetClient } from '@klicker-uzh/hatchet'
-import { UserLoginScope } from '@klicker-uzh/prisma/client'
 import {
   COOKIE_NAMES,
   cookieName,
@@ -10,6 +9,7 @@ import {
 import { randomUUID } from 'crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import { Redis } from 'ioredis'
+import { assessmentSession } from './assessmentSession.js'
 
 const redis = new Redis({
   family: 4,
@@ -34,9 +34,10 @@ const CORS_ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || '')
   .filter(Boolean)
 
 function setCorsHeaders(req: IncomingMessage, res: ServerResponse) {
-  const origin = req.headers.origin
-  // Only allow explicitly whitelisted origins, and never allow "null"
-  if (origin && origin !== 'null' && CORS_ALLOWED_ORIGINS.includes(origin)) {
+  const origin = CORS_ALLOWED_ORIGINS.find(
+    (value) => value === req.headers.origin
+  )
+  if (origin && origin !== 'null') {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
     res.setHeader('Access-Control-Allow-Credentials', 'true')
@@ -156,7 +157,7 @@ async function handleAddResponse(req: IncomingMessage, res: ServerResponse) {
   const eventName = isAuthenticatedParticipant
     ? 'response-received:authenticated'
     : 'response-received:anonymous'
-  console.log(`Pushing event ${eventName}`, {
+  console.log('Pushing event', eventName, {
     messageId: message.messageId,
     sessionId: message.sessionId,
     instanceId: message.instanceId,
@@ -234,52 +235,17 @@ async function handleAddAssessmentResponse(
     return badRequest(req, res, 'invalid_submission')
   }
 
-  const cookies =
-    typeof req.headers['cookie'] === 'string'
-      ? req.headers['cookie']
-      : undefined
-
-  // parse the cookies that are of the format key=value; key2=value2
-  const parsedCookies: Record<string, string> = {}
-  if (cookies) {
-    cookies.split(';').forEach((cookie) => {
-      const [key, value] = cookie.trim().split('=')
-      if (key && value) parsedCookies[key] = value
-    })
-  }
-
-  // check if the assessment cookie is present and valid
-  let user: JWTPayload | null = null
-  try {
-    const assessmentToken =
-      parsedCookies[cookieName(COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION)]
-    user = assessmentToken
-      ? await verifyJWT(assessmentToken, process.env.APP_SECRET as string, {
-          issuer: process.env.APP_ORIGIN_AUTH,
-        })
-      : null
-  } catch (err) {
+  const session = await assessmentSession(req.headers.cookie)
+  if ('error' in session) {
     hatchetClient.events.push('create-audit-log-entry', {
-      info: `[ERROR] [AddResponse Assessment] Failed to verify assessment cookie JWT: ${err} for response ${JSON.stringify(
-        payload
-      )}`,
+      info: `[ERROR] [AddResponse Assessment] Rejected session: ${session.error}`,
     })
-    return sendJson(req, res, 401, { error: 'invalid_assessment_cookie' })
+    return sendJson(req, res, 401, session)
   }
-
-  const isAssessmentCookieValid =
-    !!user && user.role === 'PARTICIPANT' && user.scope === UserLoginScope.EDUID
-  if (!user || !user.sub || !isAssessmentCookieValid) {
-    hatchetClient.events.push('create-audit-log-entry', {
-      info: `[ERROR] [AddResponse Assessment] Missing or invalid assessment cookie for response ${JSON.stringify(payload)}`,
-    })
-    return sendJson(req, res, 401, {
-      error: 'missing_invalid_assessment_cookie',
-    })
-  }
+  const { participantId } = session
 
   // set up correlation id as an MD5 hash of correlationKey and participantId to obtain tracking id
-  const combinedCorrelationKey = `${correlationKey}:${user.sub}`
+  const combinedCorrelationKey = `${correlationKey}:${participantId}`
   const MD5 = createHash('md5')
   MD5.update(combinedCorrelationKey)
   const correlationId = MD5.digest('hex')
@@ -287,7 +253,7 @@ async function handleAddAssessmentResponse(
   // audit log entry for received response
   hatchetClient.events.push('create-audit-log-entry', {
     correlationId,
-    info: `[AddResponse Assessment] Response-API received response for instance ${instanceId} in live quiz ${liveQuizId} from participant ${user.sub}: ${JSON.stringify(
+    info: `[AddResponse Assessment] Response-API received response for instance ${instanceId} in live quiz ${liveQuizId} from participant ${participantId}: ${JSON.stringify(
       response
     )}`,
   })
@@ -315,7 +281,7 @@ async function handleAddAssessmentResponse(
 
   const message = {
     correlationId,
-    participantId: user.sub,
+    participantId,
     liveQuizId: String(liveQuizId),
     instanceId: String(instanceId),
     response, // pass through as-is; worker validates
