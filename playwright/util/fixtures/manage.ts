@@ -60,7 +60,7 @@ export type ManageAiCapabilityWireState =
   | 'DISABLED'
   | 'TEMPORARILY_UNAVAILABLE'
 
-function getGraphqlOperationName(request: Request) {
+export function getGraphqlOperationName(request: Request) {
   const operationName = new URL(request.url()).searchParams.get('operationName')
   if (operationName) return operationName
 
