@@ -1475,8 +1475,11 @@ export async function deactivateLiveQuizBlock(
           block.execution !== closedBlock.execution ||
           block.startedAt?.getTime() !== closedBlock.startedAt?.getTime() ||
           block.closedAt?.getTime() !== closedBlock.closedAt?.getTime()
-        )
+        ) {
+          // Suppress recovery even if finalizing this transaction fails.
+          aggregationInput = undefined
           return null
+        }
         const redis = isAssessmentEnabled
           ? ctx.redisAssessmentExec
           : ctx.redisExec

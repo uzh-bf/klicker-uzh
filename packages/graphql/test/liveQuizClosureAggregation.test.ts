@@ -183,6 +183,41 @@ describe('Closed live quiz aggregation ownership', () => {
     expect(assessment ? standard : assessed).not.toHaveBeenCalled()
   })
 
+  it('skips recovery after observing a newer execution even if the transaction fails', async () => {
+    await prepareActiveBlock()
+    const schedule = vi.fn()
+    let transactions = 0
+    const ctx = {
+      ...globalCtx,
+      prisma: {
+        $transaction: async (
+          work: (tx: Prisma.TransactionClient) => Promise<unknown>
+        ) => {
+          if (++transactions === 1) {
+            const result = await prisma.$transaction(work)
+            await prisma.elementBlock.update({
+              where: { id: blockId },
+              data: { execution: 3 },
+            })
+            return result
+          }
+          return prisma.$transaction(async (tx) => {
+            await work(tx)
+            throw new Error('Closure finalization failed')
+          })
+        },
+      },
+      tasks: { aggregateLiveQuizBlockResultsStandard: { schedule } },
+      pubSub: { publish: vi.fn() },
+    } as unknown as ContextWithUser
+
+    await expect(
+      deactivateLiveQuizBlock({ quizId, blockId }, ctx)
+    ).rejects.toThrow('Closure finalization failed')
+    expect(schedule).not.toHaveBeenCalled()
+    expect(await redis.hget(infoKey(), 'blockClosedAt')).toBeNull()
+  })
+
   it('retains committed activation identity when the cache transaction fails after its writes', async () => {
     let transactions = 0
     const ctx = {
