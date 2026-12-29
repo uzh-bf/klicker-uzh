@@ -989,7 +989,9 @@ export async function getKnowledgeBasesWithLivePermissions(
       deletedAt: true,
       directPermissions: {
         where: {
-          OR: relevantUserIds.map(sharedObjectUserPermissionWhere),
+          OR: relevantUserIds.map((userId) =>
+            sharedObjectUserPermissionWhere(userId)
+          ),
         },
         select: {
           id: true,

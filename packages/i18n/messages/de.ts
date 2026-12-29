@@ -2500,7 +2500,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     replaceChatbot: 'Wissensdatenbank ersetzen',
     detachChatbot: 'Verknüpfung aufheben',
     linkedChatbots: 'Verwendet diese Wissensdatenbank',
-    noLinkedChatbots: 'Kein Chatbot verwendet diese Wissensdatenbank.',
+    noLinkedChatbots:
+      'Keiner der Chatbots, die Sie bearbeiten können, verwendet diese Wissensdatenbank.',
     chatbotReplacementWarning:
       'Dieser Chatbot verwendet derzeit „{kbName}“. Durch die Verknüpfung wird diese Wissensdatenbank ersetzt.',
     chatbotReplacementHiddenWarning:
