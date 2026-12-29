@@ -203,6 +203,21 @@ async function setPublishingAuthorization(enabled: boolean) {
   })
 }
 
+async function createSharedChatbotCourse(ownerId: string) {
+  const prisma = await getPrisma()
+  return prisma.course.create({
+    data: {
+      ownerId,
+      name: CHATBOT_PREFIX,
+      displayName: CHATBOT_PREFIX,
+      authType: 'SSO',
+      startDate: new Date('2025-01-01'),
+      endDate: new Date('2040-01-01'),
+      groupDeadlineDate: new Date('2030-01-01'),
+    },
+  })
+}
+
 async function seedPublicationChatbot({
   name,
   status,
@@ -602,6 +617,61 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
     }
   })
 
+  test('keeps unsaved details when a shared editor loses access during editing', async ({
+    page,
+  }) => {
+    const prisma = await getPrisma()
+    const course = await createSharedChatbotCourse(USER_ID_TEST3)
+    try {
+      const grant = { userId: USER_ID_TEST, permissionLevel: 'WRITE' as const }
+      const chatbot = await prisma.chatbot.create({
+        data: {
+          name: FIRST_CHATBOT,
+          courseId: course.id,
+          ownerId: course.ownerId,
+          status: 'DRAFT',
+          directPermissions: { create: grant },
+        },
+      })
+      await page.goto(
+        `${process.env.URL_MANAGE ?? URL_MANAGE}/resources/chatbots?chatbotId=${chatbot.id}&view=overview&step=basics`
+      )
+      const dialog = page.getByTestId('chatbot-edit-details-modal')
+      const description = page.getByTestId('chatbot-description')
+      const draft = 'Use a worked example to start the discussion.'
+      await description.fill(draft)
+      await prisma.permission.delete({
+        where: {
+          chatbotId_userId: { chatbotId: chatbot.id, userId: USER_ID_TEST },
+        },
+      })
+      await page.getByTestId('chatbot-edit-details-save').click()
+      await expect(dialog.getByRole('alert').first()).toBeVisible()
+      await expect(description).toHaveValue(draft)
+      const readRevision = () =>
+        prisma.chatbot.findUniqueOrThrow({
+          where: { id: chatbot.id },
+          select: { revisionVersion: true, draftConfig: true },
+        })
+      expect(await readRevision()).toEqual({
+        revisionVersion: 0,
+        draftConfig: null,
+      })
+
+      await prisma.permission.create({
+        data: { ...grant, chatbotId: chatbot.id },
+      })
+      await page.getByTestId('chatbot-edit-details-save').click()
+      await expect(dialog).toHaveCount(0)
+      expect(await readRevision()).toMatchObject({
+        revisionVersion: 1,
+        draftConfig: { description: draft },
+      })
+    } finally {
+      await prisma.course.delete({ where: { id: course.id } })
+    }
+  })
+
   test('shows a shared draft’s saved details and modes and uses the owner’s model access after promotion', async ({
     page,
   }) => {
@@ -611,17 +681,7 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
       where: { id: ownerId },
       select: { aiSubscriptionTier: true, aiChatbotCostCenter: true },
     })
-    const course = await prisma.course.create({
-      data: {
-        ownerId,
-        name: CHATBOT_PREFIX,
-        displayName: CHATBOT_PREFIX,
-        authType: 'SSO',
-        startDate: new Date('2025-01-01'),
-        endDate: new Date('2040-01-01'),
-        groupDeadlineDate: new Date('2030-01-01'),
-      },
-    })
+    const course = await createSharedChatbotCourse(ownerId)
     const liveDescription = 'Live course support'
     const scopeNote = 'Practice giving concise feedback.'
     const mode = {

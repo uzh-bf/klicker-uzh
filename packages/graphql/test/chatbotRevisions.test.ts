@@ -111,7 +111,7 @@ describe('chatbot authoring revision transitions', () => {
   }
   const read = (id: string) =>
     dependencies.prisma.chatbot.findUniqueOrThrow({ where: { id } })
-  const submit = (id: string, version: number) =>
+  const submit = (id: string, version: number, actor = owner) =>
     service.submitChatbotRevision(
       {
         chatbotId: id,
@@ -119,7 +119,7 @@ describe('chatbot authoring revision transitions', () => {
         useCase: 'Synthetic course support',
         expectedStudentCount: 20,
       },
-      owner
+      actor
     )
 
   it('saves multiple typed sections atomically with one version increment', async () => {
@@ -1636,6 +1636,13 @@ describe('chatbot authoring revision transitions', () => {
       )
     ).rejects.toMatchObject({
       extensions: { code: 'CHATBOT_CREDIT_POLICY_OWNER_ONLY' },
+    })
+    await expect(submit(bot.id, 1, editor)).rejects.toMatchObject({
+      extensions: { code: 'CHATBOT_OWNER_REQUIRED' },
+    })
+    expect(await read(bot.id)).toMatchObject({
+      status: ChatbotStatus.DRAFT,
+      revisionVersion: 1,
     })
     await expect(submit(bot.id, 1)).resolves.toBeTruthy()
     const pending = await read(bot.id)

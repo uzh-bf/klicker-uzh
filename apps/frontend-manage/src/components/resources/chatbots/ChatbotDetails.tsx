@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@apollo/client'
+import { useQuery } from '@apollo/client'
 import {
   faExternalLinkAlt,
   faShare,
@@ -10,9 +10,7 @@ import {
   ChatbotStatus,
   type ChatModelCapability,
   ChatUsageClass,
-  MSaveChatbotRevisionDocument,
   QGetCatalystRequestAccessDocument,
-  QGetChatbotsInfoWithSharingDocument,
   ObjectType,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
@@ -76,6 +74,7 @@ import {
   isChatbotRevisionPending,
   type RevisionChatbot,
   useChatbotRevisionReload,
+  useChatbotRevisionSave,
 } from './chatbotRevision'
 import {
   type ChatbotSetupSectionId,
@@ -290,9 +289,7 @@ function ChatbotDetails({
     chatbot?.canAddAdvancedModels === false
   const isModelLocked = (model: ChatModelCapability) =>
     isModelUnavailable(model) && !savedModelIds.includes(model.id)
-  const [saveRevision, { loading: isSaving }] = useMutation(
-    MSaveChatbotRevisionDocument
-  )
+  const { saveRevision, loading: isSaving } = useChatbotRevisionSave()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [revisionConflict, setRevisionConflict] = useState(false)
   const revisionConflictRef = useRef(false)
@@ -811,21 +808,17 @@ function ChatbotDetails({
 
     try {
       await saveRevision({
-        variables: {
-          chatbotId: chatbot.id,
-          expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
-          input: {
-            modelPolicy: {
-              modelSelection: modelSelectionEnabled,
-              answerPreferencesEnabled,
-              interactiveExplanationsEnabled,
-              allowedModelIds: normalizedAllowedModelIds,
-              allowedReasoningEffortsByModel: normalizedReasoningConfig,
-            },
+        chatbotId: chatbot.id,
+        expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
+        input: {
+          modelPolicy: {
+            modelSelection: modelSelectionEnabled,
+            answerPreferencesEnabled,
+            interactiveExplanationsEnabled,
+            allowedModelIds: normalizedAllowedModelIds,
+            allowedReasoningEffortsByModel: normalizedReasoningConfig,
           },
         },
-        refetchQueries: [{ query: QGetChatbotsInfoWithSharingDocument }],
-        awaitRefetchQueries: true,
       })
 
       return true
@@ -842,18 +835,14 @@ function ChatbotDetails({
 
     try {
       await saveRevision({
-        variables: {
-          chatbotId: chatbot.id,
-          expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
-          input: {
-            knowledgeGraphPolicy: {
-              visible: knowledgeGraphPolicy.visible,
-              retrievalEnabled: knowledgeGraphPolicy.retrievalEnabled,
-            },
+        chatbotId: chatbot.id,
+        expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
+        input: {
+          knowledgeGraphPolicy: {
+            visible: knowledgeGraphPolicy.visible,
+            retrievalEnabled: knowledgeGraphPolicy.retrievalEnabled,
           },
         },
-        refetchQueries: [{ query: QGetChatbotsInfoWithSharingDocument }],
-        awaitRefetchQueries: true,
       })
 
       return true

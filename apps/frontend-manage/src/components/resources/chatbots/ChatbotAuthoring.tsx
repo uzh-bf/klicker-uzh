@@ -1,12 +1,9 @@
-import { useMutation } from '@apollo/client'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import {
   type ChatbotCustomModeInput,
   ChatbotCustomModeMeetingClock,
   ChatbotStatus,
   LocaleType,
-  MSaveChatbotRevisionDocument,
-  QGetChatbotsInfoWithSharingDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
 import { CHATBOT_STANDARD_MODE_SCOPE_NOTE_MAX_LENGTH } from '@klicker-uzh/types'
@@ -71,6 +68,7 @@ import {
   isChatbotRevisionPending,
   type RevisionChatbot,
   useChatbotRevisionReload,
+  useChatbotRevisionSave,
 } from './chatbotRevision'
 import type {
   ChatbotNavigationState,
@@ -597,7 +595,7 @@ function CustomModesEditor({
     : CHATBOT_CUSTOM_MODE_PERSONA_MAX_LENGTH
   const starterPromptMax = CHATBOT_CUSTOM_MODE_STARTER_PROMPT_MAX_COUNT
   const starterPromptMaxLength = CHATBOT_CUSTOM_MODE_STARTER_PROMPT_MAX_LENGTH
-  const [saveRevision] = useMutation(MSaveChatbotRevisionDocument)
+  const { saveRevision } = useChatbotRevisionSave()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const nextClientKey = useRef(0)
@@ -643,17 +641,11 @@ function CustomModesEditor({
             setSaveSuccess(false)
             try {
               await saveRevision({
-                variables: {
-                  chatbotId: chatbot.id,
-                  expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
-                  input: {
-                    customModeConfig: { modes: getCustomModeInputs(values) },
-                  },
+                chatbotId: chatbot.id,
+                expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
+                input: {
+                  customModeConfig: { modes: getCustomModeInputs(values) },
                 },
-                refetchQueries: [
-                  { query: QGetChatbotsInfoWithSharingDocument },
-                ],
-                awaitRefetchQueries: true,
               })
               resetForm({ values })
               setSaveSuccess(true)
@@ -1080,7 +1072,7 @@ function ChatbotAuthoring({
   onNavigationStateChange: (state: ChatbotNavigationState) => void
 }) {
   const t = useTranslations()
-  const [saveRevision] = useMutation(MSaveChatbotRevisionDocument)
+  const { saveRevision } = useChatbotRevisionSave()
   const [metadataError, setMetadataError] = useState<string | null>(null)
   const [metadataSuccess, setMetadataSuccess] = useState(false)
   const [modeError, setModeError] = useState<string | null>(null)
@@ -1334,24 +1326,15 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              metadata: {
-                                name: normalizedValues.name,
-                                description:
-                                  normalizedValues.description || null,
-                                avatar: revisionValues.avatar,
-                              },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            metadata: {
+                              name: normalizedValues.name,
+                              description: normalizedValues.description || null,
+                              avatar: revisionValues.avatar,
                             },
                           },
-                          refetchQueries: [
-                            {
-                              query: QGetChatbotsInfoWithSharingDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values: normalizedValues })
                         setMetadataSuccess(true)
@@ -1540,28 +1523,20 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              standardModeConfig: values,
-                              ...(customForm && includeCustomModes
-                                ? {
-                                    customModeConfig: {
-                                      modes: getCustomModeInputs(
-                                        customForm.values as CustomModeFormValues
-                                      ),
-                                    },
-                                  }
-                                : {}),
-                            },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            standardModeConfig: values,
+                            ...(customForm && includeCustomModes
+                              ? {
+                                  customModeConfig: {
+                                    modes: getCustomModeInputs(
+                                      customForm.values as CustomModeFormValues
+                                    ),
+                                  },
+                                }
+                              : {}),
                           },
-                          refetchQueries: [
-                            {
-                              query: QGetChatbotsInfoWithSharingDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values })
                         if (customForm && includeCustomModes) {
@@ -1968,22 +1943,14 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              disclaimer: {
-                                title: normalizedValues.title,
-                                introText: normalizedValues.introText,
-                              },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            disclaimer: {
+                              title: normalizedValues.title,
+                              introText: normalizedValues.introText,
                             },
                           },
-                          refetchQueries: [
-                            {
-                              query: QGetChatbotsInfoWithSharingDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values: normalizedValues })
                         onSaved?.('disclaimer')
