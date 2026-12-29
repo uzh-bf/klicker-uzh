@@ -1806,6 +1806,74 @@ describe('Integration tests for knowledge base CRUD', () => {
     })
   })
 
+  it('narrows every active KB mode when a hidden secondary binding is removed', async () => {
+    const first = await createKb({ name: 'Core' }, userOneCtx)
+    const second = await createKb({ name: 'Extensions' }, userTwoCtx)
+    const course = await seedCourse({}, userOneCtx)
+    const { id: chatbotId } = await prisma.chatbot.create({
+      data: {
+        name: 'Tutor',
+        ownerId: userOneCtx.user.sub,
+        courseId: course.id,
+      },
+    })
+    await attachKbToChatbot({ kbId: first.id, chatbotId }, userOneCtx)
+    const grant = await prisma.permission.create({
+      data: {
+        kbId: second.id,
+        userId: userOneCtx.user.sub,
+        permissionLevel: PermissionLevel.READ,
+      },
+    })
+    const binding = await prisma.kBChatbot.create({
+      data: { chatbotId, kbId: second.id, isEnabled: true },
+    })
+    const parameters = {
+      required: true,
+      toolAlias: 'doc_query',
+      kb_ids: [second.id, first.id],
+      maxResults: 8,
+    }
+    await prisma.chatbotMCPConfig.updateMany({
+      where: { chatbotId, mcpServer: { name: 'KB' } },
+      data: { parameters },
+    })
+    await prisma.permission.delete({ where: { id: grant.id } })
+    const [bot] = (await getChatbotsInfo(userOneCtx)) ?? []
+    expect(bot?.enabledKnowledgeBases).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, available: true }),
+        expect.objectContaining({
+          bindingId: binding.id,
+          id: null,
+          name: null,
+          available: false,
+        }),
+      ])
+    )
+    await detachKbFromChatbot({ chatbotId, bindingId: binding.id }, userOneCtx)
+    const active = await prisma.chatbotMCPConfig.findMany({
+      where: { chatbotId, isEnabled: true, mcpServer: { name: 'KB' } },
+      include: { mcpServer: { select: { id: true, name: true } } },
+    })
+    expect(
+      resolveMcpScope(
+        active,
+        'tutor',
+        active.filter((config) => config.chatMode === 'tutor')
+      )
+    ).toEqual([first.id])
+    for (const config of active) {
+      expect(config.parameters).toEqual({ ...parameters, kb_ids: [first.id] })
+    }
+    await expect(
+      prisma.kBChatbot.findMany({
+        where: { chatbotId, isEnabled: true },
+        select: { kbId: true },
+      })
+    ).resolves.toEqual([{ kbId: first.id }])
+  })
+
   it('detaches the binding and disables KB MCP configurations', async () => {
     const kb = await createKb({ name: 'Finance notes' }, userOneCtx)
     const course = await seedCourse({}, userOneCtx)
