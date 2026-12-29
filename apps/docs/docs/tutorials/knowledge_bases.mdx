@@ -13,7 +13,7 @@ import CatalystTitle from '../../src/components/CatalystTitle'
 
 A knowledge base is a collection of your teaching materials that KlickerUZH prepares for its AI features. A [course chatbot](/tutorials/chatbot/) connected to a knowledge base answers from these materials and cites them, and [AI element generation](/tutorials/question_generation/) creates question drafts from them. KlickerUZH can also build a **knowledge graph** of course concepts from these materials for students to explore as a concept map in the chatbot.
 
-A knowledge base belongs to your account and can be reused: you can connect the same knowledge base to several chatbots, while each chatbot uses one knowledge base at a time.
+You can connect the same knowledge base to several chatbots. Each chatbot uses one knowledge base at a time.
 
 Knowledge bases are available to Catalyst lecturers with beta features enabled and AI features approved for their account (see [Who can create a chatbot?](/tutorials/chatbot/#who-can-create-a-chatbot)).
 
@@ -24,6 +24,12 @@ Knowledge bases are available to Catalyst lecturers with beta features enabled a
 Open **Resources** → **Knowledge Bases** and choose **Create knowledge base**. Give it a name and, optionally, a description. You can also create a knowledge base directly from the **Materials** section of the chatbot setup. The knowledge base list shows each entry's subject area, language, resource count, connected chatbots, and whether its materials are available to the chatbot.
 
 On the knowledge base page, set the **subject area** and **content language** of your materials. KlickerUZH uses both when preparing a knowledge graph for this knowledge base.
+
+## How do I share a knowledge base?
+
+Choose **Share Knowledge Base** and select a lecturer or user group. With **Read**, they can inspect the sources and use the knowledge base in their own chatbots. Choose **Write** if they also need to add or update materials, or **Admin** if they should manage access for others.
+
+If someone has access both directly and through a group, the highest permission applies. Removing direct access leaves their group permissions in place.
 
 ## How do I add materials?
 
@@ -55,6 +61,12 @@ You can connect a knowledge base in two places: in the **Materials** section of 
 :::warning
 For a published chatbot, changes to its materials take effect for students immediately and without review. This includes connecting, replacing or disconnecting a knowledge base, as well as adding, replacing or deleting resources in it.
 :::
+
+## What happens if access changes?
+
+If the chatbot owner loses access to the knowledge base, the chatbot stops searching it, even in an open chat. The knowledge base stays selected. Students can still read earlier answers, but they can no longer open protected sources through the chatbot. If only another editor loses access, the chatbot continues to use the materials.
+
+Ask the knowledge base owner or an admin to restore **Read** access for the chatbot owner. The chatbot resumes using the knowledge base automatically. To switch sources, select another knowledge base in **Materials**. Choose **Disconnect** to remove the connection.
 
 ## What do the advanced settings show?
 
