@@ -133,6 +133,51 @@ describe('Knowledge base and chatbot sharing permissions', () => {
     ).toMatchObject({ permissionLevel: PermissionLevel.WRITE })
   })
 
+  it('previews the group access left when an admin revokes their own grant', async () => {
+    const kb = await createKnowledgeBase(userOneCtx, 'Team KB')
+    const group = await createUserGroup(
+      {
+        name: 'Teaching team',
+        members: [{ shortnameOrEmail: userTwo.shortname }],
+      },
+      userOneCtx
+    )
+    const direct = await shareObject(
+      {
+        kbId: kb.id,
+        permissionLevel: PermissionLevel.ADMIN,
+        shortnameOrEmail: userTwo.shortname,
+        propagation: false,
+      },
+      userOneCtx
+    )
+    const removal = { kbId: kb.id, permissionId: direct!.permissionId }
+    await expect(
+      getObjectPermissionRemovalPreview(removal, userTwoCtx)
+    ).resolves.toMatchObject({ readSurvives: false })
+    await shareObject(
+      {
+        kbId: kb.id,
+        permissionLevel: PermissionLevel.READ,
+        userGroupId: group!.id,
+        propagation: false,
+      },
+      userOneCtx
+    )
+    await expect(
+      getObjectPermissionRemovalPreview(removal, userTwoCtx)
+    ).resolves.toMatchObject({ readSurvives: true })
+    await revokeObjectAccess(removal, userTwoCtx)
+    await expect(
+      getObjectPermissionRemovalPreview(removal, userTwoCtx)
+    ).resolves.toBeNull()
+    await expect(
+      prisma.derivedPermission.findUnique({
+        where: { kbId_userId: { kbId: kb.id, userId: userTwo.id } },
+      })
+    ).resolves.toMatchObject({ permissionLevel: PermissionLevel.READ })
+  })
+
   it('previews and preserves the highest overlapping grant on revocation', async () => {
     const kb = await createKnowledgeBase(userOneCtx, 'Overlapping grants KB')
     const group = await createUserGroup(

@@ -4,6 +4,11 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const YAML = require('yaml')
+const { execFileSync } = require('node:child_process')
+const {
+  CI_SELECTION_STEP,
+  CI_SUITE_STEPS,
+} = require('./stg-release-promoter.js')
 
 const root = path.join(__dirname, '../..')
 
@@ -85,33 +90,13 @@ test('gate evaluation supports hyphenated step identities and output names', () 
   }
 })
 
-function assertReporter(job, required) {
-  for (const cancelled of [false, true]) {
-    assert.equal(
-      evaluateGate(job.if, { event: { action: 'synchronize' } }, {}, cancelled),
-      true
-    )
-  }
-  for (const admitted of ['false', 'true']) {
-    const context = { event: { action: 'labeled' } }
-    const needs = {
-      'priority-route': { outputs: { run_label_event: admitted } },
-    }
-    assert.equal(evaluateGate(job.if, context, needs), admitted === 'true')
-    assert.equal(
-      evaluateGate(job.name, context, needs) === required,
-      admitted === 'true'
-    )
-  }
-}
-
 const PRIORITY_CONSUMERS = {
-  'check.yml': ['check-suite'],
+  'check.yml': ['check'],
   'check-gitleaks.yml': ['check-gitleaks'],
-  'test-unit.yml': ['test-unit'],
-  'test-graphql.yml': ['test-graphql'],
-  'test-olat-api.yml': ['test-olat-api'],
-  'test-intl-production.yml': ['intl-production-smoke'],
+  'test-unit.yml': ['test-unit-status'],
+  'test-graphql.yml': ['test-graphql-status'],
+  'test-olat-api.yml': ['test-olat-api-status'],
+  'test-intl-production.yml': ['test-intl-production-status'],
   'v3_images-stg.yml': [
     'build',
     'build-migrator',
@@ -257,8 +242,6 @@ test('priority consumers reject stale paid attempts and preserve ordinary hosted
       }
       const needs = {
         'priority-route': { outputs },
-        select: { outputs: { should_run: 'true' } },
-        filter: { outputs: { should_run: 'true' } },
         plan: {
           outputs: {
             build: 'true',
@@ -269,13 +252,13 @@ test('priority consumers reject stale paid attempts and preserve ordinary hosted
         },
         'build-migrator': { result: 'success' },
       }
-      if (id === 'check-gitleaks') {
+      const singleJob = file !== 'v3_images-stg.yml'
+      if (singleJob) {
         outputs.runner_x64 = 'warp-ubuntu-2404-x64-4x'
+        outputs.runner_build = 'warp-ubuntu-2404-x64-8x'
+        assert.match(evaluateGate(job['runs-on'], context, needs), /^warp-/)
         context.run_attempt = 2
-        assert.equal(
-          evaluateGate(job['runs-on'], context, needs),
-          'ubuntu-latest'
-        )
+        assert.match(evaluateGate(job['runs-on'], context, needs), /^ubuntu-/)
         assert.equal(evaluateGate(job.steps[0].if, context, needs), true)
       } else {
         assert.equal(
@@ -299,7 +282,7 @@ test('priority consumers reject stale paid attempts and preserve ordinary hosted
       Object.assign(outputs, ordinary())
       context.run_attempt = 1
       const hosted =
-        id === 'intl-production-smoke'
+        file === 'test-intl-production.yml'
           ? 'ubuntu-24.04'
           : file === 'v3_images-stg.yml' && id !== 'build-amd'
             ? 'ubuntu-24.04-arm'
@@ -373,62 +356,35 @@ test('paid jobs and legacy required coverage reject stale preparation on rerun',
   }
 })
 
-test('draft OCR skips same-repository sync updates and preserves other admission', () => {
-  const gate = readWorkflow('check-ocr-review.yml').jobs['ocr-review'].if
-  const repository = 'synthetic/project'
-  const context = (action, ref, overrides = {}) => ({
-    repository,
-    event: {
+test('draft lifecycle events never dispatch the paid reference caller', () => {
+  const workflow = readWorkflow('check-ocr-review.yml')
+  for (const action of workflow.on.pull_request_target.types) {
+    const event = {
       action,
-      pull_request: {
-        draft: true,
-        user: { login: 'synthetic-bot' },
-        head: { ref, repo: { full_name: repository } },
-        ...overrides,
-      },
-    },
-  })
-
-  for (const ref of [
-    'sync/v3-into-v3-ai-0123456789',
-    'sync/v3-ai-into-v3-audit-0123456789',
-    'sync/v3-ai-into-v3-adaptive-learning-0123456789',
-  ]) {
-    assert.equal(evaluateGate(gate, context('synchronize', ref)), false)
-    for (const action of ['opened', 'reopened', 'converted_to_draft']) {
-      assert.equal(evaluateGate(gate, context(action, ref)), true)
+      pull_request: { draft: true, user: { login: 'author' } },
     }
-    assert.equal(
-      evaluateGate(
-        gate,
-        context('synchronize', ref, {
-          head: { ref, repo: { full_name: 'synthetic/fork' } },
-        })
-      ),
-      true
-    )
+    assert.equal(evaluateGate(workflow.jobs['ocr-review'].if, { event }), false)
   }
-  const ordinary = 'rs/synthetic-change'
-  assert.equal(evaluateGate(gate, context('synchronize', ordinary)), true)
-  assert.equal(
-    evaluateGate(gate, context('opened', ordinary, { draft: false })),
-    false
-  )
-  assert.equal(
-    evaluateGate(
-      gate,
-      context('opened', ordinary, { user: { login: 'dependabot[bot]' } })
-    ),
-    false
-  )
 })
 
 test('trusted review policy admits only lifecycle events and exact PR commands', () => {
   const workflow = readWorkflow('check-ocr-final-review.yml')
   const gate = workflow.jobs.trusted_policy.if
 
+  const cancel = workflow.concurrency['cancel-in-progress']
+  assert.equal(evaluateGate(cancel, { event_name: 'issue_comment' }), false)
+  assert.equal(
+    evaluateGate(cancel, { event_name: 'pull_request_target' }),
+    true
+  )
+
   const allowed = [
     { name: 'pull_request_target' },
+    ...['/review-draft', '/review-stack'].map((comment) => ({
+      name: 'issue_comment',
+      issuePullRequest: true,
+      comment,
+    })),
     {
       name: 'issue_comment',
       issuePullRequest: true,
@@ -523,34 +479,16 @@ test('staging promotion admits selected-source pushes before allocating a runner
   assert.deepEqual(workflow.on.workflow_run.branches, ['v3', 'v3*'])
 })
 
-test('terminal reporters run unconditionally so a skip cannot read as acceptable', () => {
-  const graphql = readWorkflow('test-graphql.yml')
-  const playwright = readWorkflow('test-playwright.yml')
-
-  // GitHub can count a skipped required check as acceptable, so these jobs must
+test('the playwright reporter runs unconditionally so a skip cannot read as acceptable', () => {
+  // GitHub can count a skipped required check as acceptable, so this job must
   // run even when a dependency failed or was cancelled and let the reporter body
-  // decide: the shared helper fails on a cancelled dependency.
-  assertReporter(graphql.jobs['test-graphql-status'], 'test-graphql-status')
-  assert.doesNotMatch(graphql.jobs['test-graphql-status'].if, /!cancelled\(\)/)
-  assert.doesNotMatch(
-    graphql.jobs['test-graphql-status'].if,
-    /needs\.[a-z-]+\.result/
-  )
-  assert.match(playwright.jobs['test-playwright-status'].if, /always\(\)/)
-  assert.doesNotMatch(
-    playwright.jobs['test-playwright-status'].if,
-    /!cancelled\(\)/
-  )
-  assert.doesNotMatch(
-    playwright.jobs['test-playwright-status'].if,
-    /needs\.test-playwright-execution\.result/
-  )
-  assert.ok(
-    graphql.jobs['test-graphql-status'].steps.some(
-      (step) =>
-        step.run === 'node .github/scripts/required-ci-status.cjs report'
-    )
-  )
+  // decide.
+  const gate = readWorkflow('test-playwright.yml').jobs[
+    'test-playwright-status'
+  ].if
+  assert.match(gate, /always\(\)/)
+  assert.doesNotMatch(gate, /!cancelled\(\)/)
+  assert.doesNotMatch(gate, /needs\.test-playwright-execution\.result/)
 })
 
 // Lifecycle events on a merged or closed pull request must not launch new
@@ -635,10 +573,9 @@ const READY_FOR_REVIEW_LIFECYCLE_WORKFLOWS = new Map([
     'the ready boundary runs the envelope so it can validate the existing full proof of an unchanged head instead of rebuilding and retesting it',
   ],
   [
-    'check-ocr-final-review.yml',
-    'final review ownership transfers from the draft review at the ready boundary',
+    'check-ocr-review.yml',
+    'the release-qualified reference caller skips paid execution',
   ],
-  ['check-ocr-review.yml', 'owned code review re-runs at the ready boundary'],
   ['codeql-analysis.yml', 'owned code scanning re-runs at the ready boundary'],
   [
     'v3_sonarcloud.yml',
@@ -821,11 +758,7 @@ test('the producer-hosted analysis runs for a same-repository pull request only'
     assert.ok(job, name + ' must analyze the coverage it just produced')
     assert.equal(job.uses, './.github/workflows/sonar-analysis.yml', name)
     const reporter = suite + '-status'
-    assert.deepEqual(
-      job.needs,
-      ['filter', suite, reporter, 'priority-route'],
-      name
-    )
+    assert.deepEqual(job.needs, [reporter, 'priority-route'], name)
     assert.ok(!workflow.jobs[reporter].needs.includes('sonarcloud'))
 
     // A draft is admitted here and deferred inside the analysis, because the
@@ -1106,102 +1039,120 @@ test('closed-pr sweeper covers every per-PR workflow concurrency group', () => {
   }
 })
 
-// The unit, OLAT, graphql and translation summaries share one always-reporting
-// contract: a filter job selects, a suite job tests, and the terminal job
-// reports even when the selector chooses nothing, so it can be required.
-const REQUIRED_STATUS_REPORTERS = new Map([
-  ['test-unit.yml', ['test-unit-status', 'filter', 'test-unit']],
-  ['test-olat-api.yml', ['test-olat-api-status', 'filter', 'test-olat-api']],
-  ['test-graphql.yml', ['test-graphql-status', 'filter', 'test-graphql']],
+// The unit, OLAT, graphql and translation suites select, test and report inside
+// the job that carries the required context, so a validation queues for one
+// runner. The job starts even when the selector chooses nothing.
+const SINGLE_JOB_SUITES = new Map([
+  ['test-unit.yml', ['test-unit-status', ['suite']]],
+  ['test-olat-api.yml', ['test-olat-api-status', ['suite']]],
+  ['test-graphql.yml', ['test-graphql-status', ['suite']]],
   [
     'test-intl-production.yml',
-    ['test-intl-production-status', 'filter', 'intl-production-smoke'],
+    ['test-intl-production-status', ['pwa', 'manage']],
   ],
 ])
 
-test('summary reporters always report and never suppress a required check', () => {
-  for (const [name, [status, filter, suite]] of REQUIRED_STATUS_REPORTERS) {
+// A job with always() keeps running after a newer push cancels its run, so a
+// job that executes a suite must stop on cancellation. A label-only event that
+// was not admitted must not publish the required context.
+function assertSingleJob(job, required) {
+  const push = { event: { action: 'synchronize' } }
+  assert.equal(evaluateGate(job.if, push, {}, false), true)
+  assert.equal(evaluateGate(job.if, push, {}, true), false)
+  for (const admitted of ['false', 'true']) {
+    const context = { event: { action: 'labeled' } }
+    const needs = {
+      'priority-route': { outputs: { run_label_event: admitted } },
+    }
+    assert.equal(evaluateGate(job.if, context, needs), admitted === 'true')
+    assert.equal(
+      evaluateGate(job.name, context, needs) === required,
+      admitted === 'true'
+    )
+  }
+  assert.equal(job.needs, 'priority-route')
+}
+
+test('single-job suites gate every suite step and always report the selection', () => {
+  for (const [name, [status, suites]] of SINGLE_JOB_SUITES) {
     const workflow = readWorkflow(name)
+    // A workflow-level path filter would suppress the required context.
+    assert.equal(workflow.on?.pull_request?.paths, undefined, name)
+    assert.equal(workflow.on?.push?.paths, undefined, name)
+    assert.ok(!workflow.on.pull_request.types.includes('edited'), name)
+    // Drafts run the same suite as ready PRs, so the workflow must not re-run
+    // it at the ready transition.
+    assert.ok(!workflow.on.pull_request.types.includes('ready_for_review'))
+
     const job = readWorkflow(name.replace('.yml', '-execution.yml')).jobs[
       status
     ]
-    assert.ok(job, name + ' must define ' + status)
-    // Unconditional: a skipped required context can count as acceptable, so the
-    // job must run and let the reporter fail cancellation itself.
-    assertReporter(job, status)
-    assert.doesNotMatch(job.if, /cancelled/, name)
-    assert.ok(job.needs.includes(filter), name)
-    assert.ok(job.needs.includes(suite), name)
-    // A workflow-level path filter would suppress the required context, so the
-    // selector must live in a job instead.
-    assert.equal(workflow.on?.pull_request?.paths, undefined, name)
-    assert.equal(workflow.on?.push?.paths, undefined, name)
-    // A title or body edit never changes the tested tree.
-    assert.ok(!workflow.on.pull_request.types.includes('edited'), name)
-    // Drafts run the same suite as ready PRs, so the workflow must not gate on
-    // the draft state or re-run the suite at the ready transition.
-    assert.ok(
-      !workflow.on.pull_request.types.includes('ready_for_review'),
-      name + ' must not re-run on the ready transition'
+    assertSingleJob(job, status)
+    assert.doesNotMatch(String(job.if), /pull_request\.draft/, name)
+
+    const index = (match) => job.steps.findIndex(match)
+    const select = index((step) => step.id === 'select')
+    const report = index(
+      (step) =>
+        step.run === 'node .github/scripts/required-ci-status.cjs report'
     )
-    assert.doesNotMatch(
-      String(
-        readWorkflow(name.replace('.yml', '-execution.yml')).jobs[suite].if ??
-          ''
-      ),
-      /pull_request\.draft/,
-      name + ' suite must not gate on the draft state'
+    assert.ok(select > 0 && report > select, name)
+    // The staging promoter finds these steps by name in GitHub's job record.
+    const promoted = { ...CI_SELECTION_STEP, ...CI_SUITE_STEPS[name] }
+    assert.deepEqual(Object.keys(promoted), ['select', ...suites], name)
+    for (const [id, stepName] of Object.entries(promoted)) {
+      assert.equal(job.steps.find((step) => step.id === id).name, stepName)
+    }
+    // Every step between the selection and the report belongs to the suite. It
+    // depends on the selection directly or on a gated step that succeeded.
+    for (const step of job.steps.slice(select + 1, report)) {
+      assert.match(
+        String(step.if),
+        /steps\.select\.outputs\.should_run == 'true'|steps\.[a-z_]+\.outcome == 'success'/,
+        `${name}: ${step.name}`
+      )
+    }
+    for (const id of suites) {
+      assert.ok(index((step) => step.id === id) > select, `${name}: ${id}`)
+    }
+    const reporter = job.steps[report]
+    assert.equal(reporter.if, 'always()', name)
+    assert.equal(reporter.env.FILTER_RESULT, '${{ steps.select.outcome }}')
+    // A failed or cancelled job outranks the outcome of a single suite step.
+    assert.match(reporter.env.TEST_RESULT, /job\.status != 'success'/)
+    assert.equal(reporter.env.SUITE_STEP_RESULT, reporter.env.TEST_RESULT, name)
+    assert.deepEqual(
+      reporter.env.SUITE_STEPS
+        ? JSON.parse(reporter.env.SUITE_STEPS)
+        : [reporter.env.SUITE_STEP],
+      suites
     )
-    // The shared helper writes the machine-readable promotion evidence.
-    assert.ok(
-      job.steps.some(
-        (step) =>
-          step.run === 'node .github/scripts/required-ci-status.cjs report'
-      ),
-      name
-    )
-    const upload = job.steps.find(
-      (step) => step.uses === 'actions/upload-artifact@v4'
-    )
+    const upload = job.steps[report + 1]
+    assert.equal(upload.if, 'always()', name)
     assert.equal(upload.with.name, 'required-ci-evidence', name)
     assert.equal(upload.with['if-no-files-found'], 'error', name)
   }
 })
 
-// The codebase check reuses its own completed validation only for a
-// metadata-only edit on an unchanged tree, and reports the required context
-// from a job that always runs. The suite job must never carry that context,
-// because GitHub can treat a skipped required check as acceptable.
-test('the codebase check reuses prior validation without suppressing its context', () => {
+test('the codebase check reports its own required context', () => {
   const workflow = readWorkflow('check.yml')
-  const terminal = workflow.jobs.check
-  assert.ok(terminal, 'check.yml must define the required check job')
-  assertReporter(terminal, 'check')
-  assert.deepEqual(terminal.needs, ['select', 'check-suite', 'priority-route'])
-  assert.ok(
-    terminal.steps.some(
-      (step) =>
-        step.run === 'node .github/scripts/required-ci-status.cjs report'
-    )
-  )
-  const upload = terminal.steps.find(
-    (step) => step.uses === 'actions/upload-artifact@v4'
-  )
-  assert.equal(upload.with.name, 'required-ci-evidence')
-  assert.equal(upload.with['if-no-files-found'], 'error')
-
-  const selector = workflow.jobs.select.steps.find(
-    (step) => step.uses === './.github/actions/changed-paths'
-  )
-  // The lookup names the stable terminal context, never a suite job.
-  assert.equal(selector.with['prior-check-name'], 'check')
-  assert.match(
-    String(workflow.jobs['check-suite'].if),
-    /needs\.select\.outputs\.should_run == 'true'/
-  )
-  assert.equal(workflow.permissions.checks, 'read')
+  assertSingleJob(workflow.jobs.check, 'check')
+  assert.equal(workflow.on?.pull_request?.paths, undefined)
   // Readiness cannot invalidate identical codebase inputs.
   assert.ok(!workflow.on.pull_request.types.includes('ready_for_review'))
+})
+
+test('priority helper jobs stay hosted unless an operator names their runner', () => {
+  for (const file of Object.keys(PRIORITY_CONSUMERS)) {
+    const workflow = readWorkflow(file)
+    for (const id of ['priority-route', 'priority-status']) {
+      assert.equal(
+        workflow.jobs[id]['runs-on'],
+        "${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}",
+        `${file}/${id}`
+      )
+    }
+  }
 })
 
 // The application-wide steps of the codebase check run in full unless the
@@ -1228,7 +1179,7 @@ const MISSING_STEP_OUTPUTS = new Proxy(
 
 test('the bounded codebase check narrows only for a proven pull-request class', () => {
   const workflow = readWorkflow('check.yml')
-  const suite = workflow.jobs['check-suite']
+  const suite = workflow.jobs.check
   // The narrowing gates run unless the class is the bounded decision; the
   // announcement step names the same decision from the other side.
   const gated = suite.steps.filter((step) =>
@@ -1341,7 +1292,7 @@ test('the bounded codebase check narrows only for a proven pull-request class', 
 })
 
 test('shared OCR qualification covers callers and its orchestrator, and runs for an unproven diff', () => {
-  const steps = readWorkflow('check.yml').jobs['check-suite'].steps
+  const steps = readWorkflow('check.yml').jobs.check.steps
   const selector = steps.find((step) => step.id === 'ocr_shared')
   assert.equal(selector.uses, './.github/actions/changed-paths')
   const pattern = new RegExp(selector.with.pattern)
@@ -1379,13 +1330,22 @@ test('shared OCR qualification covers callers and its orchestrator, and runs for
 })
 
 test('OCR engine qualification only runs for related paths or an unproven diff', () => {
-  const steps = readWorkflow('check.yml').jobs['check-suite'].steps
+  const steps = readWorkflow('check.yml').jobs.check.steps
   const selector = steps.find((step) => step.id === 'ocr_engine')
   assert.equal(selector.uses, './.github/actions/changed-paths')
   const pattern = new RegExp(selector.with.pattern)
   for (const file of [
     '.github/scripts/install-patched-ocr.cjs',
+    '.github/scripts/ocr-draft-review.cjs',
+    '.github/scripts/ocr-draft-review.test.cjs',
+    '.github/scripts/ocr-mistral-adapter.cjs',
+    '.github/scripts/ocr-runtime-config.cjs',
+    '.github/scripts/ocr-review-shared.cjs',
+    '.github/scripts/ocr-review-tools.cjs',
+    '.github/actions/ocr-review/action.yml',
+    '.github/workflows/check-execution.yml',
     '.github/open-code-review/ocr-compression.patch',
+    '.github/open-code-review/ocr-second-pass.patch',
     '.github/workflows/check.yml',
     '.github/workflows/check-ocr-final-review.yml',
   ])
@@ -1396,6 +1356,7 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   for (const name of [
     'Set up pinned OCR build toolchain',
     'Qualify the pinned OCR compression engine',
+    'Qualify the pinned draft review engine',
   ]) {
     const gate = steps.find((step) => step.name === name).if
     assert.equal(
@@ -1425,6 +1386,46 @@ test('OCR engine qualification only runs for related paths or an unproven diff',
   }
 })
 
+test('draft qualification runs the whole draft suite with the binary it just built', (t) => {
+  const steps = readWorkflow('check.yml').jobs.check.steps
+  const qualify = steps.find((step) => step.run?.includes('qualify-draft'))
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-qualification-'))
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
+
+  const scripts = path.join(temp, '.github/scripts')
+  fs.mkdirSync(scripts, { recursive: true })
+  // Only the installed executable and suite are synthetic. Run the CI shell verbatim.
+  fs.writeFileSync(
+    path.join(scripts, 'install-patched-ocr.cjs'),
+    `
+    const fs = require('node:fs')
+    const path = require('node:path')
+    require('node:assert/strict').equal(process.argv[2], 'qualify-draft')
+    fs.mkdirSync(process.argv[3], { recursive: true })
+    fs.writeFileSync(path.join(process.argv[3], 'ocr'), 'built draft binary')
+  `
+  )
+  const suite = path.join(scripts, 'ocr-draft-review.test.cjs')
+  fs.writeFileSync(
+    suite,
+    `
+    require('node:test')('qualification witness', () => {
+      const fs = require('node:fs')
+      const assert = require('node:assert/strict')
+      assert.ok(!process.execArgv.some((arg) => /^--test-(name-pattern|skip-pattern|only|shard)(=|$)/.test(arg)))
+      assert.equal(process.env.OCR_REQUIRE_DRAFT_BINARY, '1')
+      assert.equal(fs.readFileSync(process.env.OCR_TEST_DRAFT_BINARY, 'utf8'), 'built draft binary')
+      fs.writeFileSync('suite-ran', '1')
+    })
+  `
+  )
+  execFileSync('bash', ['-eu', '-c', qualify.run], {
+    cwd: temp,
+    env: { PATH: process.env.PATH, RUNNER_TEMP: temp },
+  })
+  assert.ok(fs.existsSync(path.join(temp, 'suite-ran')))
+})
+
 test('trusted priority envelopes are exact acyclic derivatives and required wrappers reject missing results', () => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   generate(root)
@@ -1435,11 +1436,9 @@ test('trusted priority envelopes are exact acyclic derivatives and required wrap
     assert.equal(child.concurrency, undefined)
     assert.equal(child.jobs['priority-execution'], undefined)
     assert.equal(child.jobs['priority-status'], undefined)
-    assert.match(
+    assert.equal(
       caller.jobs['priority-execution'].uses,
-      new RegExp(
-        `^uzh-bf/klicker-uzh/\\.github/workflows/${file.replace('.yml', '-execution\\.yml')}@[a-f0-9]{40}$`
-      )
+      `uzh-bf/klicker-uzh/.github/workflows/${file.replace('.yml', '-execution.yml')}@v3`
     )
     const report = caller.jobs['priority-status']
     assert.match(report.if, /always\(\)/)
@@ -1504,44 +1503,44 @@ test('executor generation rejects missing or remapped admission outputs', () => 
   }
 })
 
-test('regenerated executors cannot hide stale or mutable published execution refs', (t) => {
+test('executor validation rejects a stale envelope and any reference other than v3', (t) => {
   const { generate, TERMINALS } = require('./priority-ci-workflows.cjs')
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'priority-parity-'))
   t.after(() => fs.rmSync(fixture, { recursive: true, force: true }))
   const directory = path.join(fixture, '.github/workflows')
   fs.mkdirSync(directory, { recursive: true })
-  const pinned = new Map()
   for (const file of Object.keys(TERMINALS)) {
     for (const name of [file, file.replace('.yml', '-execution.yml')]) {
-      const source = fs.readFileSync(
+      fs.copyFileSync(
         path.join(root, '.github/workflows', name),
-        'utf8'
+        path.join(directory, name)
       )
-      fs.writeFileSync(path.join(directory, name), source)
-      if (name.endsWith('-execution.yml')) pinned.set(name, source)
     }
   }
-  const readPinned = (_root, _ref, file) => pinned.get(file)
-  assert.doesNotThrow(() => generate(fixture, false, readPinned))
+  assert.doesNotThrow(() => generate(fixture))
 
   const file = path.join(directory, 'test-unit.yml')
   const workflow = YAML.parse(fs.readFileSync(file, 'utf8'))
   workflow.jobs['test-unit-status'].steps.push({ run: 'exit 1' })
   fs.writeFileSync(file, YAML.stringify(workflow))
-  generate(fixture, true)
   assert.throws(
-    () => generate(fixture, false, readPinned),
-    /pinned priority workflow differs: test-unit.yml/
+    () => generate(fixture),
+    /priority workflow parity is stale: test-unit.yml/
   )
+  generate(fixture, true)
+  assert.doesNotThrow(() => generate(fixture))
 
-  workflow.jobs['priority-execution'].uses =
-    'uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@v3'
-  fs.writeFileSync(file, YAML.stringify(workflow))
-  generate(fixture, true)
-  assert.throws(
-    () => generate(fixture, false, readPinned),
-    /priority workflow requires an exact executor SHA: test-unit.yml/
-  )
+  // A commit pin stops resolving once its task branch is squash-merged and
+  // deleted, and another branch holds a different envelope.
+  for (const ref of ['a'.repeat(40), 'v3-ai', 'refs/heads/v3']) {
+    workflow.jobs['priority-execution'].uses =
+      `uzh-bf/klicker-uzh/.github/workflows/test-unit-execution.yml@${ref}`
+    fs.writeFileSync(file, YAML.stringify(workflow))
+    assert.throws(
+      () => generate(fixture),
+      /priority workflow requires its executor at v3: test-unit.yml/
+    )
+  }
 })
 
 test('every discovered priority compute consumer honors the canary duration and existing defaults', () => {

@@ -94,6 +94,10 @@ export function validateLaunchTarget(
     }
   }
 
+  // "host." and "host" are the same server, but different origins: with the
+  // dot, the audience secret lookup would miss and fall back to APP_SECRET
+  target.hostname = normalizeHost(target.hostname)
+
   return {
     ok: true,
     source,
@@ -117,6 +121,10 @@ function extractCustomRedirectTarget(token: unknown): unknown {
   if (!isRecord(custom)) return undefined
 
   return custom[CUSTOM_REDIRECT_CLAIM_KEY]
+}
+
+export function isAllowedLaunchHost(host: string): boolean {
+  return isAllowedHost(host, getAllowedDomains())
 }
 
 function getAllowedDomains(): string[] {

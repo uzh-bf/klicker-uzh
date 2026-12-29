@@ -1,0 +1,35 @@
+query GetUserKbsWithSharing($first: Int, $after: String, $search: String) {
+  getUserKbsConnection(first: $first, after: $after, search: $search) {
+    items {
+      id
+      name
+      description
+      permissionLevel
+      ownerShortname
+      numSharedUsers
+      domainPolicyId
+      domainPolicyLanguage
+      metrics {
+        visibleResourceCount
+        visibleSizeBytes
+        linkedConsumerCount
+      }
+      materialsReadiness {
+        visibleResourceCount
+        servingResourceCount
+        processingResourceCount
+        failedResourceCount
+      }
+      questionPreparation {
+        state
+        pendingReason
+        hasBasis
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    totalCount
+  }
+}

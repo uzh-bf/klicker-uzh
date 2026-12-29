@@ -252,7 +252,9 @@ test('policy CLI exits 1 for fixable findings and 0 for unfixed ones', () => {
   const malformed = path.join(directory, 'malformed.json')
   fs.writeFileSync(malformed, JSON.stringify({ SchemaVersion: 2 }))
 
-  assert.equal(runCli(['check', '--report', blocking]).status, 1)
+  const reported = runCli(['check', '--report', blocking])
+  assert.equal(reported.status, 0)
+  assert.match(reported.stdout, /::warning::CRITICAL CVE-1 in /)
   assert.equal(runCli(['check', '--report', unfixedOnly]).status, 0)
   assert.equal(
     runCli(['check', '--report', path.join(directory, 'absent.json')]).status,

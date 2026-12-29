@@ -197,6 +197,8 @@ cache hits, latency, or cost savings.
 
 The composed helper `withChatbotAuth(req, chatbotId)` (`src/lib/server/apiGuards.ts`) verifies the participant JWT, checks the published chatbot, and confirms that a `Participation` row exists for its course. It covers the standard `{ courseId: true }` case — use it for new routes and fall back to the individual guards only for a custom chatbot `select`. `getChatbotOr404` returns 404 for any non-`PUBLISHED` chatbot (`DRAFT`, `PENDING_APPROVAL`, `PAUSED`, `REJECTED`) and reads `status` as a guard-only field, so a participant can never reach an unpublished bot regardless of the projection a caller passes — the publication gate holds on every route (see [ADR 0020](./adr/0020-two-tier-chatbot-approval.md)). Existence of a `Participation` authorizes access; `isActive` is the leaderboard opt-in and is never part of this guard ([Domain model](./domain-model.md)). Participant identity comes from the same participant JWT cookies as the PWA ([Auth Model](./auth-model.md)); local chat dev therefore needs the backend's `APP_SECRET` and `DATABASE_URL` visible to the chat app, or cookies won't verify and Prisma can't load chatbots.
 
+**Exam window.** In the exam chat (`CHAT_ASSESSMENT_MODE=true`), `requireExamWindowOpen` (`src/lib/server/examWindowGuard.ts`) runs after `withChatbotAuth` on the participant write routes: the chat turn, thread creation and practice submission. It reads the chatbot's `examOpensAt`, `examClosesAt` and `examDurationMinutes` and the student's `ParticipantInvitation.extraTimeMinutes`. The personal end is the earlier of the closing time and the first completed question plus the duration, each plus the extra time; `resolveExamWindow` in `src/lib/examWindow.ts` is the one calculation, shared with the participant UI. Outside the window the route returns 403 with `EXAM_NOT_OPEN` or `EXAM_CLOSED` and the window. Admission is decided when the question arrives, so an admitted turn runs to completion past the end, bounded by the assessment turn deadline. The only later admission is a resend within `EXAM_RETRY_GRACE_MS` after the end when the last answer failed before it, and only with the text of that same question. Among several invitations of one student, the longest extra time counts. All three settings null means no window. Owners change the window through `updateChatbotExamSchedule` and `adjustChatbotExamSchedule` (open now, close now, extend), outside the revision and approval flow; every change is recorded in `ChatbotExamScheduleChange`. Close now sets the closing time, so students with extra time keep it.
+
 The embedded lecturer assistant is a separate route family under `src/app/api/manage/`. It verifies the lecturer's NextAuth cookie, mints a short-lived internal bearer token for `apps/mcp-lecturer`, and confirms signed draft proposals through the authenticated chat route. This is an internal service exchange, not an OAuth client flow; the complete trust boundary is documented in [Auth Model](./auth-model.md#lecturer-mcp-and-manage-assistant).
 
 **The assistant gate is enforced server side.** `getManageAssistantCapability` in `src/lib/server/featureFlags.ts` first requires a Catalyst session and the account's live `betaEnabled` preference, then evaluates the `ai-beta` GrowthBook decision. It does not require the `aiFeaturesEnabled` approval that knowledge bases and chatbots need. A non-Catalyst session or an absent preference immediately disables access; an unusable flag decision returns temporary unavailability rather than an authorization denial. It covers the launcher in `apps/frontend-manage` (`src/components/Layout.tsx`, `src/components/assistant/ManageAssistantWidget.tsx`), the `/manage` page in `apps/chat`, `POST /api/manage/chat`, the lecturer MCP tools that route loads, and `POST /api/manage/proposals/confirm`. A previously minted proposal token does not bypass this gate. Database revocation applies on the next request; an explicit refreshed flag denial applies immediately, while failed refreshes follow the bounded process-local grace described in [Feature flags](./feature-flags.md). The API routes evaluate the gate per request, so hiding the launcher is not what protects them.
@@ -341,6 +343,16 @@ Legacy fixed rows are readable without a migration: empty or multi-model values
 resolve through the current `CHAT_PRIMARY_MODEL_ID`-aware runtime semantics,
 while a retired-only list falls back to Luna. Participant-choice empty lists
 display all active models and are made explicit only by a strict save.
+
+Exam-only models: `chat.assessmentOnlyModelIds` (env
+`CHAT_ASSESSMENT_ONLY_MODEL_IDS`) lists registry ids that only the exam chat
+(`CHAT_ASSESSMENT_MODE=true`) serves, so a tested exam model keeps its Azure
+deployment and quota to itself. The regular chat drops them from its registry
+at load time, and a regular chatbot that names only such a model falls back to
+Luna like a retired id. `auto` and the base fallback can never be reserved. The
+backend registry keeps every id, so lecturers can still configure exam
+chatbots; migration `20261201080000_chat_move_non_exam_bots_off_gpt61_sol`
+moved non-exam chatbots from GPT-6.1 Sol to GPT-6.2 Sol.
 
 Registry costs use Azure Global Standard short-context USD prices per one
 million input and output tokens, verified on 2026-08-24. The schema does not
@@ -500,7 +512,13 @@ the target. It is read-only for account owners, and it does not expose
 internal funding or provider details.
 
 On staging and production, the deployed Klicker Auto option is the LiteLLM
-`auto-router-v2` endpoint.
+`auto-router-v5` endpoint (#7111); Klicker keeps a single `auto` registry id,
+and migration `20261129160000_chat_merge_auto_v5_into_auto` folded the former
+separate `auto-v5` id into it. The registry no longer lists `auto-v5`, and
+`20261201220000_chat_reapply_auto_v5_into_auto` repeats that fold for policies
+saved before the entry was removed. The v5 tier map is recorded in the
+comment above `modelRegistry` in both values files. The tier map described
+below is the earlier v2 record.
 The only in-repo record of its tier map is the comment above `modelRegistry`
 in `deploy/env-uzh-stg/values.yaml` and `deploy/env-uzh-prd/values.yaml`: SIMPLE = `gpt-6-luna-high`, MEDIUM
 = `gpt-6.1-sol-low`, COMPLEX = `gpt-6.1-sol-medium`, REASONING =
@@ -533,7 +551,7 @@ primary, so chatbots using automatic model selection use Auto by default.
 Chatbots with an explicit model selection can continue using that selection.
 Keep the `v3-ai` staging values aligned with this block when resolving merges:
 `CHAT_PRIMARY_MODEL_ID=auto`, the `auto` registry entry targets
-`klickeruzh/azure/auto-router-v2`, and that entry sets `usesResponsesApi: true`.
+`klickeruzh/azure/auto-router-v5`, and that entry sets `usesResponsesApi: true`.
 This repository controls those consumer values but does not prove that the
 external LiteLLM key or team is authorized for the deployment.
 Model registry capabilities separate the student-facing reasoning-effort
@@ -687,7 +705,7 @@ selection shows up. A rerun with the same output resumes.
    node apps/chat/scripts/run-model-matrix.mjs \
      --corpus apps/chat/evaluation/tutor-task-support/corpus.json \
      --output project/_local/matrix.jsonl --repeats 3 \
-     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto-v5
+     --models gpt-6-luna,gpt-6.1-sol,gpt-6.2-sol,auto
    ```
 
 3. Score the capture with `evaluation/scripts/model-matrix-report.mjs` in
@@ -1238,10 +1256,23 @@ error bodies into `ChatMessage.content`. The live SSE path applies the same boun
 The mobile layout exports `viewportFit: 'cover'`, keeps the standalone composer
 in normal layout with bottom safe-area padding, wraps Markdown tables in
 horizontal scrolling, and uses a compact mode dropdown in an overflow-safe
-header grid. The conversation shares its row with one workspace panel that
-shows either the knowledge graph or an interactive explanation, never both
-(`src/components/workspace/`). `ChatWorkspaceProvider` owns which item is shown
-and its size; `ChatWorkspaceLayout` is the shell for both kinds in standalone
+header grid. The conversation shares its row with one workspace panel, the
+canvas, that shows either the knowledge graph or one artifact of the thread,
+such as an interactive explanation, never two at once
+(`src/components/workspace/`). An artifact is identified by its type and tool
+call id. A new artifact type adds its data to `ChatCanvasArtifactData` and its
+open size in `chat-workspace-context.tsx`, and its panel (title, actions,
+content, stored-width key) to `WORKSPACE_PANELS` in `chat-workspace-layout.tsx`;
+its message card registers through `artifacts.register` and marks its root and
+open control with `data-canvas-artifact`, `data-canvas-artifact-id` and
+`data-canvas-artifact-open`, which give stepping its thread order and closing
+its focus target. Feedback cards (`show_feedback`, `feedback/1`) are the second
+artifact type. The card finds the reviewed passage in the learner's earlier
+messages on the client, with the same quote normalization the server uses to
+accept quotes (`src/lib/feedback.ts`), so stored cards need no extra data: it
+marks the quotes in that passage and keeps the remarks without a found quote as
+notes. Without a found quote it shows its list layout. `ChatWorkspaceProvider` owns which item is shown
+and its size; `ChatWorkspaceLayout` is the shell for every kind in standalone
 and embedded layouts: resize handle with a per-kind stored width, an expanded
 size that keeps the conversation in a narrow docked column with a usable
 composer, and fullscreen. Fullscreen covers the chatbot, makes background
@@ -1327,15 +1358,19 @@ gets an equal share of the character headroom, so one document cannot take it
 all. Added passages from one provider source form a single trailing group, so
 the citation UI shows one card per added document.
 
-Retrieval seeds require complete normalized display-label phrases in the query;
+Retrieval seeds require complete normalized display-label phrases in the query,
+as written or in a singular or plural form that identifies exactly one concept;
 substring matches and inferred aliases are excluded. Up to four longest matching
 concepts are selected from at most 10,000 nodes. An overflow probe declines graph
 hints instead of searching a partial graph. The one-hop query similarly declines
 when more than 1,000 incident rows occur across the selected seeds. Both native
 queries retain 500ms execution budgets. These limits bound graph work but do not
 make this an indexed search. Queries over 100 tokens decline expansion; six-token
-phrases include internal stop words and late-query acronyms. Exact matching can
-miss inflections, aliases and translations, so these cases use ordinary RAG.
+phrases include internal stop words and late-query acronyms. Label matching
+also accepts a label with one regular German or English noun ending added or
+removed, including a plural umlaut. It can still miss irregular plurals, plurals
+of words with four or fewer letters, other inflections, aliases and
+translations, so these cases use ordinary RAG.
 Graph descriptions and LightRAG extraction references never become citations.
 Stale graphs and optional graph/expansion failures retain document-only results.
 Changed course access or KB bindings suppress both results because the original
@@ -1905,6 +1940,8 @@ Tracing is a strict opt-in. It starts only when `CHAT_ENABLE_AI_TELEMETRY=true` 
 
 The Helm chart requires an HTTPS URL when `chat.telemetry.baseUrl` is configured.
 
+The exam chat (`chatAssessment`) loads the same `config-chat` and `secret-chat`, so it traces into the same Langfuse project and environment as the regular chat. Its traces carry the additional `assessment` tag; filter on it to separate exam turns. A stopped or cut-off answer also writes one metadata-only `[chat] Answer stream aborted:` warning to the production pod log, with the cause (`client`, `turn_deadline` or `unknown`), whether a first chunk arrived, and the elapsed times.
+
 The trace contract is metadata-only: AI SDK input/output recording and media upload are disabled, image-description calls are explicitly untraced, and no participant `userId`, raw thread/message/chatbot ID, prompt, answer, tool argument/result, or image payload is exported. A deterministic pseudonymous session groups turns from one thread; the trace includes allowlisted model, routing, mode, reasoning, tool/attachment counts, lifecycle status, and response lengths. Export masking redacts Langfuse keys, bearer credentials, and data URLs as defense in depth. A privacy-preserving processor also replaces span status messages and removes exception-event attributes before Langfuse receives them; if that sanitization fails, the span is dropped. Export failures are fail-open and must never change the chat response. The batched processor owns delivery in the long-running chat process. Each traced route registers a [Next.js `after()` callback](https://nextjs.org/docs/app/api-reference/functions/after) that flushes the completed batch after the streamed response closes. The Chat image uses exec-form `CMD` so Next receives Kubernetes termination signals, and the pod allows a 90-second grace period for active requests and pending `after()` work. This does not guarantee that unbounded active requests finish before forced termination; live rollout must verify shutdown delivery.
 
 ## Document attachments
@@ -2010,7 +2047,7 @@ which is what the model received.
 - **Do not put user-facing English in the store.** `chatStore` maps the API's generic enrolment 403 to `null` so the notice component can render its localized default; substituting a readable English sentence in the store makes the translated fallback unreachable.
 - **Thread-row edit/delete need the row active first on touch** (`thread-list.tsx`): the buttons are `hidden` and only reveal via `group-hover`/`group-focus-within`, which touch has neither of, so a touch user must tap the row (making it active, which also sets `inline-flex`) before the edit/delete buttons appear. Accepted friction, not a bug — leave as is.
 - **Thread deletion is a two-step confirm on the same button** (`thread-list.tsx`): first click turns the trash icon into a destructive-styled "Delete?" pill (aria-label switches to the confirm wording), second click deletes. The confirm state reverts on a 4s timeout, Escape, pointer leaving the row, focus leaving the row, or starting a rename — the state machine is the pure `transitionDeleteConfirm` in `thread-list-state.ts` so vitest can pin it without a DOM. `data-cy="chat-thread-delete-button"` stays on the button in both states.
-- **Streaming failures need both client and server evidence**: a client-side generic error bubble does not distinguish a provider failure from a response-pipe failure. For staging smoke tests, correlate the browser request time with the chat pod logs and check for `failed to pipe response`, `stream.error`, and `stream.finish` before changing ingress timeouts or model routing.
+- **Streaming failures need both client and server evidence**: a client-side generic error bubble does not distinguish a provider failure from a response-pipe failure. For staging smoke tests, correlate the browser request time with the chat pod logs and check for `failed to pipe response`, `stream.error`, and `stream.finish` before changing ingress timeouts or model routing. A provider connection that drops mid-answer reaches `onError` because `chatModelProvider.ts` turns the broken stream into an error part; the AI SDK alone would break the response without calling `onError` or `onAbort`, leaving the assistant message `IN_PROGRESS`.
 - **Message edits must go through the edit composer's own send** — `messageRuntime.composer.send({ startRun: true })` in `thread.tsx:EditComposer`. The public `threadRuntime.append()` normalizes a `null` parentId to "last message in the current path" (vendor `toAppendMessage`), so submitting an edit through it turns a root-message edit into a brand-new turn instead of a sibling branch and the branch pager (`branch-picker.tsx`) never shows. `startRun: true` is required because the vendor's own change gate compares only composer text/attachments and cannot see the kept-original-attachment state this app tracks outside the composer; the app-side `canSubmit` is the real change gate.
 
 ## Scoped KB retrieval

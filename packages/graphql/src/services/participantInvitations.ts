@@ -535,6 +535,42 @@ export async function createAssessmentParticipantInvitations(
   return createParticipantInvitations(courseId, invitations, {}, ctx.prisma)
 }
 
+export const MAX_EXTRA_TIME_MINUTES = 4 * 60
+
+/**
+ * Sets or clears a student's extra exam time. It works on any invitation, so
+ * the time can be set before the student first signs in; the exam chat reads
+ * it through the invitation the participant accepted.
+ */
+export async function setAssessmentParticipantInvitationExtraTime(
+  {
+    courseId,
+    invitationId,
+    extraTimeMinutes,
+  }: {
+    courseId: string
+    invitationId: number
+    extraTimeMinutes?: number | null
+  },
+  ctx: ContextWithUser
+): Promise<ParticipantInvitation> {
+  await requireAssessmentCourse(courseId, ctx.prisma)
+
+  const updated = await ctx.prisma.participantInvitation.updateMany({
+    where: { id: invitationId, courseId },
+    data: { extraTimeMinutes: extraTimeMinutes ?? null },
+  })
+  if (updated.count === 0) {
+    throw new GraphQLError('Participant invitation not found', {
+      extensions: { code: 'INVITATION_NOT_FOUND' },
+    })
+  }
+
+  return await ctx.prisma.participantInvitation.findUniqueOrThrow({
+    where: { id: invitationId },
+  })
+}
+
 export async function deletePendingAssessmentParticipantInvitation(
   { courseId, invitationId }: { courseId: string; invitationId: number },
   ctx: ContextWithUser

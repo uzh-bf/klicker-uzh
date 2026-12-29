@@ -58,6 +58,109 @@ export default {
       unsourcedRelation:
         'No supporting source is recorded for this relationship.',
       inferredRelationLegend: 'Dashed: inferred or without a source',
+      relationTypes: {
+        prerequisite_of: 'Prerequisite of',
+        part_of: 'Part of',
+        example_of: 'Example of',
+        applies_to: 'Applies to',
+        is_a: 'Is a',
+        has_formula: 'Has formula',
+        has_variable: 'Has variable',
+        decision_rule: 'Decision rule for',
+        advantage_of: 'Advantage of',
+        disadvantage_of: 'Disadvantage of',
+        contrasts_with: 'Contrasts with',
+        synonym_of: 'Synonym of',
+        related: 'Related',
+      },
+      relationStatuses: {
+        source: 'Stated in the source',
+        inferred: 'Inferred',
+        extracted: 'Co-occurs in the source',
+      },
+      viewer: {
+        explorerAriaLabel: 'Knowledge graph explorer',
+        searchAriaLabel: 'Search the knowledge graph',
+        searchLabel: 'Search concepts',
+        searchPlaceholder: 'Search concepts…',
+        searching: 'Searching…',
+        search: 'Search',
+        truncatedNotice:
+          'This view shows only part of the knowledge graph. Search for a concept to focus on it.',
+        viewLimitNotice:
+          'This view is limited to a selection of concepts. Search for a concept to focus on it.',
+        suggestionsAriaLabel: 'Concept suggestions',
+        noSuggestions: 'No matching concepts.',
+        suggestionsUnavailable: 'Suggestions are temporarily unavailable.',
+        backToOverview: 'Back to overview',
+        retry: 'Retry',
+        canvasAriaLabel:
+          'Interactive knowledge graph. Use the concept and relationship lists below for keyboard navigation.',
+        zoomInAriaLabel: 'Zoom in on the knowledge graph',
+        zoomIn: 'Zoom in',
+        zoomOutAriaLabel: 'Zoom out of the knowledge graph',
+        zoomOut: 'Zoom out',
+        fitView: 'Fit view',
+        resetLayout: 'Reset layout',
+        legendAriaLabel: 'Concept type legend',
+        conceptTypes: 'Concept types',
+        shapeCircle: 'circle',
+        shapeDiamond: 'diamond',
+        shapeRoundedSquare: 'rounded square',
+        shapeHexagon: 'hexagon',
+        shapeTriangle: 'triangle',
+        shapePentagon: 'pentagon',
+        shapeStar: 'star',
+        shapeOctagon: 'octagon',
+        loading: 'Loading knowledge graph…',
+        searchFirstPrompt:
+          'Search for a concept to explore the knowledge graph.',
+        unavailableTitle: 'Knowledge graph unavailable',
+        notReadyTitle: 'Knowledge graph not ready',
+        checkAgain: 'Check again',
+        searchResults: 'Search results',
+        showAsList: 'Show as list',
+        loadedConcepts: 'Loaded concepts ({count})',
+        noConceptsLoaded: 'No concepts loaded.',
+        loadedRelationships: 'Loaded relationships ({count})',
+        noRelationshipsLoaded: 'No relationships loaded.',
+        selectRelationship: 'Select relationship {source} to {target}: {label}',
+        selectSymmetricRelationship:
+          'Select relationship between {source} and {target}: {label}',
+        searchUnavailable: 'Search is temporarily unavailable. Try again.',
+        connectionsUnavailable:
+          'Connections are temporarily unavailable. Try again.',
+        graphUnavailable: 'The knowledge graph is temporarily unavailable.',
+        searchResultsLoadedAnnouncement:
+          '{count, plural, one {# search result loaded.} other {# search results loaded.}}',
+        conceptsLoadedAnnouncement:
+          '{count, plural, one {# concept loaded.} other {# concepts loaded.}}',
+        selectedConceptAnnouncement: 'Selected {label}.',
+        selectedRelationshipAnnouncement: 'Selected relationship.',
+        detailsClosedAnnouncement: 'Details closed.',
+        notAvailableYet:
+          'The knowledge graph is not available yet. Please try again later or contact your lecturer.',
+      },
+      details: {
+        detailsFallback: 'Details',
+        ariaLabel: 'Knowledge graph details',
+        relationship: 'Relationship',
+        concept: 'Concept',
+        closeAriaLabel: 'Close details',
+        type: 'Type',
+        connections: 'Connections',
+        summary: 'Summary',
+        content: 'Content',
+        sources: 'Sources',
+        loadingConnections: 'Loading connections…',
+        expandConnections: 'Expand connections',
+        from: 'From',
+        to: 'To',
+        concepts: 'Concepts',
+        evidence: 'Evidence',
+        pages: '{count, plural, one {Page {pages}} other {Pages {pages}}}',
+        properties: 'Properties',
+      },
       edgePrompt:
         'Explain the relationship “{relationship}” between “{source}” and “{target}”.',
     },
@@ -288,7 +391,7 @@ export default {
       modelUnavailable: 'No model is available for this chatbot.',
       toolLimitsTitle: 'Preview limits',
       toolLimitsNotice:
-        'Preview supports document queries only. Attachments and other tools are unavailable.',
+        'Preview supports document queries and feedback cards. Attachments and other tools are unavailable.',
       loginTitle: 'Lecturer login required',
       loginMessage:
         'Sign in to KlickerUZH Manage with the account that owns this chatbot to open its preview.',
@@ -365,9 +468,13 @@ export default {
       studentResponsibilityTitle: 'Student Responsibility',
       studentResponsibilityText:
         'Chatbot answers may contain more or less information than what is required to pass the course and are therefore not exam relevant on their own (only the underlying course material is). While we aim to provide accurate information through the chatbot, we do not guarantee the correctness, completeness, or timeliness of the responses. Please verify important information against the official course materials and references.',
+      studentResponsibilityTextAssessment:
+        'While we aim to provide accurate information through the chatbot, we do not guarantee the correctness, completeness, or timeliness of the responses. Please verify important information against the official course materials and references.',
       dataProtectionTitle: 'Data Protection',
       dataProtectionText:
         'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. Conversations may be reviewed in anonymised form by the KlickerUZH team or your lecturers to improve chatbot quality and course content.',
+      dataProtectionTextAssessment:
+        'Do not share any personal information with the chatbot. Your prompts are processed exclusively via Azure OpenAI instances hosted in the EU or Switzerland. In this assessment, your conversations are stored together with your identity. Authorised lecturers and assessment staff receive them for grading, exam review and follow-up. Other participants cannot see them.',
       consentText:
         'By using the chatbot you acknowledge and accept these conditions. If you have feedback or concerns, please contact your lecturers.',
       decline: 'Decline',
@@ -478,6 +585,29 @@ export default {
         copy: 'Copy feedback',
         copied: 'Copied',
         status: { met: 'met', partial: 'partly met', missing: 'missing' },
+        rollup: '{met} of {total} met',
+        notes: 'Overall notes',
+        viewLabel: 'Feedback layout',
+        viewAnnotated: 'In your text',
+        viewList: 'As a list',
+        textGap: 'Part of your text is left out here',
+        markLabel: 'Remarks on: {text}',
+        comments: 'Remarks',
+        closeComment: 'Close remark',
+        previousComment: 'Previous remark',
+        nextComment: 'Next remark',
+        position: '{current} of {total}',
+        improvementNumber: 'Point {number}',
+        openInPanel: 'Open beside the chat',
+        close: 'Close',
+        shownInPanel: 'Feedback shown beside the chat',
+        closePanel: 'Close feedback panel',
+        enlarge: 'Enlarge feedback beside the chat',
+        shrink: 'Show feedback narrower',
+        fullscreen: 'Show feedback in fullscreen',
+        restore: 'Show the chat beside the feedback again',
+        resize: 'Resize feedback',
+        resizeHint: 'Drag to resize. The arrow keys also resize the feedback.',
       },
       learningContext: {
         refreshUnavailable:
@@ -549,6 +679,9 @@ export default {
       rateDown: 'Not a helpful answer',
       ratingError: 'Rating could not be saved.',
       stoppedNotice: 'You stopped this answer.',
+      interruptedNotice: 'This answer was interrupted before it finished.',
+      interruptedNoticeAssessment:
+        'This answer was interrupted before it finished. Send your message again to get a complete answer.',
       toolCallsGroupLabel:
         '{count, plural, one {1 tool call} other {{count} tool calls}}',
     },
@@ -683,6 +816,9 @@ export default {
         'You need to create a KlickerUZH account or log in before you can access this chatbot.',
       redirectNotice: 'After logging in, you will return to this chatbot.',
       loginButton: 'Go to KlickerUZH Login',
+      assessmentMessage:
+        'Sign in to the exam app with your Edu-ID, then open the chatbot link again.',
+      assessmentLoginButton: 'Go to exam login',
     },
     response: {
       errorLabel: 'Error',
@@ -690,6 +826,8 @@ export default {
         "I'm sorry, I couldn't reach the server. Please check your connection and try again.",
       genericError:
         "I'm sorry, something went wrong while processing your request. Please try again.",
+      turnInProgress:
+        'The previous answer is still being finished. Wait a moment, then send your message again.',
       connectionInterrupted:
         'Connection interrupted — response may be incomplete.',
       truncated:
@@ -2349,6 +2487,13 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     graphCostUnavailable:
       'Graph cost controls are not configured yet. Building remains disabled.',
     graphEnableError: 'The knowledge graph setting could not be updated.',
+    graphImportedContentLabel: 'Include imported recordings and documents',
+    graphImportedContentDescription:
+      'The next build you start also reads lecture recordings and documents that were imported for this knowledge base. Imported web pages are left out.',
+    graphImportedContentTooLarge:
+      'The imported content is too large for a graph build. Turn off imported content, or contact support.',
+    graphImportedContentUnavailable:
+      'The imported content could not be read, so no build was started. Try again later or turn off imported content.',
     graphBillingLabel: 'Billing mode',
     graphBillingSemesterQuota: 'Semester quota',
     graphBillingProvider: 'Provider-billed',
@@ -2914,7 +3059,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       betaFeaturesSignupClosed:
         'New beta enrollment is currently closed. You can still discover beta features here.',
       betaFeaturesEnrollmentRestricted:
-        'Enrollment cannot be changed with this account or login. New enrollment requires Catalyst and full account access.',
+        'Enrollment cannot be changed with this account or login. Changing it requires full account access.',
       betaFeaturesConvergedOff: 'Beta access is no longer active.',
       betaFeaturesConvergedOn: 'Beta access is now active.',
       betaFeaturesEnrollment: 'Beta enrollment',
@@ -3346,6 +3491,20 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
           difficultyValidationFailed:
             'The difficulty check did not pass for this element.',
           manualReviewRequired: 'This element was flagged for manual review.',
+          answerKey:
+            'A check questions the answer key. Verify which answers are correct.',
+          courseSupport:
+            'The course material does not fully support this question.',
+          topicMismatch: 'The question may not fit the planned topic.',
+          answerCue: 'The wording may give away the correct answer.',
+          sourceConflict:
+            'The course material contradicts itself on this point.',
+          repeatedQuestion:
+            'The question is very similar to another one in this set.',
+          unclear: 'The question may be ambiguous or lack information.',
+          weakOptions: 'Some wrong answers may be too easy to rule out.',
+          wordingDifficulty:
+            'The difficulty comes from the wording rather than the content.',
           other: 'Additional quality checks flagged this element.',
           acceptedUnsaved: 'Accepted, but not yet saved to your library.',
         },

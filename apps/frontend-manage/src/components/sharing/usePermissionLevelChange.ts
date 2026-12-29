@@ -1,16 +1,14 @@
 import { useMutation } from '@apollo/client'
 import {
   ChangePermissionLevelDocument,
-  GetAnswerCollectionsInfoDocument,
-  GetCatalogCollectionInfoDocument,
-  GetCatalogObjectsDocument,
-  GetCatalogSharingRequestsDocument,
-  GetKbWithPermissionLevelDocument,
   GetObjectPermissionsDocument,
-  GetUserKbsWithPermissionLevelDocument,
   ObjectType,
   PermissionLevel,
 } from '@klicker-uzh/graphql/dist/ops'
+import {
+  invalidateSharedResource,
+  sharingRefetchQueries,
+} from './useObjectPermissions'
 
 // function to change the permission level for a certain object
 function usePermissionLevelChange({
@@ -57,6 +55,7 @@ function usePermissionLevelChange({
         update: (cache, { data }) => {
           // verify that the permission level change was successful
           if (!data?.changePermissionLevel) return
+          invalidateSharedResource(cache, objectType, objectId)
 
           // update the permission in the list with the updated permission level
           cache.updateQuery(
@@ -86,34 +85,11 @@ function usePermissionLevelChange({
             }
           )
         },
-        // TODO: evaluate if more evolved and type-dependent cache updates are helpful here performance-wise
-        refetchQueries: [
-          {
-            query: GetCatalogObjectsDocument,
-            variables: { catalogCollectionId },
-          },
-          { query: GetCatalogSharingRequestsDocument },
-          ...(objectType === ObjectType.CatalogCollection
-            ? [
-                {
-                  query: GetCatalogCollectionInfoDocument,
-                  variables: { catalogCollectionId: objectId },
-                },
-              ]
-            : []),
-          ...(objectType === ObjectType.AnswerCollection
-            ? [{ query: GetAnswerCollectionsInfoDocument }]
-            : []),
-          ...(objectType === ObjectType.Kb
-            ? [
-                {
-                  query: GetKbWithPermissionLevelDocument,
-                  variables: { id: String(objectId) },
-                },
-                { query: GetUserKbsWithPermissionLevelDocument },
-              ]
-            : []),
-        ],
+        refetchQueries: sharingRefetchQueries({
+          objectId,
+          objectType,
+          catalogCollectionId,
+        }),
       })
 
       if (res.data?.changePermissionLevel) {
