@@ -158,7 +158,13 @@ const MEETING_CLOCK_LABELS = {
  * the authoring and publication review summaries.
  */
 export function formatCustomModeSettings(
-  t: ReturnType<typeof useTranslations<never>>,
+  t: (
+    key:
+      | 'manage.resources.chatbotCustomModeReplyLanguage'
+      | 'manage.resources.chatbotCustomModeMeetingClock'
+      | (typeof REPLY_LANGUAGE_LABELS)[ReplyLanguageOption]
+      | (typeof MEETING_CLOCK_LABELS)[MeetingClockOption]
+  ) => string,
   mode: {
     replyLanguage?: ReplyLanguageOption | null
     meetingClock?: MeetingClockOption | null

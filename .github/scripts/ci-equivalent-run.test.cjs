@@ -615,9 +615,9 @@ test('reuse wiring preserves the canonical plan and execution gates', () => {
     fs.readFileSync(path.join(__dirname, '../workflows/test-unit.yml'), 'utf8')
   )
   assert.equal(units.jobs['equivalent-validation'], undefined)
-  for (const dependency of ['filter', 'priority-route'])
-    assert.ok(units.jobs['test-unit'].needs.includes(dependency))
-  assert.ok(units.jobs['test-unit'].if.includes('!cancelled()'))
+  const unit = units.jobs['test-unit-status']
+  assert.equal(unit.needs, 'priority-route')
+  assert.ok(unit.if.includes('!cancelled()'))
 })
 
 for (const field of [

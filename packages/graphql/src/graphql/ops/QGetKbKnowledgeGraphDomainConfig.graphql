@@ -19,6 +19,7 @@ query GetKbKnowledgeGraphDomainConfig($kbId: ID!) {
   getKbKnowledgeGraphConfig(kbId: $kbId) {
     kbId
     isEnabled
+    includesImportedContent
     buildId
     status
     statusMessage

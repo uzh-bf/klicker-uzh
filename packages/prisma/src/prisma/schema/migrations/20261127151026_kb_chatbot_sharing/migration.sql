@@ -9,6 +9,9 @@
 ALTER TYPE "ObjectType" ADD VALUE 'KB';
 ALTER TYPE "ObjectType" ADD VALUE 'CHATBOT';
 
+-- AlterEnum
+ALTER TYPE "AuditLogType" ADD VALUE 'KB_MODIFIED';
+
 -- AlterTable
 ALTER TABLE "Permission" ADD COLUMN     "chatbotId" UUID,
 ADD COLUMN     "kbId" UUID;

@@ -1,16 +1,13 @@
-import { useApolloClient, useMutation } from '@apollo/client'
+import { useMutation } from '@apollo/client'
 import {
-  GetAnswerCollectionsInfoDocument,
-  GetCatalogCollectionInfoDocument,
-  GetCatalogObjectsDocument,
-  GetCatalogSharingRequestsDocument,
-  GetDerivedObjectPermissionsDocument,
-  GetKbWithPermissionLevelDocument,
   GetObjectPermissionsDocument,
-  GetUserKbsWithPermissionLevelDocument,
   ObjectType,
   RevokeObjectAccessDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import {
+  invalidateSharedResource,
+  sharingRefetchQueries,
+} from './useObjectPermissions'
 
 // function to revoke the permission for a certain object
 function usePermissionRevocation({
@@ -37,11 +34,9 @@ function usePermissionRevocation({
   }) => Promise<boolean>
   permissionRevoking: boolean
 } {
-  const apolloClient = useApolloClient()
   const [revokeObjectAccess, { loading: revokingObjectAccess }] = useMutation(
     RevokeObjectAccessDocument
   )
-  const hasDerivedPermissions = objectType !== ObjectType.Kb
 
   const onPermissionRevocation = async ({
     permissionId,
@@ -60,6 +55,7 @@ function usePermissionRevocation({
         update: (cache, { data }) => {
           // verify that the revocation was successful
           if (!data?.revokeObjectAccess) return
+          invalidateSharedResource(cache, objectType, objectId)
 
           // update the listed permissions to reflect the revocation
           cache.updateQuery(
@@ -83,65 +79,15 @@ function usePermissionRevocation({
             }
           )
         },
-        // TODO: evaluate if more evolved and type-dependent cache updates are helpful here performance-wise
-        refetchQueries: [
-          { query: GetCatalogSharingRequestsDocument },
-          ...(hasDerivedPermissions
-            ? [
-                {
-                  query: GetDerivedObjectPermissionsDocument,
-                  variables: { objectId: String(objectId), objectType },
-                },
-              ]
-            : []),
-          {
-            query: GetCatalogObjectsDocument,
-            variables: { catalogCollectionId },
-          },
-          ...(objectType === ObjectType.CatalogCollection
-            ? [
-                {
-                  query: GetCatalogCollectionInfoDocument,
-                  variables: { catalogCollectionId: objectId },
-                },
-              ]
-            : []),
-          ...(objectType === ObjectType.AnswerCollection
-            ? [{ query: GetAnswerCollectionsInfoDocument }]
-            : []),
-          ...(objectType === ObjectType.Kb
-            ? [
-                ...(!isOwn
-                  ? [
-                      {
-                        query: GetKbWithPermissionLevelDocument,
-                        variables: { id: String(objectId) },
-                      },
-                    ]
-                  : []),
-                { query: GetUserKbsWithPermissionLevelDocument },
-              ]
-            : []),
-        ],
+        refetchQueries: sharingRefetchQueries({
+          objectId,
+          objectType,
+          catalogCollectionId,
+          revoke: true,
+        }),
       })
 
       if (res.data?.revokeObjectAccess) {
-        if (isOwn && objectType === ObjectType.Kb) {
-          try {
-            await apolloClient.query({
-              query: GetKbWithPermissionLevelDocument,
-              variables: { id: String(objectId) },
-              fetchPolicy: 'network-only',
-            })
-          } catch {
-            apolloClient.cache.evict({
-              fieldName: 'getKb',
-              args: { id: String(objectId) },
-            })
-            apolloClient.cache.gc()
-          }
-        }
-
         // if own permission was revoked, refetch elements and activities depending on object type
         if (isOwn && objectType === ObjectType.Element) {
           await refetchElements?.()

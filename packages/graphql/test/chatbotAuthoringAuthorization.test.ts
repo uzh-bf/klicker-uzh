@@ -24,6 +24,10 @@ function buildDeniedBetaContext(state: 'missing' | 'off' | 'throwing') {
     scope: UserLoginScope.FULL_ACCESS,
     catalyst: true,
   })
+  vi.mocked(ctx.prisma.user.findUnique).mockResolvedValue({
+    betaEnabled: true,
+    aiFeaturesEnabled: true,
+  } as never)
   if (state === 'missing') {
     delete ctx.featureFlags
   } else {
@@ -40,6 +44,21 @@ function buildDeniedBetaContext(state: 'missing' | 'off' | 'throwing') {
 }
 
 describe('AI beta listing boundary', () => {
+  it('checks account approval before querying chatbots and their KB choices', async () => {
+    const ctx = buildContext({
+      scope: UserLoginScope.FULL_ACCESS,
+      catalyst: true,
+    })
+    vi.mocked(ctx.prisma.user.findUnique).mockResolvedValue({
+      betaEnabled: true,
+      aiFeaturesEnabled: false,
+    } as never)
+    const read = vi.fn()
+    Object.assign(ctx.prisma, { chatbot: { findMany: read } })
+    expect(await getChatbotsInfo(ctx)).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it.each([
     'missing',
     'off',

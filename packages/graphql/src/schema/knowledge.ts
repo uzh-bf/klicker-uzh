@@ -193,6 +193,8 @@ interface IKB extends DB.KB {
   metrics?: IKBMetrics
   permissionLevel: DB.PermissionLevel
   isOwner: boolean
+  ownerShortname?: string
+  numSharedUsers?: number
 }
 
 export const KBRef = builder.objectRef<IKB>('KB')
@@ -215,6 +217,8 @@ export const KB = KBRef.implement({
     }),
     permissionLevel: t.expose('permissionLevel', { type: PermissionLevel }),
     isOwner: t.exposeBoolean('isOwner'),
+    ownerShortname: t.exposeString('ownerShortname', { nullable: true }),
+    numSharedUsers: t.exposeInt('numSharedUsers', { nullable: true }),
     materialsReadiness: t.field({
       type: KBMaterialsReadinessRef,
       nullable: true,

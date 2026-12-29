@@ -316,22 +316,10 @@ export async function getPositiveObjectPermission(
 ): Promise<DB.PermissionLevel | null> {
   const directPermissions = {
     where: {
-      permissionLevel: { in: [...SHARED_OBJECT_PERMISSION_LEVELS] },
+      ...sharedObjectUserPermissionWhere(userId),
       id: excludeDirectPermissionId
         ? { not: excludeDirectPermissionId }
         : undefined,
-      OR: [
-        { userId },
-        {
-          userGroup: {
-            OR: [
-              { ownerId: userId },
-              { members: { some: { id: userId } } },
-              { admins: { some: { id: userId } } },
-            ],
-          },
-        },
-      ],
     },
     select: { id: true, permissionLevel: true },
   } satisfies DB.Prisma.PermissionFindManyArgs

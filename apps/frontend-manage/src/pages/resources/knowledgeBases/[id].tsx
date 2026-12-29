@@ -11,6 +11,7 @@ import { useState } from 'react'
 import AiBetaUnavailable from '../../../components/AiBetaUnavailable'
 import Layout from '../../../components/Layout'
 import ObjectSharingModalWrapper from '../../../components/sharing/ObjectSharingModalWrapper'
+import SharedResourceAccess from '../../../components/sharing/SharedResourceAccess'
 import { useAiFeaturesEnabled } from '../../../lib/hooks/useAiFeaturesEnabled'
 import {
   AiSettingsModeSwitch,
@@ -64,6 +65,7 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
             backLink={backLink}
             advanced={settingsMode === 'advanced'}
             onShare={setSharingTarget}
+            accessBadge={SharedResourceAccess}
           />
           {sharingTarget ? (
             <ObjectSharingModalWrapper

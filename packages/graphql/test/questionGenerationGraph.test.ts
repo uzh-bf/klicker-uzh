@@ -326,6 +326,35 @@ describe('question generation source readiness', () => {
     })
   })
 
+  it.each([
+    [false, 'QUEUED'],
+    [true, 'UNAVAILABLE'],
+  ])('promises no scheduled preparation for imported content only (%s)', (isImported, state) => {
+    const pending = candidate('synthetic-kb')
+    const source = resolveQuestionGenerationSource(
+      inputs({
+        candidate: {
+          ...pending,
+          domainPolicyId: 'mathematics',
+          domainPolicyVersion: 1,
+          domainPolicyLanguage: 'English',
+          servingResources: pending.servingResources.map((resource) => ({
+            ...resource,
+            isImported,
+          })),
+        },
+        admission: {
+          buildAdmitted: true,
+          automaticPreparationAdmitted: true,
+          domainCapabilityEnabled: true,
+        },
+        // Within the delay window; a longer wait reports DELAYED.
+        now: new Date(PREPARED_AT.getTime() + 60_000),
+      })
+    )
+    expect(source.preparationState).toBe(state)
+  })
+
   it('withdraws the basis when the published graph froze another language', () => {
     const domain = {
       domainPolicyId: 'finance',

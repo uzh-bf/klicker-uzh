@@ -152,11 +152,20 @@ function ObjectSharingModal({
             newPermissionLevel,
             newPropagation,
           }) => {
-            await onPermissionLevelChange({
+            const changed = await onPermissionLevelChange({
               permissionId,
               newPermissionLevel,
               newPropagation,
             })
+            if (
+              changed &&
+              objectType === ObjectType.Kb &&
+              permissions?.some(
+                (p) => p.permissionId === permissionId && p.isOwn
+              )
+            ) {
+              onClose()
+            }
           }}
           onPermissionRemoval={async (permissionId, isOwn) => {
             try {
@@ -165,6 +174,7 @@ function ObjectSharingModal({
                 isOwn,
               })
               if (success) {
+                if (isOwn && objectType === ObjectType.Kb) onClose()
                 toast({
                   type: 'success',
                   message: t('manage.sharing.accessRemovalSuccessful'),

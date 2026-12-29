@@ -97,7 +97,8 @@ function KnowledgeBaseFileDropzone({
       const blockBlobClient = serviceClient
         .getContainerClient(uploadReservation.containerName)
         .getBlockBlobClient(uploadReservation.blobName)
-      await blockBlobClient.uploadData(file, {
+      // Create-only tickets support a single Put Blob for each file.
+      await blockBlobClient.upload(file, file.size, {
         blobHTTPHeaders: { blobContentType: contentType },
       })
 

@@ -282,6 +282,11 @@ describe('explanation tool gate', () => {
     expect(await offer()).toBe(false)
   })
 
+  it('never offers the tool in an exam chat', async () => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', 'true')
+    expect(await offer()).toBe(false)
+  })
+
   it('looks up the flag only after the cheaper checks pass', async () => {
     const flag = vi.fn(async () => true)
     await offer({ chatbotSettingEnabled: false }, flag)

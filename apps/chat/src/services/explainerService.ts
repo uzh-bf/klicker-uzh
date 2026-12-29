@@ -6,6 +6,7 @@ import {
   tool,
 } from 'ai'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   type ExplanationToolResult,
   MAX_EXPLANATION_ATTEMPTS,
@@ -38,9 +39,13 @@ function serviceConfig(): ServiceConfig | null {
   return { url: url.replace(/\/+$/, ''), token }
 }
 
-/** The tool is a prototype: it needs the service and an explicit opt-in. */
+/**
+ * The tool is a prototype: it needs the service and an explicit opt-in. It is
+ * never offered in exam chats, whatever the deployment's opt-in says.
+ */
 export function isExplanationToolEnabled(chatMode: string): boolean {
   return (
+    !isAssessmentMode() &&
     process.env.CHAT_EXPLANATION_TOOL === '1' &&
     serviceConfig() !== null &&
     (chatMode === 'tutor' || chatMode === 'explainer')

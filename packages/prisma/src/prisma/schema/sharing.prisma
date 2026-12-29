@@ -387,6 +387,7 @@ enum AuditLogType {
     USER_GROUP_USER_REMOVED // removed user from user group
     USER_GROUP_USER_MODIFIED // modified user in user group (promotion / demotion)
     ASSISTANT_PROPOSAL_CONFIRMED // Manage-assistant signed proposal confirmed and persisted
+    KB_MODIFIED // a collaborator changed KB metadata or source material
 }
 
 enum ObjectType {

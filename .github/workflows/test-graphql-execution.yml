@@ -19,7 +19,7 @@ permissions:
 jobs:
   priority-route:
     if: vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
@@ -45,28 +45,15 @@ jobs:
       - name: Route priority validation
         id: route
         uses: ./.ci-priority/.github/actions/priority-ci-route
-  filter:
+  test-graphql-status:
+    name: ${{ (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-graphql-status' || 'test-graphql-status (priority not admitted)' }}
     needs: priority-route
     if: "!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')"
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Check for changes
-        id: check
-        uses: ./.github/actions/changed-paths
-        with:
-          pattern: ^(packages/graphql/|packages/feature-flags/|packages/prisma/|packages/grading/|packages/types/|packages/util/|packages/hatchet/|apps/(backend-docker|hatchet-worker-general)/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|tsconfig\.json|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-graphql\.yml|\.github/actions/changed-paths/|\.github/actions/setup-node-pnpm/|\.github/scripts/provision-disposable-postgres\.sh)
-          prior-check-name: test-graphql-status
-  test-graphql:
-    needs:
-      - filter
-      - priority-route
-    if: "!cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && (needs.priority-route.outputs.admitted != 'true' || needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt)) && needs.filter.outputs.should_run == 'true'"
-    runs-on: ${{ needs.priority-route.outputs.runner_x64 || 'ubuntu-latest' }}
+    runs-on: ${{ needs.priority-route.outputs.run_attempt == format('{0}', github.run_attempt) && needs.priority-route.outputs.runner_x64 || 'ubuntu-latest' }}
     timeout-minutes: ${{ needs.priority-route.outputs.admitted == 'true' && fromJSON(needs.priority-route.outputs.job_timeout || '60') || 360 }}
+    permissions:
+      contents: read
+      checks: read
     services:
       postgres:
         image: postgres:15
@@ -122,11 +109,25 @@ jobs:
         ports:
           - 6381:6379
     steps:
+      - name: Reject a stale paid preparation
+        if: needs.priority-route.outputs.admitted == 'true' && needs.priority-route.outputs.run_attempt != format('{0}', github.run_attempt)
+        run: exit 1
       - name: Checkout repository
         uses: actions/checkout@v4
+      - name: Check for changes
+        id: check
+        uses: ./.github/actions/changed-paths
+        with:
+          pattern: ^(packages/graphql/|packages/feature-flags/|packages/prisma/|packages/grading/|packages/types/|packages/util/|packages/hatchet/|apps/(backend-docker|hatchet-worker-general)/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|tsconfig\.json|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-graphql\.yml|\.github/actions/changed-paths/|\.github/actions/setup-node-pnpm/|\.github/scripts/provision-disposable-postgres\.sh)
+          prior-check-name: test-graphql-status
+      - name: Record the suite selection
+        id: select
+        env:
+          SHOULD_RUN: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.should_run }}
+        run: echo "should_run=$SHOULD_RUN" >> "$GITHUB_OUTPUT"
       - name: Record tested source tree
         continue-on-error: true
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.should_run == 'true'
         shell: bash
         env:
           SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -149,7 +150,7 @@ jobs:
           NODE
       - name: Upload tested source receipt
         continue-on-error: true
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ci-validation-receipt
@@ -158,16 +159,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Set up pnpm
+        if: steps.select.outputs.should_run == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 12.11.2
       - name: Set up Node.js with pnpm cache
+        if: steps.select.outputs.should_run == 'true'
         uses: ./.github/actions/setup-node-pnpm
       - name: Install dependencies
+        if: steps.select.outputs.should_run == 'true'
         run: pnpm install --frozen-lockfile
       - name: Build dependency packages
+        if: steps.select.outputs.should_run == 'true'
         run: pnpm exec turbo run build --filter=@klicker-uzh/graphql --filter=@klicker-uzh/hatchet-worker-general --filter=@klicker-uzh/backend-docker --concurrency=4
       - name: Provision disposable PostgreSQL
+        if: steps.select.outputs.should_run == 'true'
         id: provision_db
         run: bash .github/scripts/provision-disposable-postgres.sh "${{ job.services.postgres.id }}"
       - name: Setup database
@@ -180,6 +186,7 @@ jobs:
           DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
           SHADOW_DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test_shadow
       - name: Run tests
+        id: suite
         if: ${{ !cancelled() && steps.setup_db.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -265,7 +272,7 @@ jobs:
           APP_ORIGIN_ASSESSMENT_API: http://assessment-api.klicker.com
           APP_ORIGIN_ASSESSMENT_PWA: http://assessment.klicker.com
       - name: Upload LCOV coverage
-        if: always()
+        if: always() && steps.select.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-lcov
@@ -273,29 +280,15 @@ jobs:
           path: packages/*/coverage/lcov.info
           if-no-files-found: error
           retention-days: 7
-  test-graphql-status:
-    name: ${{ (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'test-graphql-status' || 'test-graphql-status (priority not admitted)' }}
-    needs:
-      - filter
-      - test-graphql
-      - priority-route
-    if: always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
       - name: Report required status
+        if: always()
         env:
           EVENT_NAME: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          FILTER_RESULT: ${{ needs.filter.result }}
-          SHOULD_RUN: ${{ needs.filter.outputs.should_run }}
-          TEST_RESULT: ${{ needs.test-graphql.result }}
+          FILTER_RESULT: ${{ steps.select.outcome }}
+          SHOULD_RUN: ${{ steps.select.outputs.should_run }}
+          TEST_RESULT: ${{ job.status != 'success' && job.status || steps.suite.outcome }}
           REF_NAME: ${{ github.ref_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
@@ -306,10 +299,10 @@ jobs:
           WORKFLOW_PATH: .github/workflows/test-graphql.yml
           TERMINAL_JOB: test-graphql-status
           EVIDENCE_PATH: required-ci-evidence.json
-          SELECTION_JOB: filter
-          SELECTION_JOB_RESULT: ${{ needs.filter.result }}
-          SUITE_JOB: test-graphql
-          SUITE_JOB_RESULT: ${{ needs.test-graphql.result }}
+          SELECTION_STEP: select
+          SELECTION_STEP_RESULT: ${{ steps.select.outcome }}
+          SUITE_STEP: suite
+          SUITE_STEP_RESULT: ${{ job.status != 'success' && job.status || steps.suite.outcome }}
         run: node .github/scripts/required-ci-status.cjs report
       - name: Upload required CI evidence
         if: always()
@@ -329,8 +322,6 @@ jobs:
   sonarcloud:
     name: SonarCloud
     needs:
-      - filter
-      - test-graphql
       - test-graphql-status
       - priority-route
     if: always() && !cancelled() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
