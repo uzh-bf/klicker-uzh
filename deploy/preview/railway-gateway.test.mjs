@@ -240,6 +240,7 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
         `https://${MANAGE_HOST}`
       )
       upstreamResponse.setHeader('X-Ms-Request-Id', 'blob-request')
+      upstreamResponse.setHeader('X-Klicker-Manage-Capability', 'read-only')
       upstreamResponse.setHeader('X-Vercel-AI-UI-Message-Stream', 'v1')
       upstreamResponse.setHeader('Location', '/created')
       upstreamResponse.setHeader('Set-Cookie', [
@@ -283,6 +284,7 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
       `https://${MANAGE_HOST}`
     )
     assert.equal(response.headers['x-ms-request-id'], 'blob-request')
+    assert.equal(response.headers['x-klicker-manage-capability'], 'read-only')
     assert.equal(response.headers['x-vercel-ai-ui-message-stream'], 'v1')
     assert.equal(response.headers.location, '/created')
     assert.deepEqual(response.headers['set-cookie'], [

@@ -97,6 +97,7 @@ const RESPONSE_HEADERS = [
   'x-nextjs-rewritten-query',
   'x-nextjs-stale-time',
   'x-accel-buffering',
+  'x-klicker-manage-capability',
   'x-vercel-ai-data-stream',
   'x-vercel-ai-ui-message-stream',
   'x-ms-blob-content-md5',
