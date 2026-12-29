@@ -1,3 +1,5 @@
+import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
+import { UserLoginScope } from '@klicker-uzh/graphql/dist/ops'
 import { useManageAiCapability } from '../../components/featureFlags/ManageFeatureFlagProvider'
 
 /**
@@ -7,4 +9,23 @@ import { useManageAiCapability } from '../../components/featureFlags/ManageFeatu
  */
 export function useAiFeaturesEnabled(): boolean {
   return useManageAiCapability().state === 'enabled'
+}
+
+export function useChatbotAuthoringAccess(
+  catalyst: boolean | null | undefined,
+  scope: UserLoginScope | null | undefined
+) {
+  const { state: aiCapability, betaEnabled } = useManageAiCapability()
+  const aiBetaEnabled = useFeatureFlag('ai-beta')
+  const showBroaderAi =
+    aiCapability === 'enabled' || aiCapability === 'temporarilyUnavailable'
+  const canAuthorChatbots =
+    showBroaderAi &&
+    aiBetaEnabled &&
+    betaEnabled &&
+    catalyst === true &&
+    (scope === UserLoginScope.FullAccess ||
+      scope === UserLoginScope.AccountOwner)
+
+  return { aiCapability, showBroaderAi, canAuthorChatbots }
 }
