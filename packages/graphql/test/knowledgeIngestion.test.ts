@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
 import { prisma as prismaClient } from '@klicker-uzh/prisma'
 import {
+  AuditLogType,
   KBIngestionOperation,
   KBIngestionStatus,
   KBResourceStatus,
   KBResourceType,
+  PermissionLevel,
   type PrismaClient,
 } from '@klicker-uzh/prisma/client'
 import { EventEmitter } from 'events'
@@ -155,6 +157,57 @@ describe('Integration tests for knowledge base ingestion', () => {
       resourceVersion: 1,
       status: 'QUEUED',
     })
+    await expect(
+      prisma.auditLogEntry.count({
+        where: { type: AuditLogType.KB_MODIFIED, objectId: created.id },
+      })
+    ).resolves.toBe(0)
+  })
+
+  it('attributes each delegated ingestion once, including only new bulk attempts', async () => {
+    const kb = await createKb({ name: 'Teaching team' }, userOneCtx)
+    await prisma.permission.create({
+      data: {
+        userId: userTwoCtx.user.sub,
+        kbId: kb.id,
+        permissionLevel: PermissionLevel.WRITE,
+      },
+    })
+    const sources = await Promise.all(
+      ['a', 'b', 'c'].map((title) =>
+        createAddedUrlResource(
+          prisma,
+          kb.id,
+          title,
+          `https://example.com/${title}`
+        )
+      )
+    )
+    vi.spyOn(userTwoCtx.tasks.ingestKBResource, 'runNoWait').mockResolvedValue(
+      {} as never
+    )
+
+    await ingestKbResource({ id: sources[0]!.id }, userTwoCtx)
+    const ingestAll = () => ingestAllKbResources({ kbId: kb.id }, userTwoCtx)
+    await expect(ingestAll()).resolves.toMatchObject({ queuedCount: 2 })
+    await expect(ingestAll()).resolves.toMatchObject({ queuedCount: 0 })
+
+    const entries = await prisma.auditLogEntry.findMany({
+      where: { type: AuditLogType.KB_MODIFIED, objectId: kb.id },
+      select: { sourceUserId: true, message: true },
+    })
+    const runs = await prisma.kBIngestionRun.findMany({
+      where: { resource: { kbId: kb.id } },
+      select: { id: true },
+    })
+    expect(runs).toHaveLength(sources.length)
+    expect(entries).toHaveLength(runs.length)
+    for (const run of runs) {
+      expect(entries).toContainEqual({
+        sourceUserId: userTwoCtx.user.sub,
+        message: expect.stringContaining(run.id),
+      })
+    }
   })
 
   it('claims a new attempt while preserving active serving metadata', async () => {
