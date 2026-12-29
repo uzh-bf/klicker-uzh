@@ -63,6 +63,7 @@ function EvaluationUnavailableNotification({
           {activityId && activityType && (
             <div>
               <a
+                data-cy="evaluation-open-activity-details"
                 href={`/activities?openActivityDetailsId=${encodeURIComponent(activityId)}&openActivityDetailsType=${activityType}`}
                 target="_blank"
                 rel="noopener noreferrer"

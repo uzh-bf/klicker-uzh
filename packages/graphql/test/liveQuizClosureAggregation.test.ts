@@ -105,18 +105,24 @@ describe('Closed live quiz aggregation ownership', () => {
     expect(await redis.hgetall(resultsKey())).toEqual(originalResults)
   })
 
-  it('does not close the cache when closure persistence rolls back', async () => {
+  async function prepareActiveBlock(isAssessmentEnabled = false) {
     await prisma.liveQuiz.update({
       where: { id: quizId },
-      data: { activeBlockId: blockId },
+      data: { activeBlockId: blockId, isAssessmentEnabled },
     })
     await prisma.elementBlock.update({
       where: { id: blockId },
       data: { status: 'ACTIVE', closedAt: null },
     })
     await redis.hdel(infoKey(), 'blockClosedAt')
+  }
+
+  it('does not close the cache or schedule aggregation on rollback', async () => {
+    await prepareActiveBlock()
+    const schedule = vi.fn()
     const ctx = {
       ...globalCtx,
+      tasks: { aggregateLiveQuizBlockResultsStandard: { schedule } },
       prisma: {
         $transaction: (
           work: (tx: Prisma.TransactionClient) => Promise<unknown>
@@ -131,12 +137,50 @@ describe('Closed live quiz aggregation ownership', () => {
     await expect(
       deactivateLiveQuizBlock({ quizId, blockId }, ctx)
     ).rejects.toThrow('Synthetic commit failure')
+    expect(schedule).not.toHaveBeenCalled()
     expect(await redis.hget(infoKey(), 'blockClosedAt')).toBeNull()
     const block = await prisma.elementBlock.findUniqueOrThrow({
       where: { id: blockId },
     })
     expect(block.status).toBe('ACTIVE')
     expect(block.closedAt).toBeNull()
+  })
+
+  it.each([
+    false,
+    true,
+  ])('schedules the committed closure if cache recording fails (assessment %s)', async (assessment) => {
+    await prepareActiveBlock(assessment)
+    const standard = vi.fn()
+    const assessed = vi.fn()
+    let transactions = 0
+    const ctx = {
+      ...globalCtx,
+      prisma: {
+        $transaction: async (
+          work: (tx: Prisma.TransactionClient) => Promise<unknown>
+        ) => {
+          if (++transactions === 2) throw new Error('Closure lock timeout')
+          return prisma.$transaction(work)
+        },
+      },
+      tasks: {
+        aggregateLiveQuizBlockResultsStandard: { schedule: standard },
+        aggregateLiveQuizBlockResultsAssessment: { schedule: assessed },
+      },
+      pubSub: { publish: vi.fn() },
+    } as unknown as ContextWithUser
+
+    await expect(
+      deactivateLiveQuizBlock({ quizId, blockId }, ctx)
+    ).rejects.toThrow('Closure lock timeout')
+    expect(await redis.hget(infoKey(), 'blockClosedAt')).toBeNull()
+    expect(await deactivateLiveQuizBlock({ quizId, blockId }, ctx)).toBe(false)
+    expect(assessment ? assessed : standard).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Date),
+      input()
+    )
+    expect(assessment ? standard : assessed).not.toHaveBeenCalled()
   })
 
   it('retains committed activation identity when the cache transaction fails after its writes', async () => {
@@ -197,15 +241,7 @@ describe('Closed live quiz aggregation ownership', () => {
   })
 
   it('finishes closure without publishing running state when the quiz ends between phases', async () => {
-    await prisma.liveQuiz.update({
-      where: { id: quizId },
-      data: { activeBlockId: blockId },
-    })
-    await prisma.elementBlock.update({
-      where: { id: blockId },
-      data: { status: 'ACTIVE', closedAt: null },
-    })
-    await redis.hdel(infoKey(), 'blockClosedAt')
+    await prepareActiveBlock()
     const publish = vi.fn()
     const schedule = vi.fn()
     let transactions = 0

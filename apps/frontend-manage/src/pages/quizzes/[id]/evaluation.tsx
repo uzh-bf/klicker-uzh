@@ -1,6 +1,7 @@
 import { NetworkStatus, useQuery } from '@apollo/client'
 import {
   ActivityType,
+  ElementBlockStatus,
   GetLiveQuizEvaluationWithActivationDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
@@ -40,12 +41,12 @@ function LiveQuizEvaluation() {
       previousNetworkStatus.current === NetworkStatus.poll ||
       previousNetworkStatus.current === NetworkStatus.refetch
 
-    if (
-      networkStatus === NetworkStatus.ready &&
-      wasRefetching &&
-      data?.liveQuizEvaluation
-    ) {
-      setLastRefetchTime(new Date())
+    if (networkStatus === NetworkStatus.ready && wasRefetching) {
+      // Only the active indicator shows poll time. Keep polling for late results.
+      const hasActiveBlock = data?.liveQuizEvaluation?.results.some(
+        (stack) => stack.status === ElementBlockStatus.Active
+      )
+      setLastRefetchTime(hasActiveBlock ? new Date() : undefined)
     }
 
     previousNetworkStatus.current = networkStatus

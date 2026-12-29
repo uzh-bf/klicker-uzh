@@ -17,7 +17,7 @@ import { useRouter } from 'next/router'
 import Rank1Img from 'public/img/rank1.svg'
 import Rank2Img from 'public/img/rank2.svg'
 import Rank3Img from 'public/img/rank3.svg'
-import { useEffect, useReducer, useState } from 'react'
+import { memo, useEffect, useReducer, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import useEvaluationInitialization, {
   type EvaluationStack,
@@ -114,6 +114,12 @@ function ActivityEvaluation({
     `active-show-explanation-${activityId}-${currentStack?.stackId ?? activeStack}-${currentStack?.startedAt ?? 'not-started'}-${currentInstance?.id ?? activeInstance}`,
     false
   )
+  const solutionSelected = isStackActive ? activeShowSolution : showSolution
+  const explanationSelected = isStackActive
+    ? activeShowExplanation
+    : showExplanation
+  const explanation = currentInstance?.explanation
+  const hasExplanation = !!explanation && !/^<br>\n*$/.test(explanation)
 
   // automatically switch to correct instance
   const questionLocation = getEvaluationQuestionLocation(
@@ -242,7 +248,7 @@ function ActivityEvaluation({
                 requireShowResultsConfirmation={
                   hideActiveBlockResults && stacks[activeStack].stackActive
                 }
-                currentInstance={instanceResults[activeInstance]}
+                currentInstance={currentInstance}
                 currentStack={stacks[activeStack]}
                 activeInstance={activeInstance}
                 activeStack={activeStack}
@@ -257,23 +263,9 @@ function ActivityEvaluation({
                 textSize={textSize}
                 chartType={chartType}
                 showSolution={
-                  instanceResults[activeInstance]?.hasSampleSolution
-                    ? isStackActive
-                      ? activeShowSolution
-                      : showSolution
-                    : false
+                  !!currentInstance?.hasSampleSolution && solutionSelected
                 }
-                showExplanation={
-                  instanceResults[activeInstance]?.explanation &&
-                  instanceResults[activeInstance]?.explanation !== '' &&
-                  !instanceResults[activeInstance]?.explanation.match(
-                    /^(<br>(\n)*)$/g
-                  )
-                    ? isStackActive
-                      ? activeShowExplanation
-                      : showExplanation
-                    : false
-                }
+                showExplanation={hasExplanation && explanationSelected}
                 type={type}
                 lastRefetchTime={lastRefetchTime}
               />
@@ -366,19 +358,17 @@ function ActivityEvaluation({
             activeStack={activeStack}
             textSize={textSize}
             setTextSize={setTextSize}
-            showSolution={isStackActive ? activeShowSolution : showSolution}
+            showSolution={solutionSelected}
             setShowSolution={
               isStackActive ? setActiveShowSolution : setShowSolution
             }
-            showExplanation={
-              isStackActive ? activeShowExplanation : showExplanation
-            }
+            showExplanation={explanationSelected}
             setShowExplanation={
               isStackActive ? setActiveShowExplanation : setShowExplanation
             }
             chartType={chartType}
             setChartType={setChartType}
-            currentInstance={instanceResults[activeInstance]}
+            currentInstance={currentInstance}
           />
         </div>
       )}
@@ -386,4 +376,4 @@ function ActivityEvaluation({
   )
 }
 
-export default ActivityEvaluation
+export default memo(ActivityEvaluation)

@@ -1409,7 +1409,7 @@ export async function deactivateLiveQuizBlock(
   isScheduled?: boolean
 ) {
   let isAssessmentEnabled = false
-  let aggregationInput: LiveQuizBlockAggregationInput
+  let aggregationInput: LiveQuizBlockAggregationInput | undefined
   try {
     const res = await ctx.prisma.$transaction(
       async (prisma) => {
@@ -1447,6 +1447,14 @@ export async function deactivateLiveQuizBlock(
     const closedBlock = updatedQuiz.blocks.find(
       (block) => block.id === blockId
     )!
+    // The closure has committed. A retry can no longer find this active block.
+    aggregationInput = {
+      liveQuizId: quizId,
+      blockId,
+      blockExecution: closedBlock.execution,
+      blockStartedAt: closedBlock.startedAt!.toISOString(),
+    }
+
     // Record only a committed closure. A later activation owns its own cache.
     const closure = await ctx.prisma.$transaction(
       async (prisma) => {
@@ -1494,12 +1502,6 @@ export async function deactivateLiveQuizBlock(
       { timeout: 30000 }
     )
     if (!closure) return false
-    aggregationInput = {
-      liveQuizId: quizId,
-      blockId,
-      blockExecution: closedBlock.execution,
-      blockStartedAt: closedBlock.startedAt!.toISOString(),
-    }
 
     // update the running live quiz with the updated block information
     if (closure.publish)
@@ -1527,6 +1529,9 @@ export async function deactivateLiveQuizBlock(
       delete scheduledJobs[blockId]
     }
   } catch (error: any) {
+    if (aggregationInput) {
+      await scheduleBlockAggregation(ctx, isAssessmentEnabled, aggregationInput)
+    }
     await sendTeamsNotification({
       scope: 'graphql/deactivateLiveQuizBlock',
       text: `ERROR - failed to deactivate block ${blockId} in live quiz ${
@@ -1537,28 +1542,28 @@ export async function deactivateLiveQuizBlock(
     throw error
   }
 
+  await scheduleBlockAggregation(ctx, isAssessmentEnabled, aggregationInput)
+  return true
+}
+
+async function scheduleBlockAggregation(
+  ctx: ContextWithUser,
+  isAssessmentEnabled: boolean,
+  input: LiveQuizBlockAggregationInput
+) {
   try {
-    // schedule another aggregation event through hatchet that runs 5 minutes after block closure
-    // -> heuristic: by then, all submissions should have been processed and the aggregated results on the instance should be final
-    if (isAssessmentEnabled) {
-      await ctx.tasks.aggregateLiveQuizBlockResultsAssessment.schedule(
-        dayjs().add(5, 'minute').toDate(),
-        aggregationInput
-      )
-    } else {
-      await ctx.tasks.aggregateLiveQuizBlockResultsStandard.schedule(
-        dayjs().add(5, 'minute').toDate(),
-        aggregationInput
-      )
-    }
+    // Allow in-flight submissions to finish before the final aggregation.
+    const task = isAssessmentEnabled
+      ? ctx.tasks.aggregateLiveQuizBlockResultsAssessment
+      : ctx.tasks.aggregateLiveQuizBlockResultsStandard
+    await task.schedule(dayjs().add(5, 'minute').toDate(), input)
   } catch (error) {
     console.error(
-      `Failed to schedule aggregation task for closed block ${blockId} in live quiz ${quizId}:`,
+      'Failed to schedule aggregation for closed block:',
+      { blockId: input.blockId, liveQuizId: input.liveQuizId },
       error
     )
   }
-
-  return true
 }
 
 type CachedBlock = DB.ElementBlock & { elements: DB.ElementInstance[] }
