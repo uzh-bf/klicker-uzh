@@ -1949,46 +1949,20 @@ export async function detachKbFromChatbot(
       kbId: kbId ?? undefined,
     })
 
-    const removed = await prisma.kBChatbot.delete({
-      where: { id: lockedBindingId },
-      select: { kbId: true, isEnabled: true },
-    })
+    await prisma.kBChatbot.delete({ where: { id: lockedBindingId } })
     const enabledBinding = await prisma.kBChatbot.findFirst({
       where: { chatbotId, isEnabled: true },
       select: { id: true },
     })
-    const kbModes = { chatbotId, mcpServer: { name: KB_MCP_SERVER_NAME } }
     if (!enabledBinding) {
-      await prisma.chatbotMCPConfig.updateMany({
-        where: kbModes,
-        data: { isEnabled: false },
+      const mcpServer = await prisma.chatbotMCPServer.findUnique({
+        where: { name: KB_MCP_SERVER_NAME },
+        select: { id: true },
       })
-    } else if (removed.isEnabled) {
-      // Narrow only the explicit selection. Revocation alone must never
-      // change the requested scope or grant access to other bindings.
-      const modes = await prisma.chatbotMCPConfig.findMany({
-        where: { ...kbModes, isEnabled: true },
-        select: { id: true, parameters: true },
-      })
-      for (const { id, parameters } of modes) {
-        if (
-          !parameters ||
-          typeof parameters !== 'object' ||
-          Array.isArray(parameters) ||
-          'kb_id' in parameters ||
-          !('kb_ids' in parameters) ||
-          !Array.isArray(parameters.kb_ids)
-        )
-          continue
-        const ids: unknown[] = parameters.kb_ids
-        if (!ids.every((id) => typeof id === 'string')) continue
-        const remaining = ids.filter(
-          (value) => value.trim().toLowerCase() !== removed.kbId
-        )
-        if (!remaining.length || remaining.length !== ids.length - 1) continue
-        await prisma.chatbotMCPConfig.update({
-          where: { id },
-          data: { parameters: { ...parameters, kb_ids: remaining } },
+      if (mcpServer) {
+        await prisma.chatbotMCPConfig.updateMany({
+          where: { chatbotId, mcpServerId: mcpServer.id },
+          data: { isEnabled: false },
         })
       }
     }

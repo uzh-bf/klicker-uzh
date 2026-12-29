@@ -29,7 +29,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type RefObject, useEffect, useRef, useState } from 'react'
-import ChatbotKnowledgeBaseLabel from './ChatbotKnowledgeBaseLabel'
 
 // The largest page the knowledge-base list accepts in one request.
 const KB_LIST_PAGE_SIZE = 50
@@ -249,7 +248,7 @@ function ChatbotKnowledgeBaseSetup({
   chatbotId,
   chatbotStatus,
   courseIds,
-  connectedKnowledgeBases,
+  connectedKnowledgeBase,
   knowledgeBaseOptions,
   connectOnSelect = false,
   proposedKnowledgeBaseName,
@@ -258,7 +257,7 @@ function ChatbotKnowledgeBaseSetup({
   chatbotId: string
   chatbotStatus: ChatbotStatus
   courseIds: string[]
-  connectedKnowledgeBases: readonly ConnectedKnowledgeBase[]
+  connectedKnowledgeBase?: ConnectedKnowledgeBase
   knowledgeBaseOptions?: readonly KnowledgeBaseOption[]
   // The setup page connects on select, shows the knowledge base card, and
   // keeps creating and adding materials on the chatbot.
@@ -283,14 +282,8 @@ function ChatbotKnowledgeBaseSetup({
   // effect on a published chatbot. Elsewhere the host may connect on select,
   // and choosing no knowledge base is then one of the options instead of a
   // separate Disconnect button.
-  // A new single selection replaces the entire set. Keep an explicit
-  // Replace action and individual Disconnect buttons for multi-KB bots.
-  const multiple = connectedKnowledgeBases.length > 1
-  const connectedKnowledgeBase = multiple
-    ? undefined
-    : connectedKnowledgeBases[0]
   const connectsOnSelect =
-    connectOnSelect && !multiple && chatbotStatus !== ChatbotStatus.Published
+    connectOnSelect && chatbotStatus !== ChatbotStatus.Published
   // A knowledge base created here whose connection failed. It stays listed and
   // selected so the lecturer can retry the connection instead of creating a
   // second knowledge base.
@@ -386,7 +379,7 @@ function ChatbotKnowledgeBaseSetup({
     currentValue ??
     (connectsOnSelect ? NO_KNOWLEDGE_BASE : undefined)
   const replacing =
-    connectedKnowledgeBases.length > 0 &&
+    connectedKnowledgeBase != null &&
     selectedValue != null &&
     selectedValue !== currentValue
   const retrying =
@@ -451,7 +444,7 @@ function ChatbotKnowledgeBaseSetup({
     if (!isSelectable(kbId)) return
     if (kbId === NO_KNOWLEDGE_BASE) {
       setSelectedKbId(undefined)
-      if (connectedKnowledgeBase) void handleDisconnect(connectedKnowledgeBase)
+      void handleDisconnect()
       return
     }
     setSelectedKbId(kbId)
@@ -460,14 +453,21 @@ function ChatbotKnowledgeBaseSetup({
     }
   }
 
-  const handleDisconnect = async (binding: ConnectedKnowledgeBase) => {
-    if (mutating) return
+  const handleDisconnect = async () => {
+    if (!connectedKnowledgeBase || mutating) return
 
     try {
       await detachKb({
-        variables: { bindingId: binding.bindingId, chatbotId },
+        variables: connectedKnowledgeBase.bindingId
+          ? {
+              bindingId: connectedKnowledgeBase.bindingId,
+              chatbotId,
+            }
+          : {
+              kbId: connectedKnowledgeBase.id,
+              chatbotId,
+            },
         refetchQueries,
-        awaitRefetchQueries: true,
       })
     } catch (mutationError) {
       console.error('Failed to detach KB from chatbot', mutationError)
@@ -521,41 +521,9 @@ function ChatbotKnowledgeBaseSetup({
       ],
     })
 
-  const connections = multiple ? (
-    <ul className="space-y-2">
-      {connectedKnowledgeBases.map((binding) => (
-        <li
-          key={binding.bindingId}
-          className="flex flex-wrap items-center justify-between gap-2 text-sm"
-          data-cy="chatbot-kb-connection"
-        >
-          <span
-            className={
-              binding.available ? undefined : 'font-medium text-amber-800'
-            }
-          >
-            <ChatbotKnowledgeBaseLabel knowledgeBase={binding} />
-          </span>
-          {!readOnly ? (
-            <Button
-              disabled={mutating}
-              onClick={() => handleDisconnect(binding)}
-              data={{ cy: 'chatbot-kb-disconnect' }}
-            >
-              <Button.Label>
-                {t('manage.resources.chatbotKnowledgeBaseDisconnect')}
-              </Button.Label>
-            </Button>
-          ) : null}
-        </li>
-      ))}
-    </ul>
-  ) : null
-
   if (readOnly) {
     return (
       <div className="space-y-3" data-cy="chatbot-kb-setup">
-        {connections}
         {redactedKnowledgeBase ? (
           <UserNotification
             type="warning"
@@ -593,14 +561,6 @@ function ChatbotKnowledgeBaseSetup({
           type="warning"
           message={t('manage.resources.chatbotKnowledgeBaseLiveChangeNote')}
           data={{ cy: 'chatbot-kb-live-change-note' }}
-        />
-      ) : null}
-      {connections}
-      {multiple ? (
-        <UserNotification
-          type="warning"
-          message={t('manage.resources.chatbotKnowledgeBaseReplaceAllWarning')}
-          data={{ cy: 'chatbot-kb-replace-all-warning' }}
         />
       ) : null}
       {error ? (
@@ -670,7 +630,7 @@ function ChatbotKnowledgeBaseSetup({
           unavailableKnowledgeBase) ? (
           <Button
             disabled={mutating}
-            onClick={() => handleDisconnect(connectedKnowledgeBase)}
+            onClick={handleDisconnect}
             data={{ cy: 'chatbot-kb-disconnect' }}
           >
             <Button.Label>
@@ -696,7 +656,7 @@ function ChatbotKnowledgeBaseSetup({
           data={{ cy: 'chatbot-kb-created-not-connected' }}
         />
       ) : null}
-      {replacing && !multiple && !connectsOnSelect ? (
+      {replacing && !connectsOnSelect ? (
         <UserNotification
           type="warning"
           message={

@@ -3,7 +3,6 @@ import { KnowledgeBaseMaterialsReadiness } from '@klicker-uzh/kb-management'
 import { Badge } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
-import ChatbotKnowledgeBaseLabel from './ChatbotKnowledgeBaseLabel'
 import { getChatbotStatusTranslationKey } from './chatbotStatus'
 
 // The list only reads these fields, so its items do not have to carry the whole
@@ -24,7 +23,18 @@ function ChatbotItem({
 }) {
   const t = useTranslations()
   const courseNames = chatbot.courses?.map((course) => course.name) ?? []
-  const knowledgeBases = chatbot.enabledKnowledgeBases ?? []
+  const knowledgeBase = chatbot.enabledKnowledgeBases?.[0]
+  const knowledgeBaseLabel = !knowledgeBase
+    ? t('manage.resources.chatbotListNoKnowledgeBase')
+    : !knowledgeBase.id || !knowledgeBase.name
+      ? t('manage.resources.chatbotListKnowledgeBaseRedacted')
+      : !knowledgeBase.available
+        ? t('manage.resources.chatbotListKnowledgeBaseUnavailable', {
+            kbName: knowledgeBase.name,
+          })
+        : t('manage.resources.chatbotListKnowledgeBase', {
+            kbName: knowledgeBase.name,
+          })
 
   return (
     <button
@@ -54,19 +64,13 @@ function ChatbotItem({
             : t('manage.resources.noLinkedCourses')}
         </div>
         <div className="text-sm text-gray-500" data-cy="chatbot-list-materials">
-          {knowledgeBases.length === 0
-            ? t('manage.resources.chatbotListNoKnowledgeBase')
-            : knowledgeBases.map((knowledgeBase) => (
-                <div key={knowledgeBase.bindingId}>
-                  <ChatbotKnowledgeBaseLabel knowledgeBase={knowledgeBase} />
-                  {knowledgeBase.materialsReadiness ? (
-                    <KnowledgeBaseMaterialsReadiness
-                      metrics={knowledgeBase.materialsReadiness}
-                    />
-                  ) : null}
-                </div>
-              ))}
+          {knowledgeBaseLabel}
         </div>
+        {knowledgeBase?.materialsReadiness ? (
+          <KnowledgeBaseMaterialsReadiness
+            metrics={knowledgeBase.materialsReadiness}
+          />
+        ) : null}
       </div>
     </button>
   )

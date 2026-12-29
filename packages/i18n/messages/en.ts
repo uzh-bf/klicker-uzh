@@ -5538,8 +5538,6 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotKnowledgeBaseDisconnect: 'Disconnect',
       chatbotKnowledgeBaseReplacementWarning:
         'This chatbot currently uses “{kbName}”. Connecting another knowledge base replaces it.',
-      chatbotKnowledgeBaseReplaceAllWarning:
-        'Connecting or creating a knowledge base replaces all current connections. Use Disconnect to remove just one.',
       chatbotKnowledgeBaseReplacementHiddenWarning:
         'This chatbot currently uses a hidden knowledge base. Connecting another knowledge base replaces it.',
       chatbotKnowledgeBaseLiveChangeNote:

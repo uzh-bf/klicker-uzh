@@ -1806,9 +1806,9 @@ describe('Integration tests for knowledge base CRUD', () => {
     })
   })
 
-  it('narrows every active KB mode when a hidden secondary binding is removed', async () => {
-    const first = await createKb({ name: 'Core' }, userOneCtx)
-    const second = await createKb({ name: 'Extensions' }, userTwoCtx)
+  it('does not reactivate a previous KB when the replacement loses Read and is disconnected', async () => {
+    const previous = await createKb({ name: 'Core' }, userOneCtx)
+    const shared = await createKb({ name: 'Extensions' }, userTwoCtx)
     const course = await seedCourse({}, userOneCtx)
     const { id: chatbotId } = await prisma.chatbot.create({
       data: {
@@ -1817,41 +1817,43 @@ describe('Integration tests for knowledge base CRUD', () => {
         courseId: course.id,
       },
     })
-    await attachKbToChatbot({ kbId: first.id, chatbotId }, userOneCtx)
     const grant = await prisma.permission.create({
       data: {
-        kbId: second.id,
+        kbId: shared.id,
         userId: userOneCtx.user.sub,
         permissionLevel: PermissionLevel.READ,
       },
     })
-    const binding = await prisma.kBChatbot.create({
-      data: { chatbotId, kbId: second.id, isEnabled: true },
-    })
-    const parameters = {
-      required: true,
-      toolAlias: 'doc_query',
-      kb_ids: [second.id, first.id],
-      maxResults: 8,
-    }
-    await prisma.chatbotMCPConfig.updateMany({
-      where: { chatbotId, mcpServer: { name: 'KB' } },
-      data: { parameters },
-    })
+    await attachKbToChatbot({ kbId: previous.id, chatbotId }, userOneCtx)
+    const replacement = await attachKbToChatbot(
+      { kbId: shared.id, chatbotId },
+      userOneCtx
+    )
+    const bindingId = replacement.enabledKbs[0]!.bindingId
     await prisma.permission.delete({ where: { id: grant.id } })
     const [bot] = (await getChatbotsInfo(userOneCtx)) ?? []
-    expect(bot?.enabledKnowledgeBases).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: first.id, available: true }),
-        expect.objectContaining({
-          bindingId: binding.id,
-          id: null,
-          name: null,
-          available: false,
-        }),
-      ])
-    )
-    await detachKbFromChatbot({ chatbotId, bindingId: binding.id }, userOneCtx)
+    expect(bot?.enabledKnowledgeBases).toEqual([
+      expect.objectContaining({
+        bindingId,
+        id: null,
+        name: null,
+        available: false,
+      }),
+    ])
+    await detachKbFromChatbot({ chatbotId, bindingId }, userOneCtx)
+    await expect(
+      prisma.kBChatbot.findMany({
+        where: { chatbotId },
+        select: { kbId: true, isEnabled: true },
+      })
+    ).resolves.toEqual([{ kbId: previous.id, isEnabled: false }])
+    await expect(
+      prisma.chatbotMCPConfig.count({
+        where: { chatbotId, isEnabled: true, mcpServer: { name: 'KB' } },
+      })
+    ).resolves.toBe(0)
+
+    await attachKbToChatbot({ kbId: previous.id, chatbotId }, userOneCtx)
     const active = await prisma.chatbotMCPConfig.findMany({
       where: { chatbotId, isEnabled: true, mcpServer: { name: 'KB' } },
       include: { mcpServer: { select: { id: true, name: true } } },
@@ -1862,16 +1864,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         'tutor',
         active.filter((config) => config.chatMode === 'tutor')
       )
-    ).toEqual([first.id])
-    for (const config of active) {
-      expect(config.parameters).toEqual({ ...parameters, kb_ids: [first.id] })
-    }
-    await expect(
-      prisma.kBChatbot.findMany({
-        where: { chatbotId, isEnabled: true },
-        select: { kbId: true },
-      })
-    ).resolves.toEqual([{ kbId: first.id }])
+    ).toEqual([previous.id])
   })
 
   it('detaches the binding and disables KB MCP configurations', async () => {

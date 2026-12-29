@@ -1369,6 +1369,7 @@ function ChatbotDetails({
   // Each setup section reports a status and a short summary of its saved
   // values, so a closed section shows what is done and what needs work.
   const savedValues = getChatbotRevisionValues(chatbot)
+  const connectedKnowledgeBase = enabledKnowledgeBases[0]
   const formatList = (items: string[]) =>
     new Intl.ListFormat(locale ?? 'en', {
       style: 'long',
@@ -1386,47 +1387,41 @@ function ChatbotDetails({
   const unsubmitted = <Values,>(saved: Values, live: Values) =>
     comparesLiveValues && hasUnsubmittedChanges(saved, live)
 
-  // Empty, hidden and unavailable selections all need attention. A later
-  // binding can prevent retrieval even when the first one is healthy.
+  const materialsReadiness = connectedKnowledgeBase?.materialsReadiness
+  const connectedKnowledgeBaseRedacted =
+    connectedKnowledgeBase != null &&
+    (!connectedKnowledgeBase.id || !connectedKnowledgeBase.name)
+  const connectedKnowledgeBaseUnavailable =
+    connectedKnowledgeBase != null && !connectedKnowledgeBase.available
+  // Failed resources never block a request, but the lecturer should notice.
   const materialsStatus = resolveSectionStatus({
     warning:
-      !enabledKnowledgeBases.length ||
-      enabledKnowledgeBases.some(
-        (kb) =>
-          !kb.id ||
-          !kb.name ||
-          !kb.available ||
-          (kb.materialsReadiness?.failedResourceCount ?? 0) > 0
-      ),
+      !connectedKnowledgeBase ||
+      connectedKnowledgeBaseRedacted ||
+      connectedKnowledgeBaseUnavailable ||
+      (materialsReadiness?.failedResourceCount ?? 0) > 0,
   })
-  const materialsSummary = enabledKnowledgeBases.length
-    ? enabledKnowledgeBases
-        .map((kb) => {
-          if (!kb.id || !kb.name) {
-            return t('manage.resources.chatbotSummaryMaterialsRedacted')
-          }
-          const parts = [
-            t('manage.resources.chatbotSummaryMaterialsConnected', {
-              name: kb.name,
-            }),
-          ]
-          if (!kb.available) {
-            parts.push(t('manage.resources.chatbotSummaryMaterialsUnavailable'))
-          }
-          const readiness = kb.materialsReadiness
-          if (readiness) {
-            parts.push(
-              t('manage.resources.chatbotSummaryMaterialsReadiness', {
-                total: readiness.visibleResourceCount,
-                ready: readiness.servingResourceCount,
-                failed: readiness.failedResourceCount,
+  const materialsSummary = connectedKnowledgeBaseRedacted
+    ? t('manage.resources.chatbotSummaryMaterialsRedacted')
+    : connectedKnowledgeBase
+      ? [
+          t('manage.resources.chatbotSummaryMaterialsConnected', {
+            name: connectedKnowledgeBase.name ?? '',
+          }),
+          connectedKnowledgeBaseUnavailable
+            ? t('manage.resources.chatbotSummaryMaterialsUnavailable')
+            : null,
+          materialsReadiness
+            ? t('manage.resources.chatbotSummaryMaterialsReadiness', {
+                total: materialsReadiness.visibleResourceCount,
+                ready: materialsReadiness.servingResourceCount,
+                failed: materialsReadiness.failedResourceCount,
               })
-            )
-          }
-          return parts.join(' ')
-        })
-        .join(' ')
-    : t('manage.resources.chatbotSummaryMaterialsNone')
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : t('manage.resources.chatbotSummaryMaterialsNone')
 
   // A chatbot created before the suggestion existed has no stored student
   // information; its editor then starts from the suggested text, which still
@@ -1996,7 +1991,7 @@ function ChatbotDetails({
               chatbotId={chatbot.id}
               chatbotStatus={chatbot.status}
               courseIds={chatbot.courses?.map(({ id }) => id) ?? []}
-              connectedKnowledgeBases={enabledKnowledgeBases}
+              connectedKnowledgeBase={connectedKnowledgeBase}
               knowledgeBaseOptions={chatbot.knowledgeBaseOptions}
               connectOnSelect
               proposedKnowledgeBaseName={chatbot.name}
