@@ -1,3 +1,12 @@
+---
+type: Decision Record
+title: Sharing knowledge bases and chatbots
+description: A lecturer can use a shared knowledge base in a chatbot. Continued retrieval depends on the chatbot owner's current access.
+tags:
+  - knowledge-base
+  - chat
+---
+
 # 58. Share knowledge bases and chatbots with lecturer and group grants
 
 ## Status
