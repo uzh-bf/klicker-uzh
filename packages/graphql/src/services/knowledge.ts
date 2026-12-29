@@ -544,17 +544,24 @@ async function recordDelegatedKbEdit(
     ownerId,
     actorId,
     message,
-  }: { kbId: string; ownerId: string; actorId: string; message: string }
+  }: {
+    kbId: string
+    ownerId: string
+    actorId: string
+    message: string | string[]
+  }
 ) {
   if (ownerId === actorId) return
-  await prisma.auditLogEntry.create({
-    data: {
+  const messages = Array.isArray(message) ? message : [message]
+  if (!messages.length) return
+  await prisma.auditLogEntry.createMany({
+    data: messages.map((message) => ({
       type: DB.AuditLogType.KB_MODIFIED,
       objectType: DB.ObjectType.KB,
       objectId: kbId,
       sourceUserId: actorId,
       message,
-    },
+    })),
   })
 }
 
@@ -3063,6 +3070,12 @@ export async function ingestKbResource(
           resourceVersion,
         },
       })
+      await recordDelegatedKbEdit(prisma, {
+        kbId: resource.kbId,
+        ownerId: access.ownerId,
+        actorId: ctx.user.sub,
+        message: `Requested ingestion of source ${resource.id} (attempt ${ingestionAttemptId})`,
+      })
       return {
         resource,
         payload: buildKbIngestionPayload(
@@ -3217,6 +3230,15 @@ export async function ingestAllKbResources(
         })
       }
 
+      await recordDelegatedKbEdit(prisma, {
+        kbId,
+        ownerId: access.ownerId,
+        actorId: ctx.user.sub,
+        message: queued.map(
+          ({ resourceId, ingestionAttemptId }) =>
+            `Requested bulk ingestion of source ${resourceId} (attempt ${ingestionAttemptId})`
+        ),
+      })
       return { queued, alreadyCurrentCount, alreadyInProgressCount }
     })
 
