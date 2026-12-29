@@ -279,7 +279,9 @@ function createFreshDocQueryAuthorization(
   })
 
   return async () => {
-    if (snapshot.kbIds.length === 0 || !snapshot.sessionId) return
+    if (snapshot.kbIds.length === 0 || !snapshot.sessionId?.trim()) {
+      throw new RequiredMCPUnavailableError('scope_violation')
+    }
     await assertCurrentChatbotKnowledgeAccess(snapshot)
   }
 }

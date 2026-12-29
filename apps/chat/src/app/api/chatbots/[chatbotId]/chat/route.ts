@@ -1625,7 +1625,6 @@ export async function POST(
     let responseExampleProjectionDigest: string | null = null
     const responseExampleTools: Record<string, any> = {}
     try {
-      await authorizeScopedKnowledgeRead?.()
       const responseExampleSkill = await loadResponseExampleRuntimeSkill({
         prisma,
         chatbotId,

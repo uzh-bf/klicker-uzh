@@ -75,11 +75,13 @@ function useObjectPermissions({
   ownerPermission?: PermissionInfo
   isOwner: boolean
   loading: boolean
+  recheckManagementAccess: () => Promise<boolean>
 } {
-  const { data, loading } = useQuery(GetObjectPermissionsDocument, {
+  const { data, loading, refetch } = useQuery(GetObjectPermissionsDocument, {
     variables: { objectId: String(objectId), objectType },
     skip,
-    fetchPolicy: 'cache-and-network',
+    fetchPolicy:
+      objectType === ObjectType.Kb ? 'network-only' : 'cache-and-network',
   })
 
   return {
@@ -87,6 +89,14 @@ function useObjectPermissions({
     ownerPermission: data?.getObjectPermissions?.ownerPermission ?? undefined,
     isOwner: data?.getObjectPermissions?.isOwner ?? false,
     loading,
+    recheckManagementAccess: async () => {
+      try {
+        const result = await refetch()
+        return Boolean(result.data?.getObjectPermissions?.ownerPermission)
+      } catch {
+        return false
+      }
+    },
   }
 }
 

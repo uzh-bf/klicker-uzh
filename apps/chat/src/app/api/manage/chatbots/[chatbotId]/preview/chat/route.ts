@@ -481,7 +481,6 @@ export async function POST(
 
     let responseExampleSummary = ''
     try {
-      await authorizeScopedKnowledgeRead?.()
       const responseExampleSkill = await loadResponseExampleRuntimeSkill({
         prisma,
         chatbotId,

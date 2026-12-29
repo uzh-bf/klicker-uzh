@@ -39,6 +39,7 @@ const refetchQueries = [
 
 // The select value that stands for answering without a knowledge base.
 const NO_KNOWLEDGE_BASE = 'no-knowledge-base'
+const HIDDEN_KNOWLEDGE_BASE = 'hidden-knowledge-base'
 
 // How many of the newest resources the knowledge base card lists.
 const RECENT_RESOURCE_COUNT = 5
@@ -360,30 +361,39 @@ function ChatbotKnowledgeBaseSetup({
       disabled: false,
     })
   }
+  const redactedKnowledgeBase =
+    connectedKnowledgeBase != null &&
+    (!connectedKnowledgeBase.id || !connectedKnowledgeBase.name)
+  if (redactedKnowledgeBase) {
+    selectItems.unshift({
+      value: HIDDEN_KNOWLEDGE_BASE,
+      label: t('manage.resources.chatbotListKnowledgeBaseRedacted'),
+      disabled: true,
+    })
+  }
+  const currentValue = redactedKnowledgeBase
+    ? HIDDEN_KNOWLEDGE_BASE
+    : connectedKnowledgeBase?.id
   const selectedValue =
     selectedKbId ??
-    (connectedKnowledgeBase?.id && connectedKnowledgeBase.name
-      ? connectedKnowledgeBase.id
-      : undefined) ??
+    currentValue ??
     (connectsOnSelect ? NO_KNOWLEDGE_BASE : undefined)
   const replacing =
     connectedKnowledgeBase != null &&
     selectedValue != null &&
-    selectedValue !== connectedKnowledgeBase.id
+    selectedValue !== currentValue
   const retrying =
     unconnectedKb != null &&
     selectedValue === unconnectedKb.id &&
     selectedValue !== connectedKnowledgeBase?.id
+  const isSelectable = (kbId: string) =>
+    selectItems.some(({ value, disabled }) => value === kbId && !disabled)
   const canConnect =
     selectedValue != null &&
     selectedValue !== NO_KNOWLEDGE_BASE &&
-    selectedValue !== connectedKnowledgeBase?.id &&
-    selectItems.find(({ value }) => value === selectedValue)?.disabled !==
-      true &&
+    selectedValue !== currentValue &&
+    isSelectable(selectedValue) &&
     !mutating
-  const redactedKnowledgeBase =
-    connectedKnowledgeBase != null &&
-    (!connectedKnowledgeBase.id || !connectedKnowledgeBase.name)
   const unavailableKnowledgeBase =
     connectedKnowledgeBase?.available === false && !redactedKnowledgeBase
   const readableConnectedKnowledgeBase =
@@ -431,7 +441,7 @@ function ChatbotKnowledgeBaseSetup({
   }
 
   const handleSelect = (kbId: string) => {
-    if (selectItems.find(({ value }) => value === kbId)?.disabled) return
+    if (!isSelectable(kbId)) return
     if (kbId === NO_KNOWLEDGE_BASE) {
       setSelectedKbId(undefined)
       void handleDisconnect()
