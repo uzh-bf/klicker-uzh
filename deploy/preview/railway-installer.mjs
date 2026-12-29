@@ -19,7 +19,13 @@ export function railwayTransport(token, send = fetch) {
   check(typeof token === 'string' && token.trim(), 'workspace credential')
   return async (query, variables, beforeSend) => {
     try {
-      beforeSend?.()
+      if (!beforeSend && !/^\s*query\b/.test(query)) throw new Error()
+      const result = beforeSend?.()
+      if (result !== undefined) {
+        // Reject asynchronous guards without leaking their rejection.
+        void Promise.resolve(result).catch(() => {})
+        throw new Error()
+      }
       const response = await send('https://backboard.railway.com/graphql/v2', {
         method: 'POST',
         redirect: 'error',

@@ -427,7 +427,9 @@ export default (provider) =>
   the launcher within the [Railway API limits](https://docs.railway.com/integrations/api).
   A stop can arrive during the wait. Forward the synchronous `beforeSend`
   check to `graphql(document, variables, beforeSend)` on every write.
-  The gateway must switch to active within the original mobile check window.
+  Send every gateway activation request within the original mobile check
+  window. Deployment and readiness checks can finish later while the lease
+  remains valid.
 - `installStore(lease, spec, beforeSend)` supplies approved private TLS templates and
   attests freshness, host, database, major version and readiness. `readBinding`
   returns the requested installation output for that lease. The adapter generates

@@ -214,12 +214,19 @@ function railway(query, args) {
       throw new Error('Unexpected synthetic Railway operation')
   }
 }
+// Observe the built CLI at the HTTP boundary so separate clients for
+// service preparation and the operator cannot silently double the rate.
+const recentStarts = []
 globalThis.fetch = async (url, init) => {
   const { hostname, pathname } = new URL(url)
   if (hostname === 'api.github.com')
     return Response.json(github(pathname, init))
   assert.equal(hostname, 'backboard.railway.com')
   assert.equal(init.redirect, 'error')
+  const now = performance.now()
+  if (recentStarts.length === 5)
+    assert.ok(now - recentStarts.shift() >= 1000, 'Railway burst exceeded')
+  recentStarts.push(now)
   const { query, variables } = JSON.parse(init.body)
   return Response.json({ data: railway(query, variables) })
 }

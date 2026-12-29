@@ -621,6 +621,25 @@ test('unexpected public route aborts before delivering any runtime binding', asy
   assert.deepEqual((await runExpiryWorker(operator)).cleaned, [])
 })
 
+test('the standalone transport never sends a write without a synchronous guard', async (t) => {
+  const send = t.mock.fn(async () => ({
+    ok: true,
+    json: async () => ({ data: { accepted: true } }),
+  }))
+  const graphql = railwayTransport('test', send)
+  const write = (guard) => graphql('mutation update', {}, guard)
+  await assert.rejects(write(), /operation unconfirmed/)
+  await assert.rejects(
+    write(async () => {
+      throw new Error('private')
+    }),
+    { message: 'Railway operation unconfirmed' }
+  )
+  assert.equal(send.mock.callCount(), 0)
+  await write(() => {})
+  assert.equal(send.mock.callCount(), 1)
+})
+
 test('transport suppresses partial responses and sensitive provider errors', async () => {
   const graphql = railwayTransport('test', async () => ({
     ok: true,
