@@ -31,7 +31,8 @@ const launch = (args, allowFailure = false) => {
     {
       encoding: 'utf8',
       cwd: directory,
-      timeout: 20000,
+      // The full profile exercises more than 250 paced provider calls.
+      timeout: 90_000,
       env: {
         PATH: process.env.PATH,
         DEVROUTER_PREVIEW_GITHUB_TOKEN: 'synthetic',

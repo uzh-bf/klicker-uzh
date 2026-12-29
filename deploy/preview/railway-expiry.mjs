@@ -2,7 +2,10 @@ import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { cleanupRailwayPreview } from './railway-lifecycle.mjs'
+import {
+  cleanupRailwayPreview,
+  DELETION_CLAIM_MS,
+} from './railway-lifecycle.mjs'
 
 export const WORKER_HEARTBEAT_MAX_AGE_MS = 60_000
 
@@ -583,7 +586,7 @@ export function createExpiryStore({ directory, projectId }) {
       INSERT INTO cleanup_attempts (generation,started_at) VALUES (?,?)
       ON CONFLICT(generation) DO UPDATE SET started_at=excluded.started_at WHERE started_at<=?
     `)
-          .run(generation, now, now - 60_000).changes === 1
+          .run(generation, now, now - DELETION_CLAIM_MS).changes === 1
       )
     })
 

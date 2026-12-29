@@ -422,7 +422,13 @@ export default (provider) =>
   another request. A timeout never authorizes a retry.
   Stage only selected instances into an empty environment, skip deploys
   and read back caps and private settings before delivering bindings.
-- `installStore(lease, spec)` supplies approved private TLS templates and
+- Use the matching reviewed CLI and adapter together. The Railway client
+  spaces calls 200 ms apart. Budget the worker and observations alongside
+  the launcher within the [Railway API limits](https://docs.railway.com/integrations/api).
+  A stop can arrive during the wait. Forward the synchronous `beforeSend`
+  check to `graphql(document, variables, beforeSend)` on every write.
+  The gateway must switch to active within the original mobile check window.
+- `installStore(lease, spec, beforeSend)` supplies approved private TLS templates and
   attests freshness, host, database, major version and readiness. `readBinding`
   returns the requested installation output for that lease. The adapter generates
   per-run application credentials and derives the restricted database URL.
@@ -442,8 +448,10 @@ export default (provider) =>
   60 seconds blocks new reservations. If the launcher disappears before
   reservation, the worker retires the claim at its preparation deadline and
   reports `expiredPreparation`. The original request ID stays spent.
-  A lost create response keeps the project
-  reserved for manual reconciliation. Preserve the database and its journal
+  A lost create response or a stop while creation waits for dispatch keeps
+  the project reserved. Reconcile the exact generation against provider
+  inventory and operation history before retiring the reservation manually.
+  Preserve the database and its journal
   across restarts. Never reset it to unblock another attempt.
 
 For a Chat selection the server uses `CHAT_GRAPHQL_ENDPOINT` for its private

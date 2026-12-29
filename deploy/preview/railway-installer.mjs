@@ -17,8 +17,9 @@ function check(condition, operation) {
 // could include submitted variables. Mutations have no automatic retries.
 export function railwayTransport(token, send = fetch) {
   check(typeof token === 'string' && token.trim(), 'workspace credential')
-  return async (query, variables) => {
+  return async (query, variables, beforeSend) => {
     try {
+      beforeSend?.()
       const response = await send('https://backboard.railway.com/graphql/v2', {
         method: 'POST',
         redirect: 'error',
@@ -178,7 +179,7 @@ function installer(operator, store, ids) {
     return instance
   }
 
-  async function install(lease, name, spec) {
+  async function install(lease, name, spec, accessDeadline) {
     const serviceId = ids.get(name)
     const target = { environmentId: lease.environmentId, serviceId }
     const active =
@@ -196,24 +197,29 @@ function installer(operator, store, ids) {
               (spec.deploy.startCommand ?? null))),
       'unexpected existing deployment'
     )
-    const apply = async (query, variables) => {
+    // A stop or expiry can arrive while the shared client waits for an API slot.
+    const beforeSend = () => {
+      live(lease)
       if (name === 'gateway')
         check(
-          Date.now() < Date.parse(spec.variables.KLICKER_PREVIEW_EXPIRES_AT),
+          Date.now() < accessDeadline &&
+            Date.now() < Date.parse(spec.variables.KLICKER_PREVIEW_EXPIRES_AT),
           'gateway expired'
         )
-      live(lease)
-      return graphql(query, variables)
+    }
+    const apply = (query, variables) => {
+      beforeSend()
+      return graphql(query, variables, beforeSend)
     }
     if (spec.kind === 'redis' || spec.kind === 'postgres') {
       // The installation owns the reviewed TLS data templates and their
       // initial credentials. The app bootstrap must never use a shared DB.
-      live(lease)
-      const result = await operator.installStore(lease, {
-        ...target,
-        name,
-        ...spec,
-      })
+      beforeSend()
+      const result = await operator.installStore(
+        lease,
+        { ...target, name, ...spec },
+        beforeSend
+      )
       check(
         result?.tls === true &&
           result.host === spec.host &&
@@ -331,7 +337,8 @@ function installer(operator, store, ids) {
       return true
     },
     installPrivate: install,
-    publishGateway: (lease, spec) => install(lease, 'gateway', spec),
+    publishGateway: (lease, spec, deadline) =>
+      install(lease, 'gateway', spec, deadline),
     verifyIsolation: async (lease, gateway) => {
       check(
         (await operator.services.verify(lease, selected)) === true,

@@ -15,6 +15,7 @@ import {
 } from './railway-installer.mjs'
 import {
   cleanupRailwayPreview,
+  DELETION_CLAIM_MS,
   runRailwayPreview,
 } from './railway-lifecycle.mjs'
 import {
@@ -293,6 +294,29 @@ test('expiry worker reaps only the reserved environment after independent canary
   environments[0].id = 'owned'
   await cleanupRailwayPreview(controller, input.generation)
   assert.deepEqual(events.slice(-2), ['delete', 'absence'])
+})
+
+test('an expired deletion claim cannot send a queued request', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse(input.cutoff) - 3 * 3600_000,
+  })
+  const { controller, events } = installation()
+  const lease = await runRailwayPreview(controller, input)
+  controller.recordFailure()
+  controller.claimDeletion = () => true
+  const send = controller.graphql
+  controller.graphql = async (query, variables, beforeSend) => {
+    if (query.startsWith('mutation environmentDelete'))
+      t.mock.timers.tick(DELETION_CLAIM_MS)
+    beforeSend?.()
+    return send(query, variables)
+  }
+  await assert.rejects(
+    cleanupRailwayPreview(controller, lease.generation),
+    /cleanup claim expired/
+  )
+  assert.ok(!events.includes('delete'))
 })
 
 test('a missing lease blocks allocation and failed startup never retries jobs', async () => {
@@ -863,6 +887,77 @@ function installed(t, alias = 'chat', options = {}) {
   }
   return { provider, installation, request, events }
 }
+
+test('stopping a queued create prevents dispatch and retains the unbound reservation', async (t) => {
+  const { provider, installation: hooks, request, events } = installed(t)
+  const send = provider.graphql
+  provider.graphql = async (query, variables, beforeSend) => {
+    if (query.startsWith('mutation environmentCreate')) {
+      await app.stop({ ...request, requestId: 'b'.repeat(64) })
+    }
+    beforeSend?.()
+    return send(query, variables)
+  }
+  const app = createKlickerRailwayOperator(provider, hooks)
+  await runExpiryWorker(hooks)
+  await assert.rejects(
+    app.start(request, async () => {}),
+    /fenced/
+  )
+  assert.equal((await runExpiryWorker(hooks)).unbound.length, 1)
+  await assert.rejects(
+    app.start({ ...request, requestId: 'c'.repeat(64) }, async () => {})
+  )
+  assert.deepEqual(events, [])
+})
+
+test('a queued database write rechecks the durable stop before sending', async (t) => {
+  const { provider, installation: hooks, request, events } = installed(t)
+  const install = hooks.installStore
+  let writes = 0
+  let stopping
+  hooks.installStore = async (lease, spec, beforeSend) => {
+    stopping ??= app.stop({ ...request, requestId: 'b'.repeat(64) })
+    await stopping
+    beforeSend?.()
+    writes++
+    return install(lease, spec)
+  }
+  const app = createKlickerRailwayOperator(provider, hooks)
+  await runExpiryWorker(hooks)
+  await assert.rejects(
+    app.start(request, async () => {}),
+    /private startup/
+  )
+  assert.ok(stopping)
+  assert.equal(writes, 0)
+  assert.deepEqual(events, ['created', 'deleted'])
+})
+
+test('a queued switch to active cannot outlive the canary deadline', async (t) => {
+  t.mock.timers.enable({
+    apis: ['Date'],
+    now: Date.parse(input.cutoff) - 3 * 3600_000,
+  })
+  const { operator, events } = fakeOperator(t)
+  const send = operator.graphql
+  const observe = operator.checkAccess
+  operator.checkAccess = async (...args) => {
+    t.mock.timers.tick(299_990)
+    await runExpiryWorker(operator)
+    return observe(...args)
+  }
+  operator.graphql = async (query, variables, beforeSend) => {
+    if (variables.input?.variables?.KLICKER_PREVIEW_GATEWAY_MODE === 'active')
+      t.mock.timers.tick(10)
+    beforeSend?.()
+    return send(query, variables)
+  }
+  await runExpiryWorker(operator)
+  await assert.rejects(simulate(operator), /gateway expired/)
+  assert.deepEqual(events.slice(-3), ['canary', 'access', 'deleted'])
+})
+
 test('a complete CLI request owns the only slot through stop and proven deletion', async (t) => {
   const { provider, installation: hooks, request, events } = installed(t)
   const app = createKlickerRailwayOperator(provider, hooks)

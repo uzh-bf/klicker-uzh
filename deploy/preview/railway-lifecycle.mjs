@@ -14,6 +14,8 @@ const list = `query environments($projectId: String!) {
 }`
 const remove = `mutation environmentDelete($id: String!) { environmentDelete(id: $id) }`
 
+export const DELETION_CLAIM_MS = 60_000
+
 function requireProof(ok, step) {
   if (!ok) throw new Error(`Railway preview refused: ${step}`)
 }
@@ -55,12 +57,16 @@ export async function cleanupRailwayPreview(controller, generation) {
         existing[0].name === name,
       'environment identity changed'
     )
+    const claimedAt = Date.now()
     if (controller.claimDeletion)
       requireProof(
         controller.claimDeletion(generation, id) === true,
         'cleanup in progress'
       )
-    const result = await controller.graphql(remove, { id })
+    const result = await controller.graphql(remove, { id }, () => {
+      const age = Date.now() - claimedAt
+      requireProof(age >= 0 && age < DELETION_CLAIM_MS, 'cleanup claim expired')
+    })
     requireProof(
       result.environmentDelete === true,
       'environment deletion unconfirmed'
@@ -119,9 +125,11 @@ export async function runRailwayPreview(controller, input) {
   )
   try {
     beforeDeadline()
-    const { environmentCreate: created } = await controller.graphql(create, {
-      input: { projectId, ...environment },
-    })
+    const { environmentCreate: created } = await controller.graphql(
+      create,
+      { input: { projectId, ...environment } },
+      beforeDeadline
+    )
     requireProof(
       created?.name === environment.name &&
         typeof created.id === 'string' &&
@@ -181,7 +189,7 @@ export async function runRailwayPreview(controller, input) {
       },
     }
     requireProof(
-      (await controller.publishGateway(lease, canary)) === true,
+      (await controller.publishGateway(lease, canary, deadline)) === true,
       'gateway readback'
     )
     const opened = Date.now()
@@ -225,7 +233,7 @@ export async function runRailwayPreview(controller, input) {
       },
     }
     requireProof(
-      (await controller.publishGateway(lease, active)) === true,
+      (await controller.publishGateway(lease, active, deadline)) === true,
       'active gateway readback'
     )
     beforeDeadline()
