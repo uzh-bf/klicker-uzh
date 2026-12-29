@@ -609,6 +609,7 @@ test.describe('Knowledge base management workspace', () => {
 
       await page.getByTestId('add-kb-resource').click()
       await page.getByTestId('choose-kb-resource-website').click()
+      await expect(page.getByTestId('kb-url-title')).toBeFocused()
       await page.getByTestId('kb-url-title').fill(resourceTitle)
       await page
         .getByTestId('kb-url')
