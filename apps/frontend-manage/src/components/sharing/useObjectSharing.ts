@@ -67,7 +67,8 @@ function useObjectSharing({
         },
         update: (cache, { data }) => {
           // verify that the sharing action was successful
-          if (!data?.shareObject) return
+          const grant = data?.shareObject
+          if (!grant) return
           invalidateSharedResource(cache, objectType, objectId)
 
           // update the list of permissions for the given object
@@ -78,13 +79,19 @@ function useObjectSharing({
             },
             (qData) => {
               if (!qData?.getObjectPermissions) return qData
+              const { permissions } = qData.getObjectPermissions
+              const existing = permissions.findIndex(
+                (permission) => permission.permissionId === grant.permissionId
+              )
               return {
                 getObjectPermissions: {
                   ...qData.getObjectPermissions,
-                  permissions: [
-                    ...qData.getObjectPermissions.permissions,
-                    data.shareObject!,
-                  ],
+                  permissions:
+                    existing < 0
+                      ? [...permissions, grant]
+                      : permissions.map((permission, index) =>
+                          index === existing ? grant : permission
+                        ),
                 },
               }
             }

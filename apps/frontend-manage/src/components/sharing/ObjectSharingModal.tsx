@@ -79,16 +79,11 @@ function ObjectSharingModal({
     skip: !open,
   })
 
-  async function closeIfManagementLost(permissionId: number) {
+  async function closeIfManagementLost() {
     if (objectType !== ObjectType.Kb || isOwner) return
-    const grant = permissions?.find(
-      (item) => item.permissionId === permissionId
-    )
-    // Group membership is private. Only the server knows whether another
-    // grant still permits the caller to manage this resource.
-    if (grant?.isOwn || grant?.userGroupName != null) {
-      if (!(await recheckManagementAccess())) onClose()
-    }
+    // Sharing can also update an existing group grant. Keep the dialog open
+    // only if the server confirms the caller still has management access.
+    if (!(await recheckManagementAccess())) onClose()
   }
 
   // get all permissions that have already been granted for this object
@@ -170,7 +165,7 @@ function ObjectSharingModal({
               newPermissionLevel,
               newPropagation,
             })
-            if (changed) await closeIfManagementLost(permissionId)
+            if (changed) await closeIfManagementLost()
           }}
           onPermissionRemoval={async (permissionId, isOwn) => {
             try {
@@ -179,7 +174,7 @@ function ObjectSharingModal({
                 isOwn,
               })
               if (success) {
-                await closeIfManagementLost(permissionId)
+                await closeIfManagementLost()
                 toast({
                   type: 'success',
                   message: t('manage.sharing.accessRemovalSuccessful'),
@@ -192,7 +187,11 @@ function ObjectSharingModal({
               onRemovalFailure()
             }
           }}
-          shareObjectCallback={async (values) => await onShareObject(values)}
+          shareObjectCallback={async (values) => {
+            const shared = await onShareObject(values)
+            if (shared) await closeIfManagementLost()
+            return shared
+          }}
           onOwnershipTransfer={onOwnershipTransfer}
         />
       </div>
