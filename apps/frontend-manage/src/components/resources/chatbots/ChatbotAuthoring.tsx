@@ -609,11 +609,13 @@ function CustomModesEditor({
         <h5 className="font-semibold text-gray-900">
           {t('manage.resources.chatbotCustomModesTitle')}
         </h5>
-        <p className="mt-1 text-sm text-gray-600">
-          {t('manage.resources.chatbotCustomModesDescription', {
-            count: CHATBOT_CUSTOM_MODE_MAX_COUNT,
-          })}
-        </p>
+        {!disabled ? (
+          <p className="mt-1 text-sm text-gray-600">
+            {t('manage.resources.chatbotCustomModesDescription', {
+              count: CHATBOT_CUSTOM_MODE_MAX_COUNT,
+            })}
+          </p>
+        ) : null}
       </div>
       {disabled ? (
         <>
