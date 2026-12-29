@@ -1102,41 +1102,46 @@ export async function getUserKbsConnection(
     ],
   }
 
-  const [items, totalCount] = await Promise.all([
-    ctx.prisma.kB.findMany({
-      where,
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      take: pageSize + 1,
-      include: {
-        owner: { select: { shortname: true } },
-        _count: {
-          select: {
-            permissions: {
-              where: { permissionLevel: { not: DB.PermissionLevel.OWNER } },
+  // Read page membership, effective grants and the count from one snapshot.
+  // Otherwise a revocation between Prisma's relation reads can consume the
+  // lookahead item and incorrectly hide the next page.
+  const [items, totalCount] = await ctx.prisma.$transaction(
+    [
+      ctx.prisma.kB.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: pageSize + 1,
+        include: {
+          owner: { select: { shortname: true } },
+          _count: {
+            select: {
+              permissions: {
+                where: { permissionLevel: { not: DB.PermissionLevel.OWNER } },
+              },
             },
           },
+          directPermissions: {
+            where: sharedObjectUserPermissionWhere(ctx.user.sub),
+            select: { id: true, permissionLevel: true },
+          },
         },
-        directPermissions: {
-          where: sharedObjectUserPermissionWhere(ctx.user.sub),
-          select: { id: true, permissionLevel: true },
+      }),
+      ctx.prisma.kB.count({
+        where: {
+          deletedAt: null,
+          AND: [accessWhere, ...(searchWhere ? [searchWhere] : [])],
         },
-      },
-    }),
-    ctx.prisma.kB.count({
-      where: {
-        deletedAt: null,
-        AND: [accessWhere, ...(searchWhere ? [searchWhere] : [])],
-      },
-    }),
-  ])
+      }),
+    ],
+    { isolationLevel: 'RepeatableRead' }
+  )
   const metrics = await getKbMetricsMap(
     ctx.prisma,
     items.map(({ id }) => id)
   )
-  const itemsWithMetrics = items.flatMap(({ owner, _count, ...kb }) => {
+  const itemsWithMetrics = items.map(({ owner, _count, ...kb }) => {
     const access = resolveKbAccess(kb, ctx.user.sub)
-    // A grant can disappear between the list and relation reads.
-    if (!access) return []
+    if (!access) throwKbNotFound()
     const canManage =
       access.isOwner || access.permissionLevel === DB.PermissionLevel.ADMIN
     return {

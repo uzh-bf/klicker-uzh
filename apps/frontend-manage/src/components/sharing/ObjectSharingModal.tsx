@@ -71,12 +71,25 @@ function ObjectSharingModal({
     permissions,
     ownerPermission,
     isOwner,
+    recheckManagementAccess,
     loading: permissionsLoading,
   } = useObjectPermissions({
     objectId,
     objectType,
     skip: !open,
   })
+
+  async function closeIfManagementLost(permissionId: number) {
+    if (objectType !== ObjectType.Kb || isOwner) return
+    const grant = permissions?.find(
+      (item) => item.permissionId === permissionId
+    )
+    // Group membership is private. Only the server knows whether another
+    // grant still permits the caller to manage this resource.
+    if (grant?.isOwn || grant?.userGroupName != null) {
+      if (!(await recheckManagementAccess())) onClose()
+    }
+  }
 
   // get all permissions that have already been granted for this object
   const { derivedPermissions, loading: derivedPermissionsLoading } =
@@ -157,15 +170,7 @@ function ObjectSharingModal({
               newPermissionLevel,
               newPropagation,
             })
-            if (
-              changed &&
-              objectType === ObjectType.Kb &&
-              permissions?.some(
-                (p) => p.permissionId === permissionId && p.isOwn
-              )
-            ) {
-              onClose()
-            }
+            if (changed) await closeIfManagementLost(permissionId)
           }}
           onPermissionRemoval={async (permissionId, isOwn) => {
             try {
@@ -174,7 +179,7 @@ function ObjectSharingModal({
                 isOwn,
               })
               if (success) {
-                if (isOwn && objectType === ObjectType.Kb) onClose()
+                await closeIfManagementLost(permissionId)
                 toast({
                   type: 'success',
                   message: t('manage.sharing.accessRemovalSuccessful'),
