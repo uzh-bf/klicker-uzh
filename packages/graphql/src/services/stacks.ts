@@ -311,6 +311,46 @@ export function combineStackStatus({
 }
 // #endregion
 
+// A registered microlearning submission is one attempt across all elements.
+// Other activities keep their existing per-element transactions.
+type ResponseContext =
+  | Context
+  | { user: Context['user']; microLearningTx: PrismaTransactionClient }
+
+function inResponseTransaction<T>(
+  ctx: ResponseContext,
+  write: (prisma: PrismaTransactionClient) => Promise<T>
+) {
+  return 'microLearningTx' in ctx
+    ? write(ctx.microLearningTx)
+    : ctx.prisma.$transaction(write)
+}
+
+// Serialize awards for this course without blocking foreign-key checks when
+// another activity creates the student's first daily timeline.
+async function lockParticipation(
+  prisma: PrismaTransactionClient,
+  courseId: string,
+  participantId: string
+) {
+  const [locked] = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT "id" FROM "Participation"
+    WHERE "courseId" = ${courseId}::uuid AND "participantId" = ${participantId}::uuid
+    FOR NO KEY UPDATE
+  `
+  return locked?.id
+}
+
+// Serialize updates to shared totals while still allowing foreign-key checks.
+async function lockElementInstance(
+  prisma: PrismaTransactionClient,
+  id: number
+) {
+  await prisma.$queryRaw`
+    SELECT "id" FROM "ElementInstance" WHERE "id" = ${id} FOR NO KEY UPDATE
+  `
+}
+
 // ! Flashcard Response Logic
 // #region
 async function getValidateFlashcardInstance({
@@ -611,7 +651,7 @@ async function respondToFlashcard(
     participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
   // create result from flashcard response
   const result = {
@@ -628,7 +668,7 @@ async function respondToFlashcard(
   const answerPartial = response === FlashcardCorrectness.PARTIAL
   const answerIncorrect = response === FlashcardCorrectness.INCORRECT
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await inResponseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateFlashcardInstance({
       prisma,
       id,
@@ -706,7 +746,7 @@ async function respondToFlashcard(
     }
 
     // create question detail response
-    createFlashcardResponseDetail({
+    await createFlashcardResponseDetail({
       prisma,
       id,
       response,
@@ -956,7 +996,7 @@ async function respondToContent(
     participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
   // context elements can only be "read" when submitted
   const result = {
@@ -968,7 +1008,7 @@ async function respondToContent(
     return result
   }
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await inResponseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateContentInstance({
       prisma,
       id,
@@ -2226,34 +2266,25 @@ export async function respondToQuestion(
     participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
-  return ctx.prisma.$transaction(async (prisma) => {
+  return inResponseTransaction(ctx, async (prisma) => {
     const participantId =
       participation && ctx.user?.role === DB.UserRole.PARTICIPANT
         ? ctx.user.sub
         : undefined
 
-    // Response rows reference the instance. NO KEY UPDATE serializes the
-    // aggregate writers without blocking concurrent foreign key checks.
-    const lockInstance = () =>
-      prisma.$queryRaw(Prisma.sql`
-        SELECT "id" FROM "ElementInstance" WHERE "id" = ${id} FOR NO KEY UPDATE
-      `)
-
-    if (!skipTracking) {
+    if (!skipTracking && !('microLearningTx' in ctx)) {
       if (participantId && participation) {
-        // Serialize awards for this course without blocking foreign keys
-        // when another activity creates the student's first daily timeline.
-        const [locked] = await prisma.$queryRaw<{ id: number }[]>`
-          SELECT "id" FROM "Participation"
-          WHERE "courseId" = ${courseId}::uuid AND "participantId" = ${participantId}::uuid
-          FOR NO KEY UPDATE
-        `
-        if (locked?.id !== participation.id) return null
+        const lockedId = await lockParticipation(
+          prisma,
+          courseId,
+          participantId
+        )
+        if (lockedId !== participation.id) return null
       } else {
         // Anonymous answers have only the shared aggregate to update.
-        await lockInstance()
+        await lockElementInstance(prisma, id)
       }
     }
 
@@ -2388,7 +2419,7 @@ export async function respondToQuestion(
     if (participantId && !skipTracking) {
       // Only the aggregate update needs a shared lock. Another student can
       // finish while we record personal history, points, XP and the timeline.
-      await lockInstance()
+      await lockElementInstance(prisma, id)
       const latest = await getValidateElementInstance({
         prisma,
         id,
@@ -2516,7 +2547,7 @@ async function respondToElement({
   answerTime,
   skipTracking = false,
 }: {
-  ctx: Context
+  ctx: ResponseContext
   participation: Pick<DB.Participation, 'id'> | null
   response: ElementResponseInput
   stackId: number
@@ -2839,16 +2870,11 @@ export async function respondToElementStack(
 }
 
 async function submitElementStack(
-  {
-    stackId,
-    courseId,
-    responses,
-    stackAnswerTime,
-    isOwner,
-  }: RespondToElementStackInput,
+  input: RespondToElementStackInput,
   ctx: Context,
   receivedAt: number
 ) {
+  const { stackId, courseId, responses, isOwner } = input
   // Validate the whole submission before writing the first answer. An
   // instance cannot be credited through a different course or stack.
   const participantId =
@@ -2859,15 +2885,7 @@ async function submitElementStack(
     where: { id: stackId, ...stackInCourse(courseId) },
     select: {
       microLearning: { select: { scheduledEndAt: true } },
-      elements: {
-        select: {
-          id: true,
-          elementType: true,
-          responses: participantId
-            ? { where: { participantId }, select: { id: true }, take: 1 }
-            : false,
-        },
-      },
+      elements: { select: { id: true, elementType: true } },
     },
   })
   if (!stack) return null
@@ -2880,8 +2898,9 @@ async function submitElementStack(
   if (
     participantId &&
     stack.microLearning &&
-    (stack.elements.some((element) => element.responses.length > 0) ||
-      dayjs(receivedAt).isAfter(dayjs(stack.microLearning.scheduledEndAt)))
+    (dayjs(receivedAt).isAfter(dayjs(stack.microLearning.scheduledEndAt)) ||
+      new Set(responses.map((response) => response.instanceId)).size !==
+        responses.length)
   ) {
     return null
   }
@@ -2899,6 +2918,43 @@ async function submitElementStack(
         })
       : null
 
+  if (!participantId || !participation || !stack.microLearning) {
+    return recordStackResponses(input, participation, ctx)
+  }
+
+  return ctx.prisma.$transaction(async (prisma) => {
+    const lockedId = await lockParticipation(prisma, courseId, participantId)
+    if (lockedId !== participation.id) return null
+
+    // A request waiting for the lock must see the previous commit, including
+    // when the two submissions contain different subsets of this stack.
+    const answered = await prisma.questionResponse.findFirst({
+      where: {
+        participantId,
+        elementInstanceId: { in: stack.elements.map(({ id }) => id) },
+      },
+      select: { id: true },
+    })
+    if (answered) return null
+
+    return recordStackResponses(input, participation, {
+      user: ctx.user,
+      microLearningTx: prisma,
+    })
+  })
+}
+
+async function recordStackResponses(
+  {
+    stackId,
+    courseId,
+    responses,
+    stackAnswerTime,
+    isOwner,
+  }: RespondToElementStackInput,
+  participation: Pick<DB.Participation, 'id'> | null,
+  ctx: ResponseContext
+) {
   let stackScore: number | undefined = undefined
   let stackFeedback = StackFeedbackStatus.UNANSWERED
   const evaluationsArr: InstanceEvaluation[] = []
@@ -2907,7 +2963,22 @@ async function submitElementStack(
   // answer time for the entire stack through the number of responses
   const elementAnswerTime = round(stackAnswerTime / responses.length)
 
-  for (const response of responses) {
+  // A stack transaction holds question locks until commit. Take them in
+  // a consistent order across students and return feedback in input order.
+  const entries = responses.entries()
+  const ordered =
+    'microLearningTx' in ctx
+      ? Array.from(entries).sort(([, a], [, b]) => a.instanceId - b.instanceId)
+      : entries
+  for (const [index, response] of ordered) {
+    // Unlike graded questions, these elements read their totals only once.
+    if (
+      'microLearningTx' in ctx &&
+      (response.type === DB.ElementType.FLASHCARD ||
+        response.type === DB.ElementType.CONTENT)
+    ) {
+      await lockElementInstance(ctx.microLearningTx, response.instanceId)
+    }
     const { grading, score, evaluation } = await respondToElement({
       ctx,
       participation,
@@ -2934,7 +3005,7 @@ async function submitElementStack(
 
     // add evaluation to the array
     if (evaluation) {
-      evaluationsArr.push(evaluation)
+      evaluationsArr[index] = evaluation
     }
   }
 
@@ -2942,7 +3013,7 @@ async function submitElementStack(
     id: stackId,
     status: stackFeedback,
     score: stackScore,
-    evaluations: evaluationsArr,
+    evaluations: evaluationsArr.filter(Boolean),
   }
 }
 // #endregion

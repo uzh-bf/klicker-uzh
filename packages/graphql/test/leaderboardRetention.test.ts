@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { prisma, requireDisposableDatabase } from '@klicker-uzh/prisma'
 import { UserRole } from '@klicker-uzh/prisma/client'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { FlashcardCorrectness } from '@klicker-uzh/types'
+import {
+  getInitialInstanceResults,
+  processElementData,
+} from '@klicker-uzh/util'
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ContextWithUser } from '../src/lib/context.js'
 import { refreshParticipantGroupScores } from '../src/lib/groupScores.js'
 import { deleteParticipantAccount } from '../src/services/accounts.js'
@@ -746,28 +751,34 @@ describe('leaderboard publication retains private balances', () => {
     ).toBeNull()
   }, 60000)
 
-  it.each([
-    { type: 'PRACTICE_QUIZ', correct: true },
-    { type: 'MICROLEARNING', correct: true },
-    { type: 'PRACTICE_QUIZ', correct: false },
-    { type: 'MICROLEARNING', correct: false },
-  ] as const)('lets group grading create the first daily timeline during a $type answer (correct=$correct)', async ({
-    type,
-    correct,
-  }) => {
-    await requireDisposableDatabase(prisma)
-    const ownerId = randomUUID()
-    const participantId = randomUUID()
-    const courseId = randomUUID()
-    const ids = [randomUUID(), randomUUID()].sort().reverse()
-    const now = new Date()
-    const options = {
-      hasSampleSolution: true,
-      solutions: ['correct'],
-      restrictions: { maxLength: 20 },
-    }
-    const size = 500
-    try {
+  describe('stack submissions', () => {
+    async function seedScoringStack(
+      type: 'PRACTICE_QUIZ' | 'MICROLEARNING',
+      {
+        elements = ['FREE_TEXT'],
+        anonymousAnswers = 0,
+      }: {
+        elements?: ('FREE_TEXT' | 'FLASHCARD' | 'CONTENT')[]
+        anonymousAnswers?: number
+      } = {}
+    ) {
+      await requireDisposableDatabase(prisma)
+      const ownerId = randomUUID()
+      const participantId = randomUUID()
+      const courseId = randomUUID()
+      const now = new Date()
+      const options = {
+        hasSampleSolution: true,
+        solutions: ['correct'],
+        restrictions: { maxLength: 20 },
+      }
+      onTestFinished(async () => {
+        await prisma.course.deleteMany({ where: { id: courseId } })
+        await prisma.participant.deleteMany({ where: { id: participantId } })
+        await prisma.achievement.deleteMany({ where: { icon: ownerId } })
+        await prisma.user.deleteMany({ where: { id: ownerId } })
+      })
+
       await prisma.user.create({
         data: {
           id: ownerId,
@@ -796,6 +807,89 @@ describe('leaderboard publication retains private balances', () => {
           participations: { create: { participantId } },
         },
       })
+      const parent = {
+        ownerId,
+        courseId,
+        name: 'Open question',
+        displayName: 'Open question',
+      }
+      const { id: stackId } = await prisma.elementStack.create({
+        data: {
+          type,
+          order: 0,
+          ...(type === 'PRACTICE_QUIZ'
+            ? { practiceQuiz: { create: parent } }
+            : {
+                microLearning: {
+                  create: {
+                    ...parent,
+                    scheduledStartAt: now,
+                    scheduledEndAt: new Date(Date.now() + 86400000),
+                  },
+                },
+              }),
+        },
+      })
+      const instances = await Promise.all(
+        elements.map(async (elementType, order) => {
+          const element = await prisma.element.create({
+            data: {
+              ownerId,
+              name: elementType,
+              content: 'Answer',
+              type: elementType,
+              options: elementType === 'FREE_TEXT' ? options : {},
+            },
+          })
+          const elementData = processElementData(element)
+          const results = getInitialInstanceResults(elementData)
+          return prisma.elementInstance.create({
+            data: {
+              ownerId,
+              elementId: element.id,
+              elementStackId: stackId,
+              order,
+              type,
+              elementType,
+              options: { pointsMultiplier: 2 },
+              elementData,
+              results,
+              anonymousResults:
+                anonymousAnswers === 0
+                  ? results
+                  : {
+                      total: anonymousAnswers,
+                      responses: Object.fromEntries(
+                        Array.from({ length: anonymousAnswers }, (_, i) => [
+                          i,
+                          { value: 'answer ' + i, count: 1 },
+                        ])
+                      ),
+                    },
+              instanceStatistics: { create: {} },
+            },
+          })
+        })
+      )
+      const student = { ...ctx, user: { ...ctx.user, sub: participantId } }
+      return { ownerId, courseId, participantId, stackId, instances, student }
+    }
+
+    it.each([
+      { type: 'PRACTICE_QUIZ', correct: true },
+      { type: 'MICROLEARNING', correct: true },
+      { type: 'PRACTICE_QUIZ', correct: false },
+      { type: 'MICROLEARNING', correct: false },
+    ] as const)('lets group grading create the first daily timeline during a $type answer (correct=$correct)', async ({
+      type,
+      correct,
+    }) => {
+      const size = 500
+      const { ownerId, courseId, participantId, stackId, instances, student } =
+        await seedScoringStack(type, { anonymousAnswers: size })
+      const instance = instances[0]!
+      const ids = [randomUUID(), randomUUID()].sort().reverse()
+      const now = new Date()
       await prisma.achievement.createMany({
         data: [{ id: 9, icon: ownerId, type: 'PARTICIPANT' }],
         skipDuplicates: true,
@@ -824,67 +918,6 @@ describe('leaderboard publication retains private balances', () => {
               results: { passed: false, points: 1, grading: [] },
             })),
           },
-        },
-      })
-      const parent = {
-        ownerId,
-        courseId,
-        name: 'Open question',
-        displayName: 'Open question',
-      }
-      const { id: stackId } = await prisma.elementStack.create({
-        data: {
-          type,
-          order: 0,
-          ...(type === 'PRACTICE_QUIZ'
-            ? { practiceQuiz: { create: parent } }
-            : {
-                microLearning: {
-                  create: {
-                    ...parent,
-                    scheduledStartAt: now,
-                    scheduledEndAt: new Date(Date.now() + 86400000),
-                  },
-                },
-              }),
-        },
-      })
-      const element = await prisma.element.create({
-        data: {
-          ownerId,
-          name: 'Text',
-          content: 'Answer',
-          type: 'FREE_TEXT',
-          options,
-        },
-      })
-      const instance = await prisma.elementInstance.create({
-        data: {
-          ownerId,
-          elementId: element.id,
-          elementStackId: stackId,
-          order: 0,
-          type,
-          elementType: 'FREE_TEXT',
-          options: { pointsMultiplier: 2 },
-          elementData: {
-            ...element,
-            type: 'FREE_TEXT',
-            elementId: element.id,
-            id: String(element.id),
-            options,
-          },
-          results: { total: 0, responses: {} },
-          anonymousResults: {
-            total: size,
-            responses: Object.fromEntries(
-              Array.from({ length: size }, (_, i) => [
-                i,
-                { value: 'answer ' + i, count: 1 },
-              ])
-            ),
-          },
-          instanceStatistics: { create: {} },
         },
       })
       const grading = prisma.$extends({
@@ -922,7 +955,6 @@ describe('leaderboard publication retains private balances', () => {
       })
       const points = correct ? 20 : 0
       const xp = correct ? 10 : 0
-      const student = { ...ctx, user: { ...ctx.user, sub: participantId } }
       const response = {
         type: 'FREE_TEXT' as const,
         instanceId: instance.id,
@@ -997,13 +1029,203 @@ describe('leaderboard publication retains private balances', () => {
           where: { courseId, groupActivityScore: 1 },
         })
       ).toBe(2)
-    } finally {
-      await prisma.course.deleteMany({ where: { id: courseId } })
-      await prisma.participant.deleteMany({ where: { id: participantId } })
-      await prisma.achievement.deleteMany({ where: { icon: ownerId } })
-      await prisma.user.deleteMany({ where: { id: ownerId } })
+    }, 15000)
+
+    async function microLearningAttempt() {
+      const { student, instances, courseId, participantId, stackId } =
+        await seedScoringStack('MICROLEARNING', {
+          elements: ['FREE_TEXT', 'FREE_TEXT'],
+        })
+      const input = {
+        stackId,
+        courseId,
+        stackAnswerTime: 1000,
+        responses: instances.map(({ id }) => ({
+          instanceId: id,
+          type: 'FREE_TEXT' as const,
+          freeTextResponse: 'correct',
+        })),
+      }
+      return { input, student, participantId }
     }
-  }, 15000)
+
+    it('rolls back a failed microlearning attempt and permits a retry', async () => {
+      const { input, student, participantId } = await microLearningAttempt()
+      await expect(
+        respondToElementStack(
+          {
+            ...input,
+            responses: [input.responses[0]!, input.responses[0]!],
+          },
+          student
+        )
+      ).resolves.toBeNull()
+
+      // A failure on the second answer must leave the entire attempt retryable.
+      let writes = 0
+      const failing = prisma.$extends({
+        query: {
+          questionResponseDetail: {
+            async create({ args, query }) {
+              if (++writes === 2)
+                throw new Error('Synthetic second answer failure')
+              return query(args)
+            },
+          },
+        },
+      })
+      await expect(
+        respondToElementStack(input, {
+          ...student,
+          prisma: failing as typeof prisma,
+        })
+      ).rejects.toThrow('Synthetic second answer failure')
+      expect(
+        await prisma.questionResponse.count({ where: { participantId } })
+      ).toBe(0)
+
+      const responses = [...input.responses].sort(
+        (a, b) => b.instanceId - a.instanceId
+      )
+      const retry = await respondToElementStack(
+        { ...input, responses },
+        student
+      )
+      expect(retry?.score).toBe(40)
+      expect(retry?.evaluations.map(({ instanceId }) => instanceId)).toEqual(
+        responses.map(({ instanceId }) => instanceId)
+      )
+    })
+
+    it('accepts only one concurrent microlearning submission per student and stack', async () => {
+      const { input, student, participantId } = await microLearningAttempt()
+      // Force both requests to observe the same unanswered stack.
+      let reads = 0
+      let release!: () => void
+      const bothRead = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const client = prisma.$extends({
+        query: {
+          elementStack: {
+            async findUnique({ args, query }) {
+              const result = await query(args)
+              if (++reads === 2) release()
+              await bothRead
+              return result
+            },
+          },
+        },
+      })
+      const concurrent = { ...student, prisma: client as typeof prisma }
+      const results = await Promise.all([
+        respondToElementStack(input, concurrent),
+        respondToElementStack(
+          { ...input, responses: [...input.responses].reverse() },
+          concurrent
+        ),
+      ])
+      const instances = await prisma.elementInstance.findMany({
+        where: { elementStackId: input.stackId },
+        include: {
+          responses: true,
+          instanceStatistics: true,
+          _count: { select: { detailResponses: true } },
+        },
+      })
+      expect(results.filter(Boolean)).toHaveLength(1)
+      expect(results).toContain(null)
+      expect(instances).toHaveLength(2)
+      for (const instance of instances) {
+        expect(instance.responses).toMatchObject([
+          {
+            trialsCount: 1,
+            totalScore: 20,
+            totalPointsAwarded: 20,
+            totalXpAwarded: 10,
+          },
+        ])
+        expect(instance._count.detailResponses).toBe(1)
+        expect(instance.results.total).toBe(1)
+        expect(instance.instanceStatistics).toMatchObject({
+          uniqueParticipantCount: 1,
+          correctCount: 1,
+        })
+      }
+      expect(
+        await prisma.participant.findUniqueOrThrow({
+          where: { id: participantId },
+          select: { xp: true, leaderboards: { select: { score: true } } },
+        })
+      ).toEqual({ xp: 20, leaderboards: [{ score: 40 }] })
+      expect(
+        await prisma.timelineEntry.findMany({
+          where: { courseId: input.courseId },
+          select: { collectedPoints: true, collectedXp: true },
+        })
+      ).toEqual([{ collectedPoints: 40, collectedXp: 20 }])
+    })
+
+    it('counts flashcard and content responses once per student', async () => {
+      const { courseId, stackId, participantId, instances } =
+        await seedScoringStack('MICROLEARNING', {
+          elements: ['FLASHCARD', 'CONTENT'],
+        })
+      const peers = Array.from({ length: 5 }, () => randomUUID())
+      onTestFinished(async () => {
+        await prisma.participant.deleteMany({ where: { id: { in: peers } } })
+      })
+      await prisma.participant.createMany({
+        data: peers.map((id) => ({ id, username: id, password: 'unused' })),
+      })
+      await prisma.participation.createMany({
+        data: peers.map((id) => ({ participantId: id, courseId })),
+      })
+      const ids = [participantId, ...peers]
+      const responses = [
+        {
+          instanceId: instances[0]!.id,
+          type: 'FLASHCARD' as const,
+          flashcardResponse: FlashcardCorrectness.CORRECT,
+        },
+        {
+          instanceId: instances[1]!.id,
+          type: 'CONTENT' as const,
+          contentReponse: true,
+        },
+      ]
+      await Promise.all(
+        ids.map(async (sub, i) => {
+          const student = { ...ctx, user: { ...ctx.user, sub } }
+          const input = {
+            stackId,
+            courseId,
+            stackAnswerTime: 1000,
+            responses: i % 2 ? responses : [...responses].reverse(),
+          }
+          await expect(
+            respondToElementStack(input, student)
+          ).resolves.toMatchObject({ id: stackId })
+          await expect(
+            respondToElementStack(input, student)
+          ).resolves.toBeNull()
+        })
+      )
+      for (const { id } of instances) {
+        const result = await prisma.elementInstance.findUniqueOrThrow({
+          where: { id },
+          include: {
+            _count: { select: { responses: true, detailResponses: true } },
+          },
+        })
+        expect(result.results.total).toBe(ids.length)
+        expect(result._count).toEqual({
+          responses: ids.length,
+          detailResponses: ids.length,
+        })
+      }
+    })
+  })
 
   it('bounds simultaneous stack submissions and releases capacity after errors', async () => {
     const attempts: number[] = []
