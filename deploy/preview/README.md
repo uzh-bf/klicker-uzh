@@ -411,16 +411,15 @@ export default (provider) =>
   Use a reviewed cost policy with CPU and memory caps for every selected
   service, plus storage, gateway, egress, AI and cleanup allowances. The
   quote is an estimate. The journal claims the request before image work.
-  Every start generates a new DNS name. Even Auth embeds that name at build
-  time, so **every live start needs approval to publish frontend images**.
-  Set `allowImagePublication: true` only in that approved installation.
-  With publication disabled, a missing target stops the request before
-  allocation. Reuse verified backend images where possible.
-  Dispatch only the missing targets, once. Preparation has a separate
-  30-minute limit and must leave at least an hour for the runtime.
-  If the deadline passes, inspect the original run before considering
-  another request. A new request gets a new domain and requires new frontend
-  images. A timeout never authorizes a retry.
+  Each start gets a fresh domain. [Isolated frontend images](#reusing-frontend-images)
+  receive the domain at startup, so a domain change alone requires no rebuild.
+  Resolve all selected images first. Leave publication disabled when matching
+  receipts cover every target. If any are missing, the operator stops before
+  allocation unless the installation has explicit permission to publish them
+  and sets `allowImagePublication: true`. Dispatch only the missing targets, once.
+  Preparation has a 30-minute limit and must leave at least an hour for the
+  runtime. If the deadline passes, inspect the original run before considering
+  another request. A timeout never authorizes a retry.
   Stage only selected instances into an empty environment, skip deploys
   and read back caps and private settings before delivering bindings.
 - `installStore(lease, spec)` supplies approved private TLS templates and
