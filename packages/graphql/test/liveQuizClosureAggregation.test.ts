@@ -108,7 +108,11 @@ describe('Closed live quiz aggregation ownership', () => {
   async function prepareActiveBlock(isAssessmentEnabled = false) {
     await prisma.liveQuiz.update({
       where: { id: quizId },
-      data: { activeBlockId: blockId, isAssessmentEnabled },
+      data: {
+        activeBlockId: blockId,
+        isAssessmentEnabled,
+        pinCode: isAssessmentEnabled ? '123456' : null,
+      },
     })
     await prisma.elementBlock.update({
       where: { id: blockId },
