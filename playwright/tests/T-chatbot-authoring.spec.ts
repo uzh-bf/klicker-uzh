@@ -18,6 +18,7 @@ import {
   URL_CHAT,
   URL_MANAGE,
   USER_ID_TEST,
+  USER_ID_TEST3,
 } from '../util/constants.js'
 
 const CHATBOT_PREFIX = 'E2E Authoring'
@@ -598,6 +599,119 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
     } finally {
       // Other specs share the seeded lecturer and require its original approval.
       await setPublishingAuthorization(true)
+    }
+  })
+
+  test('shows a shared draft’s saved modes and uses the owner’s model access after promotion', async ({
+    page,
+  }) => {
+    const prisma = await getPrisma()
+    const ownerId = USER_ID_TEST3
+    const owner = await prisma.user.findUniqueOrThrow({
+      where: { id: ownerId },
+      select: { aiSubscriptionTier: true, aiChatbotCostCenter: true },
+    })
+    const course = await prisma.course.create({
+      data: {
+        ownerId,
+        name: CHATBOT_PREFIX,
+        displayName: CHATBOT_PREFIX,
+        authType: 'SSO',
+        startDate: new Date('2025-01-01'),
+        endDate: new Date('2040-01-01'),
+        groupDeadlineDate: new Date('2030-01-01'),
+      },
+    })
+    const scopeNote = 'Practice giving concise feedback.'
+    const mode = {
+      key: 'practice-feedback',
+      name: 'Feedback practice',
+      description: 'Learn to explain your reasoning.',
+      personaText: 'Ask the student to justify one choice.',
+      welcomeMessage: 'Which choice would you like to discuss?',
+      starterPrompts: ['Review my first attempt.'],
+      replyLanguage: 'de' as const,
+      meetingClock: 'ELAPSED' as const,
+      showReasoning: true,
+    }
+    try {
+      const chatbot = await prisma.chatbot.create({
+        data: {
+          name: FIRST_CHATBOT,
+          courseId: course.id,
+          ownerId,
+          status: 'DRAFT',
+          allowedModelIds: ['gpt-6-luna'],
+          standardModeConfig: {
+            tutorEnabled: true,
+            explainerEnabled: false,
+            quizzerEnabled: false,
+            writingCoachEnabled: false,
+            courseName: null,
+            subjectDomain: null,
+            languageOfInstruction: null,
+            scopeNote,
+          },
+          customModeConfig: { modes: [mode] },
+          directPermissions: {
+            create: { userId: USER_ID_TEST, permissionLevel: 'READ' },
+          },
+        },
+      })
+      const manage = process.env.URL_MANAGE ?? URL_MANAGE
+      await page.goto(
+        `${manage}/resources/chatbots?chatbotId=${chatbot.id}&view=setup`
+      )
+      await openSection(page, 'modes')
+      await expect(page.getByTestId('chatbot-framing-readonly')).toHaveText(
+        scopeNote
+      )
+      const savedMode = page.getByTestId('chatbot-review-custom-mode-0')
+      await expect(savedMode).toBeVisible()
+      for (const value of [
+        mode.name,
+        mode.description,
+        mode.personaText,
+        mode.welcomeMessage,
+        ...mode.starterPrompts,
+      ]) {
+        await expect(savedMode).toContainText(value)
+      }
+      await expect(
+        page.getByTestId('chatbot-review-custom-mode-settings-0')
+      ).toBeVisible()
+      await expect(page.getByTestId('chatbot-section-modes-save')).toHaveCount(
+        0
+      )
+      await expect(page.getByTestId('chatbot-mode-switch-tutor')).toBeDisabled()
+
+      // Change only the owner's entitlement while the viewer stays the same.
+      await prisma.permission.update({
+        where: {
+          chatbotId_userId: { chatbotId: chatbot.id, userId: USER_ID_TEST },
+        },
+        data: { permissionLevel: 'WRITE' },
+      })
+      for (const entitled of [false, true]) {
+        await prisma.user.update({
+          where: { id: ownerId },
+          data: {
+            aiSubscriptionTier: 'ADVANCED',
+            aiChatbotCostCenter: entitled ? 'SYNTHETIC-CENTER' : null,
+          },
+        })
+        await page.reload()
+        await openSection(page, 'model')
+        await page.getByTestId('chatbot-model-selection-switch').click()
+        await expect(page.getByTestId('chatbot-model-auto')).toBeEnabled({
+          enabled: entitled,
+        })
+      }
+    } finally {
+      await prisma.$transaction([
+        prisma.user.update({ where: { id: ownerId }, data: owner }),
+        prisma.course.delete({ where: { id: course.id } }),
+      ])
     }
   })
 

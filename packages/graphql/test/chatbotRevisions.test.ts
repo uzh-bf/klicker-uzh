@@ -1544,6 +1544,58 @@ describe('chatbot authoring revision transitions', () => {
     })
   })
 
+  it.each([
+    true,
+    false,
+  ])('uses the owner’s advanced model access for a shared draft (entitled %s)', async (entitled) => {
+    const bot = await seed(ChatbotStatus.DRAFT)
+    const prisma = dependencies.prisma
+    await prisma.chatbot.update({
+      where: { id: bot.id },
+      data: { modelSelection: false, allowedModelIds: ['gpt-6-luna'] },
+    })
+    for (const ctx of [owner, editor]) {
+      const allowed = ctx === owner ? entitled : !entitled
+      await prisma.user.update({
+        where: { id: ctx.user.sub },
+        data: {
+          aiSubscriptionTier: 'ADVANCED',
+          aiChatbotCostCenter: allowed ? 'SYNTHETIC-CENTER' : null,
+        },
+      })
+    }
+    const grant = await grantChatbotPermission(bot.id, PermissionLevel.READ)
+    const shared = async () =>
+      (await service.getChatbotsInfo(editor))?.find(({ id }) => id === bot.id)
+    expect((await shared())?.canAddAdvancedModels).toBeNull()
+    await prisma.permission.update({
+      where: { id: grant.id },
+      data: { permissionLevel: PermissionLevel.WRITE },
+    })
+    const info = await shared()
+    expect(info?.canAddAdvancedModels).toBe(entitled)
+    expect(info).not.toHaveProperty('owner')
+    expect(info).not.toHaveProperty('aiChatbotCostCenter')
+    expect(info).not.toHaveProperty('aiSubscriptionTier')
+    const save = service.saveChatbotRevision(
+      {
+        chatbotId: bot.id,
+        expectedRevisionVersion: bot.revisionVersion,
+        input: {
+          modelPolicy: { modelSelection: false, allowedModelIds: ['auto'] },
+        },
+      },
+      editor
+    )
+    if (entitled) {
+      await expect(save).resolves.toMatchObject({ allowedModelIds: ['auto'] })
+    } else {
+      await expect(save).rejects.toMatchObject({
+        extensions: { code: 'BAD_USER_INPUT' },
+      })
+    }
+  })
+
   it('lets a shared editor save ordinary draft content but not credits or publication', async () => {
     const bot = await seed(ChatbotStatus.DRAFT)
     await grantChatbotPermission(bot.id, PermissionLevel.WRITE)

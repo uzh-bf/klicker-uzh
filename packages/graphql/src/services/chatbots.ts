@@ -1463,6 +1463,19 @@ async function assertGraphRetrievalTransition(
     throw chatbotError('Graph retrieval is not available', 'FORBIDDEN')
 }
 
+function canAddModelForOwner(
+  owner: Pick<DB.User, 'aiSubscriptionTier' | 'aiChatbotCostCenter'>,
+  usageClass: DB.ChatUsageClass
+) {
+  // Drafts can precede AI approval. Publication checks approval separately.
+  return isChatUsageClassEntitled({
+    usageClass,
+    aiFeaturesEnabled: true,
+    aiSubscriptionTier: owner.aiSubscriptionTier,
+    aiChatbotCostCenter: owner.aiChatbotCostCenter,
+  })
+}
+
 // Rejects a model policy that adds a model the owner's account cannot use, so
 // an owner cannot configure a chatbot whose turns are refused. Models the
 // current policy already allows stay saveable: an owner whose entitlement was
@@ -1487,17 +1500,7 @@ async function assertModelPolicyEntitled(
   )
   const unavailableModelIds = addedModelIds.filter((modelId) => {
     const model = modelById.get(modelId)
-    return (
-      !owner ||
-      !model ||
-      // Owners without AI access may still prepare drafts; publication
-      // checks that access, so only the subscription is checked here.
-      !isChatUsageClassEntitled({
-        usageClass: model.usageClass,
-        aiFeaturesEnabled: true,
-        ...owner,
-      })
-    )
+    return !owner || !model || !canAddModelForOwner(owner, model.usageClass)
   })
   if (unavailableModelIds.length > 0) {
     throw chatbotError(
@@ -2207,7 +2210,13 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
     },
     select: {
       ...chatbotOwnerSelect,
-      owner: { select: { shortname: true } },
+      owner: {
+        select: {
+          shortname: true,
+          aiSubscriptionTier: true,
+          aiChatbotCostCenter: true,
+        },
+      },
       directPermissions: {
         where: sharedObjectUserPermissionWhere(ctx.user.sub),
         select: { id: true, permissionLevel: true },
@@ -2393,10 +2402,8 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
       )
       if (!permissionLevel)
         throw new GraphQLError('Chatbot access is unavailable')
-      const isOwner = permissionLevel === DB.PermissionLevel.OWNER
-      const isManager =
-        permissionLevel === DB.PermissionLevel.ADMIN ||
-        permissionLevel === DB.PermissionLevel.OWNER
+      const { isOwner, isManager, isEditor } =
+        getChatbotPermissionFlags(permissionLevel)
       const creditAggregate = creditAggregateById.get(chatbot.id)
       const threadAggregate = threadAggregateById.get(chatbot.id)
       const participantCount = creditAggregate?._count._all ?? 0
@@ -2478,6 +2485,9 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
               },
             ]
           : [],
+        canAddAdvancedModels: isEditor
+          ? canAddModelForOwner(owner, DB.ChatUsageClass.ADVANCED)
+          : null,
         usageSummary: isOwner ? usageSummary : null,
         disclaimerSummary,
         examSchedule:

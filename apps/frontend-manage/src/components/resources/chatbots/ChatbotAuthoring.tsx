@@ -497,6 +497,79 @@ function SetupStepFooter({
   )
 }
 
+function CustomModesSummary({ modes }: CustomModeFormValues) {
+  const t = useTranslations()
+  return modes.length === 0 ? (
+    <p
+      className="text-sm text-gray-900"
+      data-cy="chatbot-review-custom-modes-empty"
+    >
+      {t('manage.resources.chatbotCustomModesNone')}
+    </p>
+  ) : (
+    <ul className="space-y-3 wrap-anywhere">
+      {modes.map((mode, index) => (
+        <li
+          key={mode.key}
+          className="text-sm"
+          data-cy={`chatbot-review-custom-mode-${index}`}
+        >
+          <div className="font-medium text-gray-900">{mode.name}</div>
+          {mode.description ? (
+            <div className="mt-1 whitespace-pre-wrap text-gray-700">
+              {mode.description}
+            </div>
+          ) : null}
+          {mode.welcomeMessage ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModeWelcomeMessage')}
+              </span>
+              <div className="whitespace-pre-wrap">{mode.welcomeMessage}</div>
+            </div>
+          ) : null}
+          {mode.starterPrompts.length > 0 ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModeStarterPrompts')}
+              </span>
+              <div className="whitespace-pre-wrap">
+                {mode.starterPrompts
+                  .map((prompt, promptIndex) => `${promptIndex + 1}. ${prompt}`)
+                  .join('\n')}
+              </div>
+            </div>
+          ) : null}
+          {mode.personaText ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModePersonaText')}
+              </span>
+              <div className="whitespace-pre-wrap">{mode.personaText}</div>
+            </div>
+          ) : null}
+          <div
+            className="mt-1 text-gray-700"
+            data-cy={`chatbot-review-custom-mode-reasoning-${index}`}
+          >
+            {t(
+              mode.showReasoning
+                ? 'manage.resources.chatbotCustomModeReasoningShown'
+                : 'manage.resources.chatbotCustomModeReasoningHidden'
+            )}
+          </div>
+          <div
+            className="mt-1 text-gray-700"
+            data-cy={`chatbot-review-custom-mode-settings-${index}`}
+          >
+            {formatCustomModeSettings(t, mode)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function CustomModesEditor({
   chatbot,
   disabled,
@@ -543,9 +616,14 @@ function CustomModesEditor({
         </p>
       </div>
       {disabled ? (
-        <UserNotification>
-          {t('manage.resources.chatbotCustomModesReadonly')}
-        </UserNotification>
+        <>
+          <CustomModesSummary modes={initialValues.modes} />
+          {chatbot.isEditor ? (
+            <UserNotification>
+              {t('manage.resources.chatbotCustomModesReadonly')}
+            </UserNotification>
+          ) : null}
+        </>
       ) : (
         <Formik<CustomModeFormValues>
           validateOnMount
@@ -1373,7 +1451,11 @@ function ChatbotAuthoring({
                   </Formik>
                 ) : (
                   <UserNotification>
-                    {t('manage.resources.chatbotMetadataReadonly')}
+                    {t(
+                      chatbot.isEditor
+                        ? 'manage.resources.chatbotMetadataReadonly'
+                        : 'manage.resources.chatbotSetupReadOnly'
+                    )}
                   </UserNotification>
                 )}
               </section>
@@ -1699,6 +1781,19 @@ function ChatbotAuthoring({
                   </Formik>
                 ) : (
                   <>
+                    {standardModeConfig.scopeNote ? (
+                      <div className="space-y-1">
+                        <h5 className="font-semibold text-gray-900">
+                          {t('manage.resources.chatbotFraming')}
+                        </h5>
+                        <p
+                          className="whitespace-pre-wrap wrap-anywhere text-sm text-gray-900"
+                          data-cy="chatbot-framing-readonly"
+                        >
+                          {standardModeConfig.scopeNote}
+                        </p>
+                      </div>
+                    ) : null}
                     <div className="space-y-3">
                       <StandardModeCard
                         description={t(
@@ -1768,7 +1863,11 @@ function ChatbotAuthoring({
                       {t('manage.resources.chatbotModeQuizzerCapabilityNote')}
                     </p>
                     <UserNotification>
-                      {t('manage.resources.chatbotModesReadonly')}
+                      {t(
+                        chatbot.isEditor
+                          ? 'manage.resources.chatbotModesReadonly'
+                          : 'manage.resources.chatbotSetupReadOnly'
+                      )}
                     </UserNotification>
                   </>
                 )}
@@ -2039,7 +2138,11 @@ function ChatbotAuthoring({
                 ) : (
                   <>
                     <UserNotification>
-                      {t('manage.resources.chatbotDisclaimerReadonly')}
+                      {t(
+                        chatbot.isEditor
+                          ? 'manage.resources.chatbotDisclaimerReadonly'
+                          : 'manage.resources.chatbotSetupReadOnly'
+                      )}
                     </UserNotification>
                     <ChatbotDisclaimerPreview
                       title={revisionValues.disclaimerTitle ?? ''}
@@ -2171,83 +2274,9 @@ function ChatbotAuthoring({
                       </Button.Label>
                     </Button>
                   </div>
-                  {customModeConfig.modes.length === 0 ? (
-                    <p
-                      className="text-sm text-gray-900"
-                      data-cy="chatbot-review-custom-modes-empty"
-                    >
-                      {t('manage.resources.chatbotCustomModesNone')}
-                    </p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {customModeConfig.modes.map((mode, index) => (
-                        <li
-                          key={mode.key}
-                          className="text-sm"
-                          data-cy={`chatbot-review-custom-mode-${index}`}
-                        >
-                          <div className="font-medium text-gray-900">
-                            {mode.name}
-                          </div>
-                          {mode.description ? (
-                            <div className="mt-1 text-gray-700">
-                              {mode.description}
-                            </div>
-                          ) : null}
-                          {mode.welcomeMessage ? (
-                            <div className="mt-1 text-gray-700">
-                              <span className="font-medium text-gray-600">
-                                {t(
-                                  'manage.resources.chatbotCustomModeWelcomeMessage'
-                                )}
-                              </span>
-                              <div className="whitespace-pre-wrap">
-                                {mode.welcomeMessage}
-                              </div>
-                            </div>
-                          ) : null}
-                          {mode.starterPrompts.length > 0 ? (
-                            <div className="mt-1 text-gray-700">
-                              <span className="font-medium text-gray-600">
-                                {t(
-                                  'manage.resources.chatbotCustomModeStarterPrompts'
-                                )}
-                              </span>
-                              <div className="whitespace-pre-wrap">
-                                {mode.starterPrompts
-                                  .map(
-                                    (prompt, promptIndex) =>
-                                      `${promptIndex + 1}. ${prompt}`
-                                  )
-                                  .join('\n')}
-                              </div>
-                            </div>
-                          ) : null}
-                          {mode.personaText ? (
-                            <div className="mt-1 whitespace-pre-wrap text-gray-600">
-                              {mode.personaText}
-                            </div>
-                          ) : null}
-                          <div
-                            className="mt-1 text-gray-700"
-                            data-cy={`chatbot-review-custom-mode-reasoning-${index}`}
-                          >
-                            {t(
-                              mode.showReasoning
-                                ? 'manage.resources.chatbotCustomModeReasoningShown'
-                                : 'manage.resources.chatbotCustomModeReasoningHidden'
-                            )}
-                          </div>
-                          <div
-                            className="mt-1 text-gray-700"
-                            data-cy={`chatbot-review-custom-mode-settings-${index}`}
-                          >
-                            {formatCustomModeSettings(t, mode)}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {!embedded ? (
+                    <CustomModesSummary modes={customModeConfig.modes} />
+                  ) : null}
                 </div>
 
                 <div

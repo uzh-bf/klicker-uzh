@@ -5691,6 +5691,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotModesSaving: 'Saving…',
       chatbotModesSaveSuccess: 'Learning modes saved.',
       chatbotModesSaveError: 'Could not save learning modes. Please try again.',
+      chatbotSetupReadOnly:
+        'You have Read access to this chatbot. Ask the owner or an admin for Write access to make changes.',
       chatbotModesReadonly:
         'Learning modes cannot be edited in this chatbot status.',
       chatbotSetupDisclaimer: 'Disclaimer',
@@ -5897,9 +5899,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       selectedModel: 'Selected model',
       allowedModels: 'Allowed models',
       modelUnavailableHint:
-        'Advanced models need the advanced AI subscription with a cost center.',
+        'The chatbot owner needs an advanced AI subscription with a cost center to add advanced models.',
       modelUnavailableSelected:
-        'Your account cannot use this advanced model, so students cannot chat with it. Choose another model.',
+        'The chatbot owner’s account cannot use this advanced model. Choose another model for students.',
       allowedModelsAll: 'All',
       reasoningEffortsByModel: 'Reasoning efforts by model',
       reasoningEffort: 'Reasoning effort',

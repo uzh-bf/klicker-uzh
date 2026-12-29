@@ -10,7 +10,6 @@ import {
   ChatbotStatus,
   type ChatModelCapability,
   ChatUsageClass,
-  GetChatAccountUsageDocument,
   MSaveChatbotRevisionDocument,
   QGetCatalystRequestAccessDocument,
   QGetChatbotsInfoWithSharingDocument,
@@ -281,26 +280,14 @@ function ChatbotDetails({
   const responseExamplesEnabled = useFeatureFlag('chatbot-response-examples')
   const { locale } = useRouter()
   const { data: scopeData } = useQuery(QGetCatalystRequestAccessDocument)
-  // Only the owner edits a chatbot, so the viewer's own entitlement decides
-  // which models its participants can actually use.
-  const { data: accountUsageData } = useQuery(GetChatAccountUsageDocument)
-  // Drafts can be prepared without AI access, while advanced models still
-  // require an advanced subscription and a cost center.
-  // Delegated logins cannot read the overview; the server's save check stays
-  // authoritative, so an unknown entitlement leaves every model enabled.
-  const accountUsage = accountUsageData?.getChatAccountUsage
-  const advancedModelsEntitled = !accountUsage
-    ? true
-    : accountUsage.authorized
-      ? accountUsage.advancedModelUsage.entitled
-      : accountUsage.advancedModelConfigurationEntitled
   // Models in the saved revision stay selectable, as the server accepts them.
   const savedModelIds = useMemo(
     () => (chatbot ? getChatbotRevisionValues(chatbot).allowedModelIds : []),
     [chatbot]
   )
   const isModelUnavailable = (model: ChatModelCapability) =>
-    model.usageClass === ChatUsageClass.Advanced && !advancedModelsEntitled
+    model.usageClass === ChatUsageClass.Advanced &&
+    chatbot?.canAddAdvancedModels === false
   const isModelLocked = (model: ChatModelCapability) =>
     isModelUnavailable(model) && !savedModelIds.includes(model.id)
   const [saveRevision, { loading: isSaving }] = useMutation(
@@ -1208,7 +1195,11 @@ function ChatbotDetails({
 
         {!modelSettingsEditable ? (
           <UserNotification>
-            {t('manage.resources.chatbotModelSettingsReadonly')}
+            {t(
+              isEditor
+                ? 'manage.resources.chatbotModelSettingsReadonly'
+                : 'manage.resources.chatbotSetupReadOnly'
+            )}
           </UserNotification>
         ) : null}
 

@@ -530,6 +530,7 @@ export interface IChatbot {
   isManager?: boolean
   isEditor?: boolean
   isShared?: boolean
+  canAddAdvancedModels?: boolean | null
 }
 
 export interface IChatbotKnowledgeBaseSummary {
@@ -809,6 +810,9 @@ export const Chatbot = ChatbotRef.implement({
     isManager: t.exposeBoolean('isManager', { nullable: true }),
     isEditor: t.exposeBoolean('isEditor', { nullable: true }),
     isShared: t.exposeBoolean('isShared', { nullable: true }),
+    canAddAdvancedModels: t.exposeBoolean('canAddAdvancedModels', {
+      nullable: true,
+    }),
     createdAt: t.expose('createdAt', { type: 'Date', nullable: true }),
     updatedAt: t.expose('updatedAt', { type: 'Date', nullable: true }),
   }),

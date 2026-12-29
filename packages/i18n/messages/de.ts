@@ -5830,6 +5830,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       chatbotModesSaveSuccess: 'Lernmodi gespeichert.',
       chatbotModesSaveError:
         'Die Lernmodi konnten nicht gespeichert werden. Bitte versuchen Sie es erneut.',
+      chatbotSetupReadOnly:
+        'Sie haben Leserechte für diesen Chatbot. Für Änderungen können Sie die Eigentümerin, den Eigentümer oder einen Admin um Schreibrechte bitten.',
       chatbotModesReadonly:
         'Die Lernmodi können in diesem Chatbot-Status nicht bearbeitet werden.',
       chatbotSetupDisclaimer: 'Disclaimer',
@@ -6046,9 +6048,9 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       selectedModel: 'Ausgewähltes Modell',
       allowedModels: 'Erlaubte Modelle',
       modelUnavailableHint:
-        'Fortgeschrittene Modelle erfordern das fortgeschrittene AI-Abonnement mit einer Kostenstelle.',
+        'Für fortgeschrittene Modelle benötigt das Eigentümerkonto des Chatbots ein fortgeschrittenes AI-Abonnement mit einer Kostenstelle.',
       modelUnavailableSelected:
-        'Ihr Konto kann dieses fortgeschrittene Modell nicht nutzen, deshalb können Studierende damit nicht chatten. Wählen Sie ein anderes Modell.',
+        'Das Eigentümerkonto des Chatbots kann dieses fortgeschrittene Modell nicht nutzen. Wählen Sie ein anderes Modell für die Studierenden.',
       allowedModelsAll: 'Alle',
       reasoningEffortsByModel: 'Reasoning-Level pro Modell',
       reasoningEffort: 'Reasoning-Level',

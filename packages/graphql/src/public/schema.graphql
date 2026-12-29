@@ -762,6 +762,7 @@ type Chatbot {
   answerPreferencesEnabled: Boolean!
   authoringRevision: ChatbotAuthoringRevision
   avatar: String
+  canAddAdvancedModels: Boolean
   courses: [CourseListEntry!]!
   createdAt: Date
   creditInitialCredits: Int!
