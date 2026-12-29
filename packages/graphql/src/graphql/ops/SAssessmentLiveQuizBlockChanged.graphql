@@ -1,0 +1,3 @@
+subscription AssessmentLiveQuizBlockChanged($id: String!) {
+  assessmentLiveQuizBlockChanged(id: $id)
+}
