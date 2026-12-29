@@ -5,9 +5,10 @@ import { parse } from 'yaml'
 
 import { PREVIEW_DEPLOYMENT_APPS } from '../../.github/scripts/preview-image-plan.cjs'
 import {
-  parseDeploymentBuildEnv,
-  requiredDeploymentKeys,
-} from '../../util/deployment-build-env.mjs'
+  frontendEnvironment,
+  isolatedOrigins,
+} from '../../packages/shared-components/src/deployment/server.mjs'
+import { ISOLATED_BUILD } from '../../util/deployment-build-env.mjs'
 import { ROUTES } from './railway-gateway.mjs'
 import {
   expectedPhysicalTargets,
@@ -86,67 +87,8 @@ const blob = 'http://azurite.railway.internal:10000/klickerdev'
 const digest = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
-function publicSettings(domain, resources) {
-  const origin = (name) => `https://${name}.${domain}`
-  const origins = {}
-  for (const name of [
-    'api',
-    'pwa',
-    'auth',
-    'manage',
-    'control',
-    'chat',
-    'lti',
-  ]) {
-    origins[`APP_ORIGIN_${name.toUpperCase()}`] = origin(name)
-  }
-  origins.APP_ORIGIN_ASSESSMENT_API = origin('api')
-  origins.APP_ORIGIN_ASSESSMENT_PWA = origin('pwa')
-  // Empty host lists fall back to the application's default allowlists.
-  // Use an unreachable authority when a profile has no such audience.
-  const studentHost = resources.pwa ? 'pwa.' + domain : 'disabled.invalid'
-  const lecturerHosts = ['manage', 'control', 'chat']
-    .filter((name) => resources[name])
-    .map((name) => name + '.' + domain)
-  const settings = {
-    ...origins,
-    NEXT_PUBLIC_ENV: 'test',
-    EDUID_CLIENT_ID: 'preview',
-    NEXT_PUBLIC_EDUID_ID: 'preview',
-    EDUID_WELL_KNOWN: `${origin('oidc')}/default/.well-known/openid-configuration`,
-    COOKIE_DOMAIN: domain,
-    API_DOMAIN: domain,
-    NEXTAUTH_URL: origin('auth'),
-    AUTH_PWA_HOSTS: studentHost,
-    AUTH_STUDENT_ALLOWED_HOSTS: studentHost,
-    AUTH_LECTURER_ALLOWED_HOSTS: lecturerHosts.join(',') || 'disabled.invalid',
-    NEXT_PUBLIC_ASSESSMENT_URL: origin('pwa'),
-    NEXT_PUBLIC_ASSESSMENT_API_URL: `${origin('api')}/api/graphql`,
-    NEXT_PUBLIC_API_URL: `${origin('api')}/api/graphql`,
-    API_URL_SSR: api,
-    NEXT_PUBLIC_API_URL_SSR: api,
-    NEXT_PUBLIC_ADD_RESPONSE_URL: `${origin('response-api')}/AddResponse`,
-    BLOB_STORAGE_ACCOUNT_URL: `${origin('azurite')}/klickerdev`,
-    NEXT_PUBLIC_AVATAR_BASE_PATH: `${origin('azurite')}/klickerdev/avatars`,
-    NEXT_PUBLIC_IMAGE_BASE_PATH: `${origin('azurite')}/klickerdev/images`,
-    NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY: 'disabled',
-  }
-  for (const name of ['pwa', 'auth', 'manage', 'control', 'chat', 'lti']) {
-    settings[`NEXT_PUBLIC_${name.toUpperCase()}_URL`] = origin(name)
-  }
-  const frontends = {}
-  for (const [target, app] of Object.entries(PREVIEW_DEPLOYMENT_APPS)) {
-    if (!resources[target]) continue
-    const keys = [...requiredDeploymentKeys(app)].sort()
-    const values = Object.fromEntries(keys.map((key) => [key, settings[key]]))
-    parseDeploymentBuildEnv(JSON.stringify(values), app)
-    frontends[target] = values
-  }
-  return { origins, frontends, origin }
-}
-
-// Emit the resolve-only protocol. Changing the cookie zone invalidates the
-// compiled browser origins even when the application revision is identical.
+// Images are identified by their build contract. A publication still has
+// a distinct idempotency key for each environment and trusted controller.
 export function railwayRequest(input) {
   const { revision, generation, zone, controlRevision = revision } = input
   const resources = selectedRecipes(input)
@@ -162,7 +104,7 @@ export function railwayRequest(input) {
       'Expected a commit, generation and dedicated Railway DNS zone'
     )
   }
-  const { frontends } = publicSettings(`${generation}.${zone}`, resources)
+  isolatedOrigins(`${generation}.${zone}`)
   const targets = [
     ...new Set(
       Object.values(resources)
@@ -173,11 +115,9 @@ export function railwayRequest(input) {
     .sort()
     .map((target) => ({
       target,
-      configuration: frontends[target]
+      configuration: Object.hasOwn(PREVIEW_DEPLOYMENT_APPS, target)
         ? {
-            KLICKER_DEPLOYMENT_BUILD_ENV_JSON: JSON.stringify(
-              frontends[target]
-            ),
+            KLICKER_DEPLOYMENT_BUILD_ENV_JSON: JSON.stringify(ISOLATED_BUILD),
           }
         : {},
     }))
@@ -185,7 +125,7 @@ export function railwayRequest(input) {
   const envelope = {
     action: 'resolve',
     request,
-    correlation: digest(request),
+    correlation: digest({ generation, zone, controlRevision, request }),
     producer: {
       repository: REPOSITORY,
       workflow: WORKFLOW_PATH,
@@ -244,7 +184,11 @@ function imagesFor(envelope, resolution) {
 // variable. Resolve only for this generation and only for the named service.
 const secret = (binding) => ({ binding })
 function serviceVariables(domain, generation, resources) {
-  const { origins, frontends, origin } = publicSettings(domain, resources)
+  const origins = isolatedOrigins(domain)
+  const origin = (name) => `https://${name}.${domain}`
+  const apps = Object.keys(PREVIEW_DEPLOYMENT_APPS).filter(
+    (id) => resources[id]
+  )
   const variables = {}
   function add(names, values) {
     for (const name of names)
@@ -317,21 +261,7 @@ function serviceVariables(domain, generation, resources) {
         ])
     ),
   })
-  add(
-    [
-      'api',
-      'auth',
-      'pwa',
-      'manage',
-      'control',
-      'chat',
-      'lti',
-      'response-api',
-      'mcp-lecturer',
-      'mcp-student',
-    ],
-    origins
-  )
+  add(['api', 'lti', 'response-api', 'mcp-lecturer', 'mcp-student'], origins)
   add(
     [
       'api',
@@ -354,10 +284,9 @@ function serviceVariables(domain, generation, resources) {
       NODE_ENV: 'production',
     }
   )
-  add(
-    ['auth', 'api', 'pwa', 'chat', 'lti', 'response-api', 'worker-response'],
-    { KLICKER_COOKIE_NAMESPACE: generation }
-  )
+  add(['api', 'lti', 'response-api', 'worker-response'], {
+    KLICKER_COOKIE_NAMESPACE: generation,
+  })
   add(
     [
       'api',
@@ -422,13 +351,13 @@ function serviceVariables(domain, generation, resources) {
     LTI_TOKEN_ENDPOINT: `${origin('oidc')}/default/token`,
     LTI_KEYS_ENDPOINT: `${origin('oidc')}/default/jwks`,
   })
-  for (const [id, values] of Object.entries(frontends))
-    add([id], { ...values, HOSTNAME: '0.0.0.0', PORT: '3000' })
-  add(['auth'], {
-    AUTH_SECURE_COOKIES: 'true',
-    AUTH_TRUST_HOST: 'true',
-    EDUID_FETCH_USERINFO: 'false',
-  })
+  for (const id of apps) {
+    add([id], {
+      ...frontendEnvironment(id, { domain, apps, graphql: api }),
+      HOSTNAME: '0.0.0.0',
+      PORT: '3000',
+    })
+  }
   add(['chat', 'local-mcp'], {
     DOC_QUERY_SCOPE_KID: generation,
     DOC_QUERY_SCOPE_ISSUER: 'klicker-preview-chat',
@@ -445,11 +374,6 @@ function serviceVariables(domain, generation, resources) {
     OPENAI_BASE_URL: 'http://litellm.railway.internal:4000/v1',
     OPENAI_API_KEY: secret('litellm-key'),
     CHAT_PRIMARY_MODEL_ID: 'auto',
-    CHAT_GRAPHQL_ENDPOINT: api,
-    ALLOWED_FRAME_ANCESTORS: ['pwa', 'manage']
-      .filter((name) => resources[name])
-      .map(origin)
-      .join(' '),
     MCP_STUDENT_URL: 'http://mcp-student.railway.internal:7080/mcp',
     ...(resources['mcp-lecturer']
       ? { MCP_LECTURER_URL: 'http://mcp-lecturer.railway.internal:7081/mcp' }

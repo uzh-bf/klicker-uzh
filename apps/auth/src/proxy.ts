@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { type NextRequest, NextResponse } from 'next/server'
 import { resolveSecureCookies } from './lib/authCookies'
 import {
@@ -41,8 +42,8 @@ export async function proxy(request: NextRequest) {
       (refererHost && PWA_HOSTS.includes(refererHost)) ||
       (redirectToHost && PWA_HOSTS.includes(redirectToHost))
     ) {
-      const pwaLoginUrl = process.env.NEXT_PUBLIC_PWA_URL
-        ? `${process.env.NEXT_PUBLIC_PWA_URL.replace(/\/$/, '')}/login`
+      const pwaLoginUrl = publicUrls.pwa
+        ? `${publicUrls.pwa.replace(/\/$/, '')}/login`
         : 'https://pwa.klicker.uzh.ch/login'
       return NextResponse.redirect(pwaLoginUrl)
     }
@@ -68,7 +69,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === '/lecturer') {
     const redirectTo =
       request.nextUrl.searchParams.get('redirectTo') ||
-      process.env.NEXT_PUBLIC_MANAGE_URL ||
+      publicUrls.manage ||
       'https://manage.klicker.uzh.ch'
 
     const validation = validateRedirectTarget(redirectTo, LECTURER_HOSTS, {
@@ -87,7 +88,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === '/student') {
     const redirectTo =
       request.nextUrl.searchParams.get('redirectTo') ||
-      process.env.NEXT_PUBLIC_ASSESSMENT_URL ||
+      publicUrls.assessment ||
       'https://assessment.klicker.uzh.ch'
 
     const validation = validateRedirectTarget(redirectTo, STUDENT_HOSTS, {

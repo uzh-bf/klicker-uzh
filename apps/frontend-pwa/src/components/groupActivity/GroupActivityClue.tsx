@@ -4,6 +4,7 @@ import {
   Participant,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Image from 'next/image'
 import { twMerge } from 'tailwind-merge'
 
@@ -26,7 +27,7 @@ function GroupActivityClue({ clue }: GroupActivityClueProps) {
         <Image
           src={
             clue.participant.avatar
-              ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${clue.participant.avatar}.svg`
+              ? `${publicUrls.avatars}/${clue.participant.avatar}.svg`
               : '/user-solid.svg'
           }
           alt=""

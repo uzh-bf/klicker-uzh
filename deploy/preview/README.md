@@ -1,7 +1,8 @@
 # Preview deployment configuration and bootstrap
 
-Devrouter resolves the source and selects a profile. Klicker owns the image inputs,
-database initialization and synthetic fixtures. The Railway operator records
+Klicker owns the application settings, image inputs, database initialization and
+synthetic fixtures. Devrouter can resolve a source and select a profile for
+the Railway operator. The operator records
 deadlines and cleanup in a single local journal.
 The root preview manifest and rollout plan are prepared. No default workflow is
 installed, and live admission remains disabled until qualification completes.
@@ -100,18 +101,57 @@ Unset or empty preserves legacy names. Invalid values and the removed public
 preview variable refuse on cookie-name resolution. Namespacing separates
 trusted environments on the flat shared domain; access policy stays at ingress.
 
-The five Next images accept optional non-secret
-`KLICKER_DEPLOYMENT_BUILD_ENV_JSON`. The build helper validates only declared
-keys and supplemental build inputs, requiring explicit overrides for committed
-production defaults. Telemetry and optional flags have safe defaults. An absent
-envelope preserves ordinary builds; a non-empty old preview envelope refuses.
-Build arguments must never carry credentials. Public Next variables remain
-build-time values; runtime injection alone cannot change browser bundles.
+### Reusing frontend images
 
-Devrouter and its provider adapter own lifecycle, generation identity, network
-policy and credential injection. This app-owned tooling handles only build
-configuration, guarded schema initialization and synthetic fixtures. Bootstrap
-credentials belong to the one-time job; serving images keep ordinary commands.
+Auth, PWA, Manage, Control and Chat each take one non-secret Docker build
+argument for isolated previews. Set `KLICKER_DEPLOYMENT_BUILD_ENV_JSON` to
+`{"KLICKER_ENDPOINT_MODE":"isolated-v1"}`. Use that exact contract without
+site overrides. A different source, platform or contract still needs matching
+build and scan evidence. Ordinary builds omit the argument. The existing
+per-site build maps remain available to deployments that already use them.
+
+An operator can render the endpoint variables from a reviewed checkout with
+Node 24 alone. This example needs no secrets, profile or deployment CLI.
+
+```sh
+node --input-type=module <<'JS'
+import { frontendEnvironment } from './packages/shared-components/src/deployment/server.mjs'
+
+const apps = ['auth', 'pwa', 'manage', 'control', 'chat']
+const settings = {
+  domain: 'pr-6720.preview.example.org',
+  apps,
+  graphql: 'http://api:3000/api/graphql',
+}
+for (const app of apps) console.log(app, frontendEnvironment(app, settings))
+JS
+```
+
+Supply each map only to its application at startup. Supply credentials and
+the remaining service-specific bindings separately. Use a fresh dedicated
+cookie domain with a unique first label of at most 32 lowercase letters,
+digits or internal hyphens. Share that label as the cookie namespace across
+the participating backend services. The edge must serve each selected
+application solely at its expected HTTPS host. Leave omitted hosts unrouted.
+
+The [public URL rules](../../packages/shared-components/src/deployment/urls.mjs)
+derive sibling addresses from the configured domain during server rendering
+and the current HTTPS origin in the browser. GraphQL uses `api` at
+`/api/graphql`, responses use `response-api` at `/AddResponse`, and images
+use `azurite` under `/klickerdev`. Assessment uses the same PWA and API in
+this profile. Chat and server rendering reach the private API service while
+the public API origin identifies tokens. The renderer supports the short
+service name `api`, private DNS under `.internal` and Kubernetes service DNS
+under `.svc.cluster.local`.
+
+The isolated build masks production defaults and excludes their generated
+standalone copy. Next checks settings at startup. Missing domains, mismatched
+origins, public GraphQL server addresses and competing public overrides
+prevent startup. Application links and data use preview hosts. External
+documentation and legal information keep their published links. Isolated
+previews disable service worker caching, web push and remote image optimization.
+Keep network enforcement at the edge and restrict outbound access separately.
+Each new deployment still needs its own access checks and cleanup.
 
 ## Chat deployment harness
 
@@ -245,9 +285,10 @@ zone=preview.example.org
 node deploy/preview/railway.mjs request "$revision" "$generation" "$zone"
 ```
 
-The result is a resolve-only request for `resolve-images.mjs`. Five browser
-builds embed the preview origins. Changing the zone or generation changes those
-configurations. The resolver checks CI, raw scan evidence, registry manifests
+The result is a resolve-only request for `resolve-images.mjs`. A new zone
+or generation changes the publication request identifier and runtime
+settings. The five frontend build configurations remain reusable. The
+resolver checks CI, raw scan evidence, registry manifests
 and the platform. Use its successful output directly. A saved JSON file is
 useful for offline inspection only and cannot establish provenance on its own.
 
@@ -256,7 +297,7 @@ node deploy/preview/railway.mjs render "$revision" "$generation" "$zone" \
   "$APPROVED_UTC_CUTOFF" < "$RESOLVER_OUTPUT"
 ```
 
-The result is an installation recipe, not a project-wide `railway.json`.
+The result is an installation recipe for the selected services.
 Each image service has its own digest, [Railway deploy settings](https://docs.railway.com/config-as-code/reference)
 and variables. Jobs override the image start command, run once and have
 restart disabled. Dependencies must be healthy or have exited successfully

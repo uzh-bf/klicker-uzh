@@ -458,6 +458,8 @@ selection:
   controlPaths:
     - deploy/preview/**
     - util/deployment-build-env.mjs
+    - packages/shared-components/src/deployment/**
+    - packages/next-config/**
     - util/profile-resolver.sh
   fallback: full
   dominating: full

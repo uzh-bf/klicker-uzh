@@ -84,6 +84,26 @@ function digestOf(value) {
   return `sha256:${createHash('sha256').update(value).digest('hex')}`
 }
 
+test('isolated images reject extra Docker inputs and alternate encodings', async () => {
+  const settings = JSON.stringify({ KLICKER_ENDPOINT_MODE: 'isolated-v1' })
+  const configuration = { KLICKER_DEPLOYMENT_BUILD_ENV_JSON: settings }
+  for (const pwa of [
+    { ...configuration, PREVIOUS_IMAGE: 'example.test/other:latest' },
+    { ...configuration, NEXT_PUBLIC_API_URL: 'https://other.example.test' },
+    { KLICKER_DEPLOYMENT_BUILD_ENV_JSON: ' ' + settings },
+  ]) {
+    await assert.rejects(
+      validateDispatchInputs(
+        dispatchInputs({
+          targets: 'pwa',
+          buildConfigurationJson: JSON.stringify({ pwa }),
+        })
+      ),
+      /canonical isolated build argument/
+    )
+  }
+})
+
 test('mixed backend and frontend targets keep per-target configurations', async () => {
   const validated = await validateDispatchInputs(
     dispatchInputs({

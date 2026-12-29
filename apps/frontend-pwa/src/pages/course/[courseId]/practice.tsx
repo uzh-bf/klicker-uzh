@@ -1,5 +1,6 @@
 import { useQuery } from '@apollo/client'
 import { GetCoursePracticeQuizDocument } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { addApolloState, initializeApollo } from '@lib/apollo'
@@ -118,9 +119,7 @@ function PracticePool({ courseId, participantToken, cookiesAvailable }: Props) {
           onAllStacksCompletion={handleAllStacksCompletion}
         />
       )}
-      <Footer
-        browserLink={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${courseId}/practice`}
-      />
+      <Footer browserLink={`${publicUrls.pwa}/course/${courseId}/practice`} />
     </Layout>
   )
 }

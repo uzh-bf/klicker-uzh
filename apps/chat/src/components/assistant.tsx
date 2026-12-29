@@ -1,5 +1,6 @@
 'use client'
 
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   SidebarInset,
   SidebarProvider,
@@ -639,7 +640,7 @@ function SidebarMain({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {chatbot.avatar && (
               <Image
-                src={`${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${chatbot.avatar}.svg`}
+                src={`${publicUrls.avatars}/${chatbot.avatar}.svg`}
                 alt=""
                 width={24}
                 height={24}

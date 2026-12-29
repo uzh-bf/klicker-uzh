@@ -8,6 +8,7 @@ import {
   type PracticeQuiz,
   type PublicationStatus,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   resolveActivityWizardMode,
   useActivityWizardRecovery,
@@ -352,7 +353,7 @@ function PracticeQuizWizard({
           )}
           name={formData.name}
           editMode={editMode}
-          previewElementHref={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${selectedCourseId}/practiceQuizzes/${activityId}`}
+          previewElementHref={`${publicUrls.pwa}/course/${selectedCourseId}/practiceQuizzes/${activityId}`}
           viewElementHref={
             isActivityReviewer
               ? `/courses/${selectedCourseId}?tab=practiceQuizzes`

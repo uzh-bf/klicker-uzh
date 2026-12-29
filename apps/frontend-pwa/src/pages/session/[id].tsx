@@ -16,6 +16,7 @@ import {
   SetLiveQuizPinDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { QUESTION_GROUPS } from '@klicker-uzh/shared-components/src/constants'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { addApolloState, initializeApollo } from '@lib/apollo'
@@ -123,7 +124,7 @@ Promise<{ statusCode: number; responseTimestamp?: number }> {
 
   try {
     const response = await fetch(
-      process.env.NEXT_PUBLIC_ADD_RESPONSE_URL as string,
+      publicUrls.addResponse as string,
       requestOptions
     )
 

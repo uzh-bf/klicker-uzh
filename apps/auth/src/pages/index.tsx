@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Footer from '@klicker-uzh/shared-components/src/Footer'
 import LanguageChanger from '@klicker-uzh/shared-components/src/LanguageChanger'
 import useStickyState from '@klicker-uzh/shared-components/src/hooks/useStickyState'
@@ -43,7 +44,7 @@ function SignInOutButton() {
           </Button>
           <Button
             primary
-            onClick={() => router.push(process.env.NEXT_PUBLIC_MANAGE_URL!)}
+            onClick={() => router.push(publicUrls.manage!)}
             data={{ cy: 'auth-open-manage-button' }}
           >
             {t('shared.generic.openApplication')}
@@ -120,8 +121,7 @@ function SignInOutButton() {
           onClick={() =>
             signIn(process.env.NEXT_PUBLIC_EDUID_ID, {
               callbackUrl:
-                (router.query?.redirectTo as string) ||
-                process.env.NEXT_PUBLIC_MANAGE_URL,
+                (router.query?.redirectTo as string) || publicUrls.manage,
             })
           }
         >
@@ -144,8 +144,7 @@ function SignInOutButton() {
         onClick={() =>
           signIn('delegation', {
             callbackUrl:
-              (router.query?.redirectTo as string) ||
-              process.env.NEXT_PUBLIC_MANAGE_URL,
+              (router.query?.redirectTo as string) || publicUrls.manage,
           })
         }
       >

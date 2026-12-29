@@ -1,6 +1,7 @@
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import { prisma } from '@klicker-uzh/prisma'
 import { UserLoginScope } from '@klicker-uzh/prisma/client'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   deriveCookieDomainFromURL,
   generateRandomString,
@@ -109,10 +110,7 @@ function secureCookies(): boolean {
 }
 
 function participantFallbackUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_ASSESSMENT_URL ||
-    'https://assessment.klicker.uzh.ch'
-  )
+  return publicUrls.assessment || 'https://assessment.klicker.uzh.ch'
 }
 
 // The audience-specific callback-URL cookie is the only stored destination the

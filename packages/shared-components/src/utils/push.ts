@@ -3,6 +3,10 @@
  * subscription to the browser's push service on the component's initial render.
  */
 async function determineInitialSubscriptionState() {
+  // A deployment without a service worker would wait forever for ready.
+  if (process.env.NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY === 'disabled') {
+    return { disabled: true, info: '', reg: null, sub: null }
+  }
   if (
     typeof window === 'undefined' ||
     !('serviceWorker' in navigator) ||

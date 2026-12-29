@@ -139,12 +139,20 @@ try {
     )
     if (names.includes('local-mcp'))
       assert.ok(names.indexOf('local-mcp') < names.indexOf('fixtures'))
-    const request = railwayRequest({
+    const first = {
       selection: selected,
       zone: 'preview.example.org',
       generation: 'e'.repeat(24),
       revision: selected.source.head,
+    }
+    const request = railwayRequest(first)
+    const second = railwayRequest({
+      ...first,
+      generation: 'f'.repeat(24),
+      zone: 'other.example.org',
     })
+    assert.deepEqual(request.request, second.request)
+    assert.notEqual(request.correlation, second.correlation)
     const targets = request.request.targets.map((row) => row.target)
     assert.equal(
       targets.includes('response-api'),
@@ -163,6 +171,11 @@ try {
   assert.equal(plan('docs/guide.md').status, 'no-runtime')
   assert.equal(plan('apps/chat/src/index.ts', false).status, 'unknown')
   assert.equal(plan('deploy/preview/runtime.mjs').status, 'review-required')
+  assert.equal(
+    plan('packages/shared-components/src/deployment/server.mjs').status,
+    'review-required'
+  )
+  assert.equal(plan('packages/next-config/index.js').status, 'review-required')
   assert.equal(plan('.github/workflows/check.yml').status, 'review-required')
   console.log(
     'Automatic profile and resource selection, docs skip and control review passed'

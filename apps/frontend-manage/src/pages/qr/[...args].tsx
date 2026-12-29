@@ -1,4 +1,8 @@
 import { faDownload } from '@fortawesome/free-solid-svg-icons'
+import {
+  isolated,
+  publicUrls,
+} from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button } from '@uzh-bf/design-system'
 import { GetStaticPaths, GetStaticPropsContext } from 'next'
 import { useTranslations } from 'next-intl'
@@ -44,7 +48,7 @@ export function QR({
     ref.current?.download('png', `klickeruzh-${path}.png`)
   }, [ref, path])
 
-  const link = `${assessmentMode ? process.env.NEXT_PUBLIC_ASSESSMENT_URL : process.env.NEXT_PUBLIC_PWA_URL}${path}`
+  const link = `${assessmentMode ? publicUrls.assessment : publicUrls.pwa}${path}`
 
   return (
     <div className={twMerge('flex flex-col items-center', className?.root)}>
@@ -110,7 +114,8 @@ export async function getStaticProps({
 export const getStaticPaths: GetStaticPaths = function () {
   return {
     paths: [],
-    fallback: true,
+    // The QR link requires the final host. Skip the build-time fallback page.
+    fallback: isolated ? 'blocking' : true,
   }
 }
 

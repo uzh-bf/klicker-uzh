@@ -2,10 +2,13 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +16,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   DeploymentBuildEnvError,
+  ISOLATED_BUILD,
   parseDeploymentBuildEnv,
   prepareChildEnvironment,
   requiredDeploymentKeys,
@@ -185,6 +189,79 @@ test('valid preview bindings override existing values without changing files', (
   assert.equal(childEnv.KLICKER_DEPLOYMENT_BUILD_ENV_JSON, null)
   assert.equal(childEnv.TURBO_FORCE, 'true')
   assert.deepEqual(readdirSync(workspace), [])
+})
+
+test('isolated image builds admit one known contract with no site overrides', () => {
+  for (const app of [
+    'auth',
+    'chat',
+    'frontend-control',
+    'frontend-pwa',
+    'frontend-manage',
+  ]) {
+    const env = prepareChildEnvironment(
+      {
+        KLICKER_DEPLOYMENT_BUILD_ENV_JSON: JSON.stringify(ISOLATED_BUILD),
+        NEXT_PUBLIC_GROWTHBOOK_API_HOST: 'https://unrelated.test',
+        NEXT_PUBLIC_ELEARNING_EMBED_ORIGINS: 'https://unrelated.test',
+      },
+      app
+    )
+    assert.equal(env.KLICKER_ENDPOINT_MODE, 'isolated-v1')
+    assert.equal(env.NEXT_PUBLIC_GROWTHBOOK_API_HOST, '')
+    assert.equal(env.NEXT_PUBLIC_ELEARNING_EMBED_ORIGINS, '')
+    assert.equal(env.NEXT_PUBLIC_API_URL_SSR, '')
+    assert.equal(env.TURBO_FORCE, 'true')
+    for (const key of requiredDeploymentKeys(app)) {
+      assert.ok(Object.hasOwn(env, key), key)
+      if (env[key].startsWith('https://')) {
+        assert.equal(new URL(env[key]).hostname, 'static.preview.invalid')
+      }
+    }
+    for (const settings of [
+      { ...ISOLATED_BUILD, NEXT_PUBLIC_API_URL: 'https://other.test' },
+      { KLICKER_ENDPOINT_MODE: 'unknown' },
+      { KLICKER_ENDPOINT_MODE: null },
+    ]) {
+      assert.throws(
+        () => parseDeploymentBuildEnv(JSON.stringify(settings), app),
+        /Invalid isolated deployment contract/
+      )
+    }
+  }
+})
+
+test('only an isolated standalone build excludes generated production defaults', (t) => {
+  const workspace = createWorkspace(t)
+  const dir = join(workspace, 'apps/frontend-manage')
+  const output = join(dir, '.next/standalone/apps/frontend-manage')
+  mkdirSync(output, { recursive: true })
+  const generated = join(output, '.env.production')
+  const source = join(dir, '.env.production')
+  writeFileSync(source, '')
+  const args = [
+    '--app',
+    'frontend-manage',
+    '--',
+    process.execPath,
+    '-e',
+    'process.exit(0)',
+  ]
+  for (const config of [null, validPreviewConfig, ISOLATED_BUILD]) {
+    writeFileSync(generated, '')
+    const result = runHelper(
+      workspace,
+      createEnvironment(
+        config
+          ? { KLICKER_DEPLOYMENT_BUILD_ENV_JSON: JSON.stringify(config) }
+          : {}
+      ),
+      args
+    )
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(existsSync(source), true)
+    assert.equal(existsSync(generated), config !== ISOLATED_BUILD)
+  }
 })
 
 test('endpoint and image paths survive validation for every app', () => {

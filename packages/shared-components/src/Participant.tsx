@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl'
 import Image from 'next/image'
 import { Children, type KeyboardEvent, type PropsWithChildren } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { publicUrls } from './deployment/publicUrls'
 
 // medal-styled rank badges for the top three positions
 const rankMedalStyles: Record<number, string> = {
@@ -100,7 +101,7 @@ function Participant({
             <Image
               src={
                 typeof avatar !== 'undefined' && avatar !== null
-                  ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${avatar}.svg`
+                  ? `${publicUrls.avatars}/${avatar}.svg`
                   : '/user-solid.svg'
               }
               alt=""

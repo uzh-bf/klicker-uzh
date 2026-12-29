@@ -168,6 +168,15 @@ async function normalizeTargetConfiguration({
     const canonicalDeployment = canonicalJson(
       normalizeConfigurationValue(parsedDeployment)
     )
+    // The portable contract has a single representation. A sibling Docker
+    // argument could otherwise reintroduce site data or change the base image.
+    if (
+      parsedDeployment?.KLICKER_ENDPOINT_MODE &&
+      (Object.keys(normalized).length !== 1 ||
+        rawDeployment !== canonicalDeployment)
+    ) {
+      fail(`${target} requires only the canonical isolated build argument`)
+    }
     try {
       deploymentHelper.parseDeploymentBuildEnv(
         canonicalDeployment,

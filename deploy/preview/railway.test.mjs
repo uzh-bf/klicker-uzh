@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { validateDispatchInputs } from '../../.github/scripts/preview-image-plan.cjs'
+import { validateFrontendEnvironment } from '../../packages/shared-components/src/deployment/server.mjs'
 import { railwayPlan, railwayRequest } from './railway.mjs'
 import { loadGatewayConfig } from './railway-gateway.mjs'
 import {
@@ -20,7 +21,13 @@ import {
   createKlickerRailwayOperator,
   prepareRailwayImages,
 } from './railway-operator.mjs'
-import { expectedPhysicalTargets, parseEnvelope } from './resolve-images.mjs'
+import {
+  CONTROL_REF_NAME,
+  createAdapter,
+  expectedPhysicalTargets,
+  parseEnvelope,
+  TOKEN_NAME,
+} from './resolve-images.mjs'
 import { imageTransport } from './test/railway-images.mjs'
 
 const input = {
@@ -58,7 +65,74 @@ function resolution(envelope) {
   return { receipts, pending: false }
 }
 
-test('compiled origins match the isolated runtime and jobs use only their own bindings', () => {
+test('two isolated deployments share image receipts while settings and launch intents stay separate', () => {
+  const envelope = railwayRequest(input)
+  const other = {
+    ...input,
+    generation: 'b'.repeat(24),
+    zone: 'second.example.org',
+  }
+  const second = railwayRequest(other)
+  assert.deepEqual(envelope.request, second.request)
+  assert.notEqual(envelope.correlation, second.correlation)
+  const admitted = resolution(envelope)
+  const firstPlan = railwayPlan(input, admitted)
+  const secondPlan = railwayPlan(other, admitted)
+  for (const { target, configuration } of envelope.request.targets) {
+    if (!configuration.KLICKER_DEPLOYMENT_BUILD_ENV_JSON) continue
+    assert.deepEqual(
+      firstPlan.services[target].source,
+      secondPlan.services[target].source
+    )
+    for (const [plan, settings] of [
+      [firstPlan, input],
+      [secondPlan, other],
+    ]) {
+      const domain = settings.generation + '.' + settings.zone
+      const env = plan.services[target].variables
+      validateFrontendEnvironment(target, env)
+      assert.equal(env.COOKIE_DOMAIN, domain)
+      assert.equal(env.APP_ORIGIN_API, 'https://api.' + domain)
+      assert.equal(env.APP_ORIGIN_AUTH, 'https://auth.' + domain)
+    }
+  }
+  assert.notEqual(firstPlan.healthUrl, secondPlan.healthUrl)
+})
+
+test('the real resolver accepts a previous generation only with verified images and scans', async () => {
+  const first = railwayRequest(input)
+  const next = railwayRequest({ ...input, generation: 'b'.repeat(24) })
+  for (const badScan of [false, true]) {
+    const transport = imageTransport({ badScan })
+    transport.configure(first)
+    const config = {
+      transport,
+      environment: {
+        PATH: process.env.PATH,
+        [CONTROL_REF_NAME]: 'control',
+        [TOKEN_NAME]: 'synthetic',
+      },
+    }
+    const admit = (request) =>
+      prepareRailwayImages(request, {
+        execute: (action) =>
+          createAdapter(config).execute(JSON.stringify(action)),
+        guard: () => true,
+        allowBuild: false,
+        deadline: Date.now() + 600_000,
+      })
+    if (badScan) {
+      await assert.rejects(admit(next), { code: 'scan_admission_missing' })
+    } else {
+      const previous = await admit(first)
+      assert.equal(previous.receipts.length, first.request.targets.length)
+      assert.deepEqual((await admit(next)).receipts, previous.receipts)
+    }
+    assert.equal(transport.dispatches, 0)
+  }
+})
+
+test('isolated runtime and jobs use only their own bindings', () => {
   const envelope = railwayRequest(input)
   const { gateway, services, healthUrl } = railwayPlan(
     input,
@@ -67,23 +141,8 @@ test('compiled origins match the isolated runtime and jobs use only their own bi
   const config = loadGatewayConfig(gateway.variables)
   assert.equal(config.mode, 'canary')
   assert.equal(new URL(healthUrl).hostname, `api.${config.domain}`)
-  for (const { target, configuration } of envelope.request.targets) {
-    if (!configuration.KLICKER_DEPLOYMENT_BUILD_ENV_JSON) continue
-    const compiled = JSON.parse(configuration.KLICKER_DEPLOYMENT_BUILD_ENV_JSON)
-    for (const [key, value] of Object.entries(compiled)) {
-      assert.equal(services[target].variables[key], value)
-      assert.equal(typeof value, 'string')
-    }
-  }
   const pwa = services.pwa.variables
-  assert.equal(
-    pwa.NEXT_PUBLIC_API_URL,
-    `https://api.${config.domain}/api/graphql`
-  )
-  assert.equal(
-    pwa.NEXT_PUBLIC_ADD_RESPONSE_URL,
-    `https://response-api.${config.domain}/AddResponse`
-  )
+  assert.equal(pwa.NEXT_PUBLIC_API_URL_SSR, undefined)
   assert.equal(
     pwa.API_URL_SSR,
     services['mcp-student'].variables.MCP_STUDENT_GRAPHQL_ENDPOINT
@@ -102,7 +161,7 @@ test('compiled origins match the isolated runtime and jobs use only their own bi
   }
 })
 
-test('refuse incomplete, unscanned, wrong-source, wrong-platform or stale domain receipts', () => {
+test('refuse incomplete, unscanned, wrong-source, wrong-platform and incompatible build receipts', () => {
   const envelope = railwayRequest(input)
   for (const change of [
     { platform: 'linux/arm64' },
@@ -114,14 +173,10 @@ test('refuse incomplete, unscanned, wrong-source, wrong-platform or stale domain
     Object.assign(result.receipts[0], change)
     assert.throws(() => railwayPlan(input, result))
   }
-  assert.throws(
-    () =>
-      railwayPlan(
-        { ...input, generation: 'b'.repeat(24) },
-        resolution(envelope)
-      ),
-    /configurationDigest/
-  )
+  const wrongBuild = resolution(envelope)
+  wrongBuild.receipts.find((r) => r.target === 'pwa').configurationDigest =
+    'sha256:' + '0'.repeat(64)
+  assert.throws(() => railwayPlan(input, wrongBuild), /configurationDigest/)
   assert.throws(() => railwayPlan(input, { receipts: [] }), /Incomplete/)
 })
 
@@ -943,7 +998,7 @@ test('previously admitted unchanged targets survive a moving CI discovery window
   assert.deepEqual(result, all)
 })
 
-test('a new generation needs explicit publication and one exact workflow for missing images', async (t) => {
+test('missing images need explicit publication and a single matching workflow', async (t) => {
   for (const permit of [false, true]) {
     const {
       provider,

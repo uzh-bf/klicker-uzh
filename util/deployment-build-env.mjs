@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, unlinkSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const INPUT_KEY = 'KLICKER_DEPLOYMENT_BUILD_ENV_JSON'
+export const ISOLATED_BUILD = Object.freeze({
+  KLICKER_ENDPOINT_MODE: 'isolated-v1',
+})
 const LEGACY_INPUT_KEY = 'KLICKER_PREVIEW_BUILD_ENV_JSON'
 const CONTROL_CHARACTERS = /\p{Cc}/u
 const ENVIRONMENT_NAME = /^[A-Z][A-Z0-9_]*$/
@@ -388,6 +391,18 @@ export function parseDeploymentBuildEnv(rawValue, app) {
   }
 
   const keys = Object.keys(parsed)
+  // This contract is a complete alternative to the legacy per-site map.
+  // A partial or mixed map must never fall through to committed defaults.
+  if (Object.hasOwn(parsed, 'KLICKER_ENDPOINT_MODE')) {
+    if (
+      keys.length !== 1 ||
+      parsed.KLICKER_ENDPOINT_MODE !== ISOLATED_BUILD.KLICKER_ENDPOINT_MODE
+    ) {
+      throw new DeploymentBuildEnvError('Invalid isolated deployment contract')
+    }
+    requiredDeploymentKeys(normalizedApp)
+    return ISOLATED_BUILD
+  }
   const prototypeKeys = keys.filter((key) =>
     ['__proto__', 'constructor', 'prototype'].includes(key)
   )
@@ -434,6 +449,37 @@ export function parseDeploymentBuildEnv(rawValue, app) {
   return config
 }
 
+function isolatedBuildEnvironment(app) {
+  // Next loads .env.production even for static pages. Mask every declaration
+  // before compiling. No preview identifier, private DNS or actual origin is
+  // needed at this stage.
+  const settings = {
+    ...ISOLATED_BUILD,
+    NEXT_PUBLIC_ENV: 'test',
+    CONTROL_API_PROXY_URL: '',
+    NEXT_PUBLIC_CONTROL_API_URL: '',
+    NEXT_PUBLIC_ELEARNING_EMBED_ORIGINS: '',
+    NEXT_PUBLIC_API_URL_SSR: '',
+    NEXT_PUBLIC_EDUID_ID: 'preview',
+    NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY: 'disabled',
+    EDUID_CLIENT_ID: 'preview',
+    COOKIE_DOMAIN: 'static.preview.invalid',
+  }
+  for (const key of requiredDeploymentKeys(app)) {
+    if (Object.hasOwn(settings, key)) continue
+    if (AUTH_HOST_KEYS.includes(key)) settings[key] = 'disabled.invalid'
+    else if (DOMAIN_KEYS.includes(key)) settings[key] = settings.COOKIE_DOMAIN
+    else if (
+      ORIGIN_KEYS.includes(key) ||
+      ENDPOINT_KEYS.includes(key) ||
+      INTERNAL_HTTP_KEYS.includes(key)
+    )
+      settings[key] = 'https://static.preview.invalid'
+    else throw new DeploymentBuildEnvError(`Unbound isolated build key: ${key}`)
+  }
+  return settings
+}
+
 export function prepareChildEnvironment(baseEnv, app) {
   if (baseEnv[LEGACY_INPUT_KEY]?.trim()) {
     throw new DeploymentBuildEnvError(
@@ -444,12 +490,16 @@ export function prepareChildEnvironment(baseEnv, app) {
   const childEnv = { ...baseEnv }
   delete childEnv[INPUT_KEY]
   delete childEnv[LEGACY_INPUT_KEY]
+  // Only the admitted build argument may opt an image into this mode.
+  delete childEnv.KLICKER_ENDPOINT_MODE
 
   if (deploymentConfig) {
     Object.assign(
       childEnv,
       APP_HARMLESS_DEFAULTS[normalizeApp(app)],
-      deploymentConfig
+      deploymentConfig === ISOLATED_BUILD
+        ? isolatedBuildEnvironment(app)
+        : deploymentConfig
     )
     // New public bindings are not all inputs to the shared Turbo cache. A
     // deployment build must not reuse output compiled for another origin.
@@ -514,7 +564,25 @@ export async function main(args, baseEnv = process.env) {
   }
 
   const childEnv = prepareChildEnvironment(baseEnv, parsedArgs.app)
-  return runChild(parsedArgs.command, childEnv)
+  const code = await runChild(parsedArgs.command, childEnv)
+  if (
+    code === 0 &&
+    childEnv.KLICKER_ENDPOINT_MODE === ISOLATED_BUILD.KLICKER_ENDPOINT_MODE
+  ) {
+    const app = normalizeApp(parsedArgs.app)
+    // Next copies this file separately from its traced modules. Only strip
+    // the generated copy in the isolated standalone artifact.
+    const file = resolve(
+      `apps/${app}/.next/standalone/apps/${app}/.env.production`
+    )
+    if (existsSync(file)) {
+      if (realpathSync(file) !== file) {
+        throw new DeploymentBuildEnvError('Unexpected standalone defaults link')
+      }
+      unlinkSync(file)
+    }
+  }
+  return code
 }
 
 const modulePath = fileURLToPath(import.meta.url)
