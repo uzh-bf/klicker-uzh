@@ -5510,6 +5510,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Graph search is {enabled, select, yes {on} other {off}}.',
       chatbotEditDetails: 'Edit details',
       chatbotEditDetailsTitle: 'Chatbot details',
+      chatbotSavedDetails: 'Saved draft details',
       chatbotChangesRequested: 'Changes requested',
       chatbotDraftVisibility:
         '{courses}. Students cannot see this chatbot yet.',

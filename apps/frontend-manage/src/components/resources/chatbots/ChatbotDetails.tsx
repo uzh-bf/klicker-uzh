@@ -1675,6 +1675,11 @@ function ChatbotDetails({
             }),
     }))
   const setupEditable = isEditor && modelSettingsEditable && !revisionPending
+  const showSavedDetails =
+    !setupEditable &&
+    hasChatbotAuthoringRevision(chatbot) &&
+    (savedValues.name !== chatbot.name ||
+      savedValues.description !== (chatbot.description ?? null))
   const paused = chatbot.status === ChatbotStatus.Paused
   const unsubmittedSections = sectionStatuses
     .filter(([, status]) => status === 'notSubmitted')
@@ -1973,6 +1978,20 @@ function ChatbotDetails({
               {chatbot.description}
             </div>
           )}
+          {showSavedDetails ? (
+            <div
+              className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm wrap-anywhere"
+              data-cy="chatbot-saved-details"
+            >
+              <div className="text-xs text-gray-600">
+                {t('manage.resources.chatbotSavedDetails')}
+              </div>
+              <div className="mt-1 font-medium">{savedValues.name}</div>
+              <div className="whitespace-pre-wrap text-gray-600">
+                {savedValues.description?.trim() || t('kb.noDescription')}
+              </div>
+            </div>
+          ) : null}
         </div>
 
         {isOwner && (chatbot.status === ChatbotStatus.Published || paused) ? (
@@ -2308,7 +2327,7 @@ function ChatbotDetails({
           {advancedSettings ? technicalDetails : null}
 
           <Modal
-            open={detailsOpen}
+            open={detailsOpen && setupEditable}
             title={t('manage.resources.chatbotEditDetailsTitle')}
             onClose={() => {
               basicsFormRef.current?.resetForm()

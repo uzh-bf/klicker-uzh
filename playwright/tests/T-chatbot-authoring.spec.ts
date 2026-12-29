@@ -602,7 +602,7 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
     }
   })
 
-  test('shows a shared draft’s saved modes and uses the owner’s model access after promotion', async ({
+  test('shows a shared draft’s saved details and modes and uses the owner’s model access after promotion', async ({
     page,
   }) => {
     const prisma = await getPrisma()
@@ -622,6 +622,7 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
         groupDeadlineDate: new Date('2030-01-01'),
       },
     })
+    const liveDescription = 'Live course support'
     const scopeNote = 'Practice giving concise feedback.'
     const mode = {
       key: 'practice-feedback',
@@ -640,7 +641,9 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
           name: FIRST_CHATBOT,
           courseId: course.id,
           ownerId,
-          status: 'DRAFT',
+          status: 'PUBLISHED',
+          publishedAt: new Date('2026-01-01'),
+          description: liveDescription,
           allowedModelIds: ['gpt-6-luna'],
           standardModeConfig: {
             tutorEnabled: true,
@@ -654,13 +657,41 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
           },
           customModeConfig: { modes: [mode] },
           directPermissions: {
-            create: { userId: USER_ID_TEST, permissionLevel: 'READ' },
+            create: { userId: USER_ID_TEST, permissionLevel: 'WRITE' },
           },
         },
       })
       const manage = process.env.URL_MANAGE ?? URL_MANAGE
+      const setupUrl = `${manage}/resources/chatbots?chatbotId=${chatbot.id}&view=setup`
+      await page.goto(setupUrl)
+      const draftName = `${FIRST_CHATBOT} revised`
+      const draftDescription = 'Practice for the next term'
+      await page.getByTestId('chatbot-edit-details').click()
+      await page.getByTestId('chatbot-name').fill(draftName)
+      await page.getByTestId('chatbot-description').fill(draftDescription)
+      await page.getByTestId('chatbot-edit-details-save').click()
+      await expect(page.getByTestId('chatbot-edit-details-modal')).toHaveCount(
+        0
+      )
+      const grant = {
+        chatbotId_userId: { chatbotId: chatbot.id, userId: USER_ID_TEST },
+      }
+      await prisma.permission.update({
+        where: grant,
+        data: { permissionLevel: 'READ' },
+      })
       await page.goto(
-        `${manage}/resources/chatbots?chatbotId=${chatbot.id}&view=setup`
+        `${manage}/resources/chatbots?chatbotId=${chatbot.id}&view=overview&step=basics`
+      )
+      const draft = page.getByTestId('chatbot-saved-details')
+      await expect(draft).toContainText(draftName)
+      await expect(draft).toContainText(draftDescription)
+      await expect(page.getByTestId('chatbot-details')).toContainText(
+        liveDescription
+      )
+      await expect(page.getByTestId('chatbot-edit-details')).toHaveCount(0)
+      await expect(page.getByTestId('chatbot-edit-details-modal')).toHaveCount(
+        0
       )
       await openSection(page, 'modes')
       await expect(page.getByTestId('chatbot-framing-readonly')).toHaveText(
@@ -687,9 +718,7 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
 
       // Change only the owner's entitlement while the viewer stays the same.
       await prisma.permission.update({
-        where: {
-          chatbotId_userId: { chatbotId: chatbot.id, userId: USER_ID_TEST },
-        },
+        where: grant,
         data: { permissionLevel: 'WRITE' },
       })
       for (const entitled of [false, true]) {
@@ -700,7 +729,7 @@ test.describe.serial('Lecturer chatbot draft authoring', () => {
             aiChatbotCostCenter: entitled ? 'SYNTHETIC-CENTER' : null,
           },
         })
-        await page.reload()
+        await page.goto(setupUrl)
         await openSection(page, 'model')
         await page.getByTestId('chatbot-model-selection-switch').click()
         await expect(page.getByTestId('chatbot-model-auto')).toBeEnabled({

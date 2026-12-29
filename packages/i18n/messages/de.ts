@@ -5637,6 +5637,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Die Graphsuche ist {enabled, select, yes {aktiv} other {aus}}.',
       chatbotEditDetails: 'Details bearbeiten',
       chatbotEditDetailsTitle: 'Chatbot-Details',
+      chatbotSavedDetails: 'Angaben im gespeicherten Entwurf',
       chatbotChangesRequested: 'Änderungen angefordert',
       chatbotDraftVisibility:
         '{courses}. Studierende sehen diesen Chatbot noch nicht.',
