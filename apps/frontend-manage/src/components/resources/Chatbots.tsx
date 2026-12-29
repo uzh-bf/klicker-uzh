@@ -7,6 +7,7 @@ import {
   GetChatModelRegistryDocument,
   GetKbWithPermissionLevelDocument,
   GetUserCoursesDocument,
+  PermissionLevel,
   QGetChatbotsInfoWithKnowledgeBasesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Button, H2, Select, toast } from '@uzh-bf/design-system'
@@ -70,7 +71,9 @@ function Chatbots() {
     skip: !createForKbId,
   })
   const kbForNewChatbot =
-    createForKbId && createForKbData?.getKb.id === createForKbId
+    createForKbId &&
+    createForKbData?.getKb.id === createForKbId &&
+    createForKbData.getKb.permissionLevel === PermissionLevel.Owner
       ? createForKbData.getKb
       : undefined
   const [attachKb] = useMutation(AttachKbToChatbotDocument)

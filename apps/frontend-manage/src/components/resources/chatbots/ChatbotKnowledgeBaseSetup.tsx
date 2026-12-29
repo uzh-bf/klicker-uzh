@@ -10,6 +10,7 @@ import {
   GetUserKbsWithPermissionLevelDocument,
   KbIngestionStatus,
   KbResourceType,
+  PermissionLevel,
   QGetChatbotsInfoWithKnowledgeBasesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
@@ -298,7 +299,11 @@ function ChatbotKnowledgeBaseSetup({
   )
   const mutating = attaching || detaching
 
-  const knowledgeBases = data?.getUserKbsConnection.items ?? []
+  // Attachment currently requires ownership of the KB as well as the bot.
+  const knowledgeBases =
+    data?.getUserKbsConnection.items.filter(
+      (kb) => kb.permissionLevel === PermissionLevel.Owner
+    ) ?? []
   // The connected knowledge base and one just created here stay selectable even
   // when they fall outside the first page of the lecturer's list.
   const selectItems = [
