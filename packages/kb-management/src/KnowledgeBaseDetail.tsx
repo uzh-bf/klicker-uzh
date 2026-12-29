@@ -107,6 +107,7 @@ function KnowledgeBaseDetail({
   const canManageAccess =
     permissionLevel === PermissionLevel.Admin ||
     permissionLevel === PermissionLevel.Owner
+  const canUseInChatbot = canWrite || permissionLevel === PermissionLevel.Read
   const isOwner = permissionLevel === PermissionLevel.Owner
   const formatFileSize = (sizeBytes: number) => {
     if (sizeBytes < 1024) return `${format.number(sizeBytes)} B`
@@ -288,7 +289,7 @@ function KnowledgeBaseDetail({
         }}
       />
       {advanced ? <KnowledgeBaseImportedSourceList kbId={kbId} /> : null}
-      {isOwner ? (
+      {canUseInChatbot ? (
         <KnowledgeBaseChatbotBindings kbId={kbId} onChanged={refreshMetrics} />
       ) : null}
       {advanced && isOwner ? <KnowledgeGraphPanel kbId={kbId} /> : null}

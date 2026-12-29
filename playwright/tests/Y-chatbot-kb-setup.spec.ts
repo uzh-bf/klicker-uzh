@@ -166,40 +166,73 @@ test.describe('Chatbot knowledge base setup', () => {
     ).toHaveAttribute('data-published', 'false')
   })
 
-  test('creates a chatbot that uses the knowledge base from the knowledge base page', async ({
-    page,
-  }) => {
-    const prisma = await getPrisma()
-    const kb = await prisma.kB.create({
-      data: { name: KB_NAME, ownerId: USER_ID_TEST },
+  for (const role of ['Owner', 'Read'] as const) {
+    test(`creates a chatbot from the knowledge base page with ${role} access`, async ({
+      page,
+    }) => {
+      const prisma = await getPrisma()
+      const kb = await prisma.kB.create({
+        data: {
+          name: KB_NAME,
+          ownerId: role === 'Owner' ? USER_ID_TEST : USER_ID_TEST3,
+          directPermissions:
+            role === 'Read'
+              ? { create: { userId: USER_ID_TEST, permissionLevel: 'READ' } }
+              : undefined,
+        },
+      })
+      try {
+        const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
+        await page.goto(`${manageUrl}/resources/knowledgeBases/${kb.id}`)
+        await expect(page.getByTestId('knowledge-base-detail')).toBeVisible()
+        if (role === 'Read') {
+          await expect(page.getByTestId('add-kb-resource')).toHaveCount(0)
+          await expect(
+            page.getByTestId('share-knowledge-base-detail')
+          ).toHaveCount(0)
+        }
+        await page.getByTestId('kb-chatbot-settings').locator('summary').click()
+        await page.getByTestId('kb-create-chatbot').click()
+
+        const chatbotNameField = page.getByTestId('create-chatbot-name')
+        await expect(chatbotNameField).toBeVisible()
+        await chatbotNameField.fill(CHATBOT_NAME)
+        await selectOption(
+          page,
+          '[data-cy="create-chatbot-course"]',
+          'Testkurs'
+        )
+        await page.getByTestId('submit-create-chatbot').click()
+
+        // The new chatbot opens on its Knowledge view with the knowledge base
+        // already connected, and the creation request is not repeated on reload.
+        await expect(
+          page.getByTestId('chatbot-enabled-knowledge-base')
+        ).toHaveText(KB_NAME)
+        const url = new URL(page.url())
+        expect(url.searchParams.get('view')).toBe('knowledge')
+        expect(url.searchParams.get('createForKb')).toBeNull()
+
+        await page.reload()
+        await expect(
+          page.getByTestId('chatbot-enabled-knowledge-base')
+        ).toHaveText(KB_NAME)
+        await expect(chatbotNameField).toHaveCount(0)
+
+        await expect(
+          prisma.kBChatbot.findFirst({
+            where: {
+              kbId: kb.id,
+              chatbot: { ownerId: USER_ID_TEST },
+              isEnabled: true,
+            },
+          })
+        ).resolves.toBeTruthy()
+      } finally {
+        await prisma.kB.delete({ where: { id: kb.id } })
+      }
     })
-    const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
-
-    await page.goto(`${manageUrl}/resources/knowledgeBases/${kb.id}`)
-    await page.getByTestId('kb-chatbot-settings').locator('summary').click()
-    await page.getByTestId('kb-create-chatbot').click()
-
-    const chatbotNameField = page.getByTestId('create-chatbot-name')
-    await expect(chatbotNameField).toBeVisible()
-    await chatbotNameField.fill(CHATBOT_NAME)
-    await selectOption(page, '[data-cy="create-chatbot-course"]', 'Testkurs')
-    await page.getByTestId('submit-create-chatbot').click()
-
-    // The new chatbot opens on its Knowledge view with the knowledge base
-    // already connected, and the creation request is not repeated on reload.
-    await expect(page.getByTestId('chatbot-enabled-knowledge-base')).toHaveText(
-      KB_NAME
-    )
-    const url = new URL(page.url())
-    expect(url.searchParams.get('view')).toBe('knowledge')
-    expect(url.searchParams.get('createForKb')).toBeNull()
-
-    await page.reload()
-    await expect(page.getByTestId('chatbot-enabled-knowledge-base')).toHaveText(
-      KB_NAME
-    )
-    await expect(chatbotNameField).toHaveCount(0)
-  })
+  }
 
   test('a shared editor can recover a hidden selection and share a new KB before connecting it', async ({
     page,

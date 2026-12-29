@@ -789,7 +789,7 @@ function ResourceListContent({
         <p className="text-slate-600">
           {hasFilters ? t('kb.noResourceResults') : t('kb.noResources')}
         </p>
-        {!hasFilters ? (
+        {canWrite && !hasFilters ? (
           <p className="mt-2 text-sm text-slate-500">
             {t('kb.emptyResourceHint')}
           </p>
