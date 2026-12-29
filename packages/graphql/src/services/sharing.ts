@@ -1867,6 +1867,49 @@ export async function resolveObjectSharingRequest(
 
 // ! Permission Levels and Permission Revocation
 // #region
+// Take the object lock before checking the current grants. NO KEY UPDATE
+// serializes grant writers and content edits while allowing foreign-key
+// checks during permission recomputation.
+async function lockKbForSharing(
+  prisma: PrismaTransactionClient,
+  kbId: string,
+  userId: string
+) {
+  const [kb] = await prisma.$queryRaw<Array<{ ownerId: string }>>`
+    SELECT "ownerId" FROM "public"."KB"
+    WHERE "id" = CAST(${kbId} AS UUID) AND "deletedAt" IS NULL
+    FOR NO KEY UPDATE
+  `
+  if (!kb || kb.ownerId === userId) return kb ?? null
+
+  // Leaving or deleting an Admin group can also remove sharing authority.
+  // Lock those groups in a stable order before reading current membership.
+  await prisma.$queryRaw`
+    SELECT "id" FROM "public"."UserGroup"
+    WHERE "id" IN (
+      SELECT "userGroupId" FROM "public"."Permission"
+      WHERE "kbId" = CAST(${kbId} AS UUID) AND "permissionLevel" = 'ADMIN'
+    )
+    ORDER BY "id" FOR SHARE
+  `
+  const level = await getPositiveObjectPermission(
+    { objectType: DB.ObjectType.KB, objectId: kbId, userId },
+    prisma
+  )
+  return level === DB.PermissionLevel.ADMIN ? kb : null
+}
+
+async function lockGroupForMemberRemoval(
+  prisma: PrismaTransactionClient,
+  groupId: number
+) {
+  // Prisma may only update the join table on a disconnect.
+  await prisma.$queryRaw`
+    SELECT "id" FROM "public"."UserGroup"
+    WHERE "id" = ${groupId} FOR NO KEY UPDATE
+  `
+}
+
 export async function changeObjectPermissionLevel(
   {
     permissionId,
@@ -1947,21 +1990,11 @@ export async function changeObjectPermissionLevel(
   // execute the update and recomputation in a single transaction
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
-      if (typeof kbId !== 'undefined') {
-        const permissionLevel = await getPositiveObjectPermission(
-          {
-            objectType: DB.ObjectType.KB,
-            objectId: kbId,
-            userId: ctx.user.sub,
-          },
-          prisma
-        )
-        if (
-          permissionLevel !== DB.PermissionLevel.ADMIN &&
-          permissionLevel !== DB.PermissionLevel.OWNER
-        ) {
-          return false
-        }
+      if (
+        kbId !== undefined &&
+        !(await lockKbForSharing(prisma, kbId, ctx.user.sub))
+      ) {
+        return false
       }
 
       // update the access level of the permission
@@ -2226,21 +2259,11 @@ export async function revokeObjectAccess(
   // delete the direct permission and recompute derived permissions
   const deletedPermission = await ctx.prisma.$transaction(
     async (prisma) => {
-      if (typeof kbId !== 'undefined') {
-        const permissionLevel = await getPositiveObjectPermission(
-          {
-            objectType: DB.ObjectType.KB,
-            objectId: kbId,
-            userId: ctx.user.sub,
-          },
-          prisma
-        )
-        if (
-          permissionLevel !== DB.PermissionLevel.ADMIN &&
-          permissionLevel !== DB.PermissionLevel.OWNER
-        ) {
-          return null
-        }
+      if (
+        kbId !== undefined &&
+        !(await lockKbForSharing(prisma, kbId, ctx.user.sub))
+      ) {
+        return null
       }
 
       const deleted = await prisma.permission.delete({
@@ -4752,27 +4775,8 @@ async function shareKnowledgeBaseObject(
 
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
-      const kb = await prisma.kB.findUnique({
-        where: { id: kbId },
-        select: { ownerId: true, deletedAt: true },
-      })
-
-      if (!kb || kb.deletedAt !== null) {
-        return null
-      }
-
-      if (target.kind === 'USER' && target.id === kb.ownerId) {
-        return null
-      }
-
-      const callerPermission = await getPositiveObjectPermission(
-        { objectType: DB.ObjectType.KB, objectId: kbId, userId: ctx.user.sub },
-        prisma
-      )
-      if (
-        callerPermission !== DB.PermissionLevel.ADMIN &&
-        callerPermission !== DB.PermissionLevel.OWNER
-      ) {
+      const kb = await lockKbForSharing(prisma, kbId, ctx.user.sub)
+      if (!kb || (target.kind === 'USER' && target.id === kb.ownerId)) {
         return null
       }
 
@@ -7180,6 +7184,7 @@ export async function leaveUserGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockGroupForMemberRemoval(prisma, groupId)
       const updated = await prisma.userGroup.update({
         where: { id: groupId },
         data: {
@@ -7439,6 +7444,7 @@ export async function removeUserFromGroup(
 
   await ctx.prisma.$transaction(
     async (prisma) => {
+      await lockGroupForMemberRemoval(prisma, groupId)
       // disconnect the member from the members and admins
       const updatedUserGroup = await prisma.userGroup.update({
         where: { id: groupId },
