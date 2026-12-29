@@ -26,4 +26,4 @@ The main session owns the shared validator, tests, release and draft. The on-dem
 
 ## Progress
 
-The user approved the compatibility fix and separate model comparison. A synthetic answer reproduced the finish-label rejection on v3. The planning critique confirmed the shared broker boundary and separate CI and live evidence. Implementation and verification are pending.
+The user approved the compatibility fix and separate model comparison. The planning critique confirmed the shared broker boundary. A synthetic response reproduced the finish-label rejection on v3. The updated validator passed the individual and stack suites, including negative advice cases. The remaining delivery steps are runtime pinning, independent review and verification of the draft. Live acceptance requires a subsequent on-demand review.

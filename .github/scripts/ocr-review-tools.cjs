@@ -434,7 +434,10 @@ function validateAdvice(payload, context) {
   }
   if (choice?.finish_reason === 'length')
     throw invalid('length', 'advisor_output_truncated')
-  if (choice?.finish_reason !== 'tool_calls')
+  // MOAT can mark a structured advisor response as a normal stop.
+  const stoppedWithCalls =
+    choice?.finish_reason === 'stop' && Array.isArray(calls)
+  if (choice?.finish_reason !== 'tool_calls' && !stoppedWithCalls)
     throw invalid('invalid_finish_reason')
   if (calls?.length !== 1) throw invalid('invalid_tool_call_count')
   if (calls[0]?.function?.name !== 'review_advice')
