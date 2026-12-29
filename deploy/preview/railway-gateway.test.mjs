@@ -311,6 +311,26 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
   }
 })
 
+test('an invalid upstream status cannot commit headers or content', async () => {
+  const fixture = await startGateway((_request, response) => {
+    response.statusCode = 600
+    response.setHeader('Set-Cookie', 'untrusted=value')
+    response.setHeader('Location', '/private')
+    response.end('private response')
+  })
+  try {
+    const response = await sendRequest(fixture.gatewayPort, {
+      headers: publicHeaders(API_HOST),
+    })
+    assert.equal(response.statusCode, 502)
+    assert.equal(response.headers['set-cookie'], undefined)
+    assert.equal(response.headers.location, undefined)
+    assert.doesNotMatch(response.body, /private response/)
+  } finally {
+    await fixture.stop()
+  }
+})
+
 test('server-sent events stream before the upstream response ends', {
   timeout: 3000,
 }, async () => {

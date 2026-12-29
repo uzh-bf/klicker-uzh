@@ -396,10 +396,16 @@ export function createGatewayServer(config, dependencies = {}) {
     }
 
     upstreamRequest.on('response', (incoming) => {
+      const status = incoming.statusCode
+      // Informational responses and upgrades use separate HTTP events.
+      if (!Number.isInteger(status) || status < 200 || status > 599) {
+        incoming.destroy()
+        return fail()
+      }
       responded = true
       upstreamResponse = incoming
+      response.statusCode = status
       copyResponseHeaders(incoming, response)
-      response.writeHead(incoming.statusCode ?? 502)
       response.flushHeaders()
       response.socket?.setNoDelay(true)
 
