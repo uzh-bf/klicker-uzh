@@ -384,8 +384,11 @@ names on attempts that were given anonymously. Do not set the flag elsewhere.
 - A timed attempt is normally closed when the student returns. For students who
   do not, `finalizeExpiredAdaptivePracticeQuizAttempts` closes attempts whose
   time is up; lecturers trigger it from the results table.
-- Adaptive results are not part of course assessment points, reports or audit
-  evidence.
+- The course's assessment results page lists adaptive quizzes next to the points
+  table and shows the selected student's overall levels
+  (`adaptivePracticeQuizCourseAssessment.ts`), with the same course permission.
+  Levels are never converted to points: adaptive results are not part of course
+  assessment points, corrections, reports or audit evidence.
 
 ## Attempt concurrency
 

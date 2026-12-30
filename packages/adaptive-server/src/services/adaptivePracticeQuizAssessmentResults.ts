@@ -6,6 +6,7 @@ import {
 } from './adaptivePracticeQuizParticipantViews.js'
 import { withAdaptiveAttemptTransaction } from './adaptivePracticeQuizRepository.js'
 import {
+  type AdaptiveAttemptRuntimeRecord,
   adaptiveAttemptRuntimeInclude,
   type LoadedAdaptiveRuntime,
   loadAdaptiveRuntime,
@@ -125,31 +126,12 @@ export async function getAdaptivePracticeQuizAssessmentResults(
 
     // The publication the attempt was taken on, not the current one.
     const runtime = await loadRuntime(attempt.publicationId)
-    student.answeredQuestions = attempt.responses.length
-    if (attempt.status !== DB.AdaptivePracticeQuizAttemptStatus.COMPLETED) {
-      student.status = isAdaptiveAttemptExpired(runtime, attempt)
-        ? 'EXPIRED'
-        : 'IN_PROGRESS'
-      continue
-    }
-
-    // The same view the student sees, so both always read the same level.
-    const result = serializeAdaptiveStudentResult(runtime, attempt, 'false')
-    student.status = 'COMPLETED'
-    student.levelLabel = result.levelLabel
-    student.confidence = result.confidence
-    student.completedAt = result.completedAt
-    student.durationSeconds = Math.round(
-      (result.completedAt.getTime() - attempt.startedAt.getTime()) / 1_000
+    const { competenceNames, ...result } = describeAssessmentAttempt(
+      runtime,
+      attempt
     )
-    student.competenceLevels = result.competenceProfile.map((node) => {
-      competences.set(node.id, node.name)
-      return {
-        competenceId: node.id,
-        levelLabel: node.levelLabel,
-        roughLevelLabel: node.roughLevelLabel,
-      }
-    })
+    Object.assign(student, result)
+    for (const [id, name] of competenceNames) competences.set(id, name)
   }
 
   return {
@@ -157,6 +139,56 @@ export async function getAdaptivePracticeQuizAssessmentResults(
     name: quiz.name,
     competences: [...competences].map(([id, name]) => ({ id, name })),
     students,
+  }
+}
+
+/** Status and levels of one attempt, as shown to course admins. */
+export function describeAssessmentAttempt(
+  runtime: LoadedAdaptiveRuntime,
+  attempt: AdaptiveAttemptRuntimeRecord
+): Pick<
+  AdaptivePracticeQuizAssessmentStudentResult,
+  | 'status'
+  | 'levelLabel'
+  | 'confidence'
+  | 'competenceLevels'
+  | 'answeredQuestions'
+  | 'durationSeconds'
+  | 'completedAt'
+> & { competenceNames: Array<[number, string]> } {
+  const answeredQuestions = attempt.responses.length
+  if (attempt.status !== DB.AdaptivePracticeQuizAttemptStatus.COMPLETED) {
+    return {
+      status: isAdaptiveAttemptExpired(runtime, attempt)
+        ? 'EXPIRED'
+        : 'IN_PROGRESS',
+      levelLabel: null,
+      confidence: null,
+      competenceLevels: [],
+      competenceNames: [],
+      answeredQuestions,
+      durationSeconds: null,
+      completedAt: null,
+    }
+  }
+
+  // The same view the student sees, so both always read the same level.
+  const result = serializeAdaptiveStudentResult(runtime, attempt, 'false')
+  return {
+    status: 'COMPLETED',
+    levelLabel: result.levelLabel,
+    confidence: result.confidence,
+    competenceLevels: result.competenceProfile.map((node) => ({
+      competenceId: node.id,
+      levelLabel: node.levelLabel,
+      roughLevelLabel: node.roughLevelLabel,
+    })),
+    competenceNames: result.competenceProfile.map(({ id, name }) => [id, name]),
+    answeredQuestions,
+    durationSeconds: Math.round(
+      (result.completedAt.getTime() - attempt.startedAt.getTime()) / 1_000
+    ),
+    completedAt: result.completedAt,
   }
 }
 
@@ -216,6 +248,21 @@ export async function finalizeExpiredAdaptivePracticeQuizAttempts(
   return finalized
 }
 
+/** Results by name need OWNER or ADMIN on the assessment course itself. */
+export function administeredAssessmentCourseWhere(ctx: ContextWithUser) {
+  return {
+    isAssessmentEnabled: true,
+    permissions: {
+      some: {
+        userId: ctx.user.sub,
+        permissionLevel: {
+          in: [DB.PermissionLevel.OWNER, DB.PermissionLevel.ADMIN],
+        },
+      },
+    },
+  } satisfies DB.Prisma.CourseWhereInput
+}
+
 async function findAdministeredAssessmentQuiz(
   practiceQuizId: string,
   ctx: ContextWithUser
@@ -226,17 +273,7 @@ async function findAdministeredAssessmentQuiz(
       isDeleted: false,
       mode: DB.PracticeQuizMode.ADAPTIVE,
       isAssessmentEnabled: true,
-      course: {
-        isAssessmentEnabled: true,
-        permissions: {
-          some: {
-            userId: ctx.user.sub,
-            permissionLevel: {
-              in: [DB.PermissionLevel.OWNER, DB.PermissionLevel.ADMIN],
-            },
-          },
-        },
-      },
+      course: administeredAssessmentCourseWhere(ctx),
     },
     select: { name: true, courseId: true },
   })

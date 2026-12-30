@@ -1179,6 +1179,15 @@ const messages = {
             ABANDONED: 'Abgebrochen',
           },
         },
+        courseResults: {
+          title: 'Adaptive Quizzes',
+          description:
+            'Adaptive Quizzes ergeben ein Niveau pro Kompetenz statt Punkte. Sie zählen nicht zu den Punkten, Korrekturen und Nachweisen auf dieser Seite.',
+          loadError: 'Die adaptiven Quizzes konnten nicht geladen werden.',
+          finished: '{completed} von {total} Studierenden abgeschlossen',
+          completedOn: 'Abgeschlossen am {date}',
+          open: 'Ergebnisse pro Person und CSV',
+        },
         studentResults: {
           title: 'Ergebnisse pro Person',
           summary:

@@ -1,0 +1,8 @@
+query QAdaptivePracticeQuizCourseAssessment($courseId: String!) {
+  adaptivePracticeQuizCourseAssessment(courseId: $courseId) {
+    practiceQuizId
+    displayName
+    completedCount
+    participantCount
+  }
+}

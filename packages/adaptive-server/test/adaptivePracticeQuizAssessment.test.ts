@@ -11,6 +11,8 @@ import {
   abandonAdaptivePracticeQuizAttempt,
   finalizeExpiredAdaptivePracticeQuizAttempts,
   getAdaptivePracticeQuizAssessmentResults,
+  getAdaptivePracticeQuizCourseAssessment,
+  getAdaptivePracticeQuizCourseAssessmentStudent,
   getAdaptivePracticeQuizResult,
   restartAdaptivePracticeQuizAttempt,
   resumeAdaptivePracticeQuizAttempt,
@@ -559,6 +561,110 @@ describe('adaptive practice quizzes in assessment mode', () => {
       )
       expect(results!.students[0]).toMatchObject({ durationSeconds: 600 })
     })
+  })
+
+  describe('course assessment results', () => {
+    itWithAdaptiveEngine(
+      'lists the quizzes and the levels of one student',
+      async () => {
+        const { ownerCtx, courseId, quizId, fixture, quiz } =
+          await createAssessmentFixture()
+        // Never published and without attempts, so not listed.
+        await createAdaptiveQuiz({
+          courseId,
+          fixture,
+          ctx: ownerCtx,
+          name: 'draft',
+        })
+        const finishedId = await createStudent(courseId, 'finished')
+        const absentId = await createStudent(courseId, 'absent')
+        const { attemptId } = await finishAttempt(quizId, finishedId)
+        const listed = {
+          practiceQuizId: quizId,
+          displayName: quiz.displayName,
+        }
+
+        const list = () =>
+          getAdaptivePracticeQuizCourseAssessment({ courseId }, ownerCtx)
+        const counts = { ...listed, completedCount: 1, participantCount: 2 }
+        await expect(list()).resolves.toEqual([counts])
+
+        const seen = await getAdaptivePracticeQuizResult(
+          { attemptId },
+          student(finishedId)
+        )
+        const studentQuizzes = (participantId: string) =>
+          getAdaptivePracticeQuizCourseAssessmentStudent(
+            { courseId, participantId },
+            ownerCtx
+          )
+        await expect(studentQuizzes(finishedId)).resolves.toEqual([
+          {
+            ...listed,
+            status: 'COMPLETED',
+            levelLabel: seen.levelLabel,
+            confidence: seen.confidence,
+            completedAt: seen.completedAt,
+          },
+        ])
+        await expect(studentQuizzes(absentId)).resolves.toMatchObject([
+          { ...listed, status: 'NOT_STARTED', levelLabel: null },
+        ])
+
+        // Results stay reachable after the quiz is unpublished.
+        await unpublishPracticeQuiz({ id: quizId }, ownerCtx)
+        await expect(list()).resolves.toEqual([counts])
+      }
+    )
+
+    itWithAdaptiveEngine(
+      'refuses non-admins and students of other courses',
+      async () => {
+        const { ownerCtx, courseId } = await createAssessmentFixture()
+        const participantId = await createStudent(courseId, 'student')
+        const editor = await createOwner()
+        await grantCourse(courseId, editor.id, DB.PermissionLevel.WRITE)
+        const editorCtx = lecturer(editor.id)
+        await expect(
+          getAdaptivePracticeQuizCourseAssessment({ courseId }, editorCtx)
+        ).resolves.toBeNull()
+        await expect(
+          getAdaptivePracticeQuizCourseAssessmentStudent(
+            { courseId, participantId },
+            editorCtx
+          )
+        ).resolves.toBeNull()
+
+        const outsider = await prisma.participant.create({
+          data: { username: 'outsider', password: 'test' },
+        })
+        await expect(
+          getAdaptivePracticeQuizCourseAssessmentStudent(
+            { courseId, participantId: outsider.id },
+            ownerCtx
+          )
+        ).resolves.toBeNull()
+      }
+    )
+
+    itWithAdaptiveEngine(
+      'leaves out quizzes whose results are anonymous',
+      async () => {
+        const fixture = await createRuntimeFixture()
+        await grantCourse(
+          fixture.courseId,
+          fixture.ownerId,
+          DB.PermissionLevel.OWNER
+        )
+        await setAssessmentCourse(fixture.courseId, true)
+        await expect(
+          getAdaptivePracticeQuizCourseAssessment(
+            { courseId: fixture.courseId },
+            lecturer(fixture.ownerId)
+          )
+        ).resolves.toEqual([])
+      }
+    )
   })
 
   itWithAdaptiveEngine(

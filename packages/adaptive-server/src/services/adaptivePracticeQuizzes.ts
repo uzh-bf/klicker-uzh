@@ -41,6 +41,12 @@ export {
   submitAdaptivePracticeQuizResponse,
 } from './adaptivePracticeQuizCommands.js'
 export {
+  type AdaptivePracticeQuizCourseAssessmentQuiz,
+  type AdaptivePracticeQuizCourseAssessmentStudentQuiz,
+  getAdaptivePracticeQuizCourseAssessment,
+  getAdaptivePracticeQuizCourseAssessmentStudent,
+} from './adaptivePracticeQuizCourseAssessment.js'
+export {
   type AdaptiveDryRunInput,
   type AdaptiveDryRunRecord,
   type AdaptiveDryRunWorkspace,

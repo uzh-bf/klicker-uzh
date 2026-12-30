@@ -1157,6 +1157,15 @@ const messages = {
             ABANDONED: 'Abandoned',
           },
         },
+        courseResults: {
+          title: 'Adaptive quizzes',
+          description:
+            'Adaptive quizzes give a level per competence instead of points. They do not count towards the points, corrections and reports on this page.',
+          loadError: 'The adaptive quizzes could not be loaded.',
+          finished: '{completed} of {total} students finished',
+          completedOn: 'Completed on {date}',
+          open: 'Results per student and CSV',
+        },
         studentResults: {
           title: 'Results per student',
           summary: '{completed} of {total} students have finished the quiz.',

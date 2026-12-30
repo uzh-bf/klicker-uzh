@@ -764,6 +764,22 @@ input AdaptivePracticeQuizConfigInput {
   totalQuestionCap: Int
 }
 
+type AdaptivePracticeQuizCourseAssessmentQuiz {
+  completedCount: Int!
+  displayName: String!
+  participantCount: Int!
+  practiceQuizId: String!
+}
+
+type AdaptivePracticeQuizCourseAssessmentStudentQuiz {
+  completedAt: Date
+  confidence: String
+  displayName: String!
+  levelLabel: String
+  practiceQuizId: String!
+  status: AdaptivePracticeQuizAssessmentResultStatus!
+}
+
 type AdaptivePracticeQuizCoverageReadiness {
   coverageId: Int!
   enabledAssignmentCount: Int!
@@ -4967,6 +4983,8 @@ type Query {
   adaptivePracticeQuizAttemptDiagnostics(practiceQuizId: String!): AdaptiveAttemptDiagnostics
   adaptivePracticeQuizAttemptState(practiceQuizId: String!): AdaptivePracticeQuizAttemptState
   adaptivePracticeQuizCohortResults(practiceQuizId: String!): AdaptivePracticeQuizCohortResults
+  adaptivePracticeQuizCourseAssessment(courseId: String!): [AdaptivePracticeQuizCourseAssessmentQuiz!]
+  adaptivePracticeQuizCourseAssessmentStudent(courseId: String!, participantId: String!): [AdaptivePracticeQuizCourseAssessmentStudentQuiz!]
   adaptivePracticeQuizDryRun(id: String!, practiceQuizId: String!): AdaptiveDryRun
   adaptivePracticeQuizDryRuns(practiceQuizId: String!): AdaptiveDryRunWorkspace
   adaptivePracticeQuizItemPreview(poolItemId: Int!, practiceQuizId: String!): AdaptivePracticeQuizServedItem

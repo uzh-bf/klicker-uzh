@@ -8,6 +8,8 @@ import type {
   AdaptivePracticeQuizAssessmentResultStatus,
   AdaptivePracticeQuizAssessmentResults,
   AdaptivePracticeQuizAssessmentStudentResult,
+  AdaptivePracticeQuizCourseAssessmentQuiz,
+  AdaptivePracticeQuizCourseAssessmentStudentQuiz,
 } from '../services/adaptivePracticeQuizzes.js'
 import * as AdaptivePracticeQuizRuntimeService from '../services/adaptivePracticeQuizzes.js'
 
@@ -98,7 +100,39 @@ export function createAdaptivePracticeQuizAssessmentSchema(
       }),
     })
 
-  return { AdaptivePracticeQuizAssessmentResultsRef }
+  const AdaptivePracticeQuizCourseAssessmentQuizRef = builder
+    .objectRef<AdaptivePracticeQuizCourseAssessmentQuiz>(
+      'AdaptivePracticeQuizCourseAssessmentQuiz'
+    )
+    .implement({
+      fields: (t) => ({
+        practiceQuizId: t.exposeString('practiceQuizId'),
+        displayName: t.exposeString('displayName'),
+        completedCount: t.exposeInt('completedCount'),
+        participantCount: t.exposeInt('participantCount'),
+      }),
+    })
+
+  const AdaptivePracticeQuizCourseAssessmentStudentQuizRef = builder
+    .objectRef<AdaptivePracticeQuizCourseAssessmentStudentQuiz>(
+      'AdaptivePracticeQuizCourseAssessmentStudentQuiz'
+    )
+    .implement({
+      fields: (t) => ({
+        practiceQuizId: t.exposeString('practiceQuizId'),
+        displayName: t.exposeString('displayName'),
+        status: t.expose('status', { type: ResultStatus }),
+        levelLabel: t.exposeString('levelLabel', { nullable: true }),
+        confidence: t.exposeString('confidence', { nullable: true }),
+        completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),
+      }),
+    })
+
+  return {
+    AdaptivePracticeQuizAssessmentResultsRef,
+    AdaptivePracticeQuizCourseAssessmentQuizRef,
+    AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
+  }
 }
 
 // Named results. The wrapper checks access to the quiz; the service also
@@ -108,6 +142,8 @@ export function adaptivePracticeQuizAssessmentQueryFields(
   {
     withPermission,
     AdaptivePracticeQuizAssessmentResultsRef,
+    AdaptivePracticeQuizCourseAssessmentQuizRef,
+    AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
   }: { withPermission: AdaptivePermissionWrapper } & ReturnType<
     typeof createAdaptivePracticeQuizAssessmentSchema
   >
@@ -122,6 +158,37 @@ export function adaptivePracticeQuizAssessmentQueryFields(
         DB.PermissionLevel.READ,
         async (_, args, ctx) =>
           await AdaptivePracticeQuizRuntimeService.getAdaptivePracticeQuizAssessmentResults(
+            args,
+            ctx
+          )
+      ),
+    }),
+    adaptivePracticeQuizCourseAssessment: t.withAuth(asUser).field({
+      nullable: true,
+      type: [AdaptivePracticeQuizCourseAssessmentQuizRef],
+      args: { courseId: t.arg.string({ required: true }) },
+      resolve: withPermission(
+        (args) => ({ courseId: args.courseId }),
+        DB.PermissionLevel.ADMIN,
+        async (_, args, ctx) =>
+          await AdaptivePracticeQuizRuntimeService.getAdaptivePracticeQuizCourseAssessment(
+            args,
+            ctx
+          )
+      ),
+    }),
+    adaptivePracticeQuizCourseAssessmentStudent: t.withAuth(asUser).field({
+      nullable: true,
+      type: [AdaptivePracticeQuizCourseAssessmentStudentQuizRef],
+      args: {
+        courseId: t.arg.string({ required: true }),
+        participantId: t.arg.string({ required: true }),
+      },
+      resolve: withPermission(
+        (args) => ({ courseId: args.courseId }),
+        DB.PermissionLevel.ADMIN,
+        async (_, args, ctx) =>
+          await AdaptivePracticeQuizRuntimeService.getAdaptivePracticeQuizCourseAssessmentStudent(
             args,
             ctx
           )

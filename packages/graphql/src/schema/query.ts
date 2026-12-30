@@ -50,7 +50,11 @@ import {
   AdaptivePracticeQuizSetupPreviewType,
   PracticeQuizPublicationPreviewType,
 } from './adaptivePracticeQuiz.js'
-import { AdaptivePracticeQuizAssessmentResultsRef } from './adaptivePracticeQuizAssessment.js'
+import {
+  AdaptivePracticeQuizAssessmentResultsRef,
+  AdaptivePracticeQuizCourseAssessmentQuizRef,
+  AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
+} from './adaptivePracticeQuizAssessment.js'
 import {
   AdaptiveCohortResultsRef,
   AdaptiveParticipantElementType,
@@ -259,6 +263,8 @@ export const Query = builder.queryType({
       ...adaptivePracticeQuizAssessmentQueryFields(t, {
         withPermission,
         AdaptivePracticeQuizAssessmentResultsRef,
+        AdaptivePracticeQuizCourseAssessmentQuizRef,
+        AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
       }),
       ...adaptiveQueryFields(t, {
         AdaptivePracticeQuizConfigInput,
