@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  ADMISSION: disabled
+  ADMISSION: a525ffc924b1a500bb670b33350992e0e9db2c60.1798675606
   PLAYWRIGHT_CACHE_ENABLED: 'true'
   PREVIOUS: ${{ github.event.before }}
   SOURCE: 4d7cfd4eff06a5e10ad9a0d554c19e3fd08e07b7
