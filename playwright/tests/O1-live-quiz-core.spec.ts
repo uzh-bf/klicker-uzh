@@ -37,6 +37,7 @@ import {
   env,
   expectByAssertion,
   gotoCommit,
+  hasLiveQuizAccountPrompt,
   loginIndividualCatalyst,
   loginInstitutionalCatalyst,
   loginInstitutionalCatalyst2,
@@ -94,11 +95,21 @@ let liveQuizPinRoutePage: Page | null = null
 
 async function confirmResponseDeletionIfAvailable(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Delete Live Quiz' })
-  // The summary query must finish before the dialog and its confirmations mount.
-  await expect(dialog).toBeVisible()
+  const responseSummary = dialog.getByText(
+    /\d+ response\(s\) in this live quiz/
+  )
+  const noResponses = dialog.getByText(
+    messages.manage.liveQuizzes.noResponsesToDelete
+  )
   const confirmResponses = dialog.getByTestId('confirm-deletion-responses')
-  if (await confirmResponses.isVisible()) {
+
+  // The modal loads the summary before it initializes the confirmation buttons.
+  await expect(responseSummary.or(noResponses)).toBeVisible()
+  if (await responseSummary.isVisible()) {
     await confirmResponses.click()
+  } else {
+    await expect(noResponses).toBeVisible()
+    await expect(confirmResponses).not.toBeAttached()
   }
 }
 
@@ -634,12 +645,7 @@ test.describe.serial('Core live-quiz workflows', () => {
       const dialog = page.getByRole('dialog', {
         name: /this live quiz is gamified/i,
       })
-      const promptAppeared = await dialog
-        .waitFor({ state: 'visible', timeout: 10_000 })
-        .then(() => true)
-        .catch(() => false)
-
-      if (!promptAppeared) return
+      if (!(await hasLiveQuizAccountPrompt(page, dialog, 10_000))) break
 
       await dialog
         .getByRole('button', { name: /login with klicker-account/i })
