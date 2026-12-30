@@ -187,8 +187,9 @@ not establish installed refresh or extension support.
 
 Azurite uses a generated account key shared with the application SDK; its public
 endpoint serves browser uploads while server requests use the private endpoint.
-The LiteLLM image copies the existing repository configuration. Its upstream
-credential is runtime-only. Neither image introduces a new application API.
+The LiteLLM image installs from wheels only and runs as UID 65532 with a
+private home directory and read-only configuration. Its upstream credential
+is runtime-only. Neither image introduces a new application API.
 
 Run the harness tests with `node --test deploy/preview/runtime.test.mjs
  deploy/preview/configure-fixtures.test.mjs`. The existing Chat authenticator suite also exercises the real signer/verifier
@@ -260,6 +261,13 @@ and build workflow. Use an explicit installation control revision and
 a separate exact application SHA. Keep each control ref fixed during a run.
 
 ### Check the integration offline
+
+The renderer checks the selected services and named listener ports before
+image resolution. Internal HTTP traffic uses only `*.railway.internal` on
+[Railway's encrypted private network](https://docs.railway.com/networking/private-networking/how-it-works).
+Only the gateway accepts public HTTPS traffic. It preserves the original
+encoded path and query for signed requests and restricts subscription
+upgrades to the API's `/api/graphql` path.
 
 With repository dependencies present, use Node 24 and a trusted CLI build.
 The last command runs fresh CLI processes against simulated GitHub, registry

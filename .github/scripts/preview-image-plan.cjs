@@ -75,12 +75,18 @@ function parsePlatform(value) {
   return platform
 }
 
+// Preserve the canonical JSON key order independently of the runner's locale.
+function compareCodeUnits(left, right) {
+  if (left === right) return 0
+  return left < right ? -1 : 1
+}
+
 function normalizeConfigurationValue(value) {
   if (Array.isArray(value)) return value.map(normalizeConfigurationValue)
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value)
-        .sort()
+        .sort(compareCodeUnits)
         .map((key) => [key, normalizeConfigurationValue(value[key])])
     )
   }
@@ -487,6 +493,15 @@ function formatSummary(plan) {
   ].join('\n')
 }
 
+function dockerExecutable() {
+  // The preview builds use GitHub's Ubuntu runners. Keep the two supported
+  // macOS CLI locations for local fingerprint checks, without searching PATH.
+  if (process.platform !== 'darwin') return '/usr/bin/docker'
+  return fs.existsSync('/opt/homebrew/bin/docker')
+    ? '/opt/homebrew/bin/docker'
+    : '/usr/local/bin/docker'
+}
+
 function fingerprintPreviewTarget({
   configuration,
   configurationDigest: expectedDigest,
@@ -515,7 +530,7 @@ function fingerprintPreviewTarget({
     rootDirectory: sourceRoot,
     inspect: (reference) =>
       execFileSync(
-        'docker',
+        dockerExecutable(),
         [
           'buildx',
           'imagetools',
@@ -643,6 +658,7 @@ module.exports = {
   PLATFORMS,
   PREVIEW_DEPLOYMENT_APPS,
   PREVIEW_PLAN_SCHEMA_VERSION,
+  compareCodeUnits,
   configurationDigest,
   fingerprintPreviewTarget,
   isoWeek,

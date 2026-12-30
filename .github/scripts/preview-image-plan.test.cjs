@@ -321,6 +321,14 @@ test('configurationDigest hashes the canonical empty configuration once', () => 
   )
 })
 
+test('mixed-case configuration keys keep their wire order across locales', () => {
+  const input = { a: ['z', 'a'], Z: { z: 2, A: 1 }, A: 'first' }
+  assert.equal(
+    configurationDigest(input),
+    digestOf('{"A":"first","Z":{"A":1,"z":2},"a":["z","a"]}')
+  )
+})
+
 test('the preview cache epoch uses the trusted ISO week format', () => {
   assert.equal(isoWeek(new Date('2020-12-31T23:59:59Z')), '2020-W53')
   assert.equal(isoWeek(new Date('2021-01-01T00:00:00Z')), '2020-W53')

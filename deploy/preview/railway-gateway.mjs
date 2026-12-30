@@ -114,6 +114,10 @@ const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 const GENERATION_PATTERN = /^[a-f0-9]{24}$/
 const DOMAIN_LABEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const SUBSCRIPTION_PROTOCOL = 'graphql-transport-ws'
+const SUBSCRIPTION_PATH = '/api/graphql'
+// Only origin-form paths and queries. Keep signed bytes intact, including
+// repeated keys and percent escapes. Never resolve a client-supplied authority.
+const ORIGIN_FORM = /^\/(?!\/)(?:[\w.~!$&'()*+,;=:@/?[\]-]|%[\da-fA-F]{2})*$/
 
 function configError() {
   throw new Error('invalid preview gateway configuration')
@@ -326,14 +330,8 @@ function authorizeRequest(request, config, now) {
     return null
   }
 
-  if (
-    !request.url.startsWith('/') ||
-    request.url.startsWith('//') ||
-    request.url.includes('\\') ||
-    /\p{Cc}/u.test(request.url)
-  ) {
-    return null
-  }
+  const target = ORIGIN_FORM.exec(request.url)?.[0]
+  if (!target) return null
 
   if (now() >= config.expiresAt) return null
 
@@ -341,12 +339,12 @@ function authorizeRequest(request, config, now) {
     config.mode === 'canary' &&
     (service !== 'api' ||
       request.method !== 'GET' ||
-      request.url !== `/healthz?previewAccessCheck=${config.generation}`)
+      target !== `/healthz?previewAccessCheck=${config.generation}`)
   ) {
     return null
   }
 
-  return { service, host, clientAddress }
+  return { service, host, clientAddress, target }
 }
 
 function defaultUpstream(service) {
@@ -380,7 +378,7 @@ export function createGatewayServer(config, dependencies = {}) {
       hostname: upstream.hostname,
       port: upstream.port,
       method: request.method,
-      path: request.url,
+      path: route.target,
       headers: requestHeaders(request, route.host, route.clientAddress),
     })
     let responded = false
@@ -434,7 +432,7 @@ export function createGatewayServer(config, dependencies = {}) {
       route?.service !== 'api' ||
       config.mode !== 'active' ||
       request.method !== 'GET' ||
-      request.url !== '/api/graphql' ||
+      route.target !== SUBSCRIPTION_PATH ||
       request.httpVersion !== '1.1' ||
       singleRawHeader(request.rawHeaders, 'upgrade')?.toLowerCase() !==
         'websocket' ||
@@ -465,7 +463,7 @@ export function createGatewayServer(config, dependencies = {}) {
     const handshake = httpRequest({
       hostname: upstream.hostname,
       port: upstream.port,
-      path: request.url,
+      path: SUBSCRIPTION_PATH,
       agent: false,
       headers,
     })

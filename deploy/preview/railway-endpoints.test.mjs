@@ -238,6 +238,21 @@ test('refuse public GraphQL transport, missing audiences and conflicting setting
     )
 })
 
+test('the deployment app list does not depend on profile order', () => {
+  const reversed = frontendEnvironment('auth', {
+    ...input,
+    apps: apps.toReversed(),
+  })
+  assert.equal(
+    reversed.KLICKER_PUBLIC_APPS,
+    frontendEnvironment('auth', input).KLICKER_PUBLIC_APPS
+  )
+  assert.deepEqual(
+    new Set(reversed.KLICKER_PUBLIC_APPS.split(',')),
+    new Set(apps)
+  )
+})
+
 test('a smaller selection leaves absent authentication audiences unreachable', () => {
   for (const [active, missing] of [
     [

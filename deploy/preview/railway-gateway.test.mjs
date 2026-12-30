@@ -311,6 +311,30 @@ test('active proxy preserves host and cookies while sanitizing edge headers', as
   }
 })
 
+test('a signed Blob target reaches only its selected route with its original query bytes', async (t) => {
+  const targets = []
+  const config = loadGatewayConfig(
+    gatewayEnvironment({ KLICKER_PREVIEW_ROUTES: 'api,azurite' })
+  )
+  const fixture = await startGateway(
+    (incoming, response) => {
+      targets.push([incoming.headers.host, incoming.url])
+      response.end()
+    },
+    { config }
+  )
+  t.after(() => fixture.stop())
+
+  const host = `azurite.${DOMAIN}`
+  const path = '/klickerdev/files/a%2Fb%20c?x=1&x=2+3&sig=A%2BB%2fC%3D'
+  const result = await sendRequest(fixture.gatewayPort, {
+    path,
+    headers: publicHeaders(host),
+  })
+  assert.equal(result.statusCode, 200)
+  assert.deepEqual(targets, [[host, path]])
+})
+
 test('an invalid upstream status cannot commit headers or content', async () => {
   const fixture = await startGateway((_request, response) => {
     response.statusCode = 600
@@ -476,6 +500,11 @@ test('edge, origin, host, path and expiry failures never reach upstream', async 
       ],
       ['/', publicHeaders(`api.preview.example.test`)],
       ['http://attacker.example/', publicHeaders(API_HOST)],
+      ['//other.example/path', publicHeaders(API_HOST)],
+      ['/foo\\bar', publicHeaders(API_HOST)],
+      ['/path#fragment', publicHeaders(API_HOST)],
+      ['/bad%2', publicHeaders(API_HOST)],
+      ['/?sig=%xy', publicHeaders(API_HOST)],
       [
         '/',
         [

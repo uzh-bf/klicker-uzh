@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { validateDispatchInputs } from '../../.github/scripts/preview-image-plan.cjs'
 import { validateFrontendEnvironment } from '../../packages/shared-components/src/deployment/server.mjs'
-import { railwayPlan, railwayRequest } from './railway.mjs'
+import { railwayPlan, railwayRequest, selectedRecipes } from './railway.mjs'
 import { loadGatewayConfig } from './railway-gateway.mjs'
 import {
   createRailwayController,
@@ -133,6 +133,26 @@ test('the real resolver accepts a previous generation only with verified images 
   }
 })
 
+test('invalid private listeners stop the preview before image resolution', async (t) => {
+  const recipes = selectedRecipes(input)
+  const resolve = t.mock.fn()
+  const [proxy] = recipes.litellm.ports
+  for (const [service, ports] of [
+    ['litellm', []],
+    ['litellm', [proxy, proxy]],
+    ['litellm', [{ ...proxy, port: 4001 }]],
+    ['mcp-student', [{ ...proxy, port: 7080, public: true }]],
+    ['hatchet', recipes.hatchet.ports.filter((p) => p.name !== 'http')],
+    ['hatchet', recipes.hatchet.ports.filter((p) => p.name !== 'grpc')],
+    ['azurite', [{ name: 'http', port: 10000, public: true }]],
+  ]) {
+    t.mock.property(recipes[service], 'ports', ports)
+    await assert.rejects(runRailwayPreview({ resolve }, input), /listener/)
+    t.mock.restoreAll()
+  }
+  assert.equal(resolve.mock.callCount(), 0)
+})
+
 test('isolated runtime and jobs use only their own bindings', () => {
   const envelope = railwayRequest(input)
   const { gateway, services, healthUrl } = railwayPlan(
@@ -149,6 +169,34 @@ test('isolated runtime and jobs use only their own bindings', () => {
     services['mcp-student'].variables.MCP_STUDENT_GRAPHQL_ENDPOINT
   )
   assert.equal(pwa.COOKIE_DOMAIN, config.domain)
+  assert.equal(
+    services.api.variables.HATCHET_API_URL,
+    'http://hatchet.railway.internal:8888'
+  )
+  assert.equal(
+    services.hatchet.variables.SERVER_URL,
+    services.api.variables.HATCHET_API_URL
+  )
+  assert.equal(
+    services.api.variables.HATCHET_CLIENT_HOST_PORT,
+    'hatchet.railway.internal:7077'
+  )
+  assert.equal(
+    services.fixtures.variables.BLOB_STORAGE_INTERNAL_ACCOUNT_URL,
+    'http://azurite.railway.internal:10000/klickerdev'
+  )
+  assert.equal(
+    services.chat.variables.OPENAI_BASE_URL,
+    'http://litellm.railway.internal:4000/v1'
+  )
+  assert.equal(
+    services.chat.variables.MCP_STUDENT_URL,
+    'http://mcp-student.railway.internal:7080/mcp'
+  )
+  assert.equal(
+    services.chat.variables.MCP_LECTURER_URL,
+    'http://mcp-lecturer.railway.internal:7081/mcp'
+  )
   assert.equal(gateway.source.image, services.fixtures.source.image)
   for (const [name, spec] of Object.entries(services)) {
     assert.equal(spec.domain, undefined)
@@ -780,6 +828,7 @@ test('the Chat selection compiles only its dependencies and binds the trusted pr
     services.chat.variables.CHAT_GRAPHQL_ENDPOINT,
     'http://api.railway.internal:3000/api/graphql'
   )
+  assert.equal(services.chat.variables.MCP_LECTURER_URL, undefined)
   assert.equal(
     services.chat.variables.APP_ORIGIN_API,
     'https://api.' + config.domain

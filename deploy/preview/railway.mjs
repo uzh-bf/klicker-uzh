@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
 
-import { PREVIEW_DEPLOYMENT_APPS } from '../../.github/scripts/preview-image-plan.cjs'
+import {
+  compareCodeUnits,
+  PREVIEW_DEPLOYMENT_APPS,
+} from '../../.github/scripts/preview-image-plan.cjs'
 import {
   frontendEnvironment,
   isolatedOrigins,
@@ -32,7 +35,7 @@ export const catalogNames = Object.freeze(
   [
     ...Object.keys(catalog).filter((name) => catalog[name].kind !== 'volume'),
     'gateway',
-  ].sort()
+  ].sort(compareCodeUnits)
 )
 
 // Devrouter owns membership. Always look up the reviewed recipe here, never
@@ -79,19 +82,57 @@ export function publicRoutes(resources) {
         routes[name] = port.port
       }
   }
-  return Object.keys(routes).sort()
+  return Object.keys(routes).sort(compareCodeUnits)
 }
 const privateHost = (name) => `${name}.railway.internal`
-const api = 'http://api.railway.internal:3000/api/graphql'
-const blob = 'http://azurite.railway.internal:10000/klickerdev'
+
+// Railway encrypts private service traffic with WireGuard. Only use internal
+// DNS and the selected service's reviewed listener, never a supplied URL.
+function privateEndpoints(resources) {
+  function address(service, name, port) {
+    const matches = resources[service]?.ports?.filter(
+      (p) => p.name === name || p.port === port
+    )
+    if (
+      matches?.length !== 1 ||
+      matches[0].name !== name ||
+      matches[0].port !== port ||
+      matches[0].public !== Object.hasOwn(ROUTES, service)
+    ) {
+      throw new Error(`Invalid Railway listener for ${service}.${name}`)
+    }
+    return `${privateHost(service)}:${port}`
+  }
+  const http = (service, port, name = 'http') =>
+    `http://${address(service, name, port)}`
+  return {
+    api: `${http('api', ROUTES.api)}/api/graphql`,
+    blob: `${http('azurite', ROUTES.azurite, 'blob')}/klickerdev`,
+    hatchet: http('hatchet', 8888),
+    hatchetGrpc: address('hatchet', 'grpc', 7077),
+    chat: resources.chat && {
+      OPENAI_BASE_URL: `${http('litellm', 4000)}/v1`,
+      MCP_STUDENT_URL: `${http('mcp-student', 7080)}/mcp`,
+      ...(resources['mcp-lecturer'] && {
+        MCP_LECTURER_URL: `${http('mcp-lecturer', 7081)}/mcp`,
+      }),
+    },
+  }
+}
 const digest = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
 
 // Images are identified by their build contract. A publication still has
 // a distinct idempotency key for each environment and trusted controller.
 export function railwayRequest(input) {
+  return prepareRequest(input).envelope
+}
+
+function prepareRequest(input) {
   const { revision, generation, zone, controlRevision = revision } = input
   const resources = selectedRecipes(input)
+  const endpoints = privateEndpoints(resources)
+  const routes = publicRoutes(resources)
   if (
     !/^[0-9a-f]{24}$/.test(generation) ||
     !/^[0-9a-f]{40}$/.test(revision) ||
@@ -112,7 +153,7 @@ export function railwayRequest(input) {
         .filter(Boolean)
     ),
   ]
-    .sort()
+    .sort(compareCodeUnits)
     .map((target) => ({
       target,
       configuration: Object.hasOwn(PREVIEW_DEPLOYMENT_APPS, target)
@@ -137,7 +178,7 @@ export function railwayRequest(input) {
       .filter(Boolean),
   }
   parseEnvelope(JSON.stringify(envelope))
-  return envelope
+  return { envelope, resources, endpoints, routes }
 }
 
 // Only consume the trusted resolver's successful result. It owns provenance,
@@ -183,7 +224,8 @@ function imagesFor(envelope, resolution) {
 // A non-string value is an installation binding, never a literal Railway
 // variable. Resolve only for this generation and only for the named service.
 const secret = (binding) => ({ binding })
-function serviceVariables(domain, generation, resources) {
+function serviceVariables(domain, generation, resources, endpoints) {
+  const { api, blob, hatchet, hatchetGrpc } = endpoints
   const origins = isolatedOrigins(domain)
   const origin = (name) => `https://${name}.${domain}`
   const apps = Object.keys(PREVIEW_DEPLOYMENT_APPS).filter(
@@ -225,8 +267,8 @@ function serviceVariables(domain, generation, resources) {
     SERVER_GRPC_BIND_ADDRESS: '0.0.0.0',
     SERVER_GRPC_PORT: '7077',
     SERVER_GRPC_INSECURE: 't',
-    SERVER_GRPC_BROADCAST_ADDRESS: 'hatchet.railway.internal:7077',
-    SERVER_URL: 'http://hatchet.railway.internal:8888',
+    SERVER_GRPC_BROADCAST_ADDRESS: hatchetGrpc,
+    SERVER_URL: hatchet,
     SERVER_DEFAULT_ENGINE_VERSION: 'V1',
     SERVER_AUTH_COOKIE_DOMAIN: 'localhost',
     SERVER_AUTH_COOKIE_INSECURE: 't',
@@ -302,8 +344,8 @@ function serviceVariables(domain, generation, resources) {
   const workers = ['api', 'worker-general', 'worker-response', 'response-api']
   add(workers, {
     HATCHET_CLIENT_TOKEN: secret('hatchet-token'),
-    HATCHET_API_URL: 'http://hatchet.railway.internal:8888',
-    HATCHET_CLIENT_HOST_PORT: 'hatchet.railway.internal:7077',
+    HATCHET_API_URL: hatchet,
+    HATCHET_CLIENT_HOST_PORT: hatchetGrpc,
     HATCHET_CLIENT_TLS_STRATEGY: 'none',
   })
   for (const [key, id] of [
@@ -371,13 +413,9 @@ function serviceVariables(domain, generation, resources) {
   add(['chat'], {
     KLICKER_PREVIEW_SCOPE_PRIVATE_KEY: secret('scope-private-key'),
     APP_CHAT_GUEST_SECRET: secret('chat-guest-secret'),
-    OPENAI_BASE_URL: 'http://litellm.railway.internal:4000/v1',
+    ...endpoints.chat,
     OPENAI_API_KEY: secret('litellm-key'),
     CHAT_PRIMARY_MODEL_ID: 'auto',
-    MCP_STUDENT_URL: 'http://mcp-student.railway.internal:7080/mcp',
-    ...(resources['mcp-lecturer']
-      ? { MCP_LECTURER_URL: 'http://mcp-lecturer.railway.internal:7081/mcp' }
-      : {}),
   })
   add(['mcp-student'], {
     MCP_STUDENT_HOST: '0.0.0.0',
@@ -459,7 +497,7 @@ function privateServices(variables, images, resources) {
 }
 
 export function railwayPlan(input, resolution, now = Date.now()) {
-  const envelope = railwayRequest(input)
+  const { envelope, resources, endpoints, routes } = prepareRequest(input)
   const images = imagesFor(envelope, resolution)
   const { generation, revision, zone, cutoff } = input
   const domain = `${generation}.${zone}`
@@ -474,9 +512,8 @@ export function railwayPlan(input, resolution, now = Date.now()) {
   if (!Number.isFinite(expires) || expires - now < 60 * 60_000)
     throw new Error('Insufficient preview window')
   const expiresAt = new Date(expires).toISOString()
-  const resources = selectedRecipes(input)
   const services = privateServices(
-    serviceVariables(domain, generation, resources),
+    serviceVariables(domain, generation, resources, endpoints),
     images,
     resources
   )
@@ -494,7 +531,7 @@ export function railwayPlan(input, resolution, now = Date.now()) {
       KLICKER_PREVIEW_GENERATION: generation,
       KLICKER_PREVIEW_EXPIRES_AT: expiresAt,
       KLICKER_PREVIEW_GATEWAY_MODE: 'canary',
-      KLICKER_PREVIEW_ROUTES: publicRoutes(resources).join(','),
+      KLICKER_PREVIEW_ROUTES: routes.join(','),
     },
   }
   return {

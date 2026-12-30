@@ -52,7 +52,9 @@ export function frontendEnvironment(app, { domain, apps, graphql }) {
   }
   const common = {
     ...origins,
-    KLICKER_PUBLIC_APPS: [...apps].sort().join(','),
+    KLICKER_PUBLIC_APPS: frontends
+      .filter((name) => apps.includes(name))
+      .join(','),
     KLICKER_COOKIE_NAMESPACE: domain.split('.')[0],
     COOKIE_DOMAIN: domain,
   }

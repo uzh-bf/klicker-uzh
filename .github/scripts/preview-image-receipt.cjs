@@ -7,6 +7,7 @@ const path = require('node:path')
 const { isDeepStrictEqual } = require('node:util')
 
 const { evaluatePolicy, readTrivyResults } = require('./image-scan-receipt.cjs')
+const { compareCodeUnits } = require('./preview-image-plan.cjs')
 const { PREVIEW_IMAGE_TARGETS } = require('./staging-image-targets.cjs')
 
 const RECEIPT_SCHEMA_VERSION = 1
@@ -181,7 +182,7 @@ function filesNamed(root, fileName) {
     }
   }
   visit(root)
-  return files.sort()
+  return files.sort(compareCodeUnits)
 }
 
 function reportPath(scanPath, reportName, label) {
@@ -462,7 +463,7 @@ function finalizeReceipts(input) {
   const targetMap = parseTargetMap(input.targetMap)
   const expectedTargets = [
     ...new Set(targetMap.map((entry) => entry.buildTarget)),
-  ].sort()
+  ].sort(compareCodeUnits)
   const expectedDigests = new Map()
   for (const entry of targetMap) {
     const previous = expectedDigests.get(entry.buildTarget)

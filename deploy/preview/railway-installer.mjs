@@ -81,7 +81,8 @@ async function serviceIds(graphql, projectId) {
     ids.set(node.name, node.id)
   }
   check(
-    isDeepStrictEqual([...ids.keys()].sort(), catalogNames) &&
+    ids.size === catalogNames.length &&
+      [...ids.keys()].every((name) => catalogNames.includes(name)) &&
       new Set(ids.values()).size === ids.size,
     'project inventory'
   )

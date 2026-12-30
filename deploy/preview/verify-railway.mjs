@@ -97,13 +97,10 @@ try {
     { mode: 0o600 }
   )
   const profiles = run('profiles').aliases
-  assert.deepEqual([...profiles].sort(), [
-    'chat',
-    'full',
-    'live-quiz',
-    'manage',
-    'pwa',
-  ])
+  assert.deepEqual(
+    [...profiles].sort((a, b) => a.localeCompare(b, 'en')),
+    ['chat', 'full', 'live-quiz', 'manage', 'pwa']
+  )
   const plan = (path, complete = true) => {
     writeFileSync(
       join(directory, 'source.json'),
