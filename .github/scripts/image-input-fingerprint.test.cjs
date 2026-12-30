@@ -120,6 +120,7 @@ test('ambiguous or unresolved dynamic bases fail before registry inspection', ()
   const from = 'FROM ${PRIOR:-empty}'
   const dockerfile = `ARG PRIOR\nFROM scratch AS empty\n${from}`
   for (const invalid of [
+    'ARG PRIOR\nFROM ${PRIOR:-scratch} AS assets',
     `FROM scratch AS empty\nARG PRIOR\n${from}`,
     `ARG PRIOR\n${from}\nFROM scratch AS empty`,
     `ARG PRIOR\nFROM example.test/empty:tag\n${from}`,

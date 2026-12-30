@@ -134,7 +134,7 @@ function resolveFrom(reference, globals, stages) {
 function baseImageReferences(dockerfileText, buildArguments = []) {
   const overrides = buildArgumentValues(buildArguments)
   const globals = new Map()
-  const stages = new Set(['scratch'])
+  const stages = new Set()
   const references = []
   let beforeFirstFrom = true
   for (const rawLine of dockerfileText.split('\n')) {
@@ -155,7 +155,9 @@ function baseImageReferences(dockerfileText, buildArguments = []) {
       /^FROM\s+(?:--\S+\s+)*([^-\s]\S*)(?:\s+AS\s+([\w.-]+))?$/i.exec(line)
     if (!from) fail('unreadable FROM instruction')
     const reference = resolveFrom(from[1], globals, stages)
-    if (!stages.has(reference.toLowerCase())) references.push(reference)
+    if (reference !== 'scratch' && !stages.has(reference.toLowerCase())) {
+      references.push(reference)
+    }
     if (from[2]) stages.add(from[2].toLowerCase())
   }
   return [...new Set(references)].sort()
