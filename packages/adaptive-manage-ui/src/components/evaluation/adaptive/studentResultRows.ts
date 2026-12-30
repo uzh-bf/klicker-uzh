@@ -8,6 +8,7 @@ type StudentResult = StudentResults['students'][number]
 
 export type StudentResultLabels = {
   status: (status: StudentResult['status']) => string
+  timeRanOut: string
   confidence: (confidence: string) => string
   roughLevel: (level: string) => string
   notDetermined: string
@@ -42,7 +43,9 @@ export function buildStudentResultRows(
       givenName: student.givenName ?? '',
       email: student.email ?? '',
       matriculationNumber: student.matriculationNumber ?? '',
-      status: labels.status(student.status),
+      status: student.timeRanOut
+        ? labels.timeRanOut
+        : labels.status(student.status),
       level: level(student.levelLabel),
       confidence:
         completed && student.confidence

@@ -616,6 +616,7 @@ type AdaptivePracticeQuizAssessmentStudentResult {
   participantId: String!
   status: AdaptivePracticeQuizAssessmentResultStatus!
   surname: String
+  timeRanOut: Boolean!
 }
 
 type AdaptivePracticeQuizAssignment {
@@ -767,6 +768,7 @@ input AdaptivePracticeQuizConfigInput {
 type AdaptivePracticeQuizCourseAssessmentQuiz {
   completedCount: Int!
   displayName: String!
+  openCount: Int!
   participantCount: Int!
   practiceQuizId: String!
 }
@@ -778,6 +780,7 @@ type AdaptivePracticeQuizCourseAssessmentStudentQuiz {
   levelLabel: String
   practiceQuizId: String!
   status: AdaptivePracticeQuizAssessmentResultStatus!
+  timeRanOut: Boolean!
 }
 
 type AdaptivePracticeQuizCoverageReadiness {

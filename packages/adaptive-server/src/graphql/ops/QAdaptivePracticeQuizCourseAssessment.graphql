@@ -3,6 +3,7 @@ query QAdaptivePracticeQuizCourseAssessment($courseId: String!) {
     practiceQuizId
     displayName
     completedCount
+    openCount
     participantCount
   }
 }

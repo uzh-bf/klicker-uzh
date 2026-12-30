@@ -1164,6 +1164,7 @@ const messages = {
           loadError: 'The adaptive quizzes could not be loaded.',
           finished: '{completed} of {total} students finished',
           completedOn: 'Completed on {date}',
+          timeRanOutOn: 'Completed on {date} (time ran out)',
           open: 'Results per student and CSV',
         },
         studentResults: {
@@ -1178,7 +1179,8 @@ const messages = {
           finalizeError:
             'Not all expired attempts could be closed. Please try again.',
           roughLevel: '{level} (rough estimate)',
-          notDetermined: 'Not determined',
+          notDetermined: 'Not enough answers',
+          timeRanOut: 'Completed (time ran out)',
           columns: {
             name: 'Name',
             surname: 'Surname',
@@ -1202,7 +1204,7 @@ const messages = {
             HIGH: 'High',
             MODERATE: 'Moderate',
             LOW: 'Low',
-            INSUFFICIENT_DATA: 'Insufficient data',
+            INSUFFICIENT_DATA: '-',
           },
         },
         attemptDiagnostics: {

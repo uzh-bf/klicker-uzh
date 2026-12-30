@@ -49,12 +49,17 @@ function AdaptiveSingleStudentResults({
                 <span className="font-medium">{quiz.displayName}</span>
                 <span className="text-muted-foreground text-xs">
                   {completed && quiz.completedAt
-                    ? t('courseResults.completedOn', {
-                        date: formatter.dateTime(new Date(quiz.completedAt), {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
-                        }),
-                      })
+                    ? t(
+                        quiz.timeRanOut
+                          ? 'courseResults.timeRanOutOn'
+                          : 'courseResults.completedOn',
+                        {
+                          date: formatter.dateTime(new Date(quiz.completedAt), {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }),
+                        }
+                      )
                     : t(`studentResults.status.${quiz.status}`)}
                 </span>
               </div>

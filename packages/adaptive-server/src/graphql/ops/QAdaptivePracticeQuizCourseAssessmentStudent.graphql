@@ -9,6 +9,7 @@ query QAdaptivePracticeQuizCourseAssessmentStudent(
     practiceQuizId
     displayName
     status
+    timeRanOut
     levelLabel
     confidence
     completedAt

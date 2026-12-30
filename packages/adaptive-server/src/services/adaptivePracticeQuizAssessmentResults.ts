@@ -43,6 +43,8 @@ export type AdaptivePracticeQuizAssessmentStudentResult = {
   surname: string | null
   matriculationNumber: string | null
   status: AdaptivePracticeQuizAssessmentResultStatus
+  /** Completed because the time limit was reached. */
+  timeRanOut: boolean
   levelLabel: string | null
   confidence: AdaptiveResultConfidence | null
   competenceLevels: AdaptivePracticeQuizAssessmentCompetenceLevel[]
@@ -112,6 +114,7 @@ export async function getAdaptivePracticeQuizAssessmentResults(
       surname: participation.assessmentSurname,
       matriculationNumber: participation.assessmentMatriculationNumber,
       status: 'NOT_STARTED',
+      timeRanOut: false,
       levelLabel: null,
       confidence: null,
       competenceLevels: [],
@@ -149,6 +152,7 @@ export function describeAssessmentAttempt(
 ): Pick<
   AdaptivePracticeQuizAssessmentStudentResult,
   | 'status'
+  | 'timeRanOut'
   | 'levelLabel'
   | 'confidence'
   | 'competenceLevels'
@@ -162,6 +166,7 @@ export function describeAssessmentAttempt(
       status: isAdaptiveAttemptExpired(runtime, attempt)
         ? 'EXPIRED'
         : 'IN_PROGRESS',
+      timeRanOut: false,
       levelLabel: null,
       confidence: null,
       competenceLevels: [],
@@ -176,6 +181,8 @@ export function describeAssessmentAttempt(
   const result = serializeAdaptiveStudentResult(runtime, attempt, 'false')
   return {
     status: 'COMPLETED',
+    timeRanOut:
+      attempt.stopReason === DB.AdaptivePracticeQuizStopReason.TIME_LIMIT,
     levelLabel: result.levelLabel,
     confidence: result.confidence,
     competenceLevels: result.competenceProfile.map((node) => ({

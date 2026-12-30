@@ -548,10 +548,23 @@ describe('adaptive practice quizzes in assessment mode', () => {
           ownerCtx
         ))!.students.map(({ status }) => status)
       await expect(statuses()).resolves.toEqual(['EXPIRED', 'IN_PROGRESS'])
+      const counts = async () =>
+        (await getAdaptivePracticeQuizCourseAssessment(
+          { courseId },
+          ownerCtx
+        ))!.find(({ practiceQuizId }) => practiceQuizId === timed.id)
+      await expect(counts()).resolves.toMatchObject({
+        completedCount: 0,
+        openCount: 2,
+      })
       await expect(
         finalizeExpiredAdaptivePracticeQuizAttempts(args, ownerCtx)
       ).resolves.toBe(1)
       await expect(statuses()).resolves.toEqual(['COMPLETED', 'IN_PROGRESS'])
+      await expect(counts()).resolves.toMatchObject({
+        completedCount: 1,
+        openCount: 1,
+      })
       await expect(
         finalizeExpiredAdaptivePracticeQuizAttempts(args, ownerCtx)
       ).resolves.toBe(0)
@@ -559,7 +572,10 @@ describe('adaptive practice quizzes in assessment mode', () => {
         args,
         ownerCtx
       )
-      expect(results!.students[0]).toMatchObject({ durationSeconds: 600 })
+      expect(results!.students[0]).toMatchObject({
+        durationSeconds: 600,
+        timeRanOut: true,
+      })
     })
   })
 
@@ -586,7 +602,12 @@ describe('adaptive practice quizzes in assessment mode', () => {
 
         const list = () =>
           getAdaptivePracticeQuizCourseAssessment({ courseId }, ownerCtx)
-        const counts = { ...listed, completedCount: 1, participantCount: 2 }
+        const counts = {
+          ...listed,
+          completedCount: 1,
+          openCount: 0,
+          participantCount: 2,
+        }
         await expect(list()).resolves.toEqual([counts])
 
         const seen = await getAdaptivePracticeQuizResult(
@@ -602,6 +623,7 @@ describe('adaptive practice quizzes in assessment mode', () => {
           {
             ...listed,
             status: 'COMPLETED',
+            timeRanOut: false,
             levelLabel: seen.levelLabel,
             confidence: seen.confidence,
             completedAt: seen.completedAt,

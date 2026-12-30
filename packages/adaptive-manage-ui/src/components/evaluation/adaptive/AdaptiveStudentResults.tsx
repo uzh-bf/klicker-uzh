@@ -9,7 +9,7 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import TableSortingButton from '@klicker-uzh/shared-components/src/TableSortingButton'
 import { Button, H3, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
-import { type ComponentProps, useMemo } from 'react'
+import { type ComponentProps, useEffect, useMemo, useRef } from 'react'
 import {
   buildStudentResultRows,
   competenceColumnKey,
@@ -46,6 +46,7 @@ function AdaptiveStudentResults({
       results
         ? buildStudentResultRows(results, {
             status: (status) => t(`status.${status}`),
+            timeRanOut: t('timeRanOut'),
             confidence: (confidence) => t(`confidence.${confidence as 'HIGH'}`),
             roughLevel: (level) => t('roughLevel', { level }),
             notDetermined: t('notDetermined'),
@@ -72,6 +73,14 @@ function AdaptiveStudentResults({
       ({ status }) =>
         status === AdaptivePracticeQuizAssessmentResultStatus.Expired
     ).length ?? 0
+  // Attempts whose time is up have no result until they are closed. Try once
+  // per visit; the button below remains for a retry if that fails.
+  const autoCloseTried = useRef(false)
+  useEffect(() => {
+    if (expiredCount === 0 || autoCloseTried.current) return
+    autoCloseTried.current = true
+    void finalizeAttempts()
+  }, [expiredCount, finalizeAttempts])
   const completedCount =
     results?.students.filter(
       ({ status }) =>
@@ -102,7 +111,7 @@ function AdaptiveStudentResults({
               total: results.students.length,
             })}
           </p>
-          {expiredCount > 0 ? (
+          {expiredCount > 0 && finalizeError ? (
             <div className="mb-3 flex flex-col items-start gap-2">
               <UserNotification
                 type="warning"
@@ -117,9 +126,7 @@ function AdaptiveStudentResults({
               >
                 <Button.Label>{t('finalize')}</Button.Label>
               </Button>
-              {finalizeError ? (
-                <UserNotification type="error" message={t('finalizeError')} />
-              ) : null}
+              <UserNotification type="error" message={t('finalizeError')} />
             </div>
           ) : null}
           <DataTable<StudentResultRow, unknown>

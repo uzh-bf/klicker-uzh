@@ -74,6 +74,7 @@ export function createAdaptivePracticeQuizAssessmentSchema(
           nullable: true,
         }),
         status: t.expose('status', { type: ResultStatus }),
+        timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
         confidence: t.exposeString('confidence', { nullable: true }),
         competenceLevels: t.expose('competenceLevels', {
@@ -109,6 +110,7 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         practiceQuizId: t.exposeString('practiceQuizId'),
         displayName: t.exposeString('displayName'),
         completedCount: t.exposeInt('completedCount'),
+        openCount: t.exposeInt('openCount'),
         participantCount: t.exposeInt('participantCount'),
       }),
     })
@@ -122,6 +124,7 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         practiceQuizId: t.exposeString('practiceQuizId'),
         displayName: t.exposeString('displayName'),
         status: t.expose('status', { type: ResultStatus }),
+        timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
         confidence: t.exposeString('confidence', { nullable: true }),
         completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),

@@ -14,6 +14,8 @@ export type AdaptivePracticeQuizCourseAssessmentQuiz = {
   practiceQuizId: string
   displayName: string
   completedCount: number
+  /** Started and not completed; some may have run out of time. */
+  openCount: number
   participantCount: number
 }
 
@@ -22,7 +24,7 @@ export type AdaptivePracticeQuizCourseAssessmentStudentQuiz = {
   displayName: string
 } & Pick<
   AdaptivePracticeQuizAssessmentStudentResult,
-  'status' | 'levelLabel' | 'confidence' | 'completedAt'
+  'status' | 'timeRanOut' | 'levelLabel' | 'confidence' | 'completedAt'
 >
 
 /**
@@ -43,22 +45,26 @@ export async function getAdaptivePracticeQuizCourseAssessment(
   })
   if (!course) return null
 
-  const completed = await ctx.prisma.adaptivePracticeQuizAttempt.groupBy({
-    by: ['practiceQuizId'],
+  const attempts = await ctx.prisma.adaptivePracticeQuizAttempt.groupBy({
+    by: ['practiceQuizId', 'status'],
     where: {
       practiceQuizId: { in: course.practiceQuizzes.map(({ id }) => id) },
-      status: DB.AdaptivePracticeQuizAttemptStatus.COMPLETED,
     },
     // One attempt per student, so attempts count students.
     _count: { _all: true },
   })
-  const completedByQuiz = new Map(
-    completed.map(({ practiceQuizId, _count }) => [practiceQuizId, _count._all])
-  )
+  const count = (
+    quizId: string,
+    status: DB.AdaptivePracticeQuizAttemptStatus
+  ) =>
+    attempts.find(
+      (group) => group.practiceQuizId === quizId && group.status === status
+    )?._count._all ?? 0
   return course.practiceQuizzes.map(({ id, displayName }) => ({
     practiceQuizId: id,
     displayName,
-    completedCount: completedByQuiz.get(id) ?? 0,
+    completedCount: count(id, DB.AdaptivePracticeQuizAttemptStatus.COMPLETED),
+    openCount: count(id, DB.AdaptivePracticeQuizAttemptStatus.IN_PROGRESS),
     participantCount: course._count.participations,
   }))
 }
@@ -97,6 +103,7 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
         return {
           ...quiz,
           status: 'NOT_STARTED' as const,
+          timeRanOut: false,
           levelLabel: null,
           confidence: null,
           completedAt: null,
@@ -106,9 +113,16 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
         includeAlgorithmData: true,
         publicationId: attempt.publicationId,
       })
-      const { status, levelLabel, confidence, completedAt } =
+      const { status, timeRanOut, levelLabel, confidence, completedAt } =
         describeAssessmentAttempt(runtime, attempt)
-      return { ...quiz, status, levelLabel, confidence, completedAt }
+      return {
+        ...quiz,
+        status,
+        timeRanOut,
+        levelLabel,
+        confidence,
+        completedAt,
+      }
     })
   )
 }

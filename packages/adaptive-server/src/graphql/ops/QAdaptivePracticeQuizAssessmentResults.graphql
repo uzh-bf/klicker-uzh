@@ -13,6 +13,7 @@ query QAdaptivePracticeQuizAssessmentResults($practiceQuizId: String!) {
       surname
       matriculationNumber
       status
+      timeRanOut
       levelLabel
       confidence
       competenceLevels {

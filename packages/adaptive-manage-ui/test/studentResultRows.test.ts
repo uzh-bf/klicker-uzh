@@ -6,6 +6,7 @@ import {
 
 const labels = {
   status: (status: string) => `status:${status}`,
+  timeRanOut: 'Completed (time ran out)',
   confidence: (confidence: string) => `confidence:${confidence}`,
   roughLevel: (level: string) => `${level} (rough)`,
   notDetermined: 'Not determined',
@@ -55,6 +56,13 @@ describe('adaptive student result rows', () => {
       [competenceColumnKey(3)]: 'Not determined',
       answeredQuestions: '12',
       completedAt: '2026-01-02 03:04',
+    })
+  })
+
+  test('tells when the time ran out', () => {
+    expect(build([student({ timeRanOut: true })])[0]).toMatchObject({
+      status: 'Completed (time ran out)',
+      level: 'B1',
     })
   })
 

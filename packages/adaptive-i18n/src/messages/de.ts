@@ -1186,6 +1186,7 @@ const messages = {
           loadError: 'Die adaptiven Quizzes konnten nicht geladen werden.',
           finished: '{completed} von {total} Studierenden abgeschlossen',
           completedOn: 'Abgeschlossen am {date}',
+          timeRanOutOn: 'Abgeschlossen am {date} (Zeit abgelaufen)',
           open: 'Ergebnisse pro Person und CSV',
         },
         studentResults: {
@@ -1201,7 +1202,8 @@ const messages = {
           finalizeError:
             'Nicht alle abgelaufenen Versuche konnten abgeschlossen werden. Bitte versuche es erneut.',
           roughLevel: '{level} (grobe Schätzung)',
-          notDetermined: 'Nicht bestimmt',
+          notDetermined: 'Zu wenige Antworten',
+          timeRanOut: 'Abgeschlossen (Zeit abgelaufen)',
           columns: {
             name: 'Name',
             surname: 'Nachname',
@@ -1225,7 +1227,7 @@ const messages = {
             HIGH: 'Hoch',
             MODERATE: 'Mittel',
             LOW: 'Tief',
-            INSUFFICIENT_DATA: 'Unzureichende Daten',
+            INSUFFICIENT_DATA: '-',
           },
         },
         attemptDiagnostics: {
