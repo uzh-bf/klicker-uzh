@@ -21,10 +21,14 @@ const messages = {
           resumable: 'You can leave the quiz and resume it later.',
           privacy:
             'Your result helps you choose what to practise next. Course instructors see only anonymous group results.',
+          privacyAssessment:
+            'Course instructors can see your result with your name.',
           repetitionAnytime: 'Repetition: any time',
           singleAttempt: 'One attempt',
           unfinishedAttempt:
             'You have an unfinished attempt. Resume it or start over.',
+          unfinishedAttemptAssessment:
+            'You have an unfinished attempt. Resume it to finish the quiz.',
         },
         question: {
           testingInfo: 'Testing info — not shown to students',
@@ -81,6 +85,9 @@ const messages = {
           startOverDescription:
             'Your current attempt and its responses will be discarded.',
           startOverConfirm: 'Start over',
+          assessmentStartTitle: 'Start your only attempt?',
+          assessmentStartDescription:
+            'You can take this quiz once. After you start, you can leave and resume it, but you cannot start over. If there is a time limit, it keeps running while you are away.',
           practiceAgain: 'Practice again',
         },
         errors: {
@@ -457,6 +464,8 @@ const messages = {
           preset: 'Preset',
           totalQuestionCap: 'Maximum questions',
           showTimer: 'Show timer',
+          assessmentMode:
+            'This is an assessment course: each student takes the quiz once, and course admins see results by name.',
           allowRetakes: 'Allow repeats',
           allowRetakesHelp:
             'On: students can take the quiz again right after finishing it, and their latest completed attempt counts. Off: each student takes the quiz once.',
@@ -1146,6 +1155,45 @@ const messages = {
             POOL_EXHAUSTED: 'No questions left',
             INSUFFICIENT_DATA: 'Not enough data',
             ABANDONED: 'Abandoned',
+          },
+        },
+        studentResults: {
+          title: 'Results per student',
+          summary: '{completed} of {total} students have finished the quiz.',
+          loadError: 'The results per student could not be loaded.',
+          noAccess:
+            'Only admins of the assessment course can see results by name.',
+          expired:
+            '{count, plural, one {# attempt ran out of time and was not closed. Close it to see its result.} other {# attempts ran out of time and were not closed. Close them to see their results.}}',
+          finalize: 'Close expired attempts',
+          finalizeError:
+            'Not all expired attempts could be closed. Please try again.',
+          roughLevel: '{level} (rough estimate)',
+          notDetermined: 'Not determined',
+          columns: {
+            name: 'Name',
+            surname: 'Surname',
+            givenName: 'Given name',
+            email: 'Email',
+            matriculationNumber: 'Matriculation number',
+            status: 'Status',
+            level: 'Overall level',
+            confidence: 'Certainty',
+            answeredQuestions: 'Questions answered',
+            duration: 'Time from start to finish',
+            completedAt: 'Completed',
+          },
+          status: {
+            NOT_STARTED: 'Not started',
+            IN_PROGRESS: 'In progress',
+            EXPIRED: 'Time expired',
+            COMPLETED: 'Completed',
+          },
+          confidence: {
+            HIGH: 'High',
+            MODERATE: 'Moderate',
+            LOW: 'Low',
+            INSUFFICIENT_DATA: 'Insufficient data',
           },
         },
         attemptDiagnostics: {

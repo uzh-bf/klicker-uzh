@@ -607,6 +607,13 @@ function PracticeQuizWizard({
   const selectedCourseId =
     creationData?.createPracticeQuiz?.courseId ??
     editingData?.editPracticeQuiz?.courseId
+  // Students of an assessment course are signed in to the assessment app.
+  const studentAppUrl = adaptiveCourses.some(
+    ({ value, isAssessmentEnabled }) =>
+      value === selectedCourseId && isAssessmentEnabled
+  )
+    ? process.env.NEXT_PUBLIC_ASSESSMENT_URL
+    : process.env.NEXT_PUBLIC_PWA_URL
   const isActivityReviewer =
     creationData?.createPracticeQuiz?.isActivityReviewer ??
     editingData?.editPracticeQuiz?.isActivityReviewer
@@ -638,7 +645,7 @@ function PracticeQuizWizard({
           )}
           name={formData.name}
           editMode={editMode}
-          previewElementHref={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${selectedCourseId}/practiceQuizzes/${activityId}`}
+          previewElementHref={`${studentAppUrl}/course/${selectedCourseId}/practiceQuizzes/${activityId}`}
           viewElementHref={
             isActivityReviewer
               ? `/courses/${selectedCourseId}?tab=practiceQuizzes`

@@ -443,6 +443,7 @@ function PracticeQuizPage({
           maximumQuestions={
             data.practiceQuiz.adaptiveMaximumQuestions ?? totalSteps
           }
+          isAssessment={data.practiceQuiz.isAssessmentEnabled ?? false}
           retakeCooldownDays={data.practiceQuiz.adaptiveRetakeCooldownDays}
           previewOnly={data.practiceQuiz.isPreview ?? undefined}
           embedded={embedded}

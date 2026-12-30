@@ -356,6 +356,37 @@ seed makes a run reproducible on the same engine revision.
 section; an older engine answers 404 and the host reports
 `ADAPTIVE_DRY_RUN_ENGINE_UNAVAILABLE`.
 
+## Assessment mode (host only)
+
+An adaptive practice quiz is in assessment mode when
+`PracticeQuiz.isAssessmentEnabled` is set. `syncAdaptiveAssessmentMode`
+(`adaptivePracticeQuizAssessmentMode.ts`) copies the flag from the course on
+every save and publication **until the first attempt exists; after that the
+mode never changes**. Students are told before they start whether instructors
+see their name, so turning a course into an assessment course later must not put
+names on attempts that were given anonymously. Do not set the flag elsewhere.
+
+|                    | Normal        | Assessment mode                                    |
+| ------------------ | ------------- | -------------------------------------------------- |
+| Attempts           | as configured | one; starting uses it, whatever its later status   |
+| Restart, abandon   | allowed       | rejected with `ADAPTIVE_ASSESSMENT_SINGLE_ATTEMPT` |
+| Access             | participation | participation and an accepted invitation           |
+| Lecturer results   | group only    | group, plus results by name and CSV                |
+| Calibration export | included      | excluded                                           |
+
+- Only the Diagnostic preset on IRT v1 is supported; other configurations are
+  rejected with `ADAPTIVE_ASSESSMENT_CONFIG_UNSUPPORTED`. The config is stored
+  with `FIRST_COMPLETED`.
+- Results by name (`adaptivePracticeQuizAssessmentResults`) require OWNER or
+  ADMIN on the **course**, like live-quiz assessment results. Permission on the
+  quiz alone returns `null`. Levels come from `serializeAdaptiveStudentResult`,
+  so lecturers and students always see the same level. Answers are not included.
+- A timed attempt is normally closed when the student returns. For students who
+  do not, `finalizeExpiredAdaptivePracticeQuizAttempts` closes attempts whose
+  time is up; lecturers trigger it from the results table.
+- Adaptive results are not part of course assessment points, reports or audit
+  evidence.
+
 ## Attempt concurrency
 
 Participant attempt commands (start, resume, restart, submit, abandon and
@@ -450,10 +481,11 @@ pinned to the immutable `<catalyst-commit>-arm` tag in `adaptiveEngine.image.tag
 Never expose it through an ingress: callers authenticate with a bearer token over
 plain HTTP.
 
-- The engine, the backend and the general Hatchet worker all read
+- The engine, the backend, the assessment backend and the general Hatchet worker
+  all read
   `ADAPTIVE_ENGINE_TOKEN` from the backend secret, so the token has one source.
-  The worker's reference is optional; a missing key fails adaptive jobs, not the
-  worker.
+  The references of the worker and the assessment backend are optional; a missing
+  key fails adaptive jobs and quizzes, not the process.
 - The pod pulls with `<fullname>-registry-secret-adaptive-engine`, a
   `kubernetes.io/dockerconfigjson` Secret provisioned by df-cloud from the
   Infisical key `ADAPTIVE_ENGINE_DOCKER_AUTH` (a read-only GHCR credential).

@@ -67,6 +67,7 @@ function PracticeQuizSettingsStep({
     assessmentCourses: (adaptiveCourses ?? []).filter(
       ({ isAssessmentEnabled }) => isAssessmentEnabled
     ),
+    allowAssessmentCourses: true,
   })
 
   return (
@@ -78,6 +79,12 @@ function PracticeQuizSettingsStep({
       validationSchema={validationSchema}
     >
       {({ values, isValid, isSubmitting, setTouched, setValues }) => {
+        // Assessment courses allow one attempt with results by name; the
+        // server enforces it, so there is nothing to choose here.
+        const inAssessmentCourse = (adaptiveCourses ?? []).some(
+          ({ value, isAssessmentEnabled }) =>
+            value === values.courseId && isAssessmentEnabled
+        )
         return (
           <Form className="h-full min-h-0 w-full">
             <CreationFormValidator
@@ -89,6 +96,7 @@ function PracticeQuizSettingsStep({
               values={values}
               gamifiedCourses={gamifiedCourses}
               nonGamifiedCourses={nonGamifiedCourses}
+              adaptiveCourses={adaptiveCourses}
               setCourseGamified={setCourseGamified}
               setTouched={setTouched}
               setValues={setValues}
@@ -298,22 +306,33 @@ function PracticeQuizSettingsStep({
                         )}
                         data={{ cy: 'adaptive-show-timer' }}
                       />
-                      {values.adaptiveConfig.preset !==
-                        AdaptivePracticeQuizPreset.Placement && (
-                        <FormikSwitchField
-                          name="adaptiveConfig.allowRetakes"
-                          label={t(
-                            'manage.activityWizard.adaptive.settings.allowRetakes'
+                      {inAssessmentCourse && (
+                        <UserNotification
+                          type="info"
+                          message={t(
+                            'manage.activityWizard.adaptive.settings.assessmentMode'
                           )}
-                          tooltip={t(
-                            'manage.activityWizard.adaptive.settings.allowRetakesHelp'
-                          )}
-                          className={WRAPPING_SWITCH}
-                          data={{ cy: 'adaptive-allow-retakes' }}
+                          data={{ cy: 'adaptive-assessment-mode' }}
                         />
                       )}
-                      {values.adaptiveConfig.preset !==
-                        AdaptivePracticeQuizPreset.Placement &&
+                      {!inAssessmentCourse &&
+                        values.adaptiveConfig.preset !==
+                          AdaptivePracticeQuizPreset.Placement && (
+                          <FormikSwitchField
+                            name="adaptiveConfig.allowRetakes"
+                            label={t(
+                              'manage.activityWizard.adaptive.settings.allowRetakes'
+                            )}
+                            tooltip={t(
+                              'manage.activityWizard.adaptive.settings.allowRetakesHelp'
+                            )}
+                            className={WRAPPING_SWITCH}
+                            data={{ cy: 'adaptive-allow-retakes' }}
+                          />
+                        )}
+                      {!inAssessmentCourse &&
+                        values.adaptiveConfig.preset !==
+                          AdaptivePracticeQuizPreset.Placement &&
                         values.adaptiveConfig.allowRetakes && (
                           <>
                             <FormikSwitchField

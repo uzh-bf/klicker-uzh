@@ -2,6 +2,10 @@ import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-type
 import * as DB from '@klicker-uzh/prisma/client'
 import { lockAdaptiveLearningCourseEnabled } from './adaptiveLearningRollout.js'
 import {
+  assertAdaptiveAssessmentStartAllowed,
+  assertAdaptiveAttemptDiscardable,
+} from './adaptivePracticeQuizAssessmentMode.js'
+import {
   advanceAdaptiveRuntimeWithTelemetry,
   assertParticipant,
   clearAdaptiveDeliveryData,
@@ -137,6 +141,11 @@ export async function startAdaptivePracticeQuizAttempt(
           courseId: runtime.quiz.courseId,
         }
       }
+      await assertAdaptiveAssessmentStartAllowed({
+        prisma,
+        quiz: runtime.quiz,
+        participantId: ctx.user.sub,
+      })
       const completed = await prisma.adaptivePracticeQuizAttempt.findFirst({
         where: {
           practiceQuizId,
@@ -256,6 +265,7 @@ export async function restartAdaptivePracticeQuizAttempt(
       participantId: ctx.user.sub,
       requireCourseEnabled: true,
     })
+    await assertAdaptiveAttemptDiscardable(candidate.practiceQuizId, prisma)
     const attempt = await requireParticipantAttempt(
       prisma,
       attemptId,
@@ -614,6 +624,7 @@ export async function abandonAdaptivePracticeQuizAttempt(
       participantId: ctx.user.sub,
       requireCourseEnabled: false,
     })
+    await assertAdaptiveAttemptDiscardable(identity.practiceQuizId, prisma)
     const attempt = await requireParticipantAttempt(
       prisma,
       attemptId,

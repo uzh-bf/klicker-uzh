@@ -7,6 +7,7 @@ function CourseSelectionMonitorPracticeQuiz({
   values,
   gamifiedCourses,
   nonGamifiedCourses,
+  adaptiveCourses,
   setCourseGamified,
   setTouched,
   setValues,
@@ -14,6 +15,7 @@ function CourseSelectionMonitorPracticeQuiz({
   values: PracticeQuizFormValues
   gamifiedCourses?: ElementSelectCourse[]
   nonGamifiedCourses?: ElementSelectCourse[]
+  adaptiveCourses?: ElementSelectCourse[]
   setCourseGamified: (value: boolean) => void
   setTouched: (
     touched: FormikTouched<PracticeQuizFormValues>
@@ -31,6 +33,13 @@ function CourseSelectionMonitorPracticeQuiz({
 
       if (!course) {
         course = nonGamifiedCourses?.find(
+          (course) => course.value === values.courseId
+        )
+      }
+
+      // Assessment courses are available for adaptive quizzes only.
+      if (!course) {
+        course = adaptiveCourses?.find(
           (course) => course.value === values.courseId
         )
       }

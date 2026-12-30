@@ -1,0 +1,5 @@
+mutation MFinalizeExpiredAdaptivePracticeQuizAttempts(
+  $practiceQuizId: String!
+) {
+  finalizeExpiredAdaptivePracticeQuizAttempts(practiceQuizId: $practiceQuizId)
+}

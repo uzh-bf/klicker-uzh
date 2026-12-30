@@ -1,6 +1,7 @@
 import { adaptiveAttemptDiagnosticsMutationFields } from '@klicker-uzh/adaptive-server/schema/adaptiveAttemptDiagnostics'
 import { adaptiveDryRunMutationFields } from '@klicker-uzh/adaptive-server/schema/adaptiveDryRuns'
 import { adaptiveMutationFields } from '@klicker-uzh/adaptive-server/schema/adaptiveMutationFields'
+import { adaptivePracticeQuizAssessmentMutationFields } from '@klicker-uzh/adaptive-server/schema/adaptivePracticeQuizAssessment'
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
@@ -857,6 +858,7 @@ export const Mutation = builder.mutationType({
         AdaptiveAttemptExpectedLevelInput,
         AdaptiveAttemptEstimateBackfillRef,
       }),
+      ...adaptivePracticeQuizAssessmentMutationFields(t, { withPermission }),
 
       requestCourseDeletion: t.withAuth(asUserFullAccess).field({
         nullable: true,

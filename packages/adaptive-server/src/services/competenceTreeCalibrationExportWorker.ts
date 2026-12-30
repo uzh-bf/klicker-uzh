@@ -437,10 +437,13 @@ export async function* selectFirstExposureRows(
        AND pool."id" = response."poolItemId"
       JOIN "Course" course
         ON course."id" = attempt."courseId"
+      JOIN "PracticeQuiz" quiz
+        ON quiz."id" = attempt."practiceQuizId"
       WHERE response."id" > ${cursor}
         AND attempt."competenceTreeId" = ${request.treeId}::uuid
         AND attempt."scaleVersionId" = ${request.scaleVersionId}::uuid
         AND course."isAdaptiveLearningCalibrationEnabled" = TRUE
+        AND quiz."isAssessmentEnabled" = FALSE
         AND response."administrationProbability" IS NOT NULL
         AND response."collectionDesignVersion" IS NOT NULL
         AND pool."elementType" IN (
@@ -460,11 +463,14 @@ export async function* selectFirstExposureRows(
            AND earlier_pool."id" = earlier_response."poolItemId"
           JOIN "Course" earlier_course
             ON earlier_course."id" = earlier_attempt."courseId"
+          JOIN "PracticeQuiz" earlier_quiz
+            ON earlier_quiz."id" = earlier_attempt."practiceQuizId"
           WHERE earlier_attempt."participantId" = attempt."participantId"
             AND earlier_attempt."competenceTreeId" = attempt."competenceTreeId"
             AND earlier_pool."sourceAssignmentId" = pool."sourceAssignmentId"
             AND earlier_pool."elementVersion" = pool."elementVersion"
             AND earlier_course."isAdaptiveLearningCalibrationEnabled" = TRUE
+            AND earlier_quiz."isAssessmentEnabled" = FALSE
             AND earlier_response."administrationProbability" IS NOT NULL
             AND earlier_response."collectionDesignVersion" IS NOT NULL
             AND (

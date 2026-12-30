@@ -1,3 +1,11 @@
+export {
+  type AdaptivePracticeQuizAssessmentCompetenceLevel,
+  type AdaptivePracticeQuizAssessmentResultStatus,
+  type AdaptivePracticeQuizAssessmentResults,
+  type AdaptivePracticeQuizAssessmentStudentResult,
+  finalizeExpiredAdaptivePracticeQuizAttempts,
+  getAdaptivePracticeQuizAssessmentResults,
+} from './adaptivePracticeQuizAssessmentResults.js'
 export type { AdaptiveAttemptReviewAccuracy } from './adaptivePracticeQuizAttemptAccuracy.js'
 export {
   type AdaptiveAttemptEstimateBackfill,

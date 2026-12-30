@@ -9,6 +9,7 @@ fragment PracticeQuizDataWithoutSolutions on PracticeQuiz {
   availableFrom
   orderType
   mode
+  isAssessmentEnabled
   adaptiveMaximumQuestions
   adaptiveRetakeCooldownDays
   numOfStacks

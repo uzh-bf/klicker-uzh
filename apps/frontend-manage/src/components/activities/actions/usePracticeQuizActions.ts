@@ -21,6 +21,7 @@ import {
   type ActivityInfo,
   ActivityType,
   GetSingleCourseDocument,
+  PracticeQuizMode,
   UnpublishPracticeQuizDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { toast } from '@uzh-bf/design-system'
@@ -52,7 +53,13 @@ function usePracticeQuizActions({
   const [unpublishPracticeQuiz, { loading: unpublishing }] = useMutation(
     UnpublishPracticeQuizDocument
   )
-  const href = `${process.env.NEXT_PUBLIC_PWA_URL}${practiceQuiz.courseLanguage ? `/${practiceQuiz.courseLanguage}` : ''}/course/${practiceQuiz.courseId}/practiceQuizzes/${practiceQuiz.id}/`
+  // Students of an assessment course are signed in to the assessment app.
+  const studentAppUrl =
+    practiceQuiz.mode === PracticeQuizMode.Adaptive &&
+    practiceQuiz.isAssessmentEnabled
+      ? process.env.NEXT_PUBLIC_ASSESSMENT_URL
+      : process.env.NEXT_PUBLIC_PWA_URL
+  const href = `${studentAppUrl}${practiceQuiz.courseLanguage ? `/${practiceQuiz.courseLanguage}` : ''}/course/${practiceQuiz.courseId}/practiceQuizzes/${practiceQuiz.id}/`
 
   const onSuccessToast = useCallback(
     () =>

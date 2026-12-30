@@ -16,12 +16,14 @@ function PracticeQuizList({
   courseId,
   courseLanguage,
   practiceQuizzes,
+  isAssessmentCourse,
   openCalendarView,
   highlightedActivity,
 }: {
   courseId: string
   courseLanguage: LocaleType
   practiceQuizzes: ActivityInfo[]
+  isAssessmentCourse: boolean
   openCalendarView: () => void
   highlightedActivity: string | null
 }) {
@@ -41,37 +43,42 @@ function PracticeQuizList({
           <Button.Label>{t('manage.course.calendarView')}</Button.Label>
         </Button>
         <div className="flex flex-row gap-2">
-          <QRCodePopover
-            triggerStyle="basic"
-            triggerText={t('manage.general.qrCode')}
-            relHref={`/${courseLanguage}/course/${courseId}/practiceQuizzes/overview`}
-            data={{ cy: `qr-link-microlearning-list` }}
-          />
-          <Button
-            basic
-            onClick={async () => {
-              try {
-                const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${process.env.NEXT_PUBLIC_PWA_URL}/${courseLanguage}/course/${courseId}/practiceQuizzes/overview`
-                await navigator.clipboard.writeText(link)
-                toast({
-                  type: 'success',
-                  message: t('manage.course.linkLTICopied'),
-                })
-              } catch (e) {
-                console.error(e)
-                toast({
-                  type: 'error',
-                  message: t('manage.course.linkLTIError'),
-                })
-              }
-            }}
-            className={{
-              root: 'text-primary-100 hover:text-primary-100 float-right mb-1 h-7 w-max px-2 py-0 text-sm',
-            }}
-          >
-            <Button.Icon icon={faLink} />
-            <Button.Label>{`${t('manage.course.copyLTIAccessLink')}: ${t('manage.course.practiceQuizList')}`}</Button.Label>
-          </Button>
+          {/* The quiz list links open the regular student app. */}
+          {!isAssessmentCourse && (
+            <>
+              <QRCodePopover
+                triggerStyle="basic"
+                triggerText={t('manage.general.qrCode')}
+                relHref={`/${courseLanguage}/course/${courseId}/practiceQuizzes/overview`}
+                data={{ cy: `qr-link-microlearning-list` }}
+              />
+              <Button
+                basic
+                onClick={async () => {
+                  try {
+                    const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${process.env.NEXT_PUBLIC_PWA_URL}/${courseLanguage}/course/${courseId}/practiceQuizzes/overview`
+                    await navigator.clipboard.writeText(link)
+                    toast({
+                      type: 'success',
+                      message: t('manage.course.linkLTICopied'),
+                    })
+                  } catch (e) {
+                    console.error(e)
+                    toast({
+                      type: 'error',
+                      message: t('manage.course.linkLTIError'),
+                    })
+                  }
+                }}
+                className={{
+                  root: 'text-primary-100 hover:text-primary-100 float-right mb-1 h-7 w-max px-2 py-0 text-sm',
+                }}
+              >
+                <Button.Icon icon={faLink} />
+                <Button.Label>{`${t('manage.course.copyLTIAccessLink')}: ${t('manage.course.practiceQuizList')}`}</Button.Label>
+              </Button>
+            </>
+          )}
           <ActivityListLegend type={ActivityType.PracticeQuiz} />
         </div>
       </div>

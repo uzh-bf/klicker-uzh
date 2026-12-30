@@ -578,6 +578,46 @@ enum AdaptiveNodeKind {
   SUBCOMPETENCE
 }
 
+type AdaptivePracticeQuizAssessmentCompetence {
+  id: Int!
+  name: String!
+}
+
+type AdaptivePracticeQuizAssessmentCompetenceLevel {
+  competenceId: Int!
+  levelLabel: String
+  roughLevelLabel: String
+}
+
+enum AdaptivePracticeQuizAssessmentResultStatus {
+  COMPLETED
+  EXPIRED
+  IN_PROGRESS
+  NOT_STARTED
+}
+
+type AdaptivePracticeQuizAssessmentResults {
+  competences: [AdaptivePracticeQuizAssessmentCompetence!]!
+  name: String!
+  practiceQuizId: String!
+  students: [AdaptivePracticeQuizAssessmentStudentResult!]!
+}
+
+type AdaptivePracticeQuizAssessmentStudentResult {
+  answeredQuestions: Int
+  competenceLevels: [AdaptivePracticeQuizAssessmentCompetenceLevel!]!
+  completedAt: Date
+  confidence: String
+  durationSeconds: Int
+  email: String
+  givenName: String
+  levelLabel: String
+  matriculationNumber: String
+  participantId: String!
+  status: AdaptivePracticeQuizAssessmentResultStatus!
+  surname: String
+}
+
 type AdaptivePracticeQuizAssignment {
   a: Float!
   additionalLeafNodeIds: [Int!]!
@@ -4294,6 +4334,7 @@ type Mutation {
   ensureParticipation(courseId: String!): Boolean!
   extendGroupActivity(endDate: Date!, id: String!): GroupActivity
   extendMicroLearning(endDate: Date!, id: String!): MicroLearning
+  finalizeExpiredAdaptivePracticeQuizAttempts(practiceQuizId: String!): Int
   finalizeGroupActivityGrading(id: String!): GroupActivity
   flagElement(content: String!, elementId: Int!, elementInstanceId: Int!): ElementFeedback
   flagOutdatedElementInstances(elementId: Int!): Boolean
@@ -4848,6 +4889,7 @@ type PracticeQuiz {
   description: String
   displayName: String!
   id: String!
+  isAssessmentEnabled: Boolean
   isOwner: Boolean
   isPreview: Boolean
   mode: PracticeQuizMode!
@@ -4920,6 +4962,7 @@ type PushSubscription {
 type Query {
   activityDetails(activityId: String!, activityType: ActivityType!): ActivityDetails
   adaptiveCalibrationExportRequest(requestId: String!): AdaptiveCalibrationExportRequest!
+  adaptivePracticeQuizAssessmentResults(practiceQuizId: String!): AdaptivePracticeQuizAssessmentResults
   adaptivePracticeQuizAttemptDiagnostic(attemptCode: String!, practiceQuizId: String!): AdaptiveAttemptDiagnostic
   adaptivePracticeQuizAttemptDiagnostics(practiceQuizId: String!): AdaptiveAttemptDiagnostics
   adaptivePracticeQuizAttemptState(practiceQuizId: String!): AdaptivePracticeQuizAttemptState
