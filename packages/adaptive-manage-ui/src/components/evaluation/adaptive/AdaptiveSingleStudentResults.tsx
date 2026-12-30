@@ -5,8 +5,8 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { H3, UserNotification } from '@uzh-bf/design-system'
-import { useFormatter, useTranslations } from 'next-intl'
 import Link from 'next/link'
+import { useFormatter, useTranslations } from 'next-intl'
 
 // Adaptive quizzes of the student selected on the assessment results page.
 function AdaptiveSingleStudentResults({
@@ -70,17 +70,22 @@ function AdaptiveSingleStudentResults({
                       {t('studentResults.columns.level')}
                     </dt>
                     <dd className="font-medium">
-                      {quiz.levelLabel ?? t('studentResults.notDetermined')}
+                      {quiz.levelLabel ??
+                        (quiz.estimatedLevelLabel
+                          ? t('studentResults.estimatedLevel', {
+                              level: quiz.estimatedLevelLabel,
+                            })
+                          : t('studentResults.notDetermined'))}
                     </dd>
                   </div>
                   <div className="bg-muted/50 rounded border border-slate-100 px-2 py-1">
                     <dt className="text-muted-foreground text-[0.65rem] uppercase tracking-wide">
-                      {t('studentResults.columns.confidence')}
+                      {t('studentResults.columns.certainty')}
                     </dt>
                     <dd className="font-medium">
-                      {quiz.confidence
+                      {quiz.certainty
                         ? t(
-                            `studentResults.confidence.${quiz.confidence as 'HIGH'}`
+                            `studentResults.certainty.${quiz.certainty as 'HIGH'}`
                           )
                         : '-'}
                     </dd>

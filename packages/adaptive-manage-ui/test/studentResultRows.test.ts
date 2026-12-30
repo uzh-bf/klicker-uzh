@@ -7,8 +7,9 @@ import {
 const labels = {
   status: (status: string) => `status:${status}`,
   timeRanOut: 'Completed (time ran out)',
-  confidence: (confidence: string) => `confidence:${confidence}`,
+  certainty: (certainty: string) => `certainty:${certainty}`,
   roughLevel: (level: string) => `${level} (rough)`,
+  estimatedLevel: (level: string) => `${level} (estimate)`,
   notDetermined: 'Not determined',
 }
 
@@ -20,7 +21,7 @@ const student = (overrides: Record<string, unknown> = {}) => ({
   matriculationNumber: '00-000-000',
   status: 'COMPLETED',
   levelLabel: 'B1',
-  confidence: 'HIGH',
+  certainty: 'HIGH',
   answeredQuestions: 12,
   durationSeconds: 90,
   completedAt: new Date(2026, 0, 2, 3, 4).toISOString(),
@@ -50,13 +51,32 @@ describe('adaptive student result rows', () => {
       name: 'Student, Synthetic',
       status: 'status:COMPLETED',
       level: 'B1',
-      confidence: 'confidence:HIGH',
+      certainty: 'certainty:HIGH',
       [competenceColumnKey(1)]: 'A2',
       [competenceColumnKey(2)]: 'B2 (rough)',
       [competenceColumnKey(3)]: 'Not determined',
       answeredQuestions: '12',
       completedAt: '2026-01-02 03:04',
     })
+  })
+
+  test('shows an estimate that is not certain enough, like the student', () => {
+    const row = build([
+      student({
+        levelLabel: null,
+        estimatedLevelLabel: 'B1',
+        certainty: 'LOW',
+        competenceLevels: [{ competenceId: 1, estimatedLevelLabel: 'A2' }],
+      }),
+    ])[0]
+    expect(row).toMatchObject({
+      level: 'B1 (estimate)',
+      certainty: 'certainty:LOW',
+      [competenceColumnKey(1)]: 'A2 (estimate)',
+    })
+    expect(
+      build([student({ levelLabel: null, certainty: null })])[0]
+    ).toMatchObject({ level: 'Not determined', certainty: '-' })
   })
 
   test('tells when the time ran out', () => {
@@ -73,7 +93,7 @@ describe('adaptive student result rows', () => {
         givenName: null,
         surname: null,
         levelLabel: null,
-        confidence: null,
+        certainty: null,
         answeredQuestions: null,
         durationSeconds: null,
         completedAt: null,
@@ -84,7 +104,7 @@ describe('adaptive student result rows', () => {
       name: '',
       status: 'status:NOT_STARTED',
       level: '',
-      confidence: '',
+      certainty: '',
       [competenceColumnKey(1)]: '',
       answeredQuestions: '',
       duration: '',

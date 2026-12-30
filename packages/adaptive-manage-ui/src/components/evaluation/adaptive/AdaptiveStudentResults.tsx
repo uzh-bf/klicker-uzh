@@ -47,8 +47,9 @@ function AdaptiveStudentResults({
         ? buildStudentResultRows(results, {
             status: (status) => t(`status.${status}`),
             timeRanOut: t('timeRanOut'),
-            confidence: (confidence) => t(`confidence.${confidence as 'HIGH'}`),
+            certainty: (certainty) => t(`certainty.${certainty as 'HIGH'}`),
             roughLevel: (level) => t('roughLevel', { level }),
+            estimatedLevel: (level) => t('estimatedLevel', { level }),
             notDetermined: t('notDetermined'),
           })
         : [],
@@ -141,7 +142,7 @@ function AdaptiveStudentResults({
               column('matriculationNumber', t('columns.matriculationNumber')),
               column('status', t('columns.status')),
               column('level', t('columns.level')),
-              column('confidence', t('columns.confidence')),
+              column('certainty', t('columns.certainty')),
               ...results.competences.map(({ id, name }) =>
                 column(competenceColumnKey(id), name)
               ),

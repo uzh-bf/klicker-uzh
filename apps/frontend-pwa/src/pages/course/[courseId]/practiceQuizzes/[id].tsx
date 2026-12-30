@@ -426,6 +426,13 @@ function PracticeQuizPage({
     setCurrentIx((ix) => ix + 1)
   }
 
+  // The API only accepts Edu-ID logins for these, which the regular app lacks.
+  const opensInAssessmentApp =
+    isAdaptive &&
+    Boolean(data.practiceQuiz.isAssessmentEnabled) &&
+    !data.practiceQuiz.isPreview &&
+    process.env.NEXT_PUBLIC_IS_ASSESSMENT !== 'true'
+
   return (
     <Layout
       embedded={embedded}
@@ -433,7 +440,24 @@ function PracticeQuizPage({
       displayName={data.practiceQuiz.displayName}
       course={data.practiceQuiz.course ?? undefined}
     >
-      {isAdaptive ? (
+      {opensInAssessmentApp ? (
+        <div className="mx-auto w-full max-w-5xl space-y-4 pb-4">
+          <UserNotification
+            type="info"
+            message={t('pwa.practiceQuiz.adaptive.assessmentApp.message')}
+            data={{ cy: 'adaptive-assessment-app-notice' }}
+          />
+          <a
+            className="bg-primary-100 inline-block rounded-md px-4 py-2 text-white"
+            href={`${process.env.NEXT_PUBLIC_ASSESSMENT_URL ?? ''}/${router.locale ?? 'en'}/course/${courseId}/practiceQuizzes/${id}`}
+            target={embedded ? '_blank' : undefined}
+            rel="noreferrer"
+            data-cy="adaptive-open-assessment-app"
+          >
+            {t('pwa.practiceQuiz.adaptive.assessmentApp.open')}
+          </a>
+        </div>
+      ) : isAdaptive ? (
         <AdaptivePracticeQuiz
           key={data.practiceQuiz.id}
           practiceQuizId={data.practiceQuiz.id}
@@ -489,7 +513,7 @@ function PracticeQuizPage({
         courseId={courseId}
         context={chatContext}
         embedded={embedded}
-        enabled={Boolean(participantToken)}
+        enabled={Boolean(participantToken) && !opensInAssessmentApp}
       />
       {!embedded && (
         <Footer

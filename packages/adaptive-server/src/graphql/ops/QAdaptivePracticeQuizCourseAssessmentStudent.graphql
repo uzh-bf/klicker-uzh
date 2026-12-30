@@ -11,7 +11,8 @@ query QAdaptivePracticeQuizCourseAssessmentStudent(
     status
     timeRanOut
     levelLabel
-    confidence
+    estimatedLevelLabel
+    certainty
     completedAt
   }
 }

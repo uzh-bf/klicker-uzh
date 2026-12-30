@@ -5211,6 +5211,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'No anonymous responses have been submitted for this activity',
       deleteAnonymousResponses:
         '{number} anonymous response(s) for this activity will be deleted.',
+      noAdaptiveAttemptsToDelete: 'No student has started this quiz yet.',
+      deleteAdaptiveAttempts:
+        '{number, plural, one {# student attempt} other {# student attempts}} will be deleted, including the results.',
+      unpublishAdaptivePracticeQuizMessage:
+        'Students can no longer open the quiz, continue an attempt or see their result until you publish it again. Time limits keep running. All attempts and results are kept.',
       unpublishPracticeQuiz: 'Unpublish Practice Quiz',
       editGroupActivity: 'Edit Group Activity',
       endGroupActivity: 'End Group Activity',

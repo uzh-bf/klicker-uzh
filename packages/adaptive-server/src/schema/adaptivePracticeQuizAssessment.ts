@@ -57,6 +57,9 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         competenceId: t.exposeInt('competenceId'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
         roughLevelLabel: t.exposeString('roughLevelLabel', { nullable: true }),
+        estimatedLevelLabel: t.exposeString('estimatedLevelLabel', {
+          nullable: true,
+        }),
       }),
     })
 
@@ -76,7 +79,10 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         status: t.expose('status', { type: ResultStatus }),
         timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
-        confidence: t.exposeString('confidence', { nullable: true }),
+        estimatedLevelLabel: t.exposeString('estimatedLevelLabel', {
+          nullable: true,
+        }),
+        certainty: t.exposeString('certainty', { nullable: true }),
         competenceLevels: t.expose('competenceLevels', {
           type: [CompetenceLevelType],
         }),
@@ -126,7 +132,10 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         status: t.expose('status', { type: ResultStatus }),
         timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
-        confidence: t.exposeString('confidence', { nullable: true }),
+        estimatedLevelLabel: t.exposeString('estimatedLevelLabel', {
+          nullable: true,
+        }),
+        certainty: t.exposeString('certainty', { nullable: true }),
         completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),
       }),
     })

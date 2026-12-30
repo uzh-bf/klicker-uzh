@@ -7,9 +7,16 @@ import {
   PublicationStatus,
   UserProfileDocument,
 } from '@klicker-uzh/graphql/dist/ops'
-import { type Dispatch, type SetStateAction, useMemo, useState } from 'react'
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react'
 import PracticeQuizDeletionModal from '../../courses/modals/PracticeQuizDeletionModal'
 import PracticeQuizPublishingModal from '../../courses/modals/PracticeQuizPublishingModal'
+import PracticeQuizUnpublishModal from '../../courses/modals/PracticeQuizUnpublishModal'
 import ActivityLogDialog from '../../sharing/ActivityLogDialog'
 import ObjectSharingModalWrapper from '../../sharing/ObjectSharingModalWrapper'
 import useAvailableActions from '../actions/useAvailableActions'
@@ -59,6 +66,19 @@ const statusActionMap = {
   [PublicationStatus.Graded]: [],
 }
 
+// Adaptive quizzes can be closed again after publication and keep their
+// results.
+const adaptiveStatusActionMap = {
+  ...statusActionMap,
+  [PublicationStatus.Published]: statusActionMap[
+    PublicationStatus.Published
+  ].flatMap((action) =>
+    action === 'removePracticeQuiz'
+      ? ['unpublishPracticeQuiz', action]
+      : [action]
+  ),
+}
+
 function PracticeQuizActions({
   practiceQuiz,
   isTemplate,
@@ -77,6 +97,7 @@ function PracticeQuizActions({
   const [publishModal, setPublishModal] = useState(false)
   const [deletionModal, setDeletionModal] = useState(false)
   const [removalModal, setRemovalModal] = useState(false)
+  const [unpublish, setUnpublish] = useState<(() => Promise<void>) | null>(null)
   const [activityLogOpen, setActivityLogOpen] = useState(false)
 
   const { data: dataUser } = useQuery(UserProfileDocument, {
@@ -112,10 +133,15 @@ function PracticeQuizActions({
     [practiceQuiz.mode, user?.privatePreview]
   )
 
+  const confirmUnpublish = useCallback(
+    (run: () => Promise<void>) => setUnpublish(() => run),
+    []
+  )
   const actions = usePracticeQuizActions({
     practiceQuiz,
     setPublishModal,
     setDeletionModal,
+    confirmUnpublish,
     setSharingModal,
     setRemovalModal,
     setActivityLogOpen,
@@ -124,7 +150,10 @@ function PracticeQuizActions({
 
   const availableActions = useAvailableActions({
     actions,
-    statusActionMap,
+    statusActionMap:
+      practiceQuiz.mode === PracticeQuizMode.Adaptive
+        ? adaptiveStatusActionMap
+        : statusActionMap,
     permissionActionMap,
     status: practiceQuiz.status,
     isEditor: practiceQuiz.isEditor,
@@ -154,6 +183,12 @@ function PracticeQuizActions({
             courseStartDate={practiceQuiz.courseStartDate}
             mode={practiceQuiz.mode ?? PracticeQuizMode.Standard}
             refetchActivities={refetchActivities}
+          />
+        )}
+        {unpublish && (
+          <PracticeQuizUnpublishModal
+            onClose={() => setUnpublish(null)}
+            onUnpublish={unpublish}
           />
         )}
         {deletionModal && (

@@ -1,86 +1,15 @@
-import type { AdaptiveResultLevelBand } from '@klicker-uzh/adaptive-contract'
-import {
-  type AdaptiveRangeWidth,
-  getAdaptiveRangeWidth,
-  getAdaptiveRoughEstimateDisplay,
-} from './adaptiveProfileCertainty'
+import type { AdaptiveResultState } from '@klicker-uzh/adaptive-contract'
 import {
   type AdaptiveReportedLevelBand,
   getAdaptiveReportedLevelLabel,
 } from './adaptiveReportedLevel'
-import { getAdaptiveProfileIndication } from './adaptiveResultUncertainty'
 
-/**
- * Presentation state of one result estimate (overall, competence or nested
- * node). Presentation only: classification and stopping are unchanged.
- *
- * - DETERMINED: the host determination classified the level (including the
- *   quiz tolerance).
- * - ESTIMATED: not determined, but an estimate with a usable range exists.
- *   Always the estimated level itself; the certainty badge and range
- *   sentence carry the uncertainty.
- * - NOT_ENOUGH_ANSWERS: no estimate at all (no answers or no range).
- * - OTHER: between levels, pool limited, research only (existing copy).
- */
-export type AdaptiveResultState =
-  | { kind: 'DETERMINED'; levelLabel: string; width: AdaptiveRangeWidth | null }
-  | {
-      kind: 'ESTIMATED'
-      levelLabel: string
-      width: AdaptiveRangeWidth
-    }
-  | { kind: 'NOT_ENOUGH_ANSWERS' }
-  | { kind: 'OTHER'; width: AdaptiveRangeWidth | null }
-
-export function getAdaptiveResultState({
-  classification,
-  levelLabel,
-  roughLevelLabel,
-  responseCount,
-  position,
-  lowerPosition,
-  upperPosition,
-  levelBands,
-}: {
-  classification: string
-  levelLabel?: string | null
-  roughLevelLabel?: string | null
-  responseCount: number
-  position?: number | null
-  lowerPosition?: number | null
-  upperPosition?: number | null
-  levelBands: AdaptiveResultLevelBand[]
-}): AdaptiveResultState {
-  const width = getAdaptiveRangeWidth({
-    lowerPosition,
-    upperPosition,
-    levelBands,
-  })
-  if (classification === 'CLASSIFIED') {
-    return levelLabel
-      ? { kind: 'DETERMINED', levelLabel, width }
-      : { kind: 'NOT_ENOUGH_ANSWERS' }
-  }
-  if (classification !== 'INSUFFICIENT_EVIDENCE') {
-    return { kind: 'OTHER', width }
-  }
-  const indication = getAdaptiveProfileIndication({
-    responseCount,
-    classification,
-    position,
-    lowerPosition,
-    upperPosition,
-    levelBands,
-  })
-  if (!indication || !width) return { kind: 'NOT_ENOUGH_ANSWERS' }
-  const rough = getAdaptiveRoughEstimateDisplay({
-    levelLabel: roughLevelLabel ?? indication.levelLabel,
-    width,
-    levelBands,
-  })
-  if (rough.kind === 'notEnoughAnswers') return { kind: 'NOT_ENOUGH_ANSWERS' }
-  return { kind: 'ESTIMATED', levelLabel: rough.levelLabel, width }
-}
+// Shared with the lecturer results, so both sides show the same state.
+export {
+  type AdaptiveResultState,
+  getAdaptiveResultCertainty,
+  getAdaptiveResultState,
+} from '@klicker-uzh/adaptive-contract'
 
 /** True when a level lies beyond the bands with published elements. */
 export function isAdaptiveLevelAtUnmeasuredEdge({

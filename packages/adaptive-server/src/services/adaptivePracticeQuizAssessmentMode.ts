@@ -1,3 +1,4 @@
+import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
 import * as DB from '@klicker-uzh/prisma/client'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
 import { adaptivePracticeQuizError } from './adaptivePracticeQuizErrors.js'
@@ -68,6 +69,23 @@ export async function syncAdaptiveAssessmentMode(
     })
   }
   return isAssessmentEnabled
+}
+
+/**
+ * Named results need a verified identity, so students must be signed in with
+ * Edu-ID, as for live quiz assessments. This also keeps the assessment out of
+ * the regular student app, which offers a password login and the AI tutor.
+ */
+export function assertAdaptiveAssessmentLogin(
+  quiz: Pick<DB.PracticeQuiz, 'isAssessmentEnabled'>,
+  ctx: ContextWithUser
+): void {
+  if (quiz.isAssessmentEnabled && ctx.user.scope !== DB.UserLoginScope.EDUID) {
+    throw adaptivePracticeQuizError(
+      'This assessment requires an Edu-ID login in the assessment app.',
+      'ADAPTIVE_ASSESSMENT_LOGIN_REQUIRED'
+    )
+  }
 }
 
 /**

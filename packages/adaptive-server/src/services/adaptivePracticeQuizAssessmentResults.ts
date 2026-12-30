@@ -1,9 +1,12 @@
+import {
+  type AdaptiveCertaintyLevel,
+  type AdaptiveResultEstimate,
+  getAdaptiveResultCertainty,
+  getAdaptiveResultState,
+} from '@klicker-uzh/adaptive-contract'
 import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
 import * as DB from '@klicker-uzh/prisma/client'
-import {
-  type AdaptiveResultConfidence,
-  serializeAdaptiveStudentResult,
-} from './adaptivePracticeQuizParticipantViews.js'
+import { serializeAdaptiveStudentResult } from './adaptivePracticeQuizParticipantViews.js'
 import { withAdaptiveAttemptTransaction } from './adaptivePracticeQuizRepository.js'
 import {
   type AdaptiveAttemptRuntimeRecord,
@@ -34,6 +37,8 @@ export type AdaptivePracticeQuizAssessmentCompetenceLevel = {
   levelLabel: string | null
   /** Best guess when there is too little evidence to report a level. */
   roughLevelLabel: string | null
+  /** Estimate of a finished attempt that is not certain enough. */
+  estimatedLevelLabel: string | null
 }
 
 export type AdaptivePracticeQuizAssessmentStudentResult = {
@@ -46,7 +51,10 @@ export type AdaptivePracticeQuizAssessmentStudentResult = {
   /** Completed because the time limit was reached. */
   timeRanOut: boolean
   levelLabel: string | null
-  confidence: AdaptiveResultConfidence | null
+  /** Estimate of a finished attempt that is not certain enough. */
+  estimatedLevelLabel: string | null
+  /** The certainty the student sees. */
+  certainty: AdaptiveCertaintyLevel | null
   competenceLevels: AdaptivePracticeQuizAssessmentCompetenceLevel[]
   answeredQuestions: number | null
   durationSeconds: number | null
@@ -116,7 +124,8 @@ export async function getAdaptivePracticeQuizAssessmentResults(
       status: 'NOT_STARTED',
       timeRanOut: false,
       levelLabel: null,
-      confidence: null,
+      estimatedLevelLabel: null,
+      certainty: null,
       competenceLevels: [],
       answeredQuestions: null,
       durationSeconds: null,
@@ -154,7 +163,8 @@ export function describeAssessmentAttempt(
   | 'status'
   | 'timeRanOut'
   | 'levelLabel'
-  | 'confidence'
+  | 'estimatedLevelLabel'
+  | 'certainty'
   | 'competenceLevels'
   | 'answeredQuestions'
   | 'durationSeconds'
@@ -168,7 +178,8 @@ export function describeAssessmentAttempt(
         : 'IN_PROGRESS',
       timeRanOut: false,
       levelLabel: null,
-      confidence: null,
+      estimatedLevelLabel: null,
+      certainty: null,
       competenceLevels: [],
       competenceNames: [],
       answeredQuestions,
@@ -177,18 +188,20 @@ export function describeAssessmentAttempt(
     }
   }
 
-  // The same view the student sees, so both always read the same level.
+  // The same view and display rules as the student's result page, so both
+  // always read the same level and certainty.
   const result = serializeAdaptiveStudentResult(runtime, attempt, 'false')
+  const overall = { ...result, responseCount: result.answeredQuestions }
   return {
     status: 'COMPLETED',
     timeRanOut:
       attempt.stopReason === DB.AdaptivePracticeQuizStopReason.TIME_LIMIT,
-    levelLabel: result.levelLabel,
-    confidence: result.confidence,
+    ...displayedLevel(overall),
+    certainty: getAdaptiveResultCertainty(overall),
     competenceLevels: result.competenceProfile.map((node) => ({
       competenceId: node.id,
-      levelLabel: node.levelLabel,
-      roughLevelLabel: node.roughLevelLabel,
+      roughLevelLabel: null,
+      ...displayedLevel({ ...node, levelBands: result.levelBands }),
     })),
     competenceNames: result.competenceProfile.map(({ id, name }) => [id, name]),
     answeredQuestions,
@@ -196,6 +209,17 @@ export function describeAssessmentAttempt(
       (result.completedAt.getTime() - attempt.startedAt.getTime()) / 1_000
     ),
     completedAt: result.completedAt,
+  }
+}
+
+/** The level as the student reads it: reported, estimated or rough. */
+function displayedLevel(estimate: AdaptiveResultEstimate) {
+  const state = getAdaptiveResultState(estimate)
+  const estimated = state.kind === 'ESTIMATED' ? state.levelLabel : null
+  return {
+    levelLabel: state.kind === 'DETERMINED' ? state.levelLabel : null,
+    estimatedLevelLabel: estimate.roughLevelLabel ? null : estimated,
+    ...(estimate.roughLevelLabel ? { roughLevelLabel: estimated } : {}),
   }
 }
 

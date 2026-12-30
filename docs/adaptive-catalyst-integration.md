@@ -371,6 +371,7 @@ names on attempts that were given anonymously. Do not set the flag elsewhere.
 | Attempts           | as configured | one; starting uses it, whatever its later status   |
 | Restart, abandon   | allowed       | rejected with `ADAPTIVE_ASSESSMENT_SINGLE_ATTEMPT` |
 | Access             | participation | participation and an accepted invitation           |
+| Login              | any           | Edu-ID, else `ADAPTIVE_ASSESSMENT_LOGIN_REQUIRED`  |
 | Lecturer results   | group only    | group, plus results by name and CSV                |
 | Calibration export | included      | excluded                                           |
 
@@ -380,7 +381,16 @@ names on attempts that were given anonymously. Do not set the flag elsewhere.
 - Results by name (`adaptivePracticeQuizAssessmentResults`) require OWNER or
   ADMIN on the **course**, like live-quiz assessment results. Permission on the
   quiz alone returns `null`. Levels come from `serializeAdaptiveStudentResult`,
-  so lecturers and students always see the same level. Answers are not included.
+  and the level state and certainty from `getAdaptiveResultState` and
+  `getAdaptiveResultCertainty` in `packages/adaptive-contract`, which the student
+  page uses too. Never show the engine's raw `confidence` to lecturers: it can
+  differ from the certainty the student reads. Answers are not included.
+- Every participant command and query (start, resume, submit, state, result)
+  requires the `EDUID` login scope, as live-quiz assessments do. The regular
+  student app has no such login, so it links to the assessment app instead.
+- Lecturers can unpublish a published adaptive quiz to close it. Students then
+  cannot open the quiz, their attempt or their result until it is published
+  again; attempts and lecturer results are kept and time limits keep running.
 - A timed attempt is normally closed when the student returns. For students who
   do not, `finalizeExpiredAdaptivePracticeQuizAttempts` closes attempts whose
   time is up. The results table and the course's assessment results page call it

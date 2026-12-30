@@ -9,8 +9,9 @@ type StudentResult = StudentResults['students'][number]
 export type StudentResultLabels = {
   status: (status: StudentResult['status']) => string
   timeRanOut: string
-  confidence: (confidence: string) => string
+  certainty: (certainty: string) => string
   roughLevel: (level: string) => string
+  estimatedLevel: (level: string) => string
   notDetermined: string
 }
 
@@ -29,10 +30,20 @@ export function buildStudentResultRows(
 ): StudentResultRow[] {
   return students.map((student) => {
     const completed = Boolean(student.completedAt)
-    const level = (label?: string | null, rough?: string | null) =>
-      !completed
-        ? ''
-        : (label ?? (rough ? labels.roughLevel(rough) : labels.notDetermined))
+    const level = (entry?: {
+      levelLabel?: string | null
+      estimatedLevelLabel?: string | null
+      roughLevelLabel?: string | null
+    }) => {
+      if (!completed) return ''
+      if (entry?.levelLabel) return entry.levelLabel
+      if (entry?.estimatedLevelLabel) {
+        return labels.estimatedLevel(entry.estimatedLevelLabel)
+      }
+      return entry?.roughLevelLabel
+        ? labels.roughLevel(entry.roughLevelLabel)
+        : labels.notDetermined
+    }
     const levels = new Map(
       student.competenceLevels.map((entry) => [entry.competenceId, entry])
     )
@@ -46,19 +57,17 @@ export function buildStudentResultRows(
       status: student.timeRanOut
         ? labels.timeRanOut
         : labels.status(student.status),
-      level: level(student.levelLabel),
-      confidence:
-        completed && student.confidence
-          ? labels.confidence(student.confidence)
-          : '',
+      level: level(student),
+      certainty: !completed
+        ? ''
+        : student.certainty
+          ? labels.certainty(student.certainty)
+          : '-',
       ...Object.fromEntries(
-        competences.map(({ id }) => {
-          const entry = levels.get(id)
-          return [
-            competenceColumnKey(id),
-            level(entry?.levelLabel, entry?.roughLevelLabel),
-          ]
-        })
+        competences.map(({ id }) => [
+          competenceColumnKey(id),
+          level(levels.get(id)),
+        ])
       ),
       answeredQuestions: student.answeredQuestions?.toString() ?? '',
       duration:

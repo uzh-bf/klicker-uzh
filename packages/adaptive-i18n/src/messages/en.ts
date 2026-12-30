@@ -30,6 +30,11 @@ const messages = {
           unfinishedAttemptAssessment:
             'You have an unfinished attempt. Resume it to finish the quiz.',
         },
+        assessmentApp: {
+          message:
+            'This is an assessment. Take it in the assessment app, signed in with Edu-ID.',
+          open: 'Open the assessment app',
+        },
         question: {
           testingInfo: 'Testing info — not shown to students',
           testingInfoDescription:
@@ -1179,6 +1184,7 @@ const messages = {
           finalizeError:
             'Not all expired attempts could be closed. Please try again.',
           roughLevel: '{level} (rough estimate)',
+          estimatedLevel: '{level} (estimate)',
           notDetermined: 'Not enough answers',
           timeRanOut: 'Completed (time ran out)',
           columns: {
@@ -1189,7 +1195,7 @@ const messages = {
             matriculationNumber: 'Matriculation number',
             status: 'Status',
             level: 'Overall level',
-            confidence: 'Certainty',
+            certainty: 'Certainty',
             answeredQuestions: 'Questions answered',
             duration: 'Time from start to finish',
             completedAt: 'Completed',
@@ -1200,11 +1206,10 @@ const messages = {
             EXPIRED: 'Time expired',
             COMPLETED: 'Completed',
           },
-          confidence: {
+          certainty: {
             HIGH: 'High',
-            MODERATE: 'Moderate',
+            MEDIUM: 'Medium',
             LOW: 'Low',
-            INSUFFICIENT_DATA: '-',
           },
         },
         attemptDiagnostics: {

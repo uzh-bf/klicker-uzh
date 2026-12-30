@@ -14,7 +14,6 @@ import {
 } from './adaptiveLevelPalette'
 import {
   type AdaptiveCertaintyLevel,
-  getAdaptiveEstimatedCertainty,
   getAdaptiveMainLevelSegments,
   getAdaptiveProfileCertainty,
   showsAdaptiveLevelTrack,
@@ -23,6 +22,7 @@ import { getAdaptiveReportedLevelLabel } from './adaptiveReportedLevel'
 import {
   getAdaptiveEstimatedLevelText,
   getAdaptiveRangeText,
+  getAdaptiveResultCertainty,
   getAdaptiveResultState,
 } from './adaptiveResultState'
 import { isAdaptiveProfileNodeNotTested } from './adaptiveResultUncertainty'
@@ -345,14 +345,12 @@ function ProfileRow({
     estimate.classification ===
       AdaptivePracticeQuizResultClassification.InsufficientEvidence &&
     state.kind === 'NOT_ENOUGH_ANSWERS'
-  const certainty = hidesEstimate
-    ? null
-    : estimated && !estimate.roughLevelLabel
-      ? getAdaptiveEstimatedCertainty(width)
-      : getAdaptiveProfileCertainty({
-          classification: estimate.classification,
-          width,
-        })
+  const certainty = isPlacementPilot
+    ? getAdaptiveProfileCertainty({
+        classification: estimate.classification,
+        width,
+      })
+    : getAdaptiveResultCertainty({ ...estimate, levelBands })
   const estimatedText = estimated
     ? getAdaptiveEstimatedLevelText({
         state: estimated,
