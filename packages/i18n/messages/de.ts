@@ -5107,6 +5107,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Die bevorzugte Gruppengrösse muss mindestens 2 betragen.',
       preferredGroupSizeReq:
         'Bitte geben Sie eine gültige bevorzugte Gruppengrösse an.',
+      assessmentMode: 'Assessment-Modus',
+      assessmentModeTooltip:
+        'Studierende treten einem Assessment-Kurs nur auf Einladung bei und melden sich mit ihrer Edu-ID an. Es gibt keine Kurs-PIN.',
+      assessmentModeFixed:
+        'Der Assessment-Modus kann nach Erstellung des Kurses nicht mehr ein- oder ausgeschaltet werden, und Assessment-Kurse können nicht gelöscht werden.',
       gamificationTooltip:
         'Gamifizierung kann nach Erstellung des Kurses nur noch aktiviert (nicht mehr deaktiviert) werden.',
       groupCreationEnabled: 'Gruppenbildung möglich',

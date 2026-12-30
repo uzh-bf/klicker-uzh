@@ -3,6 +3,7 @@ import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
 import { MISSING_CATALOG_COLLECTION_ID } from '@klicker-uzh/util'
 import { z } from 'zod'
 import builder from '../builder.js'
+import { requireFeatureFlagAccess } from '../lib/featureFlags.js'
 import * as AccountService from '../services/accounts.js'
 import * as ActivitiesService from '../services/activities.js'
 import * as BetaEnrollmentService from '../services/betaEnrollment.js'
@@ -1528,6 +1529,8 @@ export const Mutation = builder.mutationType({
         args: {
           ...courseCreationArgs,
           isGamificationEnabled: t.arg.boolean({ required: true }),
+          // Ignored with sourceCourseId: a copy keeps the mode of its source.
+          isAssessmentEnabled: t.arg.boolean({ required: false }),
           sourceCourseId: t.arg.string({ required: false }),
           duplicateLiveQuizzes: t.arg.boolean({ required: false }),
           duplicatePracticeQuizzes: t.arg.boolean({ required: false }),
@@ -1536,6 +1539,9 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) => {
           if (!args.sourceCourseId) {
+            if (args.isAssessmentEnabled) {
+              await requireFeatureFlagAccess(ctx, 'assessment-courses')
+            }
             return await CourseService.createCourse(args, ctx)
           }
 

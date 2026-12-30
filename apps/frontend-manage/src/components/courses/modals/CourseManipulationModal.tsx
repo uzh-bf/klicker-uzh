@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client'
+import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import {
   Course,
   LocaleType,
@@ -51,6 +52,7 @@ export interface CourseManipulationFormData {
   language: LocaleType
   notificationEmail: string
   isGamificationEnabled: boolean
+  isAssessmentEnabled: boolean
   isGroupCreationEnabled: boolean
   groupCreationDeadline: Date
   maxGroupSize?: number
@@ -68,6 +70,7 @@ function CourseManipulationModal({
   onSubmit,
 }: CourseManipulationModalProps) {
   const t = useTranslations()
+  const assessmentCoursesEnabled = useFeatureFlag('assessment-courses')
   const formRef = useRef<FormikProps<CourseManipulationFormData>>(null)
 
   // fetch user (from cache) to get email for notification field initialization
@@ -139,6 +142,7 @@ function CourseManipulationModal({
     // gamification settings
     isGamificationEnabled: yup.boolean(),
     isGroupCreationEnabled: yup.boolean(),
+    isAssessmentEnabled: yup.boolean(),
     groupCreationDeadline: initialValues?.groupDeadlineDate
       ? yup
           .date()
@@ -248,6 +252,7 @@ function CourseManipulationModal({
           endDate: endDateInit,
           isGamificationEnabled: initialValues?.isGamificationEnabled ?? true,
           isGroupCreationEnabled: initialValues?.isGroupCreationEnabled ?? true,
+          isAssessmentEnabled: initialValues?.isAssessmentEnabled ?? false,
           groupCreationDeadline: groupDeadlineDateInit,
           maxGroupSize: initialValues?.maxGroupSize ?? undefined,
           preferredGroupSize: initialValues?.preferredGroupSize ?? undefined,
@@ -359,6 +364,30 @@ function CourseManipulationModal({
                     data={{ cy: 'course-notification-email' }}
                   />
                 </div>
+
+                {/* the mode is fixed at creation, so editing never offers it */}
+                {!initialValues && assessmentCoursesEnabled && (
+                  <div>
+                    <H3>{t('shared.generic.assessment')}</H3>
+                    <FormikSwitchField
+                      labelLeft
+                      name="isAssessmentEnabled"
+                      label={t('manage.courseList.assessmentMode')}
+                      tooltip={t('manage.courseList.assessmentModeTooltip')}
+                      className={{
+                        label: 'font-bold text-gray-600',
+                      }}
+                      data={{ cy: 'course-assessment' }}
+                    />
+                    {values.isAssessmentEnabled && (
+                      <UserNotification
+                        type="warning"
+                        message={t('manage.courseList.assessmentModeFixed')}
+                        className={{ root: 'mt-2' }}
+                      />
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <H3>{`${t('shared.generic.gamification')} & ${t('shared.generic.groups')}`}</H3>

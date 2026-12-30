@@ -4988,6 +4988,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       maxGroupSizeReq: 'Please specify a valid maximum group size.',
       preferredGroupSizeMin: 'The preferred group size must be at least 2.',
       preferredGroupSizeReq: 'Please specify a valid preferred group size.',
+      assessmentMode: 'Assessment mode',
+      assessmentModeTooltip:
+        'Students join an assessment course only by invitation and sign in with their Edu-ID. There is no course PIN.',
+      assessmentModeFixed:
+        'Assessment mode cannot be switched on or off after the course has been created, and assessment courses cannot be deleted.',
       gamificationTooltip:
         'Gamification can only be activated (not deactivated) after the course has been created.',
       groupCreationEnabled: 'Group Creation',
