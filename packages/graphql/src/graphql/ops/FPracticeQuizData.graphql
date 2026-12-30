@@ -9,6 +9,7 @@ fragment PracticeQuizData on PracticeQuiz {
   availableFrom
   orderType
   mode
+  isAssessmentEnabled
   numOfStacks
   # previouslyAnswered
   # previousScore

@@ -10,6 +10,7 @@ import { useAdaptiveManageHost } from '../../../ports'
 import AdaptiveCompetenceDistributions from './AdaptiveCompetenceDistributions'
 import AdaptiveDistributionBars from './AdaptiveDistributionBars'
 import AdaptivePilotMetrics from './AdaptivePilotMetrics'
+import AdaptiveStudentResults from './AdaptiveStudentResults'
 import AdaptiveAttemptDiagnostics from './attemptDiagnostics/AdaptiveAttemptDiagnostics'
 import AdaptiveDryRuns from './dryRuns/AdaptiveDryRuns'
 import type { AdaptiveCohortAttemptSummary } from './types'
@@ -176,9 +177,11 @@ function StopAndQualitySummary({
 function AdaptivePracticeQuizEvaluation({
   practiceQuizId,
   displayName,
+  isAssessmentEnabled = false,
 }: {
   practiceQuizId: string
   displayName: string
+  isAssessmentEnabled?: boolean
 }) {
   const { Layout } = useAdaptiveManageHost()
   const t = useTranslations()
@@ -241,6 +244,9 @@ function AdaptivePracticeQuizEvaluation({
           summary={results.attemptSummary}
           cohortSize={results.cohortSize ?? null}
         />
+        {isAssessmentEnabled ? (
+          <AdaptiveStudentResults practiceQuizId={practiceQuizId} />
+        ) : null}
         <AdaptivePilotMetrics
           practiceQuizId={practiceQuizId}
           metrics={results.pilotMetrics}

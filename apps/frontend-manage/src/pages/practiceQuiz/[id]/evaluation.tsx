@@ -79,6 +79,7 @@ function PracticeQuizEvaluation() {
       <AdaptivePracticeQuizEvaluation
         practiceQuizId={practiceQuiz.id}
         displayName={practiceQuiz.displayName}
+        isAssessmentEnabled={practiceQuiz.isAssessmentEnabled ?? false}
       />
     )
   }

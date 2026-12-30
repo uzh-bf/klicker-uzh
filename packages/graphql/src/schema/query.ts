@@ -1,4 +1,5 @@
 import { adaptiveDryRunQueryFields } from '@klicker-uzh/adaptive-server/schema/adaptiveDryRuns'
+import { adaptivePracticeQuizAssessmentQueryFields } from '@klicker-uzh/adaptive-server/schema/adaptivePracticeQuizAssessment'
 import { adaptiveQueryFields } from '@klicker-uzh/adaptive-server/schema/adaptiveQueryFields'
 import * as DB from '@klicker-uzh/prisma/client'
 import { ActivityType as ActivityTypeEnum } from '@klicker-uzh/types'
@@ -49,6 +50,11 @@ import {
   AdaptivePracticeQuizSetupPreviewType,
   PracticeQuizPublicationPreviewType,
 } from './adaptivePracticeQuiz.js'
+import {
+  AdaptivePracticeQuizAssessmentResultsRef,
+  AdaptivePracticeQuizCourseAssessmentQuizRef,
+  AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
+} from './adaptivePracticeQuizAssessment.js'
 import {
   AdaptiveCohortResultsRef,
   AdaptiveParticipantElementType,
@@ -253,6 +259,12 @@ export const Query = builder.queryType({
         withPermission,
         AdaptiveDryRunRef,
         AdaptiveDryRunWorkspaceRef,
+      }),
+      ...adaptivePracticeQuizAssessmentQueryFields(t, {
+        withPermission,
+        AdaptivePracticeQuizAssessmentResultsRef,
+        AdaptivePracticeQuizCourseAssessmentQuizRef,
+        AdaptivePracticeQuizCourseAssessmentStudentQuizRef,
       }),
       ...adaptiveQueryFields(t, {
         AdaptivePracticeQuizConfigInput,

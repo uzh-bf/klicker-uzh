@@ -23,6 +23,7 @@ interface AdaptivePracticeQuizIntroProps {
   // Days until a retake: 0 = any time, null = one attempt only,
   // undefined = unknown (not shown).
   retakeCooldownDays?: number | null
+  isAssessment?: boolean
   hasAttempt?: boolean
   previewOnly?: boolean
   loading?: boolean
@@ -38,6 +39,7 @@ function AdaptivePracticeQuizIntro({
   description,
   maximumQuestions,
   retakeCooldownDays,
+  isAssessment = false,
   hasAttempt = false,
   previewOnly = false,
   loading = false,
@@ -47,6 +49,7 @@ function AdaptivePracticeQuizIntro({
 }: AdaptivePracticeQuizIntroProps) {
   const t = useTranslations()
   const [restartOpen, setRestartOpen] = useState(false)
+  const [startOpen, setStartOpen] = useState(false)
 
   return (
     <section
@@ -96,7 +99,13 @@ function AdaptivePracticeQuizIntro({
             <div>{t('pwa.practiceQuiz.adaptive.intro.resumable')}</div>
           </PracticeQuizOverviewFact>
           <PracticeQuizOverviewFact icon={faLock}>
-            <div>{t('pwa.practiceQuiz.adaptive.intro.privacy')}</div>
+            <div>
+              {t(
+                isAssessment
+                  ? 'pwa.practiceQuiz.adaptive.intro.privacyAssessment'
+                  : 'pwa.practiceQuiz.adaptive.intro.privacy'
+              )}
+            </div>
           </PracticeQuizOverviewFact>
         </PracticeQuizOverviewFactColumn>
       </PracticeQuizOverviewFacts>
@@ -106,12 +115,16 @@ function AdaptivePracticeQuizIntro({
           type="info"
           data={{ cy: 'adaptive-practice-quiz-resume-info' }}
         >
-          {t('pwa.practiceQuiz.adaptive.intro.unfinishedAttempt')}
+          {t(
+            isAssessment
+              ? 'pwa.practiceQuiz.adaptive.intro.unfinishedAttemptAssessment'
+              : 'pwa.practiceQuiz.adaptive.intro.unfinishedAttempt'
+          )}
         </UserNotification>
       )}
 
       <div className="flex flex-row items-center justify-end gap-2">
-        {hasAttempt && !previewOnly && (
+        {hasAttempt && !previewOnly && !isAssessment && (
           <Button
             basic
             disabled={loading}
@@ -130,7 +143,13 @@ function AdaptivePracticeQuizIntro({
               ? t('pwa.practiceQuiz.adaptive.actions.resume')
               : t('pwa.practiceQuiz.adaptive.actions.start')
           }
-          onClick={hasAttempt ? onResume : onStart}
+          onClick={
+            hasAttempt
+              ? onResume
+              : isAssessment
+                ? () => setStartOpen(true)
+                : onStart
+          }
           cy={
             hasAttempt
               ? 'resume-adaptive-practice-quiz'
@@ -145,6 +164,30 @@ function AdaptivePracticeQuizIntro({
         <p className="text-sm text-slate-600" data-cy="adaptive-preview-note">
           {t('pwa.practiceQuiz.adaptive.preview.description')}
         </p>
+      )}
+
+      {startOpen && (
+        <Modal
+          open
+          hideCloseButton
+          title={t('pwa.practiceQuiz.adaptive.actions.assessmentStartTitle')}
+          primaryLabel={t('pwa.practiceQuiz.adaptive.actions.start')}
+          primaryLoading={loading}
+          onPrimaryAction={() => {
+            setStartOpen(false)
+            onStart()
+          }}
+          dataPrimaryAction={{ cy: 'confirm-start-adaptive-practice-quiz' }}
+          secondaryLabel={t('shared.generic.cancel')}
+          onSecondaryAction={() => setStartOpen(false)}
+          dataSecondaryAction={{ cy: 'cancel-start-adaptive-practice-quiz' }}
+          onClose={() => setStartOpen(false)}
+          className={{ content: 'max-w-xl', title: 'self-start' }}
+        >
+          <p>
+            {t('pwa.practiceQuiz.adaptive.actions.assessmentStartDescription')}
+          </p>
+        </Modal>
       )}
 
       {restartOpen && (

@@ -21,10 +21,14 @@ const messages = {
           resumable: 'Du kannst das Quiz verlassen und später fortsetzen.',
           privacy:
             'Dein Ergebnis zeigt dir, was du als Nächstes üben kannst. Kursdozierende sehen nur anonymisierte Gruppenergebnisse.',
+          privacyAssessment:
+            'Kursdozierende können dein Ergebnis mit deinem Namen sehen.',
           repetitionAnytime: 'Wiederholung: jederzeit',
           singleAttempt: 'Ein Versuch',
           unfinishedAttempt:
             'Du hast einen unvollständigen Versuch. Setze ihn fort oder beginne neu.',
+          unfinishedAttemptAssessment:
+            'Du hast einen unvollständigen Versuch. Setze ihn fort, um das Quiz abzuschliessen.',
         },
         question: {
           testingInfo: 'Testinformationen — für Studierende nicht sichtbar',
@@ -82,6 +86,9 @@ const messages = {
           startOverDescription:
             'Dein aktueller Versuch und die zugehörigen Antworten werden verworfen.',
           startOverConfirm: 'Neu starten',
+          assessmentStartTitle: 'Deinen einzigen Versuch starten?',
+          assessmentStartDescription:
+            'Du kannst dieses Quiz einmal lösen. Nach dem Start kannst du es verlassen und fortsetzen, aber nicht neu beginnen. Eine allfällige Zeitbegrenzung läuft weiter, während du weg bist.',
           practiceAgain: 'Erneut üben',
         },
         errors: {
@@ -468,6 +475,8 @@ const messages = {
           preset: 'Voreinstellung',
           totalQuestionCap: 'Maximale Fragenzahl',
           showTimer: 'Timer anzeigen',
+          assessmentMode:
+            'Dies ist ein Assessment-Kurs: Jede Person löst das Quiz einmal, und Kurs-Admins sehen die Ergebnisse mit Namen.',
           allowRetakes: 'Wiederholen erlauben',
           allowRetakesHelp:
             'Ein: Studierende können das Quiz direkt nach dem Abschluss erneut lösen; es zählt der letzte abgeschlossene Versuch. Aus: Jede Person löst das Quiz einmal.',
@@ -1168,6 +1177,57 @@ const messages = {
             POOL_EXHAUSTED: 'Keine Fragen mehr',
             INSUFFICIENT_DATA: 'Zu wenig Daten',
             ABANDONED: 'Abgebrochen',
+          },
+        },
+        courseResults: {
+          title: 'Adaptive Quizzes',
+          description:
+            'Adaptive Quizzes ergeben ein Niveau pro Kompetenz statt Punkte. Sie zählen nicht zu den Punkten, Korrekturen und Nachweisen auf dieser Seite.',
+          loadError: 'Die adaptiven Quizzes konnten nicht geladen werden.',
+          finished: '{completed} von {total} Studierenden abgeschlossen',
+          completedOn: 'Abgeschlossen am {date}',
+          timeRanOutOn: 'Abgeschlossen am {date} (Zeit abgelaufen)',
+          open: 'Ergebnisse pro Person und CSV',
+        },
+        studentResults: {
+          title: 'Ergebnisse pro Person',
+          summary:
+            '{completed} von {total} Studierenden haben das Quiz abgeschlossen.',
+          loadError: 'Die Ergebnisse pro Person konnten nicht geladen werden.',
+          noAccess:
+            'Nur Admins des Assessment-Kurses können Ergebnisse mit Namen sehen.',
+          expired:
+            '{count, plural, one {Bei # Versuch ist die Zeit abgelaufen, er wurde aber nicht abgeschlossen. Schliesse ihn ab, um das Ergebnis zu sehen.} other {Bei # Versuchen ist die Zeit abgelaufen, sie wurden aber nicht abgeschlossen. Schliesse sie ab, um die Ergebnisse zu sehen.}}',
+          finalize: 'Abgelaufene Versuche abschliessen',
+          finalizeError:
+            'Nicht alle abgelaufenen Versuche konnten abgeschlossen werden. Bitte versuche es erneut.',
+          roughLevel: '{level} (grobe Schätzung)',
+          notDetermined: 'Zu wenige Antworten',
+          timeRanOut: 'Abgeschlossen (Zeit abgelaufen)',
+          columns: {
+            name: 'Name',
+            surname: 'Nachname',
+            givenName: 'Vorname',
+            email: 'E-Mail',
+            matriculationNumber: 'Matrikelnummer',
+            status: 'Status',
+            level: 'Gesamtniveau',
+            confidence: 'Sicherheit',
+            answeredQuestions: 'Beantwortete Fragen',
+            duration: 'Zeit von Start bis Abschluss',
+            completedAt: 'Abgeschlossen',
+          },
+          status: {
+            NOT_STARTED: 'Nicht gestartet',
+            IN_PROGRESS: 'In Bearbeitung',
+            EXPIRED: 'Zeit abgelaufen',
+            COMPLETED: 'Abgeschlossen',
+          },
+          confidence: {
+            HIGH: 'Hoch',
+            MODERATE: 'Mittel',
+            LOW: 'Tief',
+            INSUFFICIENT_DATA: '-',
           },
         },
         attemptDiagnostics: {

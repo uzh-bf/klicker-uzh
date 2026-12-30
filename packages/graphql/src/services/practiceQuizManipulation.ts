@@ -1,4 +1,5 @@
 import { lockAdaptiveLearningCourseEnabled } from '@klicker-uzh/adaptive-server/services/adaptiveLearningRollout'
+import { syncAdaptiveAssessmentMode } from '@klicker-uzh/adaptive-server/services/adaptivePracticeQuizAssessmentMode'
 import {
   type AdaptivePracticeQuizConfigInput,
   removeAdaptivePracticeQuizConfig,
@@ -160,7 +161,13 @@ export async function manipulatePracticeQuiz(
     mode: requestedMode,
     areInstancesOutdated: anyInstanceOutdated,
     isGamificationEnabled: isAdaptive ? false : course.isGamificationEnabled,
-    isAssessmentEnabled: isAdaptive ? false : course.isAssessmentEnabled,
+    // Adaptive quizzes keep their mode here; syncAdaptiveAssessmentMode sets it
+    // once the configuration is written and the attempts are known.
+    isAssessmentEnabled: !isAdaptive
+      ? course.isAssessmentEnabled
+      : existingActivity?.mode === DB.PracticeQuizMode.ADAPTIVE
+        ? existingActivity.isAssessmentEnabled
+        : false,
     reviewStatus:
       existingActivity?.courseId !== courseId
         ? DB.ReviewStatus.INCOMPLETE
@@ -295,6 +302,12 @@ export async function manipulatePracticeQuiz(
       existingActivity?.mode === DB.PracticeQuizMode.ADAPTIVE
     ) {
       await removeAdaptivePracticeQuizConfig(upsertedQuiz.id, prisma)
+    }
+    if (isAdaptive) {
+      upsertedQuiz.isAssessmentEnabled = await syncAdaptiveAssessmentMode(
+        upsertedQuiz.id,
+        prisma
+      )
     }
 
     for (const elementId of unlinkedElementIds) {

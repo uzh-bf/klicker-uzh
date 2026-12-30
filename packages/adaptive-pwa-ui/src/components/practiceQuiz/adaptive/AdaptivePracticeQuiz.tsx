@@ -33,6 +33,8 @@ interface AdaptivePracticeQuizProps {
   description?: string | null
   maximumQuestions: number
   retakeCooldownDays?: number | null
+  // One attempt only, and instructors see the result by name.
+  isAssessment?: boolean
   previewOnly?: boolean
   embedded?: boolean
   onProgressChange?: (progress: AdaptivePracticeQuizProgress) => void
@@ -47,6 +49,7 @@ function AdaptivePracticeQuiz({
   description,
   maximumQuestions,
   retakeCooldownDays,
+  isAssessment = false,
   previewOnly = false,
   embedded = false,
   onProgressChange,
@@ -351,6 +354,7 @@ function AdaptivePracticeQuiz({
             description={description}
             maximumQuestions={attempt?.maximumQuestions ?? maximumQuestions}
             retakeCooldownDays={retakeCooldownDays}
+            isAssessment={isAssessment}
             hasAttempt={
               attempt?.status === AdaptivePracticeQuizAttemptStatus.InProgress
             }

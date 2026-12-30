@@ -205,6 +205,7 @@ export interface IPracticeQuiz
   repeatedCount?: number
   isOwner?: boolean
   isPreview?: boolean
+  isAssessmentEnabled?: boolean | null
   adaptiveMaximumQuestions?: number | null
   adaptiveRetakeCooldownDays?: number | null
 }
@@ -222,6 +223,9 @@ export const PracticeQuiz = PracticeQuizRef.implement({
     orderType: t.expose('orderType', { type: ElementOrderType }),
     mode: t.expose('mode', { type: PracticeQuizMode }),
     status: t.expose('status', { type: PublicationStatus }),
+    isAssessmentEnabled: t.exposeBoolean('isAssessmentEnabled', {
+      nullable: true,
+    }),
     stacks: t.expose('stacks', { type: [ElementStackRef], nullable: true }),
     course: t.expose('course', { type: CourseRef, nullable: true }),
     courseId: t.exposeString('courseId', { nullable: true }),

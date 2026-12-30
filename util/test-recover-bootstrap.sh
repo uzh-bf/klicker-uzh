@@ -167,7 +167,7 @@ case "${1:-}" in
         exec node --input-type=module-typescript -e "$program"
         ;;
       prisma)
-        [ "$*" = 'exec prisma migrate diff --config prisma.config.ts --from-config-datasource --to-schema src/prisma/schema --exit-code' ] || exit 44
+        [ "$*" = 'exec prisma migrate diff --config prisma.config.ts --from-config-datasource --to-schema src/prisma/.adaptive-schema --exit-code' ] || exit 44
         printf 'schema-%s\n' "${KLICKER_TEST_SCHEMA_STATE:-missing}" >>"$KLICKER_TEST_COMMAND_LOG"
         echo synthetic-connection-secret
         echo synthetic-connection-secret >&2

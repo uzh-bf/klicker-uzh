@@ -135,6 +135,16 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+            {{- if include "chart.adaptiveEngineUrl" . }}
+            # Adaptive practice quizzes call the engine with the backend's
+            # token; a missing key fails those quizzes, not the whole backend.
+            - name: ADAPTIVE_ENGINE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "chart.fullname" . }}-secret-backend-graphql
+                  key: ADAPTIVE_ENGINE_TOKEN
+                  optional: true
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "chart.fullname" . }}-config-global

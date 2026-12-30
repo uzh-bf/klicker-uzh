@@ -1,0 +1,29 @@
+query QAdaptivePracticeQuizAssessmentResults($practiceQuizId: String!) {
+  adaptivePracticeQuizAssessmentResults(practiceQuizId: $practiceQuizId) {
+    practiceQuizId
+    name
+    competences {
+      id
+      name
+    }
+    students {
+      participantId
+      email
+      givenName
+      surname
+      matriculationNumber
+      status
+      timeRanOut
+      levelLabel
+      confidence
+      competenceLevels {
+        competenceId
+        levelLabel
+        roughLevelLabel
+      }
+      answeredQuestions
+      durationSeconds
+      completedAt
+    }
+  }
+}
