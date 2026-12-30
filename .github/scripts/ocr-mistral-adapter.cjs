@@ -3528,6 +3528,7 @@ async function commandRun(args, options = {}) {
     availability,
     maxLifetimeMs,
     finalReviewContinuation: finalReview,
+    finalPlanGuidance: finalReview,
     onReviewDeadline: review ? endReview : undefined,
     onClose: (snapshot) => {
       executionReceipt = snapshot

@@ -15,6 +15,7 @@ const {
   MISTRAL_MODEL,
   MISTRAL_FLASH_MODEL,
   MISTRAL_DEEPSEEK_MODEL,
+  MOAT_URL,
   MOAT_FLASH_MODEL,
   MOAT_ADVISOR_MODEL,
   normalizeMistralResponse,
@@ -36,7 +37,7 @@ const ADAPTER = path.join(__dirname, 'ocr-mistral-adapter.cjs')
 const CHAT_PATH = '/v1/chat/completions'
 const SHUTDOWN_PATH = '/shutdown'
 
-test('draft plan compatibility supplies only completed final text without retries or lost usage', async () => {
+test('plan compatibility supplies only completed final text without retries or lost usage', async () => {
   const key = '1234abcd-plan_task-0123456789abcdef'
   const cases = [
     { finish: 'stop', content: 'synthetic final plan', outcome: 'usable' },
@@ -2289,7 +2290,7 @@ function loadReadRequestBody() {
   return sandboxModule.exports.__readRequestBody
 }
 
-async function loadLoopbackTransport(t, handler) {
+async function loadLoopbackTransport(t, handler, expectedUrl = MISTRAL_URL) {
   const server = http.createServer(handler)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
@@ -2305,7 +2306,7 @@ async function loadLoopbackTransport(t, handler) {
       if (name !== 'node:https') return require(name)
       return {
         request(upstreamUrl, options, callback) {
-          assert.equal(upstreamUrl, MISTRAL_URL)
+          assert.equal(upstreamUrl, expectedUrl)
           attempts++
           return http.request(url, options, callback)
         },
@@ -6518,7 +6519,7 @@ test('final summary prices MOAT Flash and advisor lifetimes once and preserves m
   assert.match(partial.stdout, /scope=final_and_advisor status=unavailable/)
 })
 
-test('final wrapper attaches focused tools and trusted guidance while hiding upstream credentials and restoring config', async (t) => {
+test('final wrapper attaches focused tools and trusted guidance, drops unfinished plans, hides credentials and restores config', async (t) => {
   const { execFileSync } = require('node:child_process')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-final-wrapper-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
@@ -6587,20 +6588,50 @@ test('final wrapper attaches focused tools and trusted guidance while hiding ups
       TRUSTED_SHA: head,
       RUNNER_TEMP: directory,
     })
-    const transport = await loadLoopbackTransport(t, (_req, res) => {
-      res.writeHead(500)
-      res.end()
-    })
-    const program = `const fs=require('node:fs');const args=process.argv;const rule=args[args.indexOf('--rule')+1];fs.writeFileSync(${JSON.stringify(output)},JSON.stringify({config:JSON.parse(fs.readFileSync(${JSON.stringify(config)},'utf8')),rules:JSON.parse(fs.readFileSync(rule,'utf8')),key:process.env.CMD_API_KEY??null,router:process.env.OPENROUTER_API_KEY??null,state:process.env.OCR_ADVISOR_STATE_PATH??null,token:process.env.OCR_REVIEW_TOOLS_TOKEN}))`
+    const transport = await loadLoopbackTransport(
+      t,
+      (_req, res) => {
+        const payload = completion(
+          { role: 'assistant', content: '', reasoning_content: 'unfinished' },
+          'length'
+        )
+        payload.model = MOAT_FLASH_MODEL
+        res.end(JSON.stringify(payload))
+      },
+      MOAT_URL
+    )
+    // Use the same review subcommand as the manual individual and stack jobs.
+    fs.writeFileSync(
+      'review',
+      `const fs = require('node:fs')
+      const rule = process.argv[process.argv.indexOf('--rule') + 1]
+      fetch(process.env.OCR_LLM_URL, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + process.env.OCR_LLM_TOKEN,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'synthetic plan request' }],
+          prompt_cache_key: '1234abcd-plan_task-0123456789abcdef',
+        }),
+      }).then(res => res.json()).then(plan => fs.writeFileSync(${JSON.stringify(output)}, JSON.stringify({
+        config: JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8')),
+        rules: JSON.parse(fs.readFileSync(rule, 'utf8')),
+        key: process.env.CMD_API_KEY ?? null,
+        router: process.env.OPENROUTER_API_KEY ?? null,
+        state: process.env.OCR_ADVISOR_STATE_PATH ?? null,
+        token: process.env.OCR_REVIEW_TOOLS_TOKEN,
+        plan: plan.choices[0],
+      })))`
+    )
     const result = await transport.__commandRun(
       [
         '--ocr-config',
         config,
         '--',
         process.execPath,
-        '-e',
-        program,
-        '--',
+        'review',
         '--to',
         head,
         '--rule',
@@ -6627,6 +6658,9 @@ test('final wrapper attaches focused tools and trusted guidance while hiding ups
     )
     assert.equal(result, 0)
     const seen = JSON.parse(fs.readFileSync(output, 'utf8'))
+    assert.equal(transport.attempts(), 1)
+    assert.equal(seen.plan.finish_reason, 'length')
+    assert.deepEqual(seen.plan.message, { role: 'assistant', content: '' })
     assert.equal(seen.key, null)
     assert.equal(seen.router, null)
     assert.equal(seen.state, null)

@@ -588,8 +588,9 @@ MOAT final code reviews, the first tool-free main response may also finish with
 `stop`. OCR asks for a real tool call on the next iteration under the same
 limits. Empty text and prose carry no verdict. Another tool-free `stop` in that
 scope fails closed even if compression has removed the earlier turn.
-Auxiliary grouping, planning, filtering and compression requests remain
-unchanged. Manual jobs retain seven-day aggregate execution counters for request
+Manual individual and stack code reviews discard unusable plans in the
+same way as the draft runner. Auxiliary grouping, filtering and compression
+requests remain unchanged. Manual jobs retain seven-day counters for request
 counts, input/output usage, missing tools, length finishes and history
 restoration. These receipts contain no prompts, code, reasoning traces,
 credentials or raw provider errors. The trusted draft runner starts its adapters
@@ -816,22 +817,16 @@ returns a local outline for a one-file group with at least 500 added and removed
 lines combined. It lists changed hunk coordinates and available declaration
 landmarks from the supplied diff. The full diff remains in the review.
 `local_outlines` counts these substitutions separately from provider usage.
-Other planning calls supply guidance only from a `stop` response with nonempty final text. Truncated
-or empty plans reach the stock CLI as an empty answer without reasoning, using
-its existing continue-without-plan path. HTTP success, original finish reason,
-returned usage and private native history remain intact; this adds no provider
-request or retry. Main-review reasoning and unrecognized task identities retain
-their existing handling.
+For both draft and manual code reviews, the adapter accepts guidance from a
+recognized tool-free planning request only when the response ends with `stop`
+and contains nonblank final text. Otherwise OCR would fall back to the
+reasoning field when the answer is empty, or use unfinished text as a plan.
+The adapter returns an empty answer without reasoning so the CLI continues
+without a plan. HTTP success, original finish reason, returned usage and native
+history stay intact. This adds no provider request or retry. Only the draft
+runner can substitute a local outline.
 
-The on-demand individual and stack code reviews currently use a separate
-adapter configuration without this safeguard. The pinned CLI's
-[planning step](https://github.com/alibaba/open-code-review/blob/1672852136fc87748249d22bce0819f33419ea79/internal/agent/agent.go#L1740-L1792)
-uses [Content()](https://github.com/alibaba/open-code-review/blob/1672852136fc87748249d22bce0819f33419ea79/internal/llm/client.go#L335-L344).
-When visible text is empty, that accessor can return reasoning as guidance.
-When the response hits the output limit after producing some text, the
-reviewer can receive an unfinished plan.
-
-`OCR planning` logs and summaries count recognized responses as `usable`,
+Draft `OCR planning` logs and summaries count recognized responses as `usable`,
 `length`, `empty` or `invalid_finish`. `status=complete` means those diagnostic
 counters are available; `usable` identifies completed final plans. Missing or
 unfinished diagnostics report `status=unavailable`. Counters contain no affinity
