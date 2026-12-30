@@ -31,23 +31,19 @@ export function readCookieValues(
 }
 
 /**
- * Picks the first token that verifies, so an expired duplicate cannot shadow
- * a valid one. Without a valid token the first value is kept, which leaves the
- * single-cookie behavior unchanged.
+ * Return the first verified session so an expired duplicate cannot shadow a
+ * valid one. Each candidate needs at most one verification.
  */
-export async function pickVerifiedToken(
+export async function firstVerifiedSession<T>(
   values: string[],
-  verify: (token: string) => Promise<unknown>
-): Promise<string | undefined> {
-  if (values.length < 2) return values[0]
-
+  verify: (token: string) => Promise<T>
+): Promise<T | null> {
   for (const value of values) {
     try {
-      await verify(value)
-      return value
+      return await verify(value)
     } catch {
       // try the next duplicate
     }
   }
-  return values[0]
+  return null
 }

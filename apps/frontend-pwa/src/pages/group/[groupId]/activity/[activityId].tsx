@@ -8,6 +8,7 @@ import {
   StartGroupActivityDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
 import { Button, H1, UserNotification } from '@uzh-bf/design-system'
@@ -164,7 +165,7 @@ function GroupActivityDetails() {
                     <Image
                       src={
                         participant.avatar
-                          ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${participant.avatar}.svg`
+                          ? `${publicUrls.avatars}/${participant.avatar}.svg`
                           : '/user-solid.svg'
                       }
                       alt=""

@@ -1,5 +1,6 @@
 import { faLink } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { toast } from '@uzh-bf/design-system'
 
 function getLTIAccessLink({
@@ -26,7 +27,7 @@ function getLTIAccessLink({
     ),
     onClick: async () => {
       try {
-        const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${href}`
+        const link = `${publicUrls.lti}?redirectTo=${href}`
         await navigator.clipboard.writeText(link)
         toast({
           type: 'success',

@@ -1,5 +1,6 @@
 import { faEye, faEyeSlash } from '@fortawesome/free-regular-svg-icons'
 import { faEnvelope, faIdBadge, faKey } from '@fortawesome/free-solid-svg-icons'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Footer from '@klicker-uzh/shared-components/src/Footer'
 import usePWAInstall, {
   BeforeInstallPromptEvent,
@@ -223,8 +224,7 @@ function LoginForm({
                       onClick={() => {
                         const currentUrl = window.location.origin
                         const authUrl =
-                          process.env.NEXT_PUBLIC_AUTH_URL ||
-                          'https://auth.klicker.uzh.ch'
+                          publicUrls.auth || 'https://auth.klicker.uzh.ch'
                         window.location.href = `${authUrl}/student?redirectTo=${encodeURIComponent(currentUrl)}`
                       }}
                       data={{ cy: 'eduid-login-button' }}

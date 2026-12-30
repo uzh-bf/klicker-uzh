@@ -1,4 +1,5 @@
 import { faClipboard } from '@fortawesome/free-regular-svg-icons'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
@@ -18,7 +19,7 @@ function HMACLink({
 }) {
   const t = useTranslations()
   const link = `${
-    process.env.NEXT_PUBLIC_MANAGE_URL
+    publicUrls.manage
   }${language === 'en' ? '' : `/${language}`}/quizzes/${quizId}/evaluation?hmac=${hmac}${params ? `&${params}` : ''}`
 
   return (

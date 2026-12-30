@@ -1,5 +1,6 @@
 import { prisma } from '@klicker-uzh/prisma'
 import { ChatbotStatus } from '@klicker-uzh/prisma/client'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
@@ -100,7 +101,7 @@ export default async function OwnerPreviewPage({
     ? getDefaultReasoningEffort(selectedModelOption.allowedReasoningEfforts)
     : null
   const manageBaseUrl = (
-    process.env.NEXT_PUBLIC_MANAGE_URL ?? 'https://manage.klicker.uzh.ch'
+    publicUrls.manage ?? 'https://manage.klicker.uzh.ch'
   ).replace(/\/$/, '')
 
   return (
@@ -123,7 +124,7 @@ export default async function OwnerPreviewPage({
 async function PreviewLoginRequired({ chatbotId }: { chatbotId: string }) {
   const t = await getTranslations('chat.ownerPreview')
   const manageBaseUrl = (
-    process.env.NEXT_PUBLIC_MANAGE_URL ?? 'https://manage.klicker.uzh.ch'
+    publicUrls.manage ?? 'https://manage.klicker.uzh.ch'
   ).replace(/\/$/, '')
   const chatbotSettingsUrl = `${manageBaseUrl}/resources/chatbots?chatbotId=${encodeURIComponent(chatbotId)}&view=overview`
   const loginUrl = `${manageBaseUrl}/login?redirect_to=${encodeURIComponent(chatbotSettingsUrl)}`

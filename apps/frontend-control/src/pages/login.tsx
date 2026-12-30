@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { useRouter } from 'next/router'
 import { useEffect } from 'react'
 
@@ -12,10 +13,10 @@ function Login() {
     }
 
     const redirection = encodeURIComponent(
-      `${process.env.NEXT_PUBLIC_CONTROL_URL as string}${origin}`
+      `${publicUrls.control as string}${origin}`
     )
 
-    router.push(`${process.env.NEXT_PUBLIC_AUTH_URL}?redirectTo=${redirection}`)
+    router.push(`${publicUrls.auth}?redirectTo=${redirection}`)
   })
 
   return null

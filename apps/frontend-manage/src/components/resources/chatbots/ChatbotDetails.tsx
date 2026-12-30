@@ -11,6 +11,7 @@ import {
   QGetCatalystRequestAccessDocument,
   QGetChatbotsInfoWithKnowledgeBasesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import {
   Accordion,
@@ -661,15 +662,16 @@ function ChatbotDetails({
   const formatUsd = (value?: number | null) =>
     (value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
 
-  const pwaBaseUrl = (
-    process.env.NEXT_PUBLIC_PWA_URL ?? 'https://pwa.klicker.com'
-  ).replace(/\/$/, '')
+  const pwaBaseUrl = (publicUrls.pwa ?? 'https://pwa.klicker.com').replace(
+    /\/$/,
+    ''
+  )
   const localePrefix = locale ? `/${locale}` : ''
   const buildChatbotUrl = (courseId: string) =>
     `${pwaBaseUrl}${localePrefix}/course/${encodeURIComponent(courseId)}/chatbot/${encodeURIComponent(chatbot.id)}`
   const ownerPreviewUrl = buildChatbotOwnerPreviewUrl({
     chatbotId: chatbot.id,
-    chatUrl: process.env.NEXT_PUBLIC_CHAT_URL,
+    chatUrl: publicUrls.chat,
   })
   const ownerPreviewPending = viewNavigationState.pending
   const ownerPreviewDirty = viewNavigationState.dirty

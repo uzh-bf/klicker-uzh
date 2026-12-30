@@ -20,6 +20,7 @@ import {
   Participation,
   Scalars,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Leaderboard from '@klicker-uzh/shared-components/src/Leaderboard'
 import {
   Button,
@@ -275,7 +276,7 @@ function SuspendedGroupView({
                             key={message.participant.avatar}
                             src={
                               message.participant.avatar
-                                ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${message.participant.avatar}.svg`
+                                ? `${publicUrls.avatars}/${message.participant.avatar}.svg`
                                 : '/user-solid.svg'
                             }
                             alt=""

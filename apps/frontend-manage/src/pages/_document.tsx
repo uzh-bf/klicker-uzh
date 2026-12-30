@@ -1,3 +1,4 @@
+import { isolated } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Head, Html, Main, NextScript } from 'next/document'
 
 export default function Document() {
@@ -55,11 +56,15 @@ export default function Document() {
           content="KlickerUZH Audience Interaction"
         />
         <meta property="og:site_name" content="KlickerUZH" />
-        <meta property="og:url" content="https://manage.klicker.uzh.ch" />
-        <meta
-          property="og:image"
-          content="https://manage.klicker.uzh.ch/apple-touch-icon.png"
-        />
+        {!isolated && (
+          <>
+            <meta property="og:url" content="https://manage.klicker.uzh.ch" />
+            <meta
+              property="og:image"
+              content="https://manage.klicker.uzh.ch/apple-touch-icon.png"
+            />
+          </>
+        )}
 
         {/* <link
             rel="preload"

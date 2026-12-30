@@ -1,3 +1,8 @@
+import {
+  isolated,
+  publicUrls,
+} from '@klicker-uzh/shared-components/src/deployment/publicUrls'
+
 // Public base URLs of the chat and the student PWA. They are read from the
 // server environment at request time so one built image can serve several
 // deployments; the NEXT_PUBLIC_* names remain the fallback for existing
@@ -13,16 +18,16 @@ function baseUrl(
 
 export function getPwaBaseUrl(): string {
   return baseUrl(
-    process.env.CHAT_PUBLIC_PWA_URL,
-    process.env.NEXT_PUBLIC_PWA_URL,
+    isolated ? undefined : process.env.CHAT_PUBLIC_PWA_URL,
+    publicUrls.pwa,
     'https://pwa.klicker.uzh.ch'
   )
 }
 
 export function getChatBaseUrl(): string {
   return baseUrl(
-    process.env.CHAT_PUBLIC_URL,
-    process.env.NEXT_PUBLIC_CHAT_URL,
+    isolated ? undefined : process.env.CHAT_PUBLIC_URL,
+    publicUrls.chat,
     'https://chat.klicker.uzh.ch'
   )
 }

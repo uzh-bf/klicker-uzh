@@ -7,6 +7,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import { routing } from '@klicker-uzh/i18n'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   Modal,
   Select,
@@ -79,8 +80,8 @@ export default function CourseVerifiableCredentialsModal({
   async function copyVerificationLink(record: AssessmentReportRecord) {
     try {
       const baseUrl = (
-        process.env.NEXT_PUBLIC_ASSESSMENT_URL ??
-        process.env.NEXT_PUBLIC_PWA_URL ??
+        publicUrls.assessment ??
+        publicUrls.pwa ??
         'https://assessment.klicker.com'
       ).replace(/\/$/, '')
       const localePrefix = locale === routing.defaultLocale ? '' : `/${locale}`
