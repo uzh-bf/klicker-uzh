@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Image from 'next/image'
 import { twMerge } from 'tailwind-merge'
 
@@ -11,11 +12,7 @@ function AvatarWithLevel({
   return (
     <>
       <Image
-        src={
-          avatar
-            ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${avatar}.svg`
-            : '/user-solid.svg'
-        }
+        src={avatar ? `${publicUrls.avatars}/${avatar}.svg` : '/user-solid.svg'}
         alt=""
         width={avatar ? '35' : '32'}
         height="35"

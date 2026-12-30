@@ -13,6 +13,7 @@ import {
   SelfDocument,
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { useLocalStorage } from '@uidotdev/usehooks'
 import {
   Button,
@@ -325,7 +326,7 @@ function AccountSelector({
                           <Image
                             src={
                               avatar && avatar !== ''
-                                ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${avatar}.svg`
+                                ? `${publicUrls.avatars}/${avatar}.svg`
                                 : '/user-solid.svg'
                             }
                             alt="Avatar option"

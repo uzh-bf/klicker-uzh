@@ -3,6 +3,7 @@ FROM docker.io/library/node:24.21.0-alpine AS base
 # See apps/backend-docker/Dockerfile: patched Alpine packages and npm for every
 # stage, including any scanned runtime image.
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && npm i -g --ignore-scripts npm@11.19.1
 
 ARG NODE_ENV production
@@ -50,11 +51,18 @@ ENV NEXT_PUBLIC_GROWTHBOOK_API_HOST=${NEXT_PUBLIC_GROWTHBOOK_API_HOST}
 ENV NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY=${NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY}
 
 COPY --from=builder /app/out/full/ .
-RUN pnpm run build --filter=@klicker-uzh/auth
+COPY --from=builder /app/apps/auth/.env.production /app/apps/auth/.env.production
+COPY --from=builder /app/util/deployment-build-env.mjs /app/util/deployment-build-env.mjs
+ARG KLICKER_PREVIEW_BUILD_ENV_JSON
+ARG KLICKER_DEPLOYMENT_BUILD_ENV_JSON
+RUN node util/deployment-build-env.mjs --app auth -- pnpm run build --filter=@klicker-uzh/auth
 
 
 FROM base AS runner
 WORKDIR /app
+
+# Standalone servers run Node directly; package managers are build tools.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs

@@ -26,6 +26,7 @@ import {
   GetSingleCourseDocument,
   UnpublishMicroLearningDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { toast } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
@@ -69,7 +70,7 @@ function useMicroLearningActions({
     [t]
   )
 
-  const href = `${process.env.NEXT_PUBLIC_PWA_URL}${microLearning.courseLanguage ? `/${microLearning.courseLanguage}` : ''}/course/${microLearning.courseId}/microLearnings/${microLearning.id}/`
+  const href = `${publicUrls.pwa}${microLearning.courseLanguage ? `/${microLearning.courseLanguage}` : ''}/course/${microLearning.courseId}/microLearnings/${microLearning.id}/`
   const actions = useMemo(
     () => [
       {
@@ -97,7 +98,7 @@ function useMicroLearningActions({
         icon: faLink,
         onClick: async () => {
           try {
-            const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${href}`
+            const link = `${publicUrls.lti}?redirectTo=${href}`
             await navigator.clipboard.writeText(link)
             onSuccessToast()
           } catch {}

@@ -13,6 +13,10 @@ import { createPersistedQueryLink } from '@apollo/client/link/persisted-queries'
 import { RetryLink } from '@apollo/client/link/retry'
 import { GraphQLWsLink } from '@apollo/client/link/subscriptions'
 import hashes from '@klicker-uzh/graphql/dist/client.json'
+import {
+  publicUrls,
+  serverGraphqlUrl,
+} from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { getStoredAuthToken } from '@klicker-uzh/util/client-auth'
 import merge from 'deepmerge'
 import { getOperationAST } from 'graphql'
@@ -136,11 +140,7 @@ function createIsomorphLink(ctx?: GetServerSidePropsContext) {
   })
 
   let link: ApolloLink = new HttpLink({
-    uri: isBrowser
-      ? process.env.NEXT_PUBLIC_API_URL
-      : process.env.API_URL_SSR ||
-        process.env.NEXT_PUBLIC_API_URL_SSR ||
-        process.env.NEXT_PUBLIC_API_URL,
+    uri: isBrowser ? publicUrls.graphql : serverGraphqlUrl(),
     credentials: 'include',
     headers: {
       'x-graphql-yoga-csrf': 'true',
@@ -161,9 +161,7 @@ function createIsomorphLink(ctx?: GetServerSidePropsContext) {
 
     const wsLink = new GraphQLWsLink(
       createClient({
-        url: (process.env.NEXT_PUBLIC_API_URL as string)
-          .replace('http://', 'ws://')
-          .replace('https://', 'wss://'),
+        url: publicUrls.subscriptions,
         // connectionParams: () => {
         //   // Note: getSession() is a placeholder function created by you
         //   const session = getSession();

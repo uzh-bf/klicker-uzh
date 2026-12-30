@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
@@ -83,7 +84,50 @@ beforeEach(() => {
   })
 })
 
+afterEach(() => vi.unstubAllEnvs())
+
 describe('chatbot layout access', () => {
+  test.each([
+    {
+      mode: 'regular',
+      assessment: 'false',
+      accountCookie: COOKIE_NAMES.PARTICIPANT_TOKEN,
+    },
+    {
+      mode: 'assessment',
+      assessment: 'true',
+      accountCookie: COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION,
+    },
+  ])('reads namespaced $mode cookie transports once in preview', async ({
+    assessment,
+    accountCookie,
+  }) => {
+    vi.stubEnv('CHAT_ASSESSMENT_MODE', assessment)
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'preview')
+    mocks.cookies.mockResolvedValue(
+      cookieStore({
+        [cookieName(accountCookie)]: 'participant-token',
+        [cookieName(COOKIE_NAMES.CHAT_PARTICIPANT_TOKEN)]: 'guest-token',
+        [cookieName(COOKIE_NAMES.PWA_CHAT_EMBED_SESSION)]: 'embed-token',
+      })
+    )
+
+    await ChatLayout({
+      children: null,
+      params: Promise.resolve({ chatbotId: CHATBOT_ID }),
+    })
+
+    expect(mocks.resolveParticipantIdentity).toHaveBeenCalledWith(
+      {
+        participantToken: 'participant-token',
+        chatGuestToken: 'guest-token',
+        pwaEmbedToken: 'embed-token',
+        scopedFallbackToken: undefined,
+      },
+      { targetChatbotId: CHATBOT_ID }
+    )
+  })
+
   test('resolves the cookie transports before rendering chatbot data', async () => {
     const layout = await ChatLayout({
       children: null,

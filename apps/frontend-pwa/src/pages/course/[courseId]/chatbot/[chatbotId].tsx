@@ -1,4 +1,5 @@
 import { EnsureParticipationDocument } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { buildChatbotRedirectParams } from '@klicker-uzh/shared-components/src/utils/handoff'
 import { parseEmbedParam } from '@klicker-uzh/shared-components/src/utils/parseEmbedParam'
 import { UserNotification } from '@uzh-bf/design-system'
@@ -16,8 +17,7 @@ type ChatbotPageProps = {
 }
 
 function getChatBaseUrl() {
-  const chatUrl =
-    process.env.NEXT_PUBLIC_CHAT_URL ?? process.env.APP_ORIGIN_CHAT
+  const chatUrl = publicUrls.chat ?? process.env.APP_ORIGIN_CHAT
 
   if (!chatUrl) return null
 

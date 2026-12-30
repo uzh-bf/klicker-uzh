@@ -2,7 +2,7 @@
 type: Auth Model
 title: Auth Model
 description: Login flows for lecturers and participants, origin-based cookie selection in the backend, JWT scopes, and LTI launch rules.
-timestamp: '2026-09-19'
+timestamp: '2026-12-29'
 tags:
   - backend
   - auth
@@ -11,7 +11,7 @@ tags:
 
 # Auth Model
 
-**The non-obvious core: the backend chooses which auth cookie to read based on the request's `Origin` header.** `jwtMiddleware` (`apps/backend-docker/src/app.ts`) inspects `req.headers.origin` against the `APP_MANAGE_SUBDOMAIN`/`APP_CONTROL_SUBDOMAIN`/`APP_STUDENT_SUBDOMAIN` env vars (defaults `manage`/`control`/`pwa`):
+**The backend uses the request’s `Origin` to select a session cookie.** In `apps/backend-docker/src/app.ts:sessionTokens`, the configured subdomains identify the lecturer, controller, student and assessment apps. The table shows the default subdomains and cookie names before any deployment namespace.
 
 | Request origin                      | Cookie(s) tried, in order                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
@@ -19,7 +19,11 @@ tags:
 | pwa                                 | `participant_token` → `temporary_participant_token` → `next-auth.session-token` |
 | assessment (`ASSESSMENT_MODE=true`) | `next-auth.participant-session-token`                                           |
 
-A `Bearer` authorization header is always the final fallback (assessment live-quiz mode depends on it — marked `DO NOT TOUCH` in the source). Whatever token is found is verified with `verifyJWT(token, APP_SECRET)`; failure just yields an unauthenticated context, not an error. Consequence for local setups: apps and backend must share `APP_SECRET`, and cookie domains must match the origin the backend expects — this is why the Traefik `*.klicker.com` path mirrors production more faithfully than raw localhost.
+The live assessment quiz relies on the `Bearer` fallback when the selected cookie is absent. `jwtMiddleware` verifies the token with `APP_SECRET`. A failed verification leaves the GraphQL context anonymous. Local apps and the backend must share that secret and use matching cookie domains.
+
+Each backend process allows 100 verification requests per second for the same set of credentials. This keeps students behind a shared IP independent. A second limit counts up to 4,096 pending or failed checks per one-second window across the process. Successful checks leave that count when the response finishes. An exhausted limit returns HTTP 429 with `Retry-After: 1`. Requests without credentials skip both limits. The PWA may send up to four copies of its participant cookie, for example during a cookie-domain transition. More copies return HTTP 400.
+
+Assessment submissions to `POST /AddResponse` require a signed correlation key and a single distinct participant session value. `apps/response-api/src/assessmentSession.ts:assessmentSession` verifies the signature and configured Auth issuer, then requires a subject, the participant role and Edu-ID scope. An absent, conflicting or invalid session returns HTTP 401 before the vote lookup or response event.
 
 ## Lecturer login (`apps/auth`)
 

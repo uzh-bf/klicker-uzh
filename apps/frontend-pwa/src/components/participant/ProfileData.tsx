@@ -6,6 +6,7 @@ import {
   Level,
   ParticipantAchievementInstance,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Label, Progress } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import Image from 'next/image'
@@ -50,9 +51,7 @@ function ProfileData({
         <div className="h-[200px] w-[200px] rounded-full border border-solid border-black">
           <Image
             src={
-              avatar
-                ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${avatar}.svg`
-                : '/user-solid.svg'
+              avatar ? `${publicUrls.avatars}/${avatar}.svg` : '/user-solid.svg'
             }
             alt=""
             className="h-[200px] w-[200px] overflow-hidden rounded-full"

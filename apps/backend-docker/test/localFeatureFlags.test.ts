@@ -38,3 +38,23 @@ for (const environment of ['development', 'test', 'production']) {
     }
   })
 }
+
+test('invalid cookie configuration fails the request before reaching the route', async (t) => {
+  const previous = { ...process.env }
+  t.after(() => {
+    process.env = previous
+  })
+  process.env.NODE_ENV = 'test'
+  process.env.KLICKER_COOKIE_NAMESPACE = 'invalid namespace'
+  process.env.APP_MANAGE_SUBDOMAIN = 'manage'
+  const { app } = prepareApp({ prisma: {} })
+  const server = app.listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  const { port } = server.address() as AddressInfo
+  const response = await fetch(`http://127.0.0.1:${port}/healthz`, {
+    headers: { Origin: 'https://manage.example.test' },
+    signal: AbortSignal.timeout(3000),
+  })
+  assert.equal(response.status, 500)
+})

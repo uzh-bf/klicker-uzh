@@ -115,29 +115,50 @@ function trackedBlob({ filePath, rootDirectory }) {
   return blob
 }
 
-// Only a base image reference that names another stage of the same Dockerfile
-// is not a registry image; everything else, including a registry-less `node:24`
-// reference, has to resolve to a digest before it can be fingerprinted.
-function baseImageReferences(dockerfileText) {
-  const stages = new Set(['scratch'])
+// Support the PWA's whole-token ${ARG:-stage} form. Never send an unresolved
+// expression to Buildx or assume that an unknown fallback is a local stage.
+function resolveFrom(reference, globals, stages) {
+  if (!reference.includes('$')) return reference
+  const match = /^\$\{(\w+):-([\w.-]+)\}$/.exec(reference)
+  if (!match || !globals.has(match[1]) || !stages.has(match[2].toLowerCase())) {
+    fail('unsupported or unresolved FROM expression')
+  }
+  const [, name, fallback] = match
+  const value = globals.get(name) || fallback
+  if (!/^[a-z0-9][a-z0-9._/:@-]*$/i.test(value)) {
+    fail(`invalid FROM value for ${name}`)
+  }
+  return value
+}
+
+function baseImageReferences(dockerfileText, buildArguments = []) {
+  const overrides = buildArgumentValues(buildArguments)
+  const globals = new Map()
+  const stages = new Set()
   const references = []
+  let beforeFirstFrom = true
   for (const rawLine of dockerfileText.split('\n')) {
     const line = rawLine.trim()
+    if (beforeFirstFrom && /^ARG\s/i.test(line)) {
+      const arg = /^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(.*))?$/i.exec(line)
+      if (!arg || globals.has(arg[1])) fail('ambiguous global ARG')
+      const [, name, value = ''] = arg
+      globals.set(
+        name,
+        overrides.get(name) ?? value.replace(/^(['"])(.*)\1$/, '$2')
+      )
+      continue
+    }
     if (!/^FROM\s/i.test(line)) continue
-    const tokens = line
-      .slice(4)
-      .split(/\s+/)
-      .filter((token) => token !== '' && !token.startsWith('--'))
-    const reference = tokens[0]
-    if (!reference) fail(`unreadable FROM line: ${line}`)
-    const stageName = tokens[1]?.toLowerCase() === 'as' ? tokens[2] : undefined
-    // `FROM base AS builder` continues from an earlier stage of the same file,
-    // so only a reference that names no stage is a registry image.
-    if (!stages.has(reference) && reference !== 'scratch') {
+    beforeFirstFrom = false
+    const from =
+      /^FROM\s+(?:--\S+\s+)*([^-\s]\S*)(?:\s+AS\s+([\w.-]+))?$/i.exec(line)
+    if (!from) fail('unreadable FROM instruction')
+    const reference = resolveFrom(from[1], globals, stages)
+    if (reference !== 'scratch' && !stages.has(reference.toLowerCase())) {
       references.push(reference)
     }
-    const name = stageName ?? reference.split('/').pop().split(':')[0]
-    if (name) stages.add(name)
+    if (from[2]) stages.add(from[2].toLowerCase())
   }
   return [...new Set(references)].sort()
 }
@@ -192,7 +213,7 @@ function resolveBaseImageDigests({ references, inspect = inspectBaseImage }) {
   return digests
 }
 
-function normalizeBuildArguments(buildArguments = []) {
+function buildArgumentValues(buildArguments) {
   const seen = new Map()
   for (const entry of buildArguments) {
     const index = entry.indexOf('=')
@@ -201,7 +222,11 @@ function normalizeBuildArguments(buildArguments = []) {
     if (seen.has(name)) fail(`build argument ${name} is declared twice`)
     seen.set(name, entry.slice(index + 1))
   }
-  return [...seen.entries()]
+  return seen
+}
+
+function normalizeBuildArguments(buildArguments = []) {
+  return [...buildArgumentValues(buildArguments)]
     .map(([name, value]) => ({ name, value }))
     .sort((left, right) => left.name.localeCompare(right.name))
 }
@@ -286,7 +311,7 @@ function fingerprintTarget({
   } catch (error) {
     fail(`could not read ${target.dockerfile}: ${error.message}`)
   }
-  const references = baseImageReferences(dockerfileText)
+  const references = baseImageReferences(dockerfileText, buildArguments)
   const missing = references.filter(
     (reference) => !DIGEST_PATTERN.test(baseImageDigests?.[reference] ?? '')
   )

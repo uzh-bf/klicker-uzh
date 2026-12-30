@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl'
 import Image from 'next/image'
 import React, { useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
+import { publicUrls } from './deployment/publicUrls'
 import type { LeaderboardCombinedEntry } from './Leaderboard'
 import { ParticipantOther } from './Participant'
 
@@ -87,9 +88,7 @@ function SinglePodium({
         <>
           <Image
             src={
-              avatar
-                ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${avatar}.svg`
-                : '/user-solid.svg'
+              avatar ? `${publicUrls.avatars}/${avatar}.svg` : '/user-solid.svg'
             }
             alt="User avatar"
             height={50}

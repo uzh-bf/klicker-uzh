@@ -2,6 +2,7 @@ import { useMutation } from '@apollo/client'
 import { faRightFromBracket } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { LogoutUserDocument } from '@klicker-uzh/graphql/dist/ops'
+import { isolated } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button, Select } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
 
@@ -41,7 +42,7 @@ function Header({ title }: HeaderProps) {
           onClick={async () => {
             const userIdLogout = await logoutUser()
             userIdLogout.data?.logoutUser
-              ? router.push('https://www.klicker.uzh.ch')
+              ? router.push(isolated ? '/login' : 'https://www.klicker.uzh.ch')
               : console.log('Logout failed')
           }}
           className={{

@@ -6,6 +6,7 @@ import {
   ElementType,
   type MicroLearning,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   resolveActivityWizardMode,
   useActivityWizardRecovery,
@@ -362,7 +363,7 @@ function MicroLearningWizard({
           )}
           name={formData.name}
           editMode={editMode}
-          previewElementHref={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${selectedCourseId}/microLearnings/${activityId}/`}
+          previewElementHref={`${publicUrls.pwa}/course/${selectedCourseId}/microLearnings/${activityId}/`}
           viewElementHref={
             isActivityReviewer
               ? `/courses/${selectedCourseId}?tab=microLearnings`

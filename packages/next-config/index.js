@@ -12,6 +12,7 @@ function getNextBaseConfig({
   NEXT_PUBLIC_ENV,
 }) {
   const isStaging = NEXT_PUBLIC_ENV === 'staging'
+  const isolated = process.env.KLICKER_ENDPOINT_MODE === 'isolated-v1'
   const allowLocalImageOptimization =
     NODE_ENV === 'development' ||
     NODE_ENV === 'test' ||
@@ -19,6 +20,8 @@ function getNextBaseConfig({
   const blobStorageHostname = getHostname(BLOB_STORAGE_ACCOUNT_URL)
 
   return {
+    // Freeze the mode in both bundles. Only endpoint addresses vary at launch.
+    env: { KLICKER_ENDPOINT_MODE: isolated ? 'isolated-v1' : 'default' },
     // Reuse the strict check config to exclude stale dev-route validators
     // from production compilation without changing the development editor.
     ...(buildTsconfigPath && NODE_ENV !== 'development'
@@ -89,6 +92,7 @@ function getNextBaseConfig({
     images: {
       qualities: [75],
       dangerouslyAllowLocalIP: allowLocalImageOptimization,
+      ...(isolated ? { unoptimized: true } : {}),
       remotePatterns: [
         allowLocalImageOptimization
           ? {
@@ -123,7 +127,7 @@ function getNextBaseConfig({
               pathname: '/**',
             }
           : null,
-      ].filter(Boolean),
+      ].filter((pattern) => !isolated && pattern),
     },
   }
 }
@@ -143,7 +147,9 @@ function getNextPWAConfig({ NODE_ENV }) {
     dest: 'public',
     skipWaiting: true,
     dynamicStartUrlRedirect: true,
-    disable: NODE_ENV === 'development',
+    disable:
+      NODE_ENV === 'development' ||
+      process.env.KLICKER_ENDPOINT_MODE === 'isolated-v1',
   }
 }
 

@@ -732,13 +732,31 @@ describe('leaderboard publication retains private balances', () => {
         },
       },
     })
-    await expect(
-      deleteParticipantAccount({
-        ...ctx,
-        prisma: deleting as typeof prisma,
-        res: { cookie: vi.fn() } as unknown as ContextWithUser['res'],
+    const cookie = vi.fn()
+    invalidations.mockClear()
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'points-test')
+    try {
+      await expect(
+        deleteParticipantAccount({
+          ...ctx,
+          prisma: deleting as typeof prisma,
+          res: { cookie } as unknown as ContextWithUser['res'],
+        })
+      ).resolves.toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(cookie).toHaveBeenCalledExactlyOnceWith(
+      'klicker-points-test.participant_token',
+      expect.any(String),
+      expect.objectContaining({ maxAge: 0, path: '/' })
+    )
+    for (const id of [group.id, solo.id]) {
+      expect(invalidations).toHaveBeenCalledWith('invalidate', {
+        typename: 'ParticipantGroup',
+        id,
       })
-    ).resolves.toBe(true)
+    }
     expect(
       await prisma.leaderboardEntry.count({ where: { participantId } })
     ).toBe(0)

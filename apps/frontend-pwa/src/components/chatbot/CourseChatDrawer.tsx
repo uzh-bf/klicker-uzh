@@ -9,6 +9,7 @@ import {
   GetCourseChatbotsDocument,
   type GetCourseChatbotsQuery,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import FloatingPanelResizeHandles from '@klicker-uzh/shared-components/src/FloatingPanelResizeHandles'
 import type { KlickerChatContext } from '@klicker-uzh/types'
 import { useTranslations } from 'next-intl'
@@ -463,16 +464,14 @@ function isContextAckMessage(data: unknown): data is {
 }
 
 function getChatbotAvatarSrc(avatar?: string | null): string | null {
-  const basePath = process.env.NEXT_PUBLIC_AVATAR_BASE_PATH
+  const basePath = publicUrls.avatars
   if (!avatar || !basePath) return null
   return `${basePath}/${avatar}.svg`
 }
 
 function getChatOrigin(): string | null {
   try {
-    return process.env.NEXT_PUBLIC_CHAT_URL
-      ? new URL(process.env.NEXT_PUBLIC_CHAT_URL).origin
-      : null
+    return publicUrls.chat ? new URL(publicUrls.chat).origin : null
   } catch {
     return null
   }

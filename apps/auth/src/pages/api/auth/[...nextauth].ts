@@ -1,6 +1,7 @@
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import { prisma } from '@klicker-uzh/prisma'
 import { UserLoginScope } from '@klicker-uzh/prisma/client'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   deriveCookieDomainFromURL,
   generateRandomString,
@@ -19,9 +20,10 @@ import {
   type AuthAudience,
   audienceCookieNames,
   audienceCookieOptions,
+  csrfCookieOptions,
   resolveSecureCookies,
 } from '@/lib/authCookies'
-import { MANAGER_COOKIE_NAME, PARTICIPANT_COOKIE_NAME } from '@/lib/constants'
+import { managerCookieName, participantCookieName } from '@/lib/constants'
 import {
   isProviderErrorCallback,
   parseAuthAction,
@@ -108,10 +110,7 @@ function secureCookies(): boolean {
 }
 
 function participantFallbackUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_ASSESSMENT_URL ||
-    'https://assessment.klicker.uzh.ch'
-  )
+  return publicUrls.assessment || 'https://assessment.klicker.uzh.ch'
 }
 
 // The audience-specific callback-URL cookie is the only stored destination the
@@ -238,8 +237,9 @@ function getParticipantConfig({
       // Temporary OAuth cookies are namespaced per audience so overlapping
       // participant and lecturer attempts cannot overwrite each other.
       ...audienceCookieOptions('participant', secure),
+      ...csrfCookieOptions(secure),
       sessionToken: {
-        name: PARTICIPANT_COOKIE_NAME,
+        name: participantCookieName(),
         options: {
           // Scope cookie to auth host only (no sharing across apps)
           ...(cookieDomain ? { domain: cookieDomain } : {}),
@@ -497,8 +497,9 @@ function getLecturerConfig({
 
     cookies: {
       ...audienceCookieOptions('lecturer', secure),
+      ...csrfCookieOptions(secure),
       sessionToken: {
-        name: MANAGER_COOKIE_NAME,
+        name: managerCookieName(),
         options: {
           // Scope cookie to auth host only (no sharing across apps)
           ...(cookieDomain ? { domain: cookieDomain } : {}),
