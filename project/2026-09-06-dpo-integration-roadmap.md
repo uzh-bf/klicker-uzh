@@ -1,6 +1,6 @@
 # DPO integration roadmap
 
-## Current direction — 29 December 2026
+## Current direction — 30 December 2026
 
 The account notices, stored choices and profile settings have shipped. The next release covers registered and guest chat onboarding (#6249) and lecturer material confirmations (#6282). Both remain drafts for review. The fourteen lecturer setup layers are already on `v3-ai`.
 
@@ -83,9 +83,11 @@ Each release needs current source checks/review, named merge authority, staging 
 
 **29 December.** [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257) now guards one microlearning attempt per enrolled student and stack. In the [two-question service test](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint), 501 students each submitted twice. Each student received one accepted attempt. Practice retries and live vote collection remain separate.
 
+**30 December.** [Greptile Plus](https://github.com/uzh-bf/klicker-uzh/pull/6257#issuecomment-7903835658) reviewed `a602ab0297` and confirmed the fix for duplicate microlearning attempts. All nine required checks passed. The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records why the GraphQL services retain their relative import.
+
 **After this release**
 
 1. Identify external KB import writers and test missing provenance. Define when changed audiences require fresh confirmation for existing materials. Keep published bylines outside the exception until the DPO clarifies attribution.
 2. Review #6253’s attested downloads and the distinction between a release receipt and client delivery. Keep assessment independent of optional choices. Recheck research eligibility at release and settle transcript media scope before including that class.
 3. The combined #6258 and #6267 test verified withdrawal and excluded legacy summaries after a first refusal and later opt-in. Resolve correctness for attempts spanning a choice change and prove retirement of empty scopes before activating optional LA. Require group-only lecturer reporting. Keep operational response collection independent.
-4. Review the #6257 microlearning correction and reconcile open conversations before merge. On an authorized staging candidate, repeat classroom checks with concurrent courses and verify private accrual, rank eligibility and deletion. Keep LA activation separate.
+4. Review #6257 and the documented responses to bot feedback before merging. On an authorized staging candidate, repeat classroom checks with concurrent courses and verify private accrual, rank eligibility and deletion. Keep LA activation separate.
