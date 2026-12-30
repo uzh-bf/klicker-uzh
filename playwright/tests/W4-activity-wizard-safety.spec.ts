@@ -223,6 +223,25 @@ async function snapshotKeys(page: Page) {
   )
 }
 
+// A draft can exist before the latest edit has been sampled and saved.
+// Wait for that edit. Absence checks still need the full debounce window.
+async function waitForSavedDraft(page: Page, name: string, timeout: number) {
+  await page.waitForFunction(
+    (expectedName) =>
+      Object.keys(localStorage).some((key) => {
+        if (
+          !key.startsWith('autosave-activity-creation-user-lecturer-create-')
+        ) {
+          return false
+        }
+        const raw = localStorage.getItem(key)
+        return raw !== null && JSON.parse(raw).values?.name === expectedName
+      }),
+    name,
+    { polling: 50, timeout }
+  )
+}
+
 test.describe('W4 activity wizard safety', () => {
   test('library keeps four activity choices across smaller desktops', async ({
     page,
@@ -445,7 +464,7 @@ test.describe('W4 activity wizard safety', () => {
             const name = 'W4 ' + wizard.id + ' ' + locale
             await page.getByTestId(wizard.nameField).fill(name)
             await page.getByTestId('next-or-submit').click()
-            await page.waitForTimeout(1300)
+            await waitForSavedDraft(page, name, 1300)
             expect(await snapshotKeys(page)).toBe(1)
             await page.getByTestId('cancel-activity-creation').click()
             if (locale === 'de') {
@@ -481,7 +500,7 @@ test.describe('W4 activity wizard safety', () => {
             const name = 'W4 Recover ' + wizard.id + ' ' + locale
             await page.getByTestId(wizard.nameField).fill(name)
             await page.getByTestId('next-or-submit').click()
-            await page.waitForTimeout(1300)
+            await waitForSavedDraft(page, name, 1300)
             await page.reload()
             // The persisted snapshot must be scoped to the signed-in
             // account and must not surface before the wizard is reopened.
@@ -550,10 +569,9 @@ test.describe('W4 activity wizard safety', () => {
               await expect(checkbox).toBeVisible()
               await checkbox.check()
               await openWizard(page, wizard)
-              await page
-                .getByTestId(wizard.nameField)
-                .fill('W4 Selection Recovery')
-              await page.waitForTimeout(2200)
+              const name = 'W4 Selection Recovery'
+              await page.getByTestId(wizard.nameField).fill(name)
+              await waitForSavedDraft(page, name, 2200)
               expect(await snapshotKeys(page)).toBe(1)
 
               await page.reload()
@@ -563,9 +581,7 @@ test.describe('W4 activity wizard safety', () => {
                 page.getByRole('heading', { name: 'Data Recovery' })
               ).toBeVisible()
               await page.getByTestId('load-recovered-element-data').click()
-              await expect(page.getByTestId(wizard.nameField)).toHaveValue(
-                'W4 Selection Recovery'
-              )
+              await expect(page.getByTestId(wizard.nameField)).toHaveValue(name)
 
               // Move to the element stack step and require the page-owned
               // selection to remain available after recovery.
@@ -599,7 +615,7 @@ test.describe('W4 activity wizard safety', () => {
             await page.getByTestId(wizard.nameField).fill(name)
             // Value sampling plus the debounced save must flush without
             // ever navigating to the next wizard step.
-            await page.waitForTimeout(2200)
+            await waitForSavedDraft(page, name, 2200)
             await page.reload()
             await expect(page.getByTestId(wizard.openButton)).toBeVisible()
             await openWizard(page, wizard)
@@ -1033,7 +1049,7 @@ test.describe('W4 activity wizard safety', () => {
           await expect(
             page.getByTestId('insert-practice-quiz-display-name')
           ).toBeVisible()
-          await page.waitForTimeout(1300)
+          await waitForSavedDraft(page, name, 1300)
 
           await page.getByTestId('cancel-activity-creation').click()
           if (locale === 'de') {

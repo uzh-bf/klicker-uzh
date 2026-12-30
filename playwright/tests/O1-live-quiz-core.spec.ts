@@ -36,6 +36,7 @@ import {
   env,
   expectByAssertion,
   gotoCommit,
+  hasLiveQuizAccountPrompt,
   loginIndividualCatalyst,
   loginInstitutionalCatalyst,
   loginInstitutionalCatalyst2,
@@ -91,34 +92,24 @@ let studentPwaWebStorage: {
 const liveQuizPins = new Map<string, string>()
 let liveQuizPinRoutePage: Page | null = null
 
-async function confirmResponseDeletionIfAvailable(
-  page: Page,
-  expectedResponsesText?: string
-) {
+async function confirmResponseDeletionIfAvailable(page: Page) {
   const dialog = page.getByRole('dialog', { name: 'Delete Live Quiz' })
   await expect(dialog).toBeVisible()
   const responseSummary = dialog.getByText(
     /\d+ response\(s\) in this live quiz/
   )
-  const confirmResponses = page.getByTestId('confirm-deletion-responses')
+  const noResponses = dialog.getByText(
+    messages.manage.liveQuizzes.noResponsesToDelete
+  )
+  const confirmResponses = dialog.getByTestId('confirm-deletion-responses')
 
-  if (await confirmResponses.isVisible().catch(() => false)) {
-    if (expectedResponsesText) {
-      await expect(page.locator('body')).toContainText(expectedResponsesText)
-    }
+  // The modal loads the summary before it initializes the confirmation buttons.
+  await expect(responseSummary.or(noResponses)).toBeVisible()
+  if (await responseSummary.isVisible()) {
     await confirmResponses.click()
-  } else if (await responseSummary.isVisible().catch(() => false)) {
-    if (expectedResponsesText) {
-      await expect(responseSummary).toContainText(expectedResponsesText)
-    }
-    await responseSummary
-      .locator('xpath=ancestor::*[.//button][1]')
-      .getByRole('button', { name: 'Confirm' })
-      .click()
   } else {
-    await expect(dialog).toContainText(
-      'For this live quiz no responses have been collected yet.'
-    )
+    await expect(noResponses).toBeVisible()
+    await expect(confirmResponses).not.toBeAttached()
   }
 }
 
@@ -654,12 +645,7 @@ test.describe.serial('Core live-quiz workflows', () => {
       const dialog = page.getByRole('dialog', {
         name: /this live quiz is gamified/i,
       })
-      const promptAppeared = await dialog
-        .waitFor({ state: 'visible', timeout: 10_000 })
-        .then(() => true)
-        .catch(() => false)
-
-      if (!promptAppeared) return
+      if (!(await hasLiveQuizAccountPrompt(page, dialog, 10_000))) break
 
       await dialog
         .getByRole('button', { name: /login with klicker-account/i })

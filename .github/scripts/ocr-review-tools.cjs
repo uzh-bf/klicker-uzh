@@ -1485,6 +1485,7 @@ async function startFocusedAdvisor(options = {}) {
     if (signal?.aborted) throw failure('cancelled')
     adapter = await startAdapter({
       provider: 'moat-advisor',
+      maxLifetimeMs: options.maxLifetimeMs,
       apiKey,
       ...(options.availability ? { availability: options.availability } : {}),
       usageJournalPath: `${diagnosticsPath}.events.jsonl`,
