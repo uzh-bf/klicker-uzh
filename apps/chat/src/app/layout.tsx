@@ -9,6 +9,7 @@ import type { Metadata, Viewport } from 'next'
 import { hasLocale } from 'next-intl'
 import { getTranslations, setRequestLocale } from 'next-intl/server'
 import { cookies } from 'next/headers'
+import { getPwaBaseUrl } from '../lib/server/publicUrls'
 import { RootIntlProvider } from './RootIntlProvider'
 import './globals.css'
 
@@ -47,19 +48,18 @@ export default async function RootLayout({
   const t = await getTranslations()
 
   return (
-    <html lang={locale}>
+    <html
+      lang={locale}
+      className={`${sourceSansPro.variable} ${monoSpaceFont.variable}`}
+    >
       <head>
         <style>{`
           :root {
-            --source-sans-pro: ${sourceSansPro.variable};
-            --theme-font-primary: ${sourceSansPro.variable};
-            --mono-space-font: ${monoSpaceFont.variable};
+            --theme-font-primary: var(--source-sans-pro);
           }
         `}</style>
       </head>
-      <body
-        className={`${sourceSansPro.variable} ${monoSpaceFont.variable} font-sans antialiased`}
-      >
+      <body className="font-sans antialiased">
         {/* First focusable element on every page: jumps keyboard/screen-reader
             users past the sidebar/header chrome straight to the `<main
             id="main-content">` each rendered chat state provides. */}
@@ -69,7 +69,11 @@ export default async function RootLayout({
         >
           {t('chat.a11y.skipToContent')}
         </a>
-        <RootIntlProvider locale={locale} messages={messages}>
+        <RootIntlProvider
+          locale={locale}
+          messages={messages}
+          pwaUrl={getPwaBaseUrl()}
+        >
           {children}
         </RootIntlProvider>
       </body>

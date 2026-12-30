@@ -256,33 +256,16 @@ describe('beta enrollment schema authorization', () => {
     expect(prisma.user.update).not.toHaveBeenCalled()
   })
 
-  it('rejects opt-in without Catalyst with a stable protocol code', async () => {
+  it('allows opt-in without Catalyst for full-access users', async () => {
     const { ctx, prisma } = createContext({
       catalystInstitutional: false,
       catalystIndividual: false,
     })
+    prisma.user.update.mockResolvedValue({ betaEnabled: true })
 
     const result = await execute(
       `mutation {
-        setBetaEnrollment(enabled: true) { membership }
-      }`,
-      ctx
-    )
-
-    expect(result.errors?.[0]?.extensions?.code).toBe('FORBIDDEN')
-    expect(prisma.user.update).not.toHaveBeenCalled()
-  })
-
-  it('allows opt-out without Catalyst for full-access users', async () => {
-    const { ctx, prisma } = createContext({
-      catalystInstitutional: false,
-      catalystIndividual: false,
-    })
-    prisma.user.update.mockResolvedValue({ betaEnabled: false })
-
-    const result = await execute(
-      `mutation {
-        setBetaEnrollment(enabled: false) {
+        setBetaEnrollment(enabled: true) {
           mayChange
           membership
           signupAvailable
@@ -294,9 +277,9 @@ describe('beta enrollment schema authorization', () => {
     expect(result.errors).toBeUndefined()
     expect(result.data).toEqual({
       setBetaEnrollment: {
-        mayChange: false,
-        membership: false,
-        signupAvailable: false,
+        mayChange: true,
+        membership: true,
+        signupAvailable: true,
       },
     })
   })

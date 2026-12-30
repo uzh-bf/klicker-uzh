@@ -9,6 +9,13 @@ fi
 export COOKIE_DOMAIN='127.0.0.1'
 export API_DOMAIN="$COOKIE_DOMAIN"
 
+# Chat's anonymous-guest path derives persona ids and signs guest tokens from
+# these two values. `next build` bakes NODE_ENV=production into the bundle, so
+# a built Chat app refuses the APP_SECRET-derived fallback regardless of the
+# runtime NODE_ENV. Fixed dev fixtures, not credentials.
+export CHAT_GUEST_SEED='playwright-chat-guest-seed'
+export APP_CHAT_GUEST_SECRET='playwright-chat-guest-secret'
+
 export APP_ORIGIN_API='http://127.0.0.1:3000'
 export APP_ORIGIN_PWA='http://127.0.0.1:3001'
 export APP_ORIGIN_MANAGE='http://127.0.0.1:3002'
@@ -32,6 +39,16 @@ export NEXT_PUBLIC_ASSESSMENT_URL="$APP_ORIGIN_ASSESSMENT_PWA"
 export NEXT_PUBLIC_ASSESSMENT_API_URL="$APP_ORIGIN_ASSESSMENT_API"
 export NEXT_PUBLIC_GROWTHBOOK_API_HOST='https://growthbook.test'
 export NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY='sdk-test'
+export GROWTHBOOK_API_HOST="http://127.0.0.1:${GROWTHBOOK_TEST_PORT:-4010}"
+export GROWTHBOOK_CLIENT_KEY='sdk-test'
+export GROWTHBOOK_ENV='test'
+export GROWTHBOOK_REFRESH_INTERVAL_MS='250'
+# Every model call goes to playwright/util/mockModel.ts, which the test
+# runtime starts next to the apps. No test run reaches a real provider.
+export OPENAI_BASE_URL="http://127.0.0.1:${MOCK_MODEL_PORT:-4011}/v1"
+export OPENAI_API_KEY='playwright-mock-key'
+# Offered in staging and production too.
+export CHAT_FEEDBACK_TOOL='1'
 # Test builds load .env.production, which enables the production Matomo sites.
 # Set-but-empty values take precedence over Next's .env files and keep test
 # runs from reporting synthetic page views as real visits.
@@ -40,7 +57,7 @@ export NEXT_PUBLIC_MATOMO_SITE_ID=''
 
 export NEXTAUTH_URL="$APP_ORIGIN_AUTH"
 export AUTH_STUDENT_ALLOWED_HOSTS='127.0.0.1:3001'
-export AUTH_LECTURER_ALLOWED_HOSTS='127.0.0.1:3002'
+export AUTH_LECTURER_ALLOWED_HOSTS='127.0.0.1:3002,127.0.0.1:3003'
 export AUTH_PWA_HOSTS='127.0.0.1:3000'
 
 # The devcontainer's CI-parity Playwright runtime serves the same production
@@ -77,7 +94,7 @@ if [ -n "${KLICKER_TEST_ROUTED_DOMAIN:-}" ]; then
 	export NEXTAUTH_URL="$APP_ORIGIN_AUTH"
 	export CORS_ALLOWED_ORIGINS="$APP_ORIGIN_PWA"
 	export AUTH_STUDENT_ALLOWED_HOSTS="$(routed_host pwa)"
-	export AUTH_LECTURER_ALLOWED_HOSTS="$(routed_host manage)"
+	export AUTH_LECTURER_ALLOWED_HOSTS="$(routed_host manage),$(routed_host control)"
 	export AUTH_PWA_HOSTS="$(routed_host api)"
 fi
 

@@ -1,15 +1,22 @@
 // import { useSentry } from '@envelop/sentry'
+
+import { createRequire } from 'node:module'
 import { EnvelopArmor } from '@escape.tech/graphql-armor'
 import { useCSRFPrevention } from '@graphql-yoga/plugin-csrf-prevention'
 import { usePersistedOperations } from '@graphql-yoga/plugin-persisted-operations'
 // import { useResponseCache } from '@graphql-yoga/plugin-response-cache'
+import {
+  forcedFeatureFlagPayload,
+  normalizeFeatureFlagEnvironment,
+} from '@klicker-uzh/feature-flags'
 import { enhanceContext, schema } from '@klicker-uzh/graphql'
 import { verifyJWT } from '@klicker-uzh/util'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express from 'express'
 import { createYoga } from 'graphql-yoga'
-import { createRequire } from 'node:module'
+import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
+import { registerKBHttpRoutes } from './kbHttpRoutes.js'
 
 const require = createRequire(import.meta.url)
 const persistedOperations = require('@klicker-uzh/graphql/dist/server.json')
@@ -22,6 +29,7 @@ function prepareApp({
   cache,
   emitter,
   hatchet,
+  elementGenerationRuntime,
   tasks,
   featureFlags,
 }: any) {
@@ -37,29 +45,18 @@ function prepareApp({
 
   const app = express()
 
-  // Share the preload's current membership with the local test browser.
-  // No management endpoint is exposed, and production never mounts this route.
-  if (
-    process.env.NODE_ENV === 'test' &&
-    process.env.GROWTHBOOK_API_HOST === 'https://growthbook.test' &&
-    process.env.GROWTHBOOK_CLIENT_KEY === 'sdk-test'
-  ) {
-    app.get(
-      '/__growthbook__/api/features/sdk-test',
-      async (_req, res, next) => {
-        try {
-          const response = await fetch(
-            'https://growthbook.test/api/features/sdk-test'
+  // Local browsers use the same explicit development flags as the backend.
+  if (process.env.NODE_ENV === 'development') {
+    app.get('/__growthbook__/api/features/sdk-test', (_req, res) => {
+      res.set('Cache-Control', 'no-store').json({
+        features: forcedFeatureFlagPayload(
+          process.env.FEATURE_FLAGS_FORCED_ON,
+          normalizeFeatureFlagEnvironment(
+            process.env.GROWTHBOOK_ENV ?? process.env.NODE_ENV
           )
-          res
-            .set('Cache-Control', 'no-store')
-            .status(response.status)
-            .json(await response.json())
-        } catch (error) {
-          next(error)
-        }
-      }
-    )
+        ),
+      })
+    })
   }
 
   app.use(
@@ -74,6 +71,11 @@ function prepareApp({
 
   // Custom JWT middleware to replace passport-jwt
   async function jwtMiddleware(req: any, res: any, next: any) {
+    // Checks one duplicate participant cookie with the same secret as the
+    // authentication below. A skipped expired copy is expected, so a failure
+    // is not logged here.
+    const verifyCandidate = (value: string) =>
+      verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
     let token = null
 
     // Assessment mode: only check for student NextAuth cookie
@@ -108,7 +110,10 @@ function prepareApp({
         req.headers.origin?.includes(process.env.APP_STUDENT_SUBDOMAIN ?? 'pwa')
       ) {
         token =
-          req.cookies?.['participant_token'] ??
+          (await pickVerifiedToken(
+            readCookieValues(req.headers.cookie, 'participant_token'),
+            verifyCandidate
+          )) ??
           req.cookies?.['temporary_participant_token'] ??
           req.cookies?.['next-auth.session-token']
       }
@@ -131,6 +136,11 @@ function prepareApp({
     req.locals = { user }
     next()
   }
+
+  // The ingestion bridge authenticates with its own gateway key and webhook
+  // signature. Register these routes before the end-user JWT middleware so a
+  // system bearer key is never interpreted as a Klicker session token.
+  registerKBHttpRoutes(app, { prisma })
 
   app.use(cookieParser())
   app.use(jwtMiddleware)
@@ -193,6 +203,7 @@ function prepareApp({
       pubSub,
       emitter,
       hatchet,
+      elementGenerationRuntime,
       tasks,
       featureFlags,
     }),
