@@ -12,7 +12,7 @@
     },
     {
       "spec": "tests/A-login.spec.ts",
-      "duration": 68
+      "duration": 54.615
     },
     {
       "spec": "tests/B-catalyst-request.spec.ts",
@@ -48,7 +48,7 @@
     },
     {
       "spec": "tests/I-elements-numerical.spec.ts",
-      "duration": 47
+      "duration": 32.244
     },
     {
       "spec": "tests/J-elements-free-text.spec.ts",
@@ -56,7 +56,7 @@
     },
     {
       "spec": "tests/K-elements-selection.spec.ts",
-      "duration": 70
+      "duration": 79.65
     },
     {
       "spec": "tests/L-elements-case-study.spec.ts",
@@ -68,11 +68,11 @@
     },
     {
       "spec": "tests/MB-instance-updates.spec.ts",
-      "duration": 110
+      "duration": 118.53
     },
     {
       "spec": "tests/N-course.spec.ts",
-      "duration": 386
+      "duration": 399.354
     },
     {
       "spec": "tests/O1-live-quiz-core.spec.ts",
@@ -80,11 +80,11 @@
     },
     {
       "spec": "tests/O2-live-quiz-collaboration.spec.ts",
-      "duration": 452
+      "duration": 445.23
     },
     {
       "spec": "tests/P-microlearning.spec.ts",
-      "duration": 698
+      "duration": 682
     },
     {
       "spec": "tests/P-pagination-show-all.spec.ts",
@@ -116,7 +116,7 @@
     },
     {
       "spec": "tests/S-group-activity.spec.ts",
-      "duration": 629
+      "duration": 598.164
     },
     {
       "spec": "tests/T-chatbot-authoring.spec.ts",
@@ -124,11 +124,11 @@
     },
     {
       "spec": "tests/T-resources.spec.ts",
-      "duration": 430
+      "duration": 397.3
     },
     {
       "spec": "tests/U-catalog.spec.ts",
-      "duration": 212
+      "duration": 197.535
     },
     {
       "spec": "tests/V-template.spec.ts",
@@ -136,7 +136,7 @@
     },
     {
       "spec": "tests/W-activity-log.spec.ts",
-      "duration": 192
+      "duration": 182.784
     },
     {
       "spec": "tests/W4-activity-wizard-safety.spec.ts",
@@ -144,15 +144,15 @@
     },
     {
       "spec": "tests/X-review.spec.ts",
-      "duration": 318
+      "duration": 302.431
     },
     {
       "spec": "tests/Y-chat.spec.ts",
-      "duration": 220
+      "duration": 188.236
     },
     {
       "spec": "tests/Z-credential-verification.spec.ts",
-      "duration": 58
+      "duration": 44.86
     }
   ]
 }
