@@ -1,0 +1,5 @@
+mutation MStartAdaptivePracticeQuizAttemptForPublication($practiceQuizId: String!, $assessmentPublicationId: String) {
+  startAdaptivePracticeQuizAttempt(practiceQuizId: $practiceQuizId, assessmentPublicationId: $assessmentPublicationId) {
+    ...FAdaptivePracticeQuizAttemptStateWithRuntimeLimits
+  }
+}

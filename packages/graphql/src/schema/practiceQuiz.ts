@@ -1,21 +1,21 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import {
-  CaseStudyCaseResponse as CaseStudyCaseResponseType,
-  CaseStudyCriterionResponse as CaseStudyCriterionResponseType,
-  CaseStudyItemResponse as CaseStudyItemResponseType,
-  ChoicesResponse as ChoicesResponseType,
-  ElementBlockInput as ElementBlockInputType,
-  ElementInstanceInput as ElementInstanceInputType,
-  ElementStackInput as ElementStackInputType,
+  type CaseStudyCaseResponse as CaseStudyCaseResponseType,
+  type CaseStudyCriterionResponse as CaseStudyCriterionResponseType,
+  type CaseStudyItemResponse as CaseStudyItemResponseType,
+  type ChoicesResponse as ChoicesResponseType,
+  type ElementBlockInput as ElementBlockInputType,
+  type ElementInstanceInput as ElementInstanceInputType,
+  type ElementStackInput as ElementStackInputType,
   FlashcardCorrectness,
   StackFeedbackStatus as StackFeedbackStatusType,
-  StackResponseInput as StackResponseInputType,
+  type StackResponseInput as StackResponseInputType,
 } from '@klicker-uzh/types'
 import builder from '../builder.js'
 import { CourseRef, type ICourse } from './course.js'
 import { ElementInstanceRef, InstanceEvaluation } from './element.js'
 import { ElementType } from './elementData.js'
-import { IStackFeedback } from './evaluation.js'
+import type { IStackFeedback } from './evaluation.js'
 
 export const ElementOrderType = builder.enumType('ElementOrderType', {
   values: Object.values(DB.ElementOrderType),
@@ -206,6 +206,7 @@ export interface IPracticeQuiz
   isOwner?: boolean
   isPreview?: boolean
   isAssessmentEnabled?: boolean | null
+  adaptivePublicationId?: string | null
   adaptiveMaximumQuestions?: number | null
   adaptiveRetakeCooldownDays?: number | null
 }
@@ -237,6 +238,9 @@ export const PracticeQuiz = PracticeQuizRef.implement({
     // repeatedCount: t.exposeInt('repeatedCount', { nullable: true }),
     isOwner: t.exposeBoolean('isOwner', { nullable: true }),
     isPreview: t.exposeBoolean('isPreview', { nullable: true }),
+    adaptivePublicationId: t.exposeString('adaptivePublicationId', {
+      nullable: true,
+    }),
     adaptiveMaximumQuestions: t.exposeInt('adaptiveMaximumQuestions', {
       nullable: true,
     }),

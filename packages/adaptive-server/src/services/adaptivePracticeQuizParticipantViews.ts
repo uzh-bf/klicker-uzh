@@ -232,7 +232,10 @@ export function serializeAdaptiveAttemptState(
     submittedResponseFeedback: null,
     servedItem: nextPoolItem
       ? withAttemptTestingEstimates(
-          serializeAdaptiveParticipantElement(nextPoolItem),
+          serializeAdaptiveParticipantElement(
+            nextPoolItem,
+            runtime.quiz.isAssessmentEnabled ? 'false' : undefined
+          ),
           runtime,
           attempt
         )
@@ -247,7 +250,11 @@ export function serializeAdaptiveStudentResult(
 ): AdaptiveStudentResult {
   return {
     ...serializeAdaptiveStudentResultCore(runtime, attempt),
-    testingHistory: buildAttemptTestingHistory(runtime, attempt, showSolutions),
+    testingHistory: buildAttemptTestingHistory(
+      runtime,
+      attempt,
+      runtime.quiz.isAssessmentEnabled ? 'false' : showSolutions
+    ),
   }
 }
 

@@ -151,6 +151,17 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
+    if (
+      process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true' ||
+      process.env.ASSESSMENT_MODE === 'true'
+    ) {
+      return {
+        redirect: {
+          destination: `${ctx.locale ? `/${ctx.locale}` : ''}/course/${ctx.params.courseId}`,
+          permanent: false,
+        },
+      }
+    }
     const apolloClient = initializeApollo(undefined, ctx, requestContext)
     const result = await apolloClient.query({
       query: GetCoursePublishedPracticeQuizzesDocument,

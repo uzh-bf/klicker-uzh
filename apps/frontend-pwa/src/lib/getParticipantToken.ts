@@ -53,23 +53,28 @@ export default async function getParticipantToken({
 }) {
   const { query } = ctx
   const cookies = nookies.get(ctx)
+  if (
+    process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true' ||
+    process.env.ASSESSMENT_MODE === 'true'
+  ) {
+    const participantToken = cookies['next-auth.participant-session-token']
+    return {
+      participantToken: participantToken ?? null,
+      cookiesAvailable: Boolean(participantToken),
+    }
+  }
   const ltiProbeAvailable = cookiesAvailableViaLtiProbe(cookies)
 
   // if the user already has a participant token, skip registration
   // fetch the relevant data directly
   let participantToken: string | undefined | null =
-    (process.env.ASSESSMENT_MODE === 'true'
-      ? cookies['next-auth.participant-session-token']
-      : cookies.participant_token) ?? query.participantToken
+    cookies.participant_token ?? query.participantToken
 
   // TODO: only check for existing participantToken once participation issues with LTI are resolved
   if (participantToken && !ltiProbeAvailable && !query.jwt) {
     return {
       participantToken,
-      cookiesAvailable:
-        process.env.ASSESSMENT_MODE === 'true'
-          ? !!cookies['next-auth.participant-session-token']
-          : !!cookies.participant_token,
+      cookiesAvailable: !!cookies.participant_token,
     }
   }
 

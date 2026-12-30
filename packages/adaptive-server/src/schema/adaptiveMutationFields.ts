@@ -1,12 +1,13 @@
+import type { AdaptiveSchemaBuilder } from '@klicker-uzh/graphql/adaptive-schema-host-types'
 import * as DB from '@klicker-uzh/prisma/client'
+import * as CourseService from '../services/adaptiveCourseCommands.js'
 import * as AdaptivePracticeQuizRuntimeService from '../services/adaptivePracticeQuizzes.js'
 import * as CompetenceTreeCalibrationService from '../services/competenceTreeCalibration.js'
 import * as CompetenceTreeService from '../services/competenceTreeManagement.js'
-import * as CourseService from '../services/adaptiveCourseCommands.js'
 import type { createAdaptivePracticeQuizRuntimeSchema } from './adaptivePracticeQuizRuntime.js'
 import type { createCompetenceTreeSchema } from './competenceTree.js'
 import type { createCompetenceTreeCalibrationSchema } from './competenceTreeCalibration.js'
-import type { AdaptiveSchemaBuilder } from '@klicker-uzh/graphql/adaptive-schema-host-types'
+
 type FieldBuilder = Parameters<
   Parameters<AdaptiveSchemaBuilder['mutationFields']>[0]
 >[0]
@@ -77,6 +78,7 @@ export function adaptiveMutationFields(
       type: AdaptivePracticeQuizAttemptStateRef,
       args: {
         practiceQuizId: t.arg.string({ required: true }),
+        assessmentPublicationId: t.arg.string({ required: false }),
       },
       resolve: async (_, args, ctx) =>
         await AdaptivePracticeQuizRuntimeService.startAdaptivePracticeQuizAttempt(

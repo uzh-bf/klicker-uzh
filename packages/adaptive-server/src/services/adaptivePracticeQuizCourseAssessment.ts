@@ -1,5 +1,6 @@
 import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
 import * as DB from '@klicker-uzh/prisma/client'
+import { assertAdaptiveAssessmentAccess } from './adaptivePracticeQuizAssessmentMode.js'
 import {
   type AdaptivePracticeQuizAssessmentStudentResult,
   administeredAssessmentCourseWhere,
@@ -83,11 +84,61 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
     select: { practiceQuizzes: courseAssessmentQuizzes },
   })
   if (!course) return null
+  return describeStudentQuizzes(course.practiceQuizzes, participantId, ctx)
+}
 
+/** The student's own named diagnostic assessments; never exposes another participant. */
+export async function getStudentAdaptiveAssessmentQuizzes(
+  { courseId }: { courseId: string },
+  ctx: ContextWithUser
+): Promise<AdaptivePracticeQuizCourseAssessmentStudentQuiz[] | null> {
+  await assertAdaptiveAssessmentAccess({
+    prisma: ctx.prisma,
+    quiz: { courseId, isAssessmentEnabled: true },
+    user: ctx.user,
+  })
+  const course = await ctx.prisma.course.findFirst({
+    where: {
+      id: courseId,
+      isAssessmentEnabled: true,
+      isAdaptiveLearningEnabled: true,
+      deletionRequestedAt: null,
+    },
+    select: {
+      practiceQuizzes: {
+        ...courseAssessmentQuizzes,
+        where: {
+          isDeleted: false,
+          mode: DB.PracticeQuizMode.ADAPTIVE,
+          isAssessmentEnabled: true,
+          OR: [
+            { status: DB.PublicationStatus.PUBLISHED },
+            {
+              adaptiveAttempts: {
+                some: {
+                  participantId: ctx.user.sub,
+                  status: DB.AdaptivePracticeQuizAttemptStatus.COMPLETED,
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+  })
+  if (!course) return null
+  return describeStudentQuizzes(course.practiceQuizzes, ctx.user.sub, ctx)
+}
+
+async function describeStudentQuizzes(
+  quizzes: Array<{ id: string; displayName: string }>,
+  participantId: string,
+  ctx: ContextWithUser
+): Promise<AdaptivePracticeQuizCourseAssessmentStudentQuiz[]> {
   const attempts = await ctx.prisma.adaptivePracticeQuizAttempt.findMany({
     where: {
       participantId,
-      practiceQuizId: { in: course.practiceQuizzes.map(({ id }) => id) },
+      practiceQuizId: { in: quizzes.map(({ id }) => id) },
     },
     include: adaptiveAttemptRuntimeInclude,
   })
@@ -96,7 +147,7 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
   )
 
   return await Promise.all(
-    course.practiceQuizzes.map(async ({ id, displayName }) => {
+    quizzes.map(async ({ id, displayName }) => {
       const quiz = { practiceQuizId: id, displayName }
       const attempt = attemptByQuiz.get(id)
       if (!attempt) {

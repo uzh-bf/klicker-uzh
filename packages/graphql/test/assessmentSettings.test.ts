@@ -1,6 +1,6 @@
 import type { Hatchet } from '@hatchet-dev/typescript-sdk/index.js'
-import { ElementOrderType, PrismaClient } from '@klicker-uzh/prisma/client'
-import { EventEmitter } from 'events'
+import { ElementOrderType, type PrismaClient } from '@klicker-uzh/prisma/client'
+import type { EventEmitter } from 'events'
 import { v4 as uuid } from 'uuid'
 import type { ContextWithUser } from '../src/lib/context.js'
 import { manipulateGroupActivity } from '../src/services/groups.js'
@@ -596,77 +596,35 @@ describe('Integration tests for assessment configuration functionalities', () =>
       expect(practiceQuiz4Edited.isGamificationEnabled).toBe(false)
       expect(practiceQuiz4Edited.isAssessmentEnabled).toBe(false)
 
-      // Case 3: Manipulate a practice quiz with assessment enabled course assignment (create and edit)
-      const practiceQuiz5 = await manipulatePracticeQuiz(
-        {
+      // Standard practice quizzes may not enter assessment courses, whether created or edited.
+      for (const target of [assessment, gamifiedAssessment]) {
+        const args = {
           name: uuid(),
           displayName: uuid(),
           stacks: [],
           multiplier: 1,
           order: ElementOrderType.SEQUENTIAL,
           resetTimeDays: 1,
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz5.isGamificationEnabled).toBe(false)
-      expect(practiceQuiz5.isAssessmentEnabled).toBe(true)
-
-      const practiceQuiz6 = await seedPracticeQuiz(
-        { elements: [], courseId: gamified.id },
-        userOneCtx
-      )
-      const practiceQuiz6Edited = await manipulatePracticeQuiz(
-        {
-          id: practiceQuiz6.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: assessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz6Edited.isGamificationEnabled).toBe(false)
-      expect(practiceQuiz6Edited.isAssessmentEnabled).toBe(true)
-
-      // Case 4: Manipulate a practice quiz assigned to courses with different gamification and assessment setting combinations
-      const practiceQuiz7 = await manipulatePracticeQuiz(
-        {
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz7.isGamificationEnabled).toBe(true)
-      expect(practiceQuiz7.isAssessmentEnabled).toBe(true)
-
-      const practiceQuiz8 = await seedPracticeQuiz(
-        { elements: [], courseId: nonGamified.id },
-        userOneCtx
-      )
-      const practiceQuiz8Edited = await manipulatePracticeQuiz(
-        {
-          id: practiceQuiz8.id,
-          name: uuid(),
-          displayName: uuid(),
-          stacks: [],
-          multiplier: 1,
-          order: ElementOrderType.SEQUENTIAL,
-          resetTimeDays: 1,
-          courseId: gamifiedAssessment.id,
-        },
-        userOneCtx
-      )
-      expect(practiceQuiz8Edited.isGamificationEnabled).toBe(true)
-      expect(practiceQuiz8Edited.isAssessmentEnabled).toBe(true)
+          courseId: target.id,
+        }
+        await expect(
+          manipulatePracticeQuiz(args, userOneCtx)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ACTIVITY_TYPE_NOT_SUPPORTED_IN_ASSESSMENT' },
+        })
+        const existing = await seedPracticeQuiz(
+          { elements: [], courseId: gamified.id },
+          userOneCtx
+        )
+        await expect(
+          manipulatePracticeQuiz({ ...args, id: existing.id }, userOneCtx)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ACTIVITY_TYPE_NOT_SUPPORTED_IN_ASSESSMENT' },
+        })
+        await expect(
+          prisma.practiceQuiz.findUnique({ where: { id: existing.id } })
+        ).resolves.toMatchObject({ courseId: gamified.id })
+      }
     })
 
     it('Verify that booleans on microlearning are set correctly when assigning it to courses', async () => {

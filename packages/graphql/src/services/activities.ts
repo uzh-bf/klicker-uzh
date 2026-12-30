@@ -633,7 +633,7 @@ export async function applyActivityBatchOperations(
   const practiceQuizzes = !setLiveQuizPoints
     ? await ctx.prisma.practiceQuiz.findMany({
         where: {
-          id: { in: activityIds },
+          id: { in: newCourse?.isAssessmentEnabled ? [] : activityIds },
           mode: DB.PracticeQuizMode.STANDARD,
           permissions: {
             some: {

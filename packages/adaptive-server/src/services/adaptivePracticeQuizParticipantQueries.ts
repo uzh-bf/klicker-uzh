@@ -1,16 +1,17 @@
-import * as DB from '@klicker-uzh/prisma/client'
 import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
+import * as DB from '@klicker-uzh/prisma/client'
+import { assertAdaptiveAssessmentAccess } from './adaptivePracticeQuizAssessmentMode.js'
 import {
-  getOrCreateAdaptiveCohortSnapshot,
   type AdaptiveCohortResults,
+  getOrCreateAdaptiveCohortSnapshot,
 } from './adaptivePracticeQuizCohort.js'
 import { adaptivePracticeQuizError } from './adaptivePracticeQuizErrors.js'
 import { emitAdaptiveOperationalEvent } from './adaptivePracticeQuizEvents.js'
 import {
-  serializeAdaptiveAttemptState,
-  serializeAdaptiveStudentResult,
   type AdaptivePracticeQuizAttemptState,
   type AdaptiveStudentResult,
+  serializeAdaptiveAttemptState,
+  serializeAdaptiveStudentResult,
 } from './adaptivePracticeQuizParticipantViews.js'
 import {
   lockAdaptivePracticeQuizConfigForUpdate,
@@ -54,7 +55,19 @@ export async function getAdaptivePracticeQuizState(
     includeAlgorithmData: true,
     publicationId: attempt.publicationId,
   })
-  assertAdaptiveQuizPublished(runtime, { allowSupersededPublication: true })
+  if (
+    runtime.quiz.isAssessmentEnabled &&
+    attempt.status === DB.AdaptivePracticeQuizAttemptStatus.COMPLETED
+  ) {
+    assertAdaptiveCourseEnabled(runtime)
+  } else {
+    assertAdaptiveQuizPublished(runtime, { allowSupersededPublication: true })
+  }
+  await assertAdaptiveAssessmentAccess({
+    prisma: ctx.prisma,
+    quiz: runtime.quiz,
+    user: ctx.user,
+  })
   return serializeAdaptiveAttemptState(runtime, attempt)
 }
 
@@ -84,6 +97,11 @@ export async function getAdaptivePracticeQuizResult(
     { includeAlgorithmData: true, publicationId: attempt.publicationId }
   )
   assertAdaptiveCourseEnabled(runtime)
+  await assertAdaptiveAssessmentAccess({
+    prisma: ctx.prisma,
+    quiz: runtime.quiz,
+    user: ctx.user,
+  })
   return serializeAdaptiveStudentResult(runtime, attempt)
 }
 

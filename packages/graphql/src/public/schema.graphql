@@ -605,6 +605,7 @@ type AdaptivePracticeQuizAssessmentResults {
 
 type AdaptivePracticeQuizAssessmentStudentResult {
   answeredQuestions: Int
+  attemptId: String
   competenceLevels: [AdaptivePracticeQuizAssessmentCompetenceLevel!]!
   completedAt: Date
   confidence: String
@@ -614,6 +615,7 @@ type AdaptivePracticeQuizAssessmentStudentResult {
   levelLabel: String
   matriculationNumber: String
   participantId: String!
+  publicationId: String
   status: AdaptivePracticeQuizAssessmentResultStatus!
   surname: String
   timeRanOut: Boolean!
@@ -4455,7 +4457,7 @@ type Mutation {
   setResearchConsent(consent: Boolean!, disclosureVersion: String!, expectedRevision: Int!): ParticipantDataUse
   shareElementsBatch(elementIds: [Int!]!, permissionLevel: PermissionLevel!, shortnameOrEmail: String, userGroupId: Int): ElementBatchSharingResult!
   shareObject(objectId: String!, objectType: ObjectType!, permissionLevel: PermissionLevel!, propagation: Boolean!, shortnameOrEmail: String, userGroupId: Int): PermissionInfo
-  startAdaptivePracticeQuizAttempt(practiceQuizId: String!): AdaptivePracticeQuizAttemptState!
+  startAdaptivePracticeQuizAttempt(assessmentPublicationId: String, practiceQuizId: String!): AdaptivePracticeQuizAttemptState!
   startCourseDuplication(color: String, description: String, displayName: String!, duplicateGroupActivities: Boolean, duplicateLiveQuizzes: Boolean, duplicateMicrolearnings: Boolean, duplicatePracticeQuizzes: Boolean, endDate: Date!, groupDeadlineDate: Date!, isGamificationEnabled: Boolean, isGroupCreationEnabled: Boolean!, language: LocaleType!, maxGroupSize: Int!, name: String!, notificationEmail: String, preferredGroupSize: Int!, sourceCourseId: String!, startDate: Date!): CourseDuplicationStatus
   startElementGeneration(input: StartElementGenerationInput!): ElementGenerationBuild!
   startGroupActivity(activityId: String!, groupId: String!): GroupActivityDetails
@@ -4900,6 +4902,7 @@ enum PointCorrectionType {
 
 type PracticeQuiz {
   adaptiveMaximumQuestions: Int
+  adaptivePublicationId: String
   adaptiveRetakeCooldownDays: Int
   availableFrom: Date
   course: Course
@@ -4921,6 +4924,13 @@ type PracticeQuiz {
   status: PublicationStatus!
   templateName: String
   updatedAt: Date
+}
+
+type PracticeQuizLaunch {
+  courseId: String!
+  id: String!
+  isAssessmentEnabled: Boolean!
+  mode: PracticeQuizMode!
 }
 
 enum PracticeQuizMode {
@@ -5125,6 +5135,7 @@ type Query {
   participantGroups(courseId: String!): [ParticipantGroup!]
   participations(assessmentOnly: Boolean, endpoint: String): [Participation!]
   practiceQuiz(id: String!): PracticeQuiz
+  practiceQuizLaunch(id: String!): PracticeQuizLaunch
   practiceQuizPublicationPreview(id: String!): PracticeQuizPublicationPreview
   previousPointCorrections(courseId: String, instanceId: Int, liveQuizId: String): [PointCorrection!]
   publicParticipantProfile(participantId: String!): Participant
@@ -5133,6 +5144,7 @@ type Query {
   selfAccountDataUse: ParticipantAccountDataUse
   selfWithAchievements: ParticipantWithAchievements
   shortnameQuizzes(shortname: String!): [LiveQuiz!]
+  studentAdaptiveAssessmentQuizzes(courseId: String!): [AdaptivePracticeQuizCourseAssessmentStudentQuiz!]
   studentAssessmentResults(courseId: String!): StudentAssessmentResults
   studentCourseResults(courseId: String!, participantId: String!): [ActivityStudentPerformance!]
   studentLiveQuiz(id: String!): LiveQuiz

@@ -1,17 +1,5 @@
-import {
-  AdaptivePracticeQuizAttemptStatus,
-  AdaptivePracticeQuizPreset,
-  ElementType,
-  PublicationStatus,
-} from '@klicker-uzh/prisma/client'
-import { expect, type Page, type Request, type Route } from '@playwright/test'
 import { getPrisma } from '@klicker-uzh/playwright/adaptive-host/global-setup'
-import {
-  ADAPTIVE_RELEASE_ELEMENT_TYPES,
-  createAdaptiveReleaseCourse,
-  createAdaptiveReleaseFixture,
-  seedTenPersonSuppressedCohort,
-} from '../util/adaptive-release-fixtures.js'
+import { setSessionCookieForUrl } from '@klicker-uzh/playwright/adaptive-host/util/authSession'
 import {
   COURSE_ID_TEST,
   USER_ID_TEST,
@@ -19,9 +7,23 @@ import {
 } from '@klicker-uzh/playwright/adaptive-host/util/constants'
 import { test } from '@klicker-uzh/playwright/adaptive-host/util/fixtures'
 import {
+  AdaptivePracticeQuizAttemptStatus,
+  AdaptivePracticeQuizPreset,
+  ElementType,
+  InvitationStatus,
+  PublicationStatus,
+} from '@klicker-uzh/prisma/client'
+import { expect, type Page, type Request, type Route } from '@playwright/test'
+import {
   ADAPTIVE_ENGINE_SKIP_REASON,
   adaptiveEngineConfigured,
 } from '../util/adaptive-engine.js'
+import {
+  ADAPTIVE_RELEASE_ELEMENT_TYPES,
+  createAdaptiveReleaseCourse,
+  createAdaptiveReleaseFixture,
+  seedTenPersonSuppressedCohort,
+} from '../util/adaptive-release-fixtures.js'
 
 const manageUrl = process.env.URL_MANAGE ?? 'http://manage.be06.localhost:3302'
 const studentUrl = process.env.URL_STUDENT ?? 'http://pwa.be06.localhost:3301'
@@ -52,6 +54,127 @@ const attemptStateFields = `
 test.describe('Adaptive PracticeQuiz release boundaries', () => {
   test.describe.configure({ timeout: 180_000 })
   test.skip(!adaptiveEngineConfigured, ADAPTIVE_ENGINE_SKIP_REASON)
+
+  test('assessment PWA canonical launch, named notice, course discovery and resume', async ({
+    page,
+  }) => {
+    const assessmentUrl = process.env.URL_ASSESSMENT_PWA
+    const assessmentApi = process.env.PLAYWRIGHT_ASSESSMENT_API_URL
+    test.skip(
+      !assessmentUrl || !assessmentApi,
+      'Requires separately configured assessment PWA and API with mock Edu-ID.'
+    )
+    const prisma = await getPrisma()
+    const course = await createAdaptiveReleaseCourse({
+      key: 'named-assessment',
+      ownerId: USER_ID_TEST,
+    })
+    await prisma.course.update({
+      where: { id: course.id },
+      data: { isAssessmentEnabled: true },
+    })
+    const fixture = await createAdaptiveReleaseFixture({
+      key: 'named-assessment',
+      courseId: course.id,
+      isAssessment: true,
+    })
+    const participant = await prisma.participant.findUniqueOrThrow({
+      where: { username: 'testuser1' },
+      select: { id: true, email: true },
+    })
+    const email = participant.email ?? 'testuser1@example.test'
+    await prisma.participation.create({
+      data: {
+        courseId: course.id,
+        participantId: participant.id,
+        assessmentGivenName: 'Synthetic',
+        assessmentSurname: 'Student',
+        assessmentMatriculationNumber: '00-000-001',
+      },
+    })
+    await prisma.participantInvitation.create({
+      data: {
+        courseId: course.id,
+        participantId: participant.id,
+        email,
+        status: InvitationStatus.ACCEPTED,
+        acceptedAt: new Date(),
+      },
+    })
+    const path = `/course/${course.id}/practiceQuizzes/${fixture.quiz.id}`
+    await page.goto(`${studentUrl}${path}`)
+    await page.waitForURL(
+      (url) =>
+        url.pathname.includes('/login') || url.pathname.endsWith('/student')
+    )
+    expect(page.url()).toContain('redirect')
+    // Locally minted session only; this does not exercise the real Edu-ID IdP.
+    const tokenData = {
+      sub: participant.id,
+      email,
+      role: 'PARTICIPANT' as const,
+      scope: 'EDUID' as const,
+    }
+    for (const url of [assessmentUrl!, assessmentApi!])
+      await setSessionCookieForUrl({
+        context: page.context(),
+        targetUrl: url,
+        cookieName: 'next-auth.participant-session-token',
+        tokenData,
+      })
+    await page.goto(`${assessmentUrl}/course/${course.id}`)
+    await page.getByTestId(`adaptive-assessment-${fixture.quiz.id}`).click()
+    await page.getByTestId('start-adaptive-practice-quiz').click()
+    await expect(
+      page.getByTestId('confirm-start-adaptive-practice-quiz')
+    ).toBeVisible()
+    await expect(
+      prisma.adaptivePracticeQuizAttempt.count({
+        where: { practiceQuizId: fixture.quiz.id },
+      })
+    ).resolves.toBe(0)
+    await page.getByTestId('confirm-start-adaptive-practice-quiz').click()
+    await expect(
+      page.getByTestId('adaptive-practice-quiz-question')
+    ).toBeVisible()
+    const attempt = await prisma.adaptivePracticeQuizAttempt.findFirstOrThrow({
+      where: { practiceQuizId: fixture.quiz.id, participantId: participant.id },
+    })
+    await page.goto(`${assessmentUrl}/course/${course.id}`)
+    await page.getByTestId(`adaptive-assessment-${fixture.quiz.id}`).click()
+    await expect(
+      page.getByTestId('open-restart-adaptive-practice-quiz')
+    ).toHaveCount(0)
+    await page.getByTestId('resume-adaptive-practice-quiz').click()
+    await expect(
+      page.getByTestId('adaptive-practice-quiz-question')
+    ).toBeVisible()
+    await answerAdaptiveQuestion(page, ElementType.SC)
+    await page.getByTestId('submit-adaptive-practice-quiz-response').click()
+    await expect(
+      page.getByTestId('adaptive-practice-quiz-result')
+    ).toBeVisible()
+    await page.goto(`${assessmentUrl}/course/${course.id}`)
+    await expect(
+      page.getByTestId(`adaptive-assessment-${fixture.quiz.id}`)
+    ).toBeVisible()
+    await page.getByTestId(`adaptive-assessment-${fixture.quiz.id}`).click()
+    await expect(
+      page.getByTestId('adaptive-practice-quiz-result')
+    ).toBeVisible()
+    await expect(
+      prisma.adaptivePracticeQuizAttempt.count({
+        where: { practiceQuizId: fixture.quiz.id },
+      })
+    ).resolves.toBe(1)
+    await expect(
+      prisma.adaptivePracticeQuizAttempt.findUnique({
+        where: { id: attempt.id },
+      })
+    ).resolves.toMatchObject({
+      status: AdaptivePracticeQuizAttemptStatus.COMPLETED,
+    })
+  })
 
   test('does not enumerate adaptive metadata across owner or course boundaries', async ({
     page,

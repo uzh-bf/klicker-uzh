@@ -1,0 +1,3 @@
+query QStudentAdaptiveAssessmentQuizzes($courseId: String!) {
+  studentAdaptiveAssessmentQuizzes(courseId: $courseId) { practiceQuizId displayName status timeRanOut levelLabel confidence completedAt }
+}

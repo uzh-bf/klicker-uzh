@@ -2,17 +2,19 @@ import { useMutation, useQuery } from '@apollo/client'
 import {
   AdaptivePracticeQuizAssessmentResultStatus,
   MFinalizeExpiredAdaptivePracticeQuizAttemptsDocument,
-  QAdaptivePracticeQuizAssessmentResultsDocument,
+  QAdaptivePracticeQuizAssessmentResultsWithIdentityDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import DataTable from '@klicker-uzh/shared-components/src/DataTable'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import TableSortingButton from '@klicker-uzh/shared-components/src/TableSortingButton'
 import { Button, H3, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
-import { type ComponentProps, useEffect, useMemo, useRef } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 import {
+  buildSafeAssessmentCsvRows,
   buildStudentResultRows,
   competenceColumnKey,
+  escapeSpreadsheetCell,
   type StudentResultRow,
 } from './studentResultRows'
 
@@ -30,14 +32,18 @@ function AdaptiveStudentResults({
 }) {
   const t = useTranslations('manage.evaluation.adaptive.studentResults')
   const { data, loading, error, refetch } = useQuery(
-    QAdaptivePracticeQuizAssessmentResultsDocument,
-    { variables: { practiceQuizId }, fetchPolicy: 'network-only' }
+    QAdaptivePracticeQuizAssessmentResultsWithIdentityDocument,
+    {
+      variables: { practiceQuizId },
+      fetchPolicy: 'network-only',
+      pollInterval: 15000,
+    }
   )
   const [finalizeAttempts, { loading: finalizing, error: finalizeError }] =
     useMutation(MFinalizeExpiredAdaptivePracticeQuizAttemptsDocument, {
       variables: { practiceQuizId },
       onCompleted: () => void refetch(),
-      onError: () => undefined,
+      onError: () => void refetch(),
     })
 
   const results = data?.adaptivePracticeQuizAssessmentResults
@@ -57,14 +63,14 @@ function AdaptiveStudentResults({
 
   const column = (accessorKey: string, title: string) => ({
     accessorKey,
-    displayName: title,
+    displayName: escapeSpreadsheetCell(title),
     header: ({ column }: Pick<SortingButtonProps, 'column'>) => (
       <TableSortingButton column={column} title={title} className="text-xs" />
     ),
   })
   const csvColumn = (accessorKey: string, displayName: string) => ({
     accessorKey,
-    displayName,
+    displayName: escapeSpreadsheetCell(displayName),
     csvOnly: true,
   })
 
@@ -73,14 +79,6 @@ function AdaptiveStudentResults({
       ({ status }) =>
         status === AdaptivePracticeQuizAssessmentResultStatus.Expired
     ).length ?? 0
-  // Attempts whose time is up have no result until they are closed. Try once
-  // per visit; the button below remains for a retry if that fails.
-  const autoCloseTried = useRef(false)
-  useEffect(() => {
-    if (expiredCount === 0 || autoCloseTried.current) return
-    autoCloseTried.current = true
-    void finalizeAttempts()
-  }, [expiredCount, finalizeAttempts])
   const completedCount =
     results?.students.filter(
       ({ status }) =>
@@ -111,7 +109,7 @@ function AdaptiveStudentResults({
               total: results.students.length,
             })}
           </p>
-          {expiredCount > 0 && finalizeError ? (
+          {expiredCount > 0 ? (
             <div className="mb-3 flex flex-col items-start gap-2">
               <UserNotification
                 type="warning"
@@ -126,11 +124,17 @@ function AdaptiveStudentResults({
               >
                 <Button.Label>{t('finalize')}</Button.Label>
               </Button>
-              <UserNotification type="error" message={t('finalizeError')} />
+              {finalizeError && (
+                <UserNotification type="error" message={t('finalizeError')} />
+              )}
             </div>
           ) : null}
           <DataTable<StudentResultRow, unknown>
-            csvFilename={`adaptive-quiz-results-${results.name}.csv`}
+            csvFilename={
+              expiredCount === 0 && !finalizing
+                ? `adaptive-quiz-results-${results.name}.csv`
+                : undefined
+            }
             isPaginated={rows.length > PAGE_SIZE}
             initialPageSize={PAGE_SIZE}
             columns={[
@@ -148,8 +152,27 @@ function AdaptiveStudentResults({
               column('answeredQuestions', t('columns.answeredQuestions')),
               column('duration', t('columns.duration')),
               column('completedAt', t('columns.completedAt')),
+              csvColumn('participantId', 'participantId'),
+              csvColumn('attemptId', 'attemptId'),
+              csvColumn('publicationId', 'publicationId'),
+              csvColumn('rawStatus', 'statusCode'),
+              csvColumn('rawConfidence', 'confidenceCode'),
+              csvColumn('completedAtUtc', 'completedAtUtc'),
+              csvColumn('durationSeconds', 'durationSeconds'),
+              csvColumn('rawTimeRanOut', 'timeRanOut'),
+              ...results.competences.flatMap(({ id }) => [
+                csvColumn(
+                  `${competenceColumnKey(id)}_classified`,
+                  `${competenceColumnKey(id)}_classified`
+                ),
+                csvColumn(
+                  `${competenceColumnKey(id)}_rough`,
+                  `${competenceColumnKey(id)}_rough`
+                ),
+              ]),
             ]}
             data={rows}
+            csvData={buildSafeAssessmentCsvRows(rows)}
             initialSorting={[{ id: 'name', desc: false }]}
             isResetSortingEnabled={false}
             className={{

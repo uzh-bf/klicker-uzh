@@ -45,6 +45,7 @@ export {
   type AdaptivePracticeQuizCourseAssessmentStudentQuiz,
   getAdaptivePracticeQuizCourseAssessment,
   getAdaptivePracticeQuizCourseAssessmentStudent,
+  getStudentAdaptiveAssessmentQuizzes,
 } from './adaptivePracticeQuizCourseAssessment.js'
 export {
   type AdaptiveDryRunInput,

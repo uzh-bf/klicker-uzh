@@ -1,11 +1,11 @@
 import { faDownload, faRepeat } from '@fortawesome/free-solid-svg-icons'
 import {
   type ColumnDef,
-  type SortingState,
   flexRender,
   getCoreRowModel,
   getPaginationRowModel,
   getSortedRowModel,
+  type SortingState,
   useReactTable,
 } from '@tanstack/react-table'
 import {
@@ -20,7 +20,8 @@ import {
 } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
 import { useTranslations } from 'next-intl'
-import React, { useMemo, useState } from 'react'
+import type React from 'react'
+import { useMemo, useState } from 'react'
 import CsvDownloader from 'react-csv-downloader'
 import { twMerge } from 'tailwind-merge'
 
@@ -34,6 +35,7 @@ interface DataTableProps<TData, TValue> {
   })[]
   data: TData[]
   csvFilename?: string
+  csvData?: Record<string, string | undefined | null>[]
   className?: {
     table?: string
     tableHeader?: string
@@ -55,6 +57,7 @@ function DataTable<TData, TValue>({
   columns,
   data,
   csvFilename,
+  csvData,
   className,
   footerContent,
   isPaginated,
@@ -177,7 +180,9 @@ function DataTable<TData, TValue>({
             suffix={dayjs().format('YYYY-MM-DD')}
             filename={csvFilename}
             columns={csvColumns}
-            datas={data as Record<string, string | undefined | null>[]}
+            datas={
+              csvData ?? (data as Record<string, string | undefined | null>[])
+            }
             separator=";"
           >
             <Button className={{ root: twMerge('h-8', className?.buttons) }}>

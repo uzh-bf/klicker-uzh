@@ -44,6 +44,7 @@ import Layout from '../../../components/Layout'
 import GroupCreationActions from '../../../components/participant/groups/GroupCreationActions'
 import LeaveLeaderboardModal from '../../../components/participant/LeaveLeaderboardModal'
 import ParticipantProfileModal from '../../../components/participant/ParticipantProfileModal'
+import AdaptiveAssessmentList from '../../../components/practiceQuiz/AdaptiveAssessmentList'
 import { buildCourseChatContext } from '../../../lib/chatbot/chatContext'
 
 interface Props {
@@ -604,6 +605,10 @@ function CourseOverview({
                   value="assessment-results"
                   className={{ root: 'md:px-4' }}
                 >
+                  {process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true' &&
+                    participation && (
+                      <AdaptiveAssessmentList courseId={course.id} />
+                    )}
                   <Suspense fallback={<Loader />}>
                     <SuspendedAssessmentResults courseId={course.id} />
                   </Suspense>

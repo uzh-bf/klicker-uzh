@@ -60,6 +60,11 @@ export async function backfillAdaptivePracticeQuizAttemptEstimates(
   const runtime = await loadAdaptiveRuntime(ctx.prisma, practiceQuizId, {
     includeAlgorithmData: true,
   })
+  if (runtime.quiz.isAssessmentEnabled)
+    throw adaptivePracticeQuizError(
+      'Individual testing diagnostics are not available for named assessments.',
+      'ADAPTIVE_DIAGNOSTICS_DISABLED'
+    )
   const estimator = runtime.estimator
   const result: AdaptiveAttemptEstimateBackfill = {
     attemptsMissing: 0,

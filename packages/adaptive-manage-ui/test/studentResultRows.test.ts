@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  buildSafeAssessmentCsvRows,
   buildStudentResultRows,
   competenceColumnKey,
 } from '../src/components/evaluation/adaptive/studentResultRows'
@@ -45,6 +46,26 @@ const build = (students: unknown[]) =>
   )
 
 describe('adaptive student result rows', () => {
+  test('CSV retains raw status and stable IDs, and neutralizes spreadsheet formula values', () => {
+    const [row] = build([
+      student({
+        surname: '=1+1',
+        attemptId: 'attempt-1',
+        publicationId: 'publication-1',
+      }),
+    ])
+    expect(row.surname).toBe('=1+1')
+    expect(buildSafeAssessmentCsvRows([row])[0]).toMatchObject({
+      surname: "'=1+1",
+      rawStatus: 'COMPLETED',
+      rawConfidence: 'HIGH',
+      attemptId: 'attempt-1',
+      publicationId: 'publication-1',
+      completedAtUtc: new Date(2026, 0, 2, 3, 4).toISOString(),
+      competence_1_classified: 'A2',
+      competence_2_rough: 'B2',
+    })
+  })
   test('shows each competence level and marks rough and missing ones', () => {
     expect(build([student()])[0]).toMatchObject({
       name: 'Student, Synthetic',

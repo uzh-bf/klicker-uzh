@@ -5,7 +5,8 @@
 import { useQuery } from '@apollo/client'
 import { faRepeat } from '@fortawesome/free-solid-svg-icons'
 import {
-  GetPracticeQuizDocument,
+  GetPracticeQuizForPublicationDocument,
+  GetPracticeQuizLaunchDocument,
   PracticeQuizMode,
   PublicationStatus,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -13,6 +14,7 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { parseEmbedParam } from '@klicker-uzh/shared-components/src/utils/parseEmbedParam'
 import { addApolloState, initializeApollo } from '@lib/apollo'
 import getParticipantToken from '@lib/getParticipantToken'
+import { resolvePracticeQuizLaunch } from '@lib/practiceQuizLaunch'
 import useParticipantToken from '@lib/useParticipantToken'
 import { Button, UserNotification } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
@@ -130,12 +132,15 @@ function PracticeQuizPage({
     cookiesAvailable,
   })
 
-  const { loading, error, data } = useQuery(GetPracticeQuizDocument, {
-    variables: { id },
-    skip: !isParticipantTokenReady,
-    fetchPolicy: 'cache-and-network',
-    nextFetchPolicy: 'cache-first',
-  })
+  const { loading, error, data } = useQuery(
+    GetPracticeQuizForPublicationDocument,
+    {
+      variables: { id },
+      skip: !isParticipantTokenReady,
+      fetchPolicy: 'cache-and-network',
+      nextFetchPolicy: 'cache-first',
+    }
+  )
 
   const isAdaptive = data?.practiceQuiz?.mode === PracticeQuizMode.Adaptive
   const totalSteps = isAdaptive
@@ -387,6 +392,31 @@ function PracticeQuizPage({
     )
   }
 
+  if (
+    data.practiceQuiz.isAssessmentEnabled &&
+    process.env.NEXT_PUBLIC_IS_ASSESSMENT !== 'true' &&
+    !data.practiceQuiz.isPreview
+  ) {
+    return (
+      <Layout>
+        <UserNotification
+          type="warning"
+          message={t(
+            'pwa.practiceQuiz.adaptive.assessmentAccess.openAssessmentApp'
+          )}
+        />
+        <Button
+          onClick={() =>
+            window.location.assign(
+              `${process.env.NEXT_PUBLIC_ASSESSMENT_URL}/course/${courseId}/practiceQuizzes/${id}`
+            )
+          }
+        >
+          {t('pwa.practiceQuiz.adaptive.assessmentAccess.open')}
+        </Button>
+      </Layout>
+    )
+  }
   if (error) {
     return (
       <Layout embedded={embedded} embeddedAutoResize={autoResize}>
@@ -444,6 +474,7 @@ function PracticeQuizPage({
             data.practiceQuiz.adaptiveMaximumQuestions ?? totalSteps
           }
           isAssessment={data.practiceQuiz.isAssessmentEnabled ?? false}
+          assessmentPublicationId={data.practiceQuiz.adaptivePublicationId}
           retakeCooldownDays={data.practiceQuiz.adaptiveRetakeCooldownDays}
           previewOnly={data.practiceQuiz.isPreview ?? undefined}
           embedded={embedded}
@@ -493,7 +524,7 @@ function PracticeQuizPage({
       />
       {!embedded && (
         <Footer
-          browserLink={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${courseId}/practiceQuizzes/${id}`}
+          browserLink={`${data.practiceQuiz.isAssessmentEnabled ? process.env.NEXT_PUBLIC_ASSESSMENT_URL : process.env.NEXT_PUBLIC_PWA_URL}/course/${courseId}/practiceQuizzes/${id}`}
         />
       )}
     </Layout>
@@ -522,7 +553,31 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     const apolloClient = initializeApollo(undefined, ctx, requestContext)
 
-    const embedded = parseEmbedParam(ctx.query.embed)
+    const isAssessmentApp =
+      process.env.NEXT_PUBLIC_IS_ASSESSMENT === 'true' ||
+      process.env.ASSESSMENT_MODE === 'true'
+    const localePrefix = ctx.locale ? `/${ctx.locale}` : ''
+    const path = `${localePrefix}/course/${ctx.params.courseId}/practiceQuizzes/${ctx.params.id}`
+    const launch = await apolloClient.query({
+      query: GetPracticeQuizLaunchDocument,
+      variables: { id: ctx.params.id },
+    })
+    const decision = resolvePracticeQuizLaunch({
+      quiz: launch.data.practiceQuizLaunch,
+      courseId: ctx.params.courseId,
+      isAssessmentApp,
+      previewRequested: ctx.query.preview === '1',
+      path,
+      assessmentOrigin: process.env.NEXT_PUBLIC_ASSESSMENT_URL,
+      practiceOrigin: process.env.NEXT_PUBLIC_PWA_URL,
+    })
+    if (decision.kind === 'not-found') return { notFound: true }
+    if (decision.kind === 'redirect')
+      return {
+        redirect: { destination: decision.destination, permanent: false },
+      }
+    const named = decision.named
+    const embedded = !named && parseEmbedParam(ctx.query.embed)
     const focusedEmbedRequested = embedded && ctx.query.embedMode === 'focused'
 
     const { participantToken, cookiesAvailable } = await getParticipantToken({
@@ -548,8 +603,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     // The assessment app has no anonymous practice: signed-out students would
     // only see "not available", so send them to the login and back.
-    if (process.env.ASSESSMENT_MODE === 'true') {
-      const localePrefix = ctx.locale ? `/${ctx.locale}` : ''
+    if (isAssessmentApp) {
       return {
         redirect: {
           destination: `${localePrefix}/login?redirect_to=${encodeURIComponent(

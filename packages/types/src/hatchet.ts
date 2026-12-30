@@ -166,6 +166,11 @@ export interface HatchetHandlers {
     globalCtx: HatchetHandlerGlobalContext,
     executionCtx: Context<unknown>
   ) => Promise<boolean>
+  handleSweepExpiredAdaptiveAssessmentAttempts: (
+    input: Record<string, never>,
+    globalCtx: HatchetHandlerGlobalContext,
+    executionCtx: Context<unknown>
+  ) => Promise<boolean>
   handleAdaptiveCalibrationExportCleanup: (
     {},
     globalCtx: HatchetHandlerGlobalContext,
@@ -272,6 +277,10 @@ export interface PreparedHatchetTasks {
   >
   adaptiveCalibrationExport: TaskWorkflowDeclaration<
     { exportRequestId: string },
+    { success: boolean }
+  >
+  sweepExpiredAdaptiveAssessmentAttempts: TaskWorkflowDeclaration<
+    Record<string, never>,
     { success: boolean }
   >
   adaptiveCalibrationExportCleanup: TaskWorkflowDeclaration<

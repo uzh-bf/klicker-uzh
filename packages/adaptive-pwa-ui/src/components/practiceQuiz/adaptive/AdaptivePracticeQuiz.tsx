@@ -5,7 +5,7 @@ import {
   type FAdaptivePracticeQuizAttemptStateWithRuntimeLimitsFragment,
   MRestartAdaptivePracticeQuizAttemptWithRuntimeLimitsDocument,
   MResumeAdaptivePracticeQuizAttemptWithRuntimeLimitsDocument,
-  MStartAdaptivePracticeQuizAttemptWithRuntimeLimitsDocument,
+  MStartAdaptivePracticeQuizAttemptForPublicationDocument,
   MSubmitAdaptivePracticeQuizResponseWithRuntimeLimitsDocument,
   QAdaptivePracticeQuizAttemptStateWithRuntimeLimitsDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -35,6 +35,7 @@ interface AdaptivePracticeQuizProps {
   retakeCooldownDays?: number | null
   // One attempt only, and instructors see the result by name.
   isAssessment?: boolean
+  assessmentPublicationId?: string | null
   previewOnly?: boolean
   embedded?: boolean
   onProgressChange?: (progress: AdaptivePracticeQuizProgress) => void
@@ -50,6 +51,7 @@ function AdaptivePracticeQuiz({
   maximumQuestions,
   retakeCooldownDays,
   isAssessment = false,
+  assessmentPublicationId,
   previewOnly = false,
   embedded = false,
   onProgressChange,
@@ -90,7 +92,7 @@ function AdaptivePracticeQuiz({
     }
   )
   const [startAttempt, { loading: starting }] = useMutation(
-    MStartAdaptivePracticeQuizAttemptWithRuntimeLimitsDocument
+    MStartAdaptivePracticeQuizAttemptForPublicationDocument
   )
   const [resumeAttempt, { loading: resuming }] = useMutation(
     MResumeAdaptivePracticeQuizAttemptWithRuntimeLimitsDocument
@@ -184,12 +186,33 @@ function AdaptivePracticeQuiz({
     setActionError(null)
     mutationStateApplied.current = true
     try {
-      const result = await startAttempt({ variables: { practiceQuizId } })
+      const result = await startAttempt({
+        variables: {
+          practiceQuizId,
+          assessmentPublicationId: isAssessment
+            ? assessmentPublicationId
+            : null,
+        },
+      })
       const next = result.data?.startAdaptivePracticeQuizAttempt
       if (!next) throw new Error('Adaptive attempt did not start.')
       setAttempt(next)
       setShowQuestion(true)
     } catch (error) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'graphQLErrors' in error &&
+        Array.isArray(error.graphQLErrors) &&
+        error.graphQLErrors.some(
+          (entry) =>
+            entry?.extensions?.code === 'ADAPTIVE_ASSESSMENT_ACK_REQUIRED'
+        )
+      ) {
+        // Re-fetch launch metadata and show the current notice; never replay a stale acknowledgment.
+        window.location.reload()
+        return
+      }
       failAction('start', error)
     }
   }

@@ -62,6 +62,7 @@ import './schema/subscription.js'
 //   })
 // }
 
+import { handleSweepExpiredAdaptiveAssessmentAttempts } from '@klicker-uzh/adaptive-server/services/adaptivePracticeQuizAssessmentResults'
 import {
   handleAdaptiveCalibrationExport,
   handleAdaptiveCalibrationExportCleanup,
@@ -108,6 +109,7 @@ export const schema = builder.toSchema({
 
 export const handlers: HatchetHandlers = {
   handleAdaptiveEmpiricalValidation,
+  handleSweepExpiredAdaptiveAssessmentAttempts,
   handleAdaptiveCalibrationExport,
   handleAdaptiveCalibrationExportCleanup,
   handleDispatchAssessmentAuditOutbox,

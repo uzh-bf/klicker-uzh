@@ -402,7 +402,7 @@ export async function withSerializableRetry<T>(
  * one-in-progress and response-order unique indexes, not from SSI.
  */
 export async function withAdaptiveAttemptTransaction<T>(
-  ctx: ContextWithUser,
+  ctx: Pick<ContextWithUser, 'prisma'>,
   operation: (prisma: PrismaTransactionClient) => Promise<T>,
   options: AdaptiveRetryOptions = {}
 ): Promise<T> {
@@ -414,7 +414,7 @@ export async function withAdaptiveAttemptTransaction<T>(
 }
 
 async function runAdaptiveTransactionWithRetry<T>(
-  ctx: ContextWithUser,
+  ctx: Pick<ContextWithUser, 'prisma'>,
   operation: (prisma: PrismaTransactionClient) => Promise<T>,
   {
     retryOnUniqueConstraint = false,

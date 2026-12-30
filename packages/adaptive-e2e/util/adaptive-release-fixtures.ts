@@ -1,3 +1,10 @@
+import { getPrisma } from '@klicker-uzh/playwright/adaptive-host/global-setup'
+import {
+  COURSE_ID_TEST,
+  PARTICIPANT_IDS,
+  USER_ID_TEST,
+  USER_ID_TEST2,
+} from '@klicker-uzh/playwright/adaptive-host/util/constants'
 import {
   AdaptiveAttemptSelectionPolicy,
   AdaptiveEstimateNodeKind,
@@ -18,14 +25,7 @@ import {
   Prisma,
   PublicationStatus,
 } from '@klicker-uzh/prisma/client'
-import { getPrisma } from '@klicker-uzh/playwright/adaptive-host/global-setup'
 import { createReviewedActiveScale } from './adaptive-governance-fixtures.js'
-import {
-  COURSE_ID_TEST,
-  PARTICIPANT_IDS,
-  USER_ID_TEST,
-  USER_ID_TEST2,
-} from '@klicker-uzh/playwright/adaptive-host/util/constants'
 
 export const ADAPTIVE_RELEASE_ELEMENT_TYPES = [
   ElementType.SC,
@@ -76,12 +76,14 @@ export async function createAdaptiveReleaseFixture({
   ownerId = USER_ID_TEST,
   elementTypes = [ElementType.SC],
   preset = AdaptivePracticeQuizPreset.DIAGNOSTIC,
+  isAssessment = false,
 }: {
   key: string
   courseId?: string
   ownerId?: string
   elementTypes?: readonly ElementType[]
   preset?: AdaptivePracticeQuizPreset
+  isAssessment?: boolean
 }) {
   if (elementTypes.length === 0) {
     throw new Error('Adaptive release fixtures require at least one element.')
@@ -92,9 +94,10 @@ export async function createAdaptiveReleaseFixture({
   const levelMappingRule = placement
     ? AdaptiveLevelMappingRule.MASTERY
     : AdaptiveLevelMappingRule.NEAREST
-  const attemptSelectionPolicy = placement
-    ? AdaptiveAttemptSelectionPolicy.FIRST_COMPLETED
-    : AdaptiveAttemptSelectionPolicy.LATEST_COMPLETED
+  const attemptSelectionPolicy =
+    placement || isAssessment
+      ? AdaptiveAttemptSelectionPolicy.FIRST_COMPLETED
+      : AdaptiveAttemptSelectionPolicy.LATEST_COMPLETED
   await prisma.course.update({
     where: { id: courseId },
     data: { isAdaptiveLearningEnabled: true },
@@ -167,7 +170,7 @@ export async function createAdaptiveReleaseFixture({
         status: PublicationStatus.PUBLISHED,
         pointsMultiplier: 0,
         isGamificationEnabled: false,
-        isAssessmentEnabled: false,
+        isAssessmentEnabled: isAssessment,
       },
     })
     await tx.derivedPermission.create({

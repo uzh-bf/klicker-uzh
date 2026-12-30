@@ -126,6 +126,11 @@ async function loadDiagnosticsInput(
   const runtime = await loadAdaptiveRuntime(ctx.prisma, practiceQuizId, {
     includeAlgorithmData: true,
   })
+  if (runtime.quiz.isAssessmentEnabled)
+    throw adaptivePracticeQuizError(
+      'Individual testing diagnostics are not available for named assessments.',
+      'ADAPTIVE_DIAGNOSTICS_DISABLED'
+    )
   const [attempts, earlierPublicationAttemptCount] = await Promise.all([
     ctx.prisma.adaptivePracticeQuizAttempt.findMany({
       where: {

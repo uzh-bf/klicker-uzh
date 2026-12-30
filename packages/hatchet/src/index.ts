@@ -270,6 +270,24 @@ export function prepareHatchetTasks({
       return { success }
     },
   })
+  const sweepExpiredAdaptiveAssessmentAttempts = hatchet.task({
+    name: 'sweep-expired-adaptive-assessment-attempts',
+    onCrons: ['* * * * *'],
+    retries: 2,
+    executionTimeout: '5m',
+    concurrency: {
+      expression: "'adaptive-assessment-expiry'",
+      maxRuns: 1,
+      limitStrategy: ConcurrencyLimitStrategy.GROUP_ROUND_ROBIN,
+    },
+    fn: async (_, executionContext) => ({
+      success: await handlers.handleSweepExpiredAdaptiveAssessmentAttempts(
+        {},
+        globalContext,
+        executionContext
+      ),
+    }),
+  })
   const adaptiveCalibrationExportCleanup = hatchet.task({
     name: 'adaptive-calibration-export-cleanup',
     retries: 3,
@@ -718,6 +736,7 @@ export function prepareHatchetTasks({
     adaptiveEmpiricalValidation,
     adaptiveCalibrationExport,
     adaptiveCalibrationExportCleanup,
+    sweepExpiredAdaptiveAssessmentAttempts,
     updateGroupAverageScores,
     runningRandomGroupAssignments,
     finalRandomGroupAssignments,

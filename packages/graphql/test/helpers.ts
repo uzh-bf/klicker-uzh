@@ -167,6 +167,10 @@ export async function testInitialization(
       name: 'adaptive-calibration-export',
       fn: async () => ({ success: true }),
     }),
+    sweepExpiredAdaptiveAssessmentAttempts: hatchet.task({
+      name: 'test-sweep-expired-adaptive-assessment-attempts',
+      fn: async () => ({ success: true }),
+    }),
     adaptiveCalibrationExportCleanup: hatchet.task({
       name: 'adaptive-calibration-export-cleanup',
       fn: async () => ({ success: true }),
