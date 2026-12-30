@@ -10,8 +10,8 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { parseEmbedParam } from '@klicker-uzh/shared-components/src/utils/parseEmbedParam'
-import { addApolloState, initializeApollo } from '@lib/apollo'
-import getParticipantToken from '@lib/getParticipantToken'
+import type { ParticipantTokenSource } from '@lib/getParticipantToken'
+import { coursePageProps } from '@lib/participantRedirect'
 import useParticipantToken from '@lib/useParticipantToken'
 import { Button, UserNotification } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
@@ -53,6 +53,7 @@ function PracticeQuizPage({
   id,
   participantToken,
   cookiesAvailable,
+  tokenSource,
   embedded,
   focusedEmbedRequested,
 }: {
@@ -60,6 +61,7 @@ function PracticeQuizPage({
   id: string
   participantToken?: string
   cookiesAvailable?: boolean
+  tokenSource?: ParticipantTokenSource
   embedded: boolean
   focusedEmbedRequested: boolean
 }) {
@@ -109,6 +111,7 @@ function PracticeQuizPage({
   useParticipantToken({
     participantToken,
     cookiesAvailable,
+    tokenSource,
   })
 
   const { loading, error, data } = useQuery(GetPracticeQuizDocument, {
@@ -435,41 +438,13 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
-    const apolloClient = initializeApollo()
-
     const embedded = parseEmbedParam(ctx.query.embed)
     const focusedEmbedRequested = embedded && ctx.query.embedMode === 'focused'
 
-    const { participantToken, cookiesAvailable } = await getParticipantToken({
-      apolloClient,
-      courseId: ctx.params.courseId,
-      ctx,
-    })
-
-    if (participantToken) {
-      return {
-        props: {
-          participantToken,
-          cookiesAvailable,
-          id: ctx.params.id,
-          courseId: ctx.params.courseId,
-          embedded,
-          focusedEmbedRequested,
-          messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-            .default,
-        },
-      }
-    }
-
-    return addApolloState(apolloClient, {
-      props: {
-        id: ctx.params.id,
-        courseId: ctx.params.courseId,
-        embedded,
-        focusedEmbedRequested,
-        messages: (await import(`@klicker-uzh/i18n/messages/${ctx.locale}`))
-          .default,
-      },
+    return await coursePageProps(ctx, ctx.params.courseId, {
+      id: ctx.params.id,
+      embedded,
+      focusedEmbedRequested,
     })
   } catch (error) {
     console.error('Error in getServerSideProps on practice quiz:', error)
