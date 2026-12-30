@@ -394,6 +394,12 @@ async function initializeService() {
 // initialize and start server
 await initializeService()
 
+// Let the local routing proxy retire idle upstream sockets first. Closing one
+// as it is reused can lose a vote, and replaying the POST is unsafe.
+if (process.env.KLICKER_DEVCONTAINER === '1') {
+  server.keepAliveTimeout = 120_000
+}
+
 server.listen(PORT, () => {
   console.log(`[response-api] Ready and listening on http://localhost:${PORT}`)
 })
