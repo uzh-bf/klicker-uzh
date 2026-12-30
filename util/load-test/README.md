@@ -11,6 +11,44 @@ This directory contains k6 load and performance testing suites for KlickerUZH en
 
 ---
 
+## Local classroom comparison
+
+Run from a linked worktree with a disposable Devrouter database. On a **brand-new** worktree, initialize it once, before opening the Playwright runner. Skip this step on an existing workspace.
+
+```sh
+devrouter ensure . --profile manage,live-quiz --initialize-new --json
+```
+
+From the host, use the same command and class size for each revision. The default is 30 students. Set `CLASSROOM_SIZE` between 4 and 600. `CLASSROOM_THINK_MS` controls the time students spend reading each question before the first answer. It defaults to 4,000 ms and accepts 0–30,000. Compare at least three runs per scenario with identical reading times. Set it to zero for a rapid transition stress test.
+
+```sh
+classroom_run() {
+  node util/run-playwright-host.mjs -- --ci-runtime --preserve-database \
+    --runtime-profile manage,live-quiz --config=classroom.config.ts "$@"
+}
+classroom_run
+CLASSROOM_SIZE=501 classroom_run --repeat-each=3
+CLASSROOM_SIZE=501 CLASSROOM_WITHDRAWALS=1 classroom_run --repeat-each=3
+CLASSROOM_SIZE=501 CLASSROOM_PRIVATE_POINTS=1 classroom_run --repeat-each=3
+CLASSROOM_SIZE=501 CLASSROOM_PRIVATE_POINTS=1 CLASSROOM_WITHDRAWALS=1 classroom_run --repeat-each=3
+```
+
+Use the first two commands for the baseline. The third runs the withdrawal worker with the original scoring implementation. The last two require private points, first without the background work and then with the withdrawal worker. Run only the modes supported by the checkout. The flags select the test workload and expected results. They do not turn on application features. To compare an unmerged change, apply the same simulation files to both checkouts and keep the application diff separate. Stop the exact runtime with `devrouter stop .` after testing.
+
+- The dedicated config skips the suite-wide reset and seed. It requires local routes and a marked test database, creates the missing activities view through the standard helper and removes only the synthetic accounts and course it creates. Use an isolated test workspace. The regular application can still leave short-lived cache entries and scheduled aggregation tasks.
+- Chromium drives the lecturer and one registered student. The remaining synthetic accounts submit through the same response API with distinct signed test sessions, up to 40 requests at a time. This measures a burst of answers, not a full browser or WebSocket connection per student. Quiz and practice answers use the browser's actual request shapes.
+- The lecturer opens and closes two blocks. Each tally must reach the full class size. Stored answer counts, public leaderboard membership, scores, XP and timelines must agree with the cohort. One in five students keeps their score private. Research and learning analytics choices vary independently. A separate practice round uses up to 32 participants on one question by default. Set `CLASSROOM_PRACTICE_SIZE` from 2 through the class size to change the burst. The browser submits first and the remaining practice requests start concurrently.
+- Withdrawal mode requires at least 200 students. It invokes the scheduled handler inside the container with the queue limited to this run's participants. Separate groups of students withdraw during both answer bursts, both block closures and quiz completion. Each phase must demonstrate progress and remove the selected derivatives. The runner seeds a prior grant and subsequent refusal for these accounts. This exercises the handler independently of the cron trigger.
+
+To check recovery on a checkout with the lecturer timeout fix, set `CLASSROOM_STALLED_POLLS` to 1–3. After the first vote appears, the browser holds that many consecutive cockpit GETs open. The first block must still reach the full count. The runner reports `recoveryMs` from the first held read to the full visible tally. Keep these runs separate from normal timings. The default is zero.
+
+```sh
+CLASSROOM_SIZE=501 CLASSROOM_PRACTICE_SIZE=501 classroom_run --repeat-each=3
+CLASSROOM_SIZE=501 CLASSROOM_STALLED_POLLS=3 classroom_run
+```
+
+Compare successful runs on the same machine. `BLOCK` reports milliseconds to display, acknowledge the burst, show the full count and close the block, plus p95 request time and acknowledged requests per second. The count includes the cockpit polling interval. `END` measures the finish action through return to the activities page and confirmation of the stored state. `PRACTICE` records concurrent requests and persisted counts. Review failures before comparing medians. A failed run is never a performance sample. The runner records each successful run in `playwright/test-results/*/classroom.json`. Copy the reports before the next invocation replaces the results directory. A run that detects a gateway or response failure fails without retrying the answer. Compare status codes and the last reported cockpit counts before assuming an accepted answer reached the worker.
+
 ## Test Scripts
 
 ### 1. `chatbot-http.js` (Anonymous HTTP Canary / Baseline)

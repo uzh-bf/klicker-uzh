@@ -3,6 +3,16 @@ import * as jose from 'jose'
 import { APP_SECRET, URL_MANAGE } from './constants.js'
 import { TokenData } from './types.js'
 
+export async function signTestSession(tokenData: TokenData) {
+  const secret = new TextEncoder().encode(process.env.APP_SECRET ?? APP_SECRET)
+  return new jose.SignJWT(tokenData as unknown as jose.JWTPayload)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('2h')
+    .setIssuer(process.env.APP_ORIGIN_AUTH ?? 'http://127.0.0.1:3010')
+    .sign(secret)
+}
+
 export async function setSessionCookieForUrl({
   context,
   cookieName = 'next-auth.session-token',
@@ -14,13 +24,7 @@ export async function setSessionCookieForUrl({
   targetUrl?: string
   tokenData: TokenData
 }) {
-  const secret = new TextEncoder().encode(process.env.APP_SECRET ?? APP_SECRET)
-  const token = await new jose.SignJWT(tokenData as unknown as jose.JWTPayload)
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('2h')
-    .setIssuer(process.env.APP_ORIGIN_AUTH ?? 'http://127.0.0.1:3010')
-    .sign(secret)
+  const token = await signTestSession(tokenData)
 
   const url = new URL(targetUrl)
   const cookieDomain = process.env.COOKIE_DOMAIN?.trim()

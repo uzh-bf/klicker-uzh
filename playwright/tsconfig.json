@@ -12,6 +12,8 @@
   },
   "include": [
     "playwright.config.ts",
+    "classroom.config.ts",
+    "classroom/**/*.ts",
     "retained-citations.config.ts",
     "retained/**/*.ts",
     "global-setup.ts",
