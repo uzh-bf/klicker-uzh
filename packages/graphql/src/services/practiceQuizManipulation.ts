@@ -115,6 +115,12 @@ export async function manipulatePracticeQuiz(
   if (!course) {
     throw new GraphQLError('Course not found')
   }
+  if (!isAdaptive && course.isAssessmentEnabled) {
+    throw new GraphQLError(
+      'Only adaptive practice quizzes are supported in assessment courses.',
+      { extensions: { code: 'ACTIVITY_TYPE_NOT_SUPPORTED_IN_ASSESSMENT' } }
+    )
+  }
   if (isAdaptive && !course.isAdaptiveLearningEnabled) {
     throw new GraphQLError(
       'Adaptive learning is not enabled for the selected course.',

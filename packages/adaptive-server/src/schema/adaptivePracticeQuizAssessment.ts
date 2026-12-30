@@ -67,6 +67,8 @@ export function createAdaptivePracticeQuizAssessmentSchema(
     .implement({
       fields: (t) => ({
         participantId: t.exposeString('participantId'),
+        attemptId: t.exposeString('attemptId', { nullable: true }),
+        publicationId: t.exposeString('publicationId', { nullable: true }),
         email: t.exposeString('email', { nullable: true }),
         givenName: t.exposeString('givenName', { nullable: true }),
         surname: t.exposeString('surname', { nullable: true }),
@@ -152,6 +154,18 @@ export function adaptivePracticeQuizAssessmentQueryFields(
   >
 ) {
   return {
+    studentAdaptiveAssessmentQuizzes: t
+      .withAuth({ authenticated: true, role: DB.UserRole.PARTICIPANT })
+      .field({
+        nullable: true,
+        type: [AdaptivePracticeQuizCourseAssessmentStudentQuizRef],
+        args: { courseId: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) =>
+          AdaptivePracticeQuizRuntimeService.getStudentAdaptiveAssessmentQuizzes(
+            args,
+            ctx
+          ),
+      }),
     adaptivePracticeQuizAssessmentResults: t.withAuth(asUser).field({
       nullable: true,
       type: AdaptivePracticeQuizAssessmentResultsRef,

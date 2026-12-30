@@ -5,15 +5,15 @@ import {
   ElementStackType,
   ElementType,
   PermissionLevel,
-  PrismaClient,
+  type PrismaClient,
   PublicationStatus,
   ReviewStatus,
 } from '@klicker-uzh/prisma/client'
 import {
   DisplayMode,
-  ElementData,
-  ElementInstanceResults,
-  ElementOptions,
+  type ElementData,
+  type ElementInstanceResults,
+  type ElementOptions,
 } from '@klicker-uzh/types'
 import {
   processElementData,
@@ -121,7 +121,7 @@ describe('Integration tests for batch operations on activities', () => {
         isGroupCreationEnabled: true,
         groupDeadlineDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // one week in the future
         ownerId: userOneCtx.user.sub,
-        authType: !!args.isAssessmentEnabled
+        authType: args.isAssessmentEnabled
           ? CourseAuthType.SSO
           : CourseAuthType.PIN,
         ...args,
@@ -777,7 +777,7 @@ describe('Integration tests for batch operations on activities', () => {
       },
       userOneCtx
     )
-    expect(updates2).toEqual(4)
+    expect(updates2).toEqual(3)
 
     // verify that the booleans on the activity are set correctly
     const updatedLiveQuiz2 = await prisma.liveQuiz.findUnique({
@@ -798,8 +798,8 @@ describe('Integration tests for batch operations on activities', () => {
     expect(updatedLiveQuiz2?.pinCode).not.toBeNull()
     expect(updatedLiveQuiz2?.pinCode).toMatch(/^[A-Z0-9]{6}$/) // pin should be set automatically for assessment live quizzes
 
-    expect(updatedPracticeQuiz2?.isGamificationEnabled).toBe(false)
-    expect(updatedPracticeQuiz2?.isAssessmentEnabled).toBe(true)
+    expect(updatedPracticeQuiz2?.isGamificationEnabled).toBe(true)
+    expect(updatedPracticeQuiz2?.isAssessmentEnabled).toBe(false)
 
     expect(updatedMicrolearning2?.isGamificationEnabled).toBe(false)
     expect(updatedMicrolearning2?.isAssessmentEnabled).toBe(true)
@@ -1995,7 +1995,7 @@ describe('Integration tests for batch operations on activities', () => {
           },
           userCtx
         )
-        expect(res2).toBe(4)
+        expect(res2).toBe(3)
 
         const verification5 = await prisma.liveQuiz.findUnique({
           where: { id: lq.id },
@@ -2008,8 +2008,8 @@ describe('Integration tests for batch operations on activities', () => {
           where: { id: pq.id },
         })
         expect(verification6).not.toBeNull()
-        expect(verification6!.isAssessmentEnabled).toBe(true)
-        expect(verification6!.courseId).toBe(assessment.id)
+        expect(verification6!.isAssessmentEnabled).toBe(false)
+        expect(verification6!.courseId).toBe(gamified.id)
 
         const verification7 = await prisma.microLearning.findUnique({
           where: { id: ml.id },

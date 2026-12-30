@@ -1,0 +1,3 @@
+query GetPracticeQuizLaunch($id: String!) {
+  practiceQuizLaunch(id: $id) { id courseId mode isAssessmentEnabled }
+}

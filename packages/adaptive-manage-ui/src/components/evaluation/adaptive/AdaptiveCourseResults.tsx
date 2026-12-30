@@ -1,12 +1,8 @@
-import { useMutation, useQuery } from '@apollo/client'
-import {
-  MFinalizeExpiredAdaptivePracticeQuizAttemptsDocument,
-  QAdaptivePracticeQuizCourseAssessmentDocument,
-} from '@klicker-uzh/graphql/dist/ops'
+import { useQuery } from '@apollo/client'
+import { QAdaptivePracticeQuizCourseAssessmentDocument } from '@klicker-uzh/graphql/dist/ops'
 import { H3, UserNotification } from '@uzh-bf/design-system'
-import { useTranslations } from 'next-intl'
 import Link from 'next/link'
-import { useEffect, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 
 // Adaptive quizzes on the assessment results page of a course. They have
 // levels instead of points, so they are listed apart from the points table.
@@ -14,35 +10,12 @@ function AdaptiveCourseResults({ courseId }: { courseId: string }) {
   const t = useTranslations('manage.evaluation.adaptive.courseResults')
   const { data, error } = useQuery(
     QAdaptivePracticeQuizCourseAssessmentDocument,
-    { variables: { courseId }, fetchPolicy: 'network-only' }
-  )
-
-  // Close attempts whose time is up so that counts and results are current.
-  // A failure is not shown here: the quiz page reports it and offers a retry.
-  const [finalizeAttempts] = useMutation(
-    MFinalizeExpiredAdaptivePracticeQuizAttemptsDocument,
     {
-      onError: () => undefined,
-      // Refetches this list and the open student details.
-      update: (cache, { data: result }) => {
-        if (!result?.finalizeExpiredAdaptivePracticeQuizAttempts) return
-        cache.evict({ fieldName: 'adaptivePracticeQuizCourseAssessment' })
-        cache.evict({
-          fieldName: 'adaptivePracticeQuizCourseAssessmentStudent',
-        })
-      },
+      variables: { courseId },
+      fetchPolicy: 'network-only',
+      pollInterval: 15000,
     }
   )
-  const closedForCourse = useRef<string | null>(null)
-  useEffect(() => {
-    const listed = data?.adaptivePracticeQuizCourseAssessment
-    if (!listed || closedForCourse.current === courseId) return
-    closedForCourse.current = courseId
-    for (const { practiceQuizId, openCount } of listed) {
-      if (openCount > 0)
-        void finalizeAttempts({ variables: { practiceQuizId } })
-    }
-  }, [courseId, data, finalizeAttempts])
 
   if (error) {
     return (

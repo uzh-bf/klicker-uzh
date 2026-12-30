@@ -10,6 +10,20 @@ const messages = {
   pwa: {
     practiceQuiz: {
       adaptive: {
+        assessmentAccess: {
+          title: 'Adaptive assessments',
+          start: 'Start',
+          resume: 'Resume',
+          result: 'View result',
+          expired: 'Time expired — view result',
+          NOT_STARTED: 'Not started',
+          IN_PROGRESS: 'In progress',
+          COMPLETED: 'Completed',
+          EXPIRED: 'Time expired — view result',
+          openAssessmentApp: 'Open the assessment app to take this quiz.',
+          open: 'Open assessment app',
+          loadError: 'Could not load adaptive assessments.',
+        },
         intro: {
           title: 'Adaptive practice quiz',
           purpose:

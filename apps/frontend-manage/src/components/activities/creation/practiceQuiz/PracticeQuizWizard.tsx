@@ -645,7 +645,7 @@ function PracticeQuizWizard({
           )}
           name={formData.name}
           editMode={editMode}
-          previewElementHref={`${studentAppUrl}/course/${selectedCourseId}/practiceQuizzes/${activityId}`}
+          previewElementHref={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${selectedCourseId}/practiceQuizzes/${activityId}${studentAppUrl === process.env.NEXT_PUBLIC_ASSESSMENT_URL ? '?preview=1' : ''}`}
           viewElementHref={
             isActivityReviewer
               ? `/courses/${selectedCourseId}?tab=practiceQuizzes`

@@ -166,6 +166,7 @@ import {
   ActivitySummary,
   ElementStack,
   PracticeQuiz,
+  PracticeQuizMode,
   PublicationStatus,
   ReviewStatus,
   StackFeedback,
@@ -211,6 +212,19 @@ import {
 // shortcut notations
 const checkAccess = SharingService.checkAccess
 const withPermission = SharingService.withPermission
+
+const PracticeQuizLaunch = builder
+  .objectRef<
+    Pick<DB.PracticeQuiz, 'id' | 'courseId' | 'mode' | 'isAssessmentEnabled'>
+  >('PracticeQuizLaunch')
+  .implement({
+    fields: (t) => ({
+      id: t.exposeString('id'),
+      courseId: t.exposeString('courseId'),
+      mode: t.expose('mode', { type: PracticeQuizMode }),
+      isAssessmentEnabled: t.exposeBoolean('isAssessmentEnabled'),
+    }),
+  })
 
 export const Query = builder.queryType({
   fields(t) {
@@ -759,6 +773,13 @@ export const Query = builder.queryType({
         ),
       }),
 
+      practiceQuizLaunch: t.field({
+        nullable: true,
+        type: PracticeQuizLaunch,
+        args: { id: t.arg.string({ required: true }) },
+        resolve: async (_, args, ctx) =>
+          PracticeQuizService.getPracticeQuizLaunch(args, ctx),
+      }),
       practiceQuiz: t.field({
         nullable: true,
         type: PracticeQuiz,

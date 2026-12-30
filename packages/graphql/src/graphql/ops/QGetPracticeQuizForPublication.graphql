@@ -1,0 +1,3 @@
+query GetPracticeQuizForPublication($id: String!) {
+  practiceQuiz(id: $id) { isOwner isPreview adaptivePublicationId ...PracticeQuizDataWithoutSolutions }
+}

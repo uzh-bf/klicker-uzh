@@ -366,13 +366,13 @@ mode never changes**. Students are told before they start whether instructors
 see their name, so turning a course into an assessment course later must not put
 names on attempts that were given anonymously. Do not set the flag elsewhere.
 
-|                    | Normal        | Assessment mode                                    |
-| ------------------ | ------------- | -------------------------------------------------- |
-| Attempts           | as configured | one; starting uses it, whatever its later status   |
-| Restart, abandon   | allowed       | rejected with `ADAPTIVE_ASSESSMENT_SINGLE_ATTEMPT` |
-| Access             | participation | participation and an accepted invitation           |
-| Lecturer results   | group only    | group, plus results by name and CSV                |
-| Calibration export | included      | excluded                                           |
+|                    | Normal        | Assessment mode                                                         |
+| ------------------ | ------------- | ----------------------------------------------------------------------- |
+| Attempts           | as configured | one; starting uses it, whatever its later status                        |
+| Restart, abandon   | allowed       | rejected with `ADAPTIVE_ASSESSMENT_SINGLE_ATTEMPT`                      |
+| Access             | participation | active Participant, Edu-ID scope, accepted invitation and participation |
+| Lecturer results   | group only    | group, plus results by name and CSV                                     |
+| Calibration export | included      | excluded                                                                |
 
 - Only the Diagnostic preset on IRT v1 is supported; other configurations are
   rejected with `ADAPTIVE_ASSESSMENT_CONFIG_UNSUPPORTED`. The config is stored
@@ -381,10 +381,10 @@ names on attempts that were given anonymously. Do not set the flag elsewhere.
   ADMIN on the **course**, like live-quiz assessment results. Permission on the
   quiz alone returns `null`. Levels come from `serializeAdaptiveStudentResult`,
   so lecturers and students always see the same level. Answers are not included.
-- A timed attempt is normally closed when the student returns. For students who
-  do not, `finalizeExpiredAdaptivePracticeQuizAttempts` closes attempts whose
-  time is up. The results table and the course's assessment results page call it
-  when a lecturer opens them; a button remains for a retry if that fails.
+- A named start must acknowledge the current sealed publication. The assessment PWA has a dedicated list in the course's assessment-results tab; the normal PQ/pool lists exclude named quizzes. Launch metadata only identifies the quiz/course/mode and redirects to the canonical origin. The regular lecturer preview stays read-only. An assessment session does not accept ordinary LTI or URL-injected participant tokens.
+- A timed attempt is normally closed when the student returns. The general Hatchet worker sweeps expired named attempts every minute, up to 32 per run, four independent participant transactions at a time. It uses the sealed publication deadline and retries failures without relying on an instructor opening a page. The quiz-specific manual retry remains; CSV is withheld while expired attempts remain unresolved. The course overview and student result list refresh from stored state.
+- Only course OWNER/ADMIN may unpublish or delete named quizzes. Unpublish is blocked while attempts are open; after completion students and course admins retain the historical result, while new starts are refused. Deletion with any attempt is blocked.
+- The CSV includes stable participant, attempt and publication IDs, raw status/confidence, UTC timestamp, duration and separate classified/rough fields; spreadsheet formulas are escaped in the exported cells. Named identity fields remain the course participation/account identity; this is not an immutable signed assessment record.
 - The course's assessment results page lists adaptive quizzes next to the points
   table and shows the selected student's overall levels
   (`adaptivePracticeQuizCourseAssessment.ts`), with the same course permission.

@@ -1,7 +1,7 @@
-import { Context as HatchetContext } from '@hatchet-dev/typescript-sdk/index.js'
+import type { Context as HatchetContext } from '@hatchet-dev/typescript-sdk/index.js'
 import * as DB from '@klicker-uzh/prisma/client'
-import { HatchetHandlers } from '@klicker-uzh/types'
-import { PrismaTransactionClient } from '@klicker-uzh/util'
+import type { HatchetHandlers } from '@klicker-uzh/types'
+import type { PrismaTransactionClient } from '@klicker-uzh/util'
 import bcrypt from 'bcryptjs'
 import dayjs from 'dayjs'
 import isoWeek from 'dayjs/plugin/isoWeek.js'
@@ -846,6 +846,7 @@ export async function getPracticeCourses(ctx: ContextWithUser) {
 }
 
 export async function getPracticeQuizList(ctx: ContextWithUser) {
+  if (process.env.ASSESSMENT_MODE === 'true') return []
   const participations = await ctx.prisma.participation.findMany({
     where: {
       participantId: ctx.user.sub,
@@ -858,8 +859,12 @@ export async function getPracticeQuizList(ctx: ContextWithUser) {
             where: {
               status: DB.PublicationStatus.PUBLISHED,
               isDeleted: false,
+              isAssessmentEnabled: false,
               OR: [
-                { mode: DB.PracticeQuizMode.STANDARD },
+                {
+                  mode: DB.PracticeQuizMode.STANDARD,
+                  course: { isAssessmentEnabled: false },
+                },
                 {
                   mode: DB.PracticeQuizMode.ADAPTIVE,
                   course: { isAdaptiveLearningEnabled: true },

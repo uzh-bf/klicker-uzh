@@ -59,6 +59,11 @@ export async function saveAdaptivePracticeQuizAttemptReview(
   const runtime = await loadAdaptiveRuntime(ctx.prisma, input.practiceQuizId, {
     includeAlgorithmData: true,
   })
+  if (runtime.quiz.isAssessmentEnabled)
+    throw adaptivePracticeQuizError(
+      'Individual testing diagnostics are not available for named assessments.',
+      'ADAPTIVE_DIAGNOSTICS_DISABLED'
+    )
   const levelLabels = new Set(
     runtime.algorithm.levels.map(({ label }) => label)
   )

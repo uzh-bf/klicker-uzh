@@ -99,7 +99,7 @@ function PracticeQuizActions({
       isExecutor: ['publishPracticeQuiz', 'unpublishPracticeQuiz'],
       isShared: [
         'copyAccessLink',
-        'copyLTIAccessLink',
+        ...(!practiceQuiz.isAssessmentEnabled ? ['copyLTIAccessLink'] : []),
         'openPreview',
         ...(practiceQuiz.mode === PracticeQuizMode.Adaptive
           ? []
@@ -109,7 +109,7 @@ function PracticeQuizActions({
       ],
       isRemovable: ['removePracticeQuiz'],
     }),
-    [practiceQuiz.mode, user?.privatePreview]
+    [practiceQuiz.mode, practiceQuiz.isAssessmentEnabled, user?.privatePreview]
   )
 
   const actions = usePracticeQuizActions({

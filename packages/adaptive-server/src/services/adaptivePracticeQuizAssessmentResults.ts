@@ -1,5 +1,6 @@
 import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
 import * as DB from '@klicker-uzh/prisma/client'
+import type { HatchetHandlerGlobalContext } from '@klicker-uzh/types'
 import {
   type AdaptiveResultConfidence,
   serializeAdaptiveStudentResult,
@@ -38,6 +39,8 @@ export type AdaptivePracticeQuizAssessmentCompetenceLevel = {
 
 export type AdaptivePracticeQuizAssessmentStudentResult = {
   participantId: string
+  attemptId: string | null
+  publicationId: string | null
   email: string | null
   givenName: string | null
   surname: string | null
@@ -109,6 +112,8 @@ export async function getAdaptivePracticeQuizAssessmentResults(
     const { participant } = participation
     const student: AdaptivePracticeQuizAssessmentStudentResult = {
       participantId: participation.participantId,
+      attemptId: null,
+      publicationId: null,
       email: participant.accounts[0]?.ssoEmail ?? participant.email,
       givenName: participation.assessmentGivenName,
       surname: participation.assessmentSurname,
@@ -133,7 +138,10 @@ export async function getAdaptivePracticeQuizAssessmentResults(
       runtime,
       attempt
     )
-    Object.assign(student, result)
+    Object.assign(student, result, {
+      attemptId: attempt.id,
+      publicationId: attempt.publicationId,
+    })
     for (const [id, name] of competenceNames) competences.set(id, name)
   }
 
@@ -210,49 +218,107 @@ export async function finalizeExpiredAdaptivePracticeQuizAttempts(
   const quiz = await findAdministeredAssessmentQuiz(practiceQuizId, ctx)
   if (!quiz) return null
 
-  const openAttempts = await ctx.prisma.adaptivePracticeQuizAttempt.findMany({
-    where: {
-      practiceQuizId,
-      status: DB.AdaptivePracticeQuizAttemptStatus.IN_PROGRESS,
-    },
-    select: {
-      id: true,
-      courseId: true,
-      practiceQuizId: true,
-      configId: true,
-      publicationId: true,
-      participantId: true,
-      startedAt: true,
-    },
-  })
-  const loadRuntime = createRuntimeLoader(practiceQuizId, ctx.prisma)
-  let finalized = 0
-  for (const { participantId, startedAt, ...identity } of openAttempts) {
-    const runtime = await loadRuntime(identity.publicationId)
-    if (!isAdaptiveAttemptExpired(runtime, { startedAt })) continue
+  const result = await sweepExpiredAdaptiveAssessmentAttempts(
+    ctx.prisma,
+    practiceQuizId
+  )
+  if (result.failed > 0)
+    throw new Error(
+      'Some expired adaptive assessment attempts could not be finalized. Retry shortly.'
+    )
+  return result.finalized
+}
 
-    const closed = await withAdaptiveAttemptTransaction(ctx, async (prisma) => {
-      await lockAdaptiveAttemptLifecycle({
-        prisma,
-        identity,
-        participantId,
-        requireCourseEnabled: false,
-      })
-      const attempt = await requireParticipantAdaptiveAttempt(
-        prisma,
-        identity.id,
-        participantId
-      )
-      // The student may have returned in the meantime.
-      if (attempt.status !== DB.AdaptivePracticeQuizAttemptStatus.IN_PROGRESS) {
-        return false
-      }
-      await completeAdaptiveAttemptForTimeLimit({ prisma, runtime, attempt })
-      return true
-    })
-    if (closed) finalized += 1
+/** Bound each sweep, isolate errors, and keep expiry based on the sealed
+ * publication deadline. The same task is safe to retry after partial success.
+ * No instructor, student browser, or personal data in the task payload. */
+export async function sweepExpiredAdaptiveAssessmentAttempts(
+  prisma: ContextWithUser['prisma'],
+  practiceQuizId?: string
+) {
+  const candidates = await prisma.$queryRaw<
+    Array<{
+      id: string
+      courseId: string
+      practiceQuizId: string
+      configId: string
+      publicationId: string
+      participantId: string
+    }>
+  >`
+    SELECT a."id", a."courseId", a."practiceQuizId", a."configId", a."publicationId", a."participantId"
+    FROM "AdaptivePracticeQuizAttempt" a
+    JOIN "PracticeQuiz" q ON q."id" = a."practiceQuizId"
+    JOIN "PracticeQuizAdaptivePublication" p ON p."id" = a."publicationId"
+    JOIN "Course" c ON c."id" = a."courseId"
+    WHERE a."status" = 'IN_PROGRESS' AND q."mode" = 'ADAPTIVE'
+      AND q."isAssessmentEnabled" AND NOT q."isDeleted" AND c."deletionRequestedAt" IS NULL
+      AND p."timeLimitSeconds" IS NOT NULL
+      AND a."startedAt" + p."timeLimitSeconds" * interval '1 second' <= ${new Date()}
+      ${practiceQuizId ? DB.Prisma.sql`AND q."id" = ${practiceQuizId}::uuid` : DB.Prisma.empty}
+    ORDER BY a."startedAt", a."id" LIMIT 32
+  `
+  let finalized = 0
+  let failed = 0
+  const loaders = new Map<string, ReturnType<typeof createRuntimeLoader>>()
+  // Bounded concurrency across independent participant locks, without one bad
+  // attempt blocking the rest of this batch.
+  for (let offset = 0; offset < candidates.length; offset += 4) {
+    const outcomes = await Promise.allSettled(
+      candidates
+        .slice(offset, offset + 4)
+        .map(async ({ participantId, ...identity }) => {
+          let loader = loaders.get(identity.practiceQuizId)
+          if (!loader) {
+            loader = createRuntimeLoader(identity.practiceQuizId, prisma)
+            loaders.set(identity.practiceQuizId, loader)
+          }
+          const runtime = await loader(identity.publicationId)
+          return withAdaptiveAttemptTransaction({ prisma }, async (tx) => {
+            await lockAdaptiveAttemptLifecycle({
+              prisma: tx,
+              identity,
+              participantId,
+              requireCourseEnabled: false,
+            })
+            const attempt = await requireParticipantAdaptiveAttempt(
+              tx,
+              identity.id,
+              participantId
+            )
+            if (
+              attempt.status !==
+                DB.AdaptivePracticeQuizAttemptStatus.IN_PROGRESS ||
+              !isAdaptiveAttemptExpired(runtime, attempt)
+            )
+              return false
+            await completeAdaptiveAttemptForTimeLimit({
+              prisma: tx,
+              runtime,
+              attempt,
+            })
+            return true
+          })
+        })
+    )
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') failed++
+      else if (outcome.value) finalized++
+    }
   }
-  return finalized
+  return { finalized, failed }
+}
+
+export async function handleSweepExpiredAdaptiveAssessmentAttempts(
+  _input: Record<string, never>,
+  ctx: HatchetHandlerGlobalContext
+) {
+  const { failed } = await sweepExpiredAdaptiveAssessmentAttempts(ctx.prisma)
+  if (failed)
+    throw new Error(
+      `Adaptive assessment expiry sweep: ${failed} attempts failed; retrying.`
+    )
+  return true
 }
 
 /** Results by name need OWNER or ADMIN on the assessment course itself. */

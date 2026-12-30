@@ -1,7 +1,10 @@
 export { manipulatePracticeQuiz } from './practiceQuizManipulation.js'
 
 import { lockAdaptiveLearningCourseEnabled } from '@klicker-uzh/adaptive-server/services/adaptiveLearningRollout'
-import { syncAdaptiveAssessmentMode } from '@klicker-uzh/adaptive-server/services/adaptivePracticeQuizAssessmentMode'
+import {
+  assertAdaptiveAssessmentAccess,
+  syncAdaptiveAssessmentMode,
+} from '@klicker-uzh/adaptive-server/services/adaptivePracticeQuizAssessmentMode'
 import {
   assertAdaptivePublishedPool,
   clearAdaptivePublishedPool,
@@ -32,6 +35,34 @@ import { UNPUBLISHED_ACTIVITY_STATUSES } from './activities.js'
 import { sendTeamsNotification } from './notifications.js'
 import { computeStackEvaluation } from './stacks.js'
 
+export async function getPracticeQuizLaunch(
+  { id }: { id: string },
+  ctx: Context
+) {
+  return ctx.prisma.practiceQuiz.findFirst({
+    where: {
+      id,
+      isDeleted: false,
+      course: { deletionRequestedAt: null },
+      OR: [
+        {
+          status: {
+            in: [
+              DB.PublicationStatus.PUBLISHED,
+              DB.PublicationStatus.SCHEDULED,
+            ],
+          },
+        },
+        ...(ctx.user?.role === DB.UserRole.USER ||
+        ctx.user?.role === DB.UserRole.ADMIN
+          ? [{ permissions: { some: { userId: ctx.user.sub } } }]
+          : []),
+      ],
+    },
+    select: { id: true, courseId: true, mode: true, isAssessmentEnabled: true },
+  })
+}
+
 export async function getPracticeQuizData(
   { id }: { id: string },
   ctx: Context
@@ -43,6 +74,21 @@ export async function getPracticeQuizData(
       OR: [
         { status: DB.PublicationStatus.PUBLISHED, isDeleted: false },
         { status: DB.PublicationStatus.SCHEDULED },
+        ...(ctx.user?.role === DB.UserRole.PARTICIPANT
+          ? [
+              {
+                mode: DB.PracticeQuizMode.ADAPTIVE,
+                isAssessmentEnabled: true,
+                isDeleted: false,
+                adaptiveAttempts: {
+                  some: {
+                    participantId: ctx.user.sub,
+                    status: DB.AdaptivePracticeQuizAttemptStatus.COMPLETED,
+                  },
+                },
+              },
+            ]
+          : []),
         // if user has access to the microlearning, the query should be enabled for loading the preview
         ...(ctx.user?.sub
           ? [{ permissions: { some: { userId: ctx.user.sub } } }]
@@ -52,7 +98,20 @@ export async function getPracticeQuizData(
     include: {
       course: true,
       adaptiveConfig: {
-        select: { totalQuestionCap: true, attemptSelectionPolicy: true },
+        select: {
+          totalQuestionCap: true,
+          attemptSelectionPolicy: true,
+          publications: {
+            where: {
+              sealedAt: { not: null },
+              supersededAt: null,
+              unpublishedAt: null,
+            },
+            orderBy: { version: 'desc' },
+            take: 1,
+            select: { id: true },
+          },
+        },
       },
       stacks: {
         include: {
@@ -70,6 +129,16 @@ export async function getPracticeQuizData(
   })
 
   if (!quiz) return null
+  if (
+    quiz.mode === DB.PracticeQuizMode.STANDARD &&
+    (quiz.isAssessmentEnabled || quiz.course.isAssessmentEnabled)
+  )
+    return null
+  if (
+    process.env.ASSESSMENT_MODE === 'true' &&
+    (quiz.mode !== DB.PracticeQuizMode.ADAPTIVE || !quiz.isAssessmentEnabled)
+  )
+    return null
   if (quiz.mode === DB.PracticeQuizMode.ADAPTIVE && !ctx.user) {
     return null
   }
@@ -78,6 +147,11 @@ export async function getPracticeQuizData(
     ctx.user?.role === DB.UserRole.PARTICIPANT
   ) {
     if (!quiz.course.isAdaptiveLearningEnabled) return null
+    await assertAdaptiveAssessmentAccess({
+      prisma: ctx.prisma,
+      quiz,
+      user: ctx.user,
+    })
 
     const participation = await ctx.prisma.participation.findUnique({
       where: {
@@ -134,6 +208,7 @@ export async function getPracticeQuizData(
       stacks: [],
       numOfStacks: 0,
       adaptiveMaximumQuestions: quiz.adaptiveConfig?.totalQuestionCap ?? null,
+      adaptivePublicationId: quiz.adaptiveConfig?.publications[0]?.id ?? null,
       // null when the quiz counts only the first attempt (no retakes)
       adaptiveRetakeCooldownDays:
         quiz.adaptiveConfig?.attemptSelectionPolicy ===
@@ -224,6 +299,7 @@ export async function getCoursePublishedPracticeQuizzes(
   { courseId }: { courseId: string },
   ctx: Context
 ) {
+  if (process.env.ASSESSMENT_MODE === 'true') return []
   const adaptiveAccess =
     ctx.user?.role === DB.UserRole.PARTICIPANT
       ? {
@@ -249,8 +325,12 @@ export async function getCoursePublishedPracticeQuizzes(
         where: {
           status: DB.PublicationStatus.PUBLISHED,
           isDeleted: false,
+          isAssessmentEnabled: false,
           OR: [
-            { mode: DB.PracticeQuizMode.STANDARD },
+            {
+              mode: DB.PracticeQuizMode.STANDARD,
+              course: { isAssessmentEnabled: false },
+            },
             ...(adaptiveAccess
               ? [
                   {
@@ -602,6 +682,12 @@ export async function unpublishPracticeQuiz(
               )
             }
             await lockAdaptivePracticeQuizConfigForUpdate(id, prisma)
+            await assertAssessmentQuizLifecycleChange(
+              id,
+              ctx.user.sub,
+              prisma,
+              'unpublish'
+            )
             await clearAdaptivePublishedPool(id, prisma, {
               retainWhenAttemptsExist: true,
             })
@@ -667,6 +753,59 @@ export async function unpublishPracticeQuiz(
   return updatedPracticeQuiz
 }
 
+// A named attempt is an assessment record, not disposable practice data.
+// Call under the quiz/config locks so a competing start cannot create a record
+// between the check and the lifecycle change.
+async function assertAssessmentQuizLifecycleChange(
+  id: string,
+  userId: string,
+  prisma: import('@klicker-uzh/util').PrismaTransactionClient,
+  action: 'delete' | 'unpublish'
+) {
+  const quiz = await prisma.practiceQuiz.findUniqueOrThrow({
+    where: { id },
+    select: {
+      isAssessmentEnabled: true,
+      course: {
+        select: {
+          permissions: {
+            where: {
+              userId,
+              permissionLevel: {
+                in: [DB.PermissionLevel.ADMIN, DB.PermissionLevel.OWNER],
+              },
+            },
+            select: { id: true },
+          },
+        },
+      },
+      _count: {
+        select: {
+          adaptiveAttempts: {
+            where:
+              action === 'unpublish'
+                ? { status: DB.AdaptivePracticeQuizAttemptStatus.IN_PROGRESS }
+                : {},
+          },
+        },
+      },
+    },
+  })
+  if (!quiz.isAssessmentEnabled) return
+  if (!quiz.course.permissions.length)
+    throw new GraphQLError(
+      'Only assessment course admins can change the lifecycle of this quiz.',
+      { extensions: { code: 'FORBIDDEN' } }
+    )
+  if (quiz._count.adaptiveAttempts > 0)
+    throw new GraphQLError(
+      action === 'delete'
+        ? 'An adaptive assessment with attempts cannot be deleted.'
+        : 'An adaptive assessment with open attempts cannot be unpublished.',
+      { extensions: { code: 'ADAPTIVE_ASSESSMENT_RECORD_LOCKED' } }
+    )
+}
+
 export async function deletePracticeQuiz(
   {
     id,
@@ -703,6 +842,12 @@ export async function deletePracticeQuiz(
 
       if (lockedQuiz.mode === DB.PracticeQuizMode.ADAPTIVE) {
         await lockAdaptivePracticeQuizConfigForUpdate(id, prisma)
+        await assertAssessmentQuizLifecycleChange(
+          id,
+          ctx.user.sub,
+          prisma,
+          'delete'
+        )
       }
 
       const practiceQuiz = await prisma.practiceQuiz.findUniqueOrThrow({

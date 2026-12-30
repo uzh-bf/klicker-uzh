@@ -279,7 +279,9 @@ function AdaptivePracticeQuizEvaluation({
           summary={results.attemptSummary}
           cohortSize={results.cohortSize ?? null}
         />
-        <AdaptiveAttemptDiagnostics practiceQuizId={practiceQuizId} />
+        {!isAssessmentEnabled && (
+          <AdaptiveAttemptDiagnostics practiceQuizId={practiceQuizId} />
+        )}
         <AdaptiveDryRuns practiceQuizId={practiceQuizId} />
       </main>
     </Layout>

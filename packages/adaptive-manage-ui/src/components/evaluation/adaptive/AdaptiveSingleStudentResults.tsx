@@ -5,8 +5,8 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { H3, UserNotification } from '@uzh-bf/design-system'
-import { useFormatter, useTranslations } from 'next-intl'
 import Link from 'next/link'
+import { useFormatter, useTranslations } from 'next-intl'
 
 // Adaptive quizzes of the student selected on the assessment results page.
 function AdaptiveSingleStudentResults({
@@ -20,7 +20,11 @@ function AdaptiveSingleStudentResults({
   const formatter = useFormatter()
   const { data, loading, error } = useQuery(
     QAdaptivePracticeQuizCourseAssessmentStudentDocument,
-    { variables: { courseId, participantId }, fetchPolicy: 'network-only' }
+    {
+      variables: { courseId, participantId },
+      fetchPolicy: 'network-only',
+      pollInterval: 15000,
+    }
   )
 
   if (loading) return <Loader />

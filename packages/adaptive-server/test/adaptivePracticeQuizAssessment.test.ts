@@ -1,5 +1,6 @@
 import { testCleanup } from '@klicker-uzh/adaptive-test-host/helpers'
 import {
+  deletePracticeQuiz,
   manipulatePracticeQuiz,
   publishPracticeQuiz,
   unpublishPracticeQuiz,
@@ -7,16 +8,20 @@ import {
 import { prisma } from '@klicker-uzh/prisma'
 import * as DB from '@klicker-uzh/prisma/client'
 import { afterAll, beforeEach, describe, expect, vi } from 'vitest'
+import { sweepExpiredAdaptiveAssessmentAttempts } from '../src/services/adaptivePracticeQuizAssessmentResults.js'
 import {
   abandonAdaptivePracticeQuizAttempt,
   finalizeExpiredAdaptivePracticeQuizAttempts,
   getAdaptivePracticeQuizAssessmentResults,
+  getAdaptivePracticeQuizAttemptDiagnostics,
   getAdaptivePracticeQuizCourseAssessment,
   getAdaptivePracticeQuizCourseAssessmentStudent,
   getAdaptivePracticeQuizResult,
+  getAdaptivePracticeQuizState,
+  getStudentAdaptiveAssessmentQuizzes,
   restartAdaptivePracticeQuizAttempt,
   resumeAdaptivePracticeQuizAttempt,
-  startAdaptivePracticeQuizAttempt,
+  startAdaptivePracticeQuizAttempt as startRaw,
   submitAdaptivePracticeQuizResponse,
 } from '../src/services/adaptivePracticeQuizzes.js'
 import { selectFirstExposureRows } from '../src/services/competenceTreeCalibrationExportWorker.js'
@@ -25,7 +30,6 @@ import {
   createAdaptiveQuiz,
   createCourse,
   createTreeFixture,
-  editAdaptiveQuiz,
   contextFor as lecturerContextFor,
 } from './adaptivePracticeQuizConfigTestSupport.js'
 import {
@@ -39,8 +43,36 @@ const SINGLE_ATTEMPT = {
 
 const lecturer = (userId: string) =>
   lecturerContextFor(userId, vi.fn(), vi.fn())
-const student = (participantId: string) =>
-  contextFor(participantId, DB.UserRole.PARTICIPANT)
+const student = (participantId: string) => {
+  const ctx = contextFor(participantId, DB.UserRole.PARTICIPANT)
+  ctx.user.scope = DB.UserLoginScope.EDUID
+  return ctx
+}
+
+async function startAdaptivePracticeQuizAttempt(
+  { practiceQuizId }: { practiceQuizId: string },
+  ctx: ReturnType<typeof student>
+) {
+  const quiz = await prisma.practiceQuiz.findUniqueOrThrow({
+    where: { id: practiceQuizId },
+    select: { isAssessmentEnabled: true },
+  })
+  const publication = quiz.isAssessmentEnabled
+    ? await prisma.practiceQuizAdaptivePublication.findFirstOrThrow({
+        where: {
+          config: { practiceQuizId },
+          sealedAt: { not: null },
+          supersededAt: null,
+          unpublishedAt: null,
+        },
+        orderBy: { version: 'desc' },
+      })
+    : null
+  return startRaw(
+    { practiceQuizId, assessmentPublicationId: publication?.id },
+    ctx
+  )
+}
 
 async function createStudent(
   courseId: string,
@@ -291,8 +323,7 @@ describe('adaptive practice quizzes in assessment mode', () => {
     itWithAdaptiveEngine(
       'keeps assessment mode when the course setting is removed after an attempt',
       async () => {
-        const { ownerCtx, courseId, quizId, fixture } =
-          await createAssessmentFixture()
+        const { ownerCtx, courseId, quizId } = await createAssessmentFixture()
         const participantId = await createStudent(courseId, 'started')
         await startAdaptivePracticeQuizAttempt(
           { practiceQuizId: quizId },
@@ -302,17 +333,59 @@ describe('adaptive practice quizzes in assessment mode', () => {
         await expect(
           publishPracticeQuiz({ id: quizId }, ownerCtx)
         ).resolves.toMatchObject({ isAssessmentEnabled: true })
-        await unpublishPracticeQuiz({ id: quizId }, ownerCtx)
         await expect(
-          editAdaptiveQuiz({ id: quizId, courseId, fixture, ctx: ownerCtx })
+          unpublishPracticeQuiz({ id: quizId }, ownerCtx)
         ).rejects.toMatchObject({
-          extensions: { code: 'ADAPTIVE_CONFIG_LOCKED' },
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_RECORD_LOCKED' },
         })
       }
     )
   })
 
   describe('one attempt', () => {
+    itWithAdaptiveEngine(
+      'requires the current publication acknowledgment and Edu-ID, including resumed attempts',
+      async () => {
+        const { courseId, quizId } = await createAssessmentFixture()
+        const participant = await createStudent(courseId, 'assessment-access')
+        const ctx = student(participant)
+        await expect(
+          startRaw({ practiceQuizId: quizId }, ctx)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_ACK_REQUIRED' },
+        })
+        await expect(
+          startRaw(
+            {
+              practiceQuizId: quizId,
+              assessmentPublicationId: crypto.randomUUID(),
+            },
+            ctx
+          )
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_ACK_REQUIRED' },
+        })
+        const { attemptId } = await startAdaptivePracticeQuizAttempt(
+          { practiceQuizId: quizId },
+          ctx
+        )
+        const normal = contextFor(participant, DB.UserRole.PARTICIPANT)
+        await expect(
+          resumeAdaptivePracticeQuizAttempt({ attemptId }, normal)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_AUTH_REQUIRED' },
+        })
+        await prisma.participantInvitation.deleteMany({
+          where: { courseId, participantId: participant },
+        })
+        await expect(
+          resumeAdaptivePracticeQuizAttempt({ attemptId }, ctx)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_INVITATION_REQUIRED' },
+        })
+      }
+    )
+
     itWithAdaptiveEngine(
       'allows resuming but no restart, abandon or second start',
       async () => {
@@ -425,6 +498,15 @@ describe('adaptive practice quizzes in assessment mode', () => {
           { attemptId },
           student(finishedId)
         )
+        await expect(
+          getAdaptivePracticeQuizAttemptDiagnostics(
+            { practiceQuizId: quizId },
+            ownerCtx,
+            'true'
+          )
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_DIAGNOSTICS_DISABLED' },
+        })
         const results = await getAdaptivePracticeQuizAssessmentResults(
           { practiceQuizId: quizId },
           ownerCtx
@@ -558,8 +640,8 @@ describe('adaptive practice quizzes in assessment mode', () => {
         openCount: 2,
       })
       await expect(
-        finalizeExpiredAdaptivePracticeQuizAttempts(args, ownerCtx)
-      ).resolves.toBe(1)
+        sweepExpiredAdaptiveAssessmentAttempts(prisma)
+      ).resolves.toEqual({ finalized: 1, failed: 0 })
       await expect(statuses()).resolves.toEqual(['COMPLETED', 'IN_PROGRESS'])
       await expect(counts()).resolves.toMatchObject({
         completedCount: 1,
@@ -633,9 +715,27 @@ describe('adaptive practice quizzes in assessment mode', () => {
           { ...listed, status: 'NOT_STARTED', levelLabel: null },
         ])
 
-        // Results stay reachable after the quiz is unpublished.
-        await unpublishPracticeQuiz({ id: quizId }, ownerCtx)
+        // Course admins can hide a completed quiz from new starts, but may not erase results.
+        await expect(
+          unpublishPracticeQuiz({ id: quizId }, ownerCtx)
+        ).resolves.toMatchObject({ status: DB.PublicationStatus.DRAFT })
+        await expect(
+          getAdaptivePracticeQuizState(
+            { practiceQuizId: quizId },
+            student(finishedId)
+          )
+        ).resolves.toMatchObject({ status: 'COMPLETED' })
+        await expect(
+          deletePracticeQuiz({ id: quizId }, ownerCtx)
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_RECORD_LOCKED' },
+        })
         await expect(list()).resolves.toEqual([counts])
+        await expect(
+          getStudentAdaptiveAssessmentQuizzes({ courseId }, student(finishedId))
+        ).resolves.toMatchObject([
+          { practiceQuizId: quizId, status: 'COMPLETED' },
+        ])
       }
     )
 

@@ -1,3 +1,4 @@
+import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
 import * as DB from '@klicker-uzh/prisma/client'
 import type { PrismaTransactionClient } from '@klicker-uzh/util'
 import { adaptivePracticeQuizError } from './adaptivePracticeQuizErrors.js'
@@ -75,16 +76,34 @@ export async function syncAdaptiveAssessmentMode(
  * accepted course invitation, like every other assessment result. The caller
  * holds the participant-quiz lock, so simultaneous starts are decided here.
  */
-export async function assertAdaptiveAssessmentStartAllowed({
+export async function assertAdaptiveAssessmentAccess({
   prisma,
   quiz,
-  participantId,
+  user,
 }: {
-  prisma: PrismaTransactionClient
-  quiz: Pick<DB.PracticeQuiz, 'id' | 'courseId' | 'isAssessmentEnabled'>
-  participantId: string
+  prisma: ContextWithUser['prisma'] | PrismaTransactionClient
+  quiz: Pick<DB.PracticeQuiz, 'courseId' | 'isAssessmentEnabled'>
+  user: ContextWithUser['user']
 }): Promise<void> {
-  if (!quiz.isAssessmentEnabled) return
+  if (!quiz.isAssessmentEnabled) {
+    if (process.env.ASSESSMENT_MODE === 'true') {
+      throw adaptivePracticeQuizError(
+        'Normal practice is not available in the assessment app.',
+        'ADAPTIVE_ASSESSMENT_MODE_MISMATCH'
+      )
+    }
+    return
+  }
+  if (
+    user.role !== DB.UserRole.PARTICIPANT ||
+    user.scope !== DB.UserLoginScope.EDUID
+  ) {
+    throw adaptivePracticeQuizError(
+      'Edu-ID authentication is required for this assessment.',
+      'ADAPTIVE_ASSESSMENT_AUTH_REQUIRED'
+    )
+  }
+  const participantId = user.sub
 
   const invited = await prisma.participation.findFirst({
     where: {
@@ -92,6 +111,7 @@ export async function assertAdaptiveAssessmentStartAllowed({
       participantId,
       participant: { isActive: true },
       course: {
+        isAssessmentEnabled: true,
         participantInvitations: {
           some: {
             participantId,
@@ -109,7 +129,19 @@ export async function assertAdaptiveAssessmentStartAllowed({
       'ADAPTIVE_ASSESSMENT_INVITATION_REQUIRED'
     )
   }
+}
 
+/** Call only after checking assessment access and taking the participant lock. */
+export async function assertAdaptiveAssessmentStartAllowed({
+  prisma,
+  quiz,
+  participantId,
+}: {
+  prisma: PrismaTransactionClient
+  quiz: Pick<DB.PracticeQuiz, 'id' | 'isAssessmentEnabled'>
+  participantId: string
+}): Promise<void> {
+  if (!quiz.isAssessmentEnabled) return
   const previousAttempt = await prisma.adaptivePracticeQuizAttempt.findFirst({
     where: { practiceQuizId: quiz.id, participantId },
     select: { id: true },
@@ -127,6 +159,11 @@ export async function assertAdaptiveAttemptDiscardable(
     select: { isAssessmentEnabled: true },
   })
   if (quiz.isAssessmentEnabled) throw singleAttemptError()
+  if (process.env.ASSESSMENT_MODE === 'true')
+    throw adaptivePracticeQuizError(
+      'Normal practice is not available in the assessment app.',
+      'ADAPTIVE_ASSESSMENT_MODE_MISMATCH'
+    )
 }
 
 function singleAttemptError() {

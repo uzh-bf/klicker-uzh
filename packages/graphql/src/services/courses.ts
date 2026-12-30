@@ -4610,8 +4610,13 @@ export async function getCoursePracticeQuiz(
   { courseId }: { courseId: string },
   ctx: ContextWithUser
 ) {
+  if (process.env.ASSESSMENT_MODE === 'true') return null
   const course = await ctx.prisma.course.findUnique({
-    where: { id: courseId, deletionRequestedAt: null },
+    where: {
+      id: courseId,
+      deletionRequestedAt: null,
+      isAssessmentEnabled: false,
+    },
     include: {
       elementStacks: {
         include: {

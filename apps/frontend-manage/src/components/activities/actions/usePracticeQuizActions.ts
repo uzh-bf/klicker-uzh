@@ -109,7 +109,14 @@ function usePracticeQuizActions({
         id: 'openPreview',
         label: t('manage.courseList.openPreview'),
         icon: faMagnifyingGlass,
-        onClick: () => window.open(href, '_blank'),
+        onClick: () =>
+          window.open(
+            practiceQuiz.isAssessmentEnabled &&
+              practiceQuiz.mode === PracticeQuizMode.Adaptive
+              ? `${process.env.NEXT_PUBLIC_PWA_URL}/course/${practiceQuiz.courseId}/practiceQuizzes/${practiceQuiz.id}?preview=1`
+              : href,
+            '_blank'
+          ),
         data: { cy: `open-practice-quiz-${practiceQuiz.name}` },
       },
       {
@@ -159,7 +166,9 @@ function usePracticeQuizActions({
           router.push(
             `/analytics/${practiceQuiz.courseId}/quizzes/${practiceQuiz.id}`
           ),
-        disabled: !learningAnalyticsEnabled,
+        disabled:
+          !learningAnalyticsEnabled ||
+          Boolean(practiceQuiz.isAssessmentEnabled),
         tooltip: !learningAnalyticsEnabled
           ? t('manage.analytics.featureUnavailable')
           : undefined,
@@ -247,6 +256,8 @@ function usePracticeQuizActions({
       practiceQuiz.id,
       practiceQuiz.name,
       practiceQuiz.courseId,
+      practiceQuiz.mode,
+      practiceQuiz.isAssessmentEnabled,
       href,
       learningAnalyticsEnabled,
       router,

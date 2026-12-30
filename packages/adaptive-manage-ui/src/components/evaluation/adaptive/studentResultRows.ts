@@ -1,8 +1,8 @@
-import type { QAdaptivePracticeQuizAssessmentResultsQuery } from '@klicker-uzh/graphql/dist/ops'
+import type { QAdaptivePracticeQuizAssessmentResultsWithIdentityQuery } from '@klicker-uzh/graphql/dist/ops'
 import { formatDuration } from './formatDuration'
 
 type StudentResults = NonNullable<
-  QAdaptivePracticeQuizAssessmentResultsQuery['adaptivePracticeQuizAssessmentResults']
+  QAdaptivePracticeQuizAssessmentResultsWithIdentityQuery['adaptivePracticeQuizAssessmentResults']
 >
 type StudentResult = StudentResults['students'][number]
 
@@ -38,6 +38,24 @@ export function buildStudentResultRows(
     )
     return {
       participantId: student.participantId,
+      attemptId: student.attemptId ?? '',
+      publicationId: student.publicationId ?? '',
+      rawStatus: student.status,
+      rawConfidence: student.confidence ?? '',
+      completedAtUtc: student.completedAt
+        ? new Date(student.completedAt).toISOString()
+        : '',
+      durationSeconds: student.durationSeconds?.toString() ?? '',
+      rawTimeRanOut: student.timeRanOut ? 'true' : 'false',
+      ...Object.fromEntries(
+        competences.flatMap(({ id }) => {
+          const entry = levels.get(id)
+          return [
+            [`${competenceColumnKey(id)}_classified`, entry?.levelLabel ?? ''],
+            [`${competenceColumnKey(id)}_rough`, entry?.roughLevelLabel ?? ''],
+          ]
+        })
+      ),
       name: [student.surname, student.givenName].filter(Boolean).join(', '),
       surname: student.surname ?? '',
       givenName: student.givenName ?? '',
@@ -76,4 +94,20 @@ export function buildStudentResultRows(
 function formatSortableDate(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/** CSV quoting preserves delimiters, not spreadsheet formula safety. Escape only the exported value. */
+export function escapeSpreadsheetCell(value: string) {
+  return /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value
+}
+
+export function buildSafeAssessmentCsvRows(rows: StudentResultRow[]) {
+  return rows.map((row) =>
+    Object.fromEntries(
+      Object.entries(row).map(([key, value]) => [
+        key,
+        escapeSpreadsheetCell(value),
+      ])
+    )
+  )
 }

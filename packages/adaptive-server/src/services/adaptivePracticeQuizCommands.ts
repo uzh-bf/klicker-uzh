@@ -2,6 +2,7 @@ import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-type
 import * as DB from '@klicker-uzh/prisma/client'
 import { lockAdaptiveLearningCourseEnabled } from './adaptiveLearningRollout.js'
 import {
+  assertAdaptiveAssessmentAccess,
   assertAdaptiveAssessmentStartAllowed,
   assertAdaptiveAttemptDiscardable,
 } from './adaptivePracticeQuizAssessmentMode.js'
@@ -56,7 +57,10 @@ import {
 const MAX_REPORTED_QUESTION_ELAPSED_SECONDS = 24 * 60 * 60
 
 export async function startAdaptivePracticeQuizAttempt(
-  { practiceQuizId }: { practiceQuizId: string },
+  {
+    practiceQuizId,
+    assessmentPublicationId,
+  }: { practiceQuizId: string; assessmentPublicationId?: string | null },
   ctx: ContextWithUser
 ): Promise<AdaptivePracticeQuizAttemptState> {
   assertParticipant(ctx)
@@ -101,6 +105,21 @@ export async function startAdaptivePracticeQuizAttempt(
         includeAlgorithmData: true,
       })
       assertRuntimeAvailable(runtime)
+      await assertAdaptiveAssessmentAccess({
+        prisma,
+        quiz: runtime.quiz,
+        user: ctx.user,
+      })
+      if (
+        runtime.quiz.isAssessmentEnabled
+          ? assessmentPublicationId !== runtime.publication.id
+          : Boolean(assessmentPublicationId)
+      ) {
+        throw runtimeError(
+          'The assessment publication has changed or its notice has not been acknowledged. Reopen the quiz.',
+          'ADAPTIVE_ASSESSMENT_ACK_REQUIRED'
+        )
+      }
       const participation = await requireParticipation(
         prisma,
         runtime.quiz.courseId,
@@ -230,6 +249,11 @@ export async function resumeAdaptivePracticeQuizAttempt(
       publicationId: attempt.publicationId,
     })
     assertAdaptiveQuizPublished(runtime, { allowSupersededPublication: true })
+    await assertAdaptiveAssessmentAccess({
+      prisma,
+      quiz: runtime.quiz,
+      user: ctx.user,
+    })
     if (attempt.status === DB.AdaptivePracticeQuizAttemptStatus.COMPLETED) {
       return serializeAttemptState(runtime, attempt)
     }
@@ -283,6 +307,11 @@ export async function restartAdaptivePracticeQuizAttempt(
       publicationId: attempt.publicationId,
     })
     assertRuntimeAvailable(runtime, { allowSupersededPublication: true })
+    await assertAdaptiveAssessmentAccess({
+      prisma,
+      quiz: runtime.quiz,
+      user: ctx.user,
+    })
     if (isAdaptiveAttemptExpired(runtime, attempt)) {
       const updated = await expireAdaptiveAttempt(prisma, runtime, attempt)
       return serializeAttemptState(runtime, updated)
@@ -382,6 +411,11 @@ export async function submitAdaptivePracticeQuizResponse(
         }
       )
       assertRuntimeAvailable(runtime, { allowSupersededPublication: true })
+      await assertAdaptiveAssessmentAccess({
+        prisma,
+        quiz: runtime.quiz,
+        user: ctx.user,
+      })
       return {
         state: serializeAttemptState(runtime, attempt),
         shadowEvent: null,
@@ -398,6 +432,11 @@ export async function submitAdaptivePracticeQuizResponse(
       publicationId: attempt.publicationId,
     })
     assertRuntimeAvailable(runtime, { allowSupersededPublication: true })
+    await assertAdaptiveAssessmentAccess({
+      prisma,
+      quiz: runtime.quiz,
+      user: ctx.user,
+    })
     if (isAdaptiveAttemptExpired(runtime, attempt)) {
       const updated = await expireAdaptiveAttempt(prisma, runtime, attempt)
       return {
@@ -564,6 +603,7 @@ export async function submitAdaptivePracticeQuizResponse(
       state: {
         ...serializeAttemptState(runtime, updated),
         submittedResponseFeedback:
+          !runtime.quiz.isAssessmentEnabled &&
           process.env.ADAPTIVE_QUIZ_SHOW_SOLUTIONS === 'true'
             ? {
                 correct: graded.correct,
