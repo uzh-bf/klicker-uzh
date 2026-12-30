@@ -33,12 +33,12 @@
     ".github/scripts/ocr-controller.cjs": "8b9582ab4dda9ed5411da65930753de2925d34ed4da0da532b15be6779c254db",
     ".github/scripts/ocr-draft-review.cjs": "647041d8350af8cd2c2976200d5e67bb8c3f3ad4fc6574543de6d13661134a10",
     ".github/scripts/ocr-mistral-adapter.cjs": "12444e20a66d9b037056951d3165fdd69f77e0c2847c16293fe589ace02cdbc7",
-    ".github/scripts/ocr-review-tools.cjs": "2c520bb19b0145715068fefb6ce9210574caf1bed87db2e583afed0da5907624",
+    ".github/scripts/ocr-review-tools.cjs": "c1177b5a11d39b630746064ed1aa786dccc32726bb8a9400fb9ca0295344c8d1",
     ".github/scripts/ocr-review-shared.cjs": "c12e084ae9bd5459791e8cd78e7c11b60eb494e8c6bb5804e7d223e5228c9676",
     ".github/scripts/ocr-runtime-config.cjs": "dfa184aff7e6ad048696086637223437adeee79ced4bcfa90139468c122f16b9",
     ".github/scripts/install-patched-ocr.cjs": "cd8ce3110803bc7b782d822ef276e822a08f482479fe91760cd638bc4372f7f4",
     ".github/open-code-review/ocr-compression.patch": "670d1782a56548f4a4571b6e6bbeb33c92ebcbe99247469ad1aa73329fc5e7c0",
-    ".agents/skills/ocr-reviewer/SKILL.md": "654cc4e20a35862bccf881ed1881d3991fc646c04d1428550d364672be10db36",
+    ".agents/skills/ocr-reviewer/SKILL.md": "808f6e4f4c339fb8714551a774f51138b2225c0a8839a8f697ac0af61bf737e2",
     ".github/open-code-review/ocr-second-pass.patch": "24669a46c52abd4d85bda548897001ce08d8c35c9fe81b90dafe0993ce34bfc2"
   }
 }

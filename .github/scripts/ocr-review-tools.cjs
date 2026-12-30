@@ -84,7 +84,7 @@ const TOOLS = [
   },
   {
     name: 'ask_review_advisor',
-    description: `Ask the full-model advisor one consequential source-grounded question. ${ADVISOR_MAX_ATTEMPTS} attempted consultations are shared by the entire review job; failures consume an attempt. The complete serialized request is limited to 16 KiB including its envelope. Source files are limited to 256 KiB; each range is limited to 120 lines and 8 KiB. Prefer the smallest sufficient ranges. Advice is not final approval.`,
+    description: `Ask whether one concrete trigger causes a specific failure and which line permits or prevents it. Start with the caller and the decisive check or effect, usually 20–30 lines total. Expand only for essential evidence. The job shares ${ADVISOR_MAX_ATTEMPTS} attempts including failures. Limits are 16 KiB per serialized request including its envelope, 256 KiB per source file, and 120 lines and 8 KiB per range. Advice is not final approval.`,
     inputSchema: {
       type: 'object',
       additionalProperties: false,

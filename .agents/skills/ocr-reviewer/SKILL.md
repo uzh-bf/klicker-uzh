@@ -54,12 +54,17 @@ interactions across architectural boundaries, ownership and lifecycle,
 authorization, data integrity and migrations. Resolve straightforward checks
 locally.
 
-Ask one question the advisor can settle from the excerpts. Name the expected
-behavior and a concrete trigger. Ask for a counterexample or the exact guard
-that rules it out. Include only the decisive lines on both sides of the
-interaction, such as the caller and the function it invokes. Check the answer
-against the source before reporting a defect. A request to verify something
-is not itself a finding.
+Start with the narrowest question that could change your verdict. Give one
+concrete input or event, the operation it reaches and the observable failure.
+Ask which line permits or prevents that outcome. For example, “If the caller
+retries after a timeout, can this write apply twice, or does the key prevent
+a duplicate?”
+
+On the first call, select just the trigger and the decisive check or effect.
+Aim for one or two short excerpts totaling about 20–30 lines. Include more
+only when the answer depends on those lines. Check the answer against the
+source before reporting a defect. A request to verify something is not itself
+a finding.
 
 The runner supplies the selected ranges from the immutable reviewed revision.
 Each consultation starts fresh with just the question and excerpts.

@@ -561,8 +561,10 @@ The advisor receives one question and up to three source ranges, each at most
 consultations are shared across the job's workers, ranges, resume and topology.
 Its separate allowance is initialized once and cannot reset on a missing or
 corrupt continuation state. The reviewer traces the caller and asks the
-advisor to test one consequential assumption against the decisive source
-ranges. The main reviewer verifies the answer and owns coverage and findings. See
+advisor to test one consequential assumption. Start with a specific failure
+scenario and the lines that would permit or prevent it. The suggested 20–30
+lines for the first question are guidance. The reviewer can include more
+evidence within the existing bounds and verifies the answer before reporting. See
 [the runtime guide](ocr-runtime.md). Unknown profiles and missing selected
 credentials fail closed without a provider switch.
 The adapter converts OCR's `max_completion_tokens` to `max_tokens` and exposes
@@ -819,7 +821,15 @@ or empty plans reach the stock CLI as an empty answer without reasoning, using
 its existing continue-without-plan path. HTTP success, original finish reason,
 returned usage and private native history remain intact; this adds no provider
 request or retry. Main-review reasoning and unrecognized task identities retain
-their existing handling. The separate final-review adapter is unchanged.
+their existing handling.
+
+The on-demand individual and stack code reviews currently use a separate
+adapter configuration without this safeguard. The pinned CLI's
+[planning step](https://github.com/alibaba/open-code-review/blob/1672852136fc87748249d22bce0819f33419ea79/internal/agent/agent.go#L1740-L1792)
+uses [Content()](https://github.com/alibaba/open-code-review/blob/1672852136fc87748249d22bce0819f33419ea79/internal/llm/client.go#L335-L344).
+When visible text is empty, that accessor can return reasoning as guidance.
+When the response hits the output limit after producing some text, the
+reviewer can receive an unfinished plan.
 
 `OCR planning` logs and summaries count recognized responses as `usable`,
 `length`, `empty` or `invalid_finish`. `status=complete` means those diagnostic

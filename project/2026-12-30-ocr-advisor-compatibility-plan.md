@@ -8,6 +8,8 @@ When a source line contains a backtick, a short Markdown delimiter can invalidat
 
 Direct the reviewer to trace the caller and ask one focused question when a consequential assumption could change the verdict. Keep the configured models, maximum reasoning, quotas, accounting, timeouts, retries and publication gates unchanged. Evaluate the candidate separately on frozen public changes without posting reviews or switching providers in CI.
 
+Start each consultation with one trigger, a specific failure and the lines that determine whether it can happen. Investigate how the on-demand reviewer consumes an empty or unfinished plan.
+
 Verify individual and stack reviews offline, qualify the pinned release and confirm the draft's checks. No ready transition, merge or binary publication is part of this change.
 
 ## Execution details
@@ -20,6 +22,7 @@ The main session owns the shared validator, tests, release and draft. The on-dem
 - Preserve the rejection of missing or multiple calls, unknown finishes, wrong functions, malformed arguments, invalid evidence and truncated responses. Run individual and stack review contracts, including topology continuation, with provider traffic disabled.
 - Extend the existing individual and stack tests with synthetic quotations. Compare repaired and correctly quoted reports, including their metadata, after resume, stack combination and topology review. Check ambiguous spans and both original and expanded size limits.
 - Run the stock and patched OCR qualification with synthetic providers. Verify the release manifest, the complete candidate's formatting and the exact caller pin before publishing.
+- Exercise the manual wrapper with synthetic planning responses and inspect the next request for private, partial and complete markers. Distinguish provider truncation from the CLI's handling of the result.
 
 ### Delivery
 
@@ -29,4 +32,4 @@ The main session owns the shared validator, tests, release and draft. The on-dem
 
 ## Progress
 
-The initial compatibility change passed offline review and draft CI. The follow-up reproduced the delimiter failure on the individual resume and stack paths. Both now render the same evidence as correctly delimited input. The remaining checks cover the complete release, its caller pin and an isolated comparison using the candidate policy. Hosted acceptance requires a subsequent on-demand review.
+The initial compatibility and delimiter changes passed offline review and draft CI. Synthetic planning responses reproduced a separate issue on the manual path. The CLI used reasoning when visible text was empty and accepted partial text on truncation. The draft runner's visible-text safeguard prevented both outcomes in an isolated test. The manual wrapper remains unchanged in this revision. Hosted acceptance requires a subsequent on-demand review.
