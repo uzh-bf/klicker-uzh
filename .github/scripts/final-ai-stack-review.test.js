@@ -3353,7 +3353,7 @@ test('does not overwrite a newer status after stack revalidation failure', async
   assert.equal(state.createdStatuses.length, 0)
 })
 
-test('rejects duplicate code and topology finding IDs before publication', async () => {
+async function stackReportFixture() {
   const { github } = stackFixture()
   const membership = await resolveStackMembership({
     github,
@@ -3370,7 +3370,7 @@ test('rejects duplicate code and topology finding IDs before publication', async
     context: context(),
     membership,
   })
-  const common = {
+  return {
     headSha: membership.top.head.sha,
     manifestBundle,
     policyDigest: plan.policyDigest,
@@ -3381,6 +3381,35 @@ test('rejects duplicate code and topology finding IDs before publication', async
     workflowSha: 'a'.repeat(40),
     workflowRunId: 700,
   }
+}
+
+test('stack code and topology render the same finding IDs after repairing a source delimiter', async () => {
+  const common = await stackReportFixture()
+  const raw = codeFinding('`const marker = "`"`')
+  const canonical = codeFinding('``const marker = "`"``')
+  const combined = combineOCRResults([completeOCRResult([raw])], [1])
+  assert.equal(combined.comments[0].content, canonical.content)
+  assert.deepEqual(combined.comments[0].stack_layer_numbers, [1])
+
+  for (const topology of [false, true]) {
+    const render = (finding) =>
+      renderStackReview({
+        ...common,
+        codeResult: completeOCRResult(topology ? [] : [finding]),
+        topologyResult: topologyResult(
+          topology ? [{ ...finding, layer_numbers: [1] }] : []
+        ),
+      })
+    const report = render(raw)
+    assert.ok(report.includes(canonical.content))
+    assert.equal(report, render(canonical))
+    assert.equal(parseStackReviewMetadata(report).findings.length, 1)
+    assert.throws(() => render(codeFinding('`one` `two`')), /motivating line/)
+  }
+})
+
+test('rejects duplicate code and topology finding IDs before publication', async () => {
+  const common = await stackReportFixture()
 
   assert.throws(
     () =>

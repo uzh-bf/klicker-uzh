@@ -560,9 +560,9 @@ The advisor receives one question and up to three source ranges, each at most
 120 lines and 8 KiB; the complete request is at most 16 KiB. Eight attempted
 consultations are shared across the job's workers, ranges, resume and topology.
 Its separate allowance is initialized once and cannot reset on a missing or
-corrupt continuation state. The portable reviewer skill directs difficult and
-architectural questions to the advisor after source inspection. The main
-reviewer validates the advice and owns all coverage and final findings. See
+corrupt continuation state. The reviewer traces the caller and asks the
+advisor to test one consequential assumption against the decisive source
+ranges. The main reviewer verifies the answer and owns coverage and findings. See
 [the runtime guide](ocr-runtime.md). Unknown profiles and missing selected
 credentials fail closed without a provider switch.
 The adapter converts OCR's `max_completion_tokens` to `max_tokens` and exposes
@@ -768,9 +768,13 @@ The SDK still owns retries. Waiting uses the existing request and review time
 limits and counts toward neither upstream attempts nor provider latency.
 Preflight, advisor and topology calls keep their existing behavior.
 
-A finding can quote a source line containing backticks by using a longer
-backtick delimiter on both sides. Resume and publication validate the same
-three-line prefix. A valid finding cannot make incomplete coverage publishable.
+A finding quotes its motivating line in one code span. If matching outer
+delimiters collide with a single interior backtick run, the reviewer widens
+both delimiters and preserves the quoted bytes. Valid spans stay unchanged.
+Ambiguous spans, mismatched delimiters and oversized findings still fail.
+Individual and stack reports use the repaired content for both display and
+finding IDs. Resume and publication enforce the same confidence and coverage
+requirements.
 
 Draft runs emit `OCR availability status=unavailable` and preserve valid partial
 findings. An early rejection can leave no OCR result; coverage and cost remain

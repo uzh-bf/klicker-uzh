@@ -1986,12 +1986,54 @@ test('motivating lines require one nonempty code span and the original confidenc
     '`extra``',
     '`one` `two`',
     '``one`` ``two``',
+    '`prefix`first`second`',
+    '``prefix``suffix`',
+    '`left`right\rend`',
     '`value` trailing text',
     '`split\nline`',
     '`split\rline`',
   ]) {
     assert.throws(() => validate(span), /motivating line/)
   }
+})
+
+test('a single conflicting backtick run preserves source and finding identity through resume', () => {
+  const source = '  return ch === "`" && label === "$&"'
+  const finding = (span) => ({
+    path: 'src/complete.ts',
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'high',
+    content: `Confidence: 75/100\nAutofix: manual\nMotivating line: ${span}\nCheck the caller.`,
+  })
+  const original = finding('`' + source + '`')
+  const canonical = finding('``' + source + '``')
+  const parent = partialResumeResult()
+  const resumed = completedResumeResult(parent)
+  for (const result of [parent, resumed]) {
+    result.comments = [Object.freeze(original)]
+    result.summary.comments = 1
+  }
+  const merged = mergeOCRResumeResults(parent, resumed, 750_000)
+  const render = (result) =>
+    renderFinalReviewChunks(result, 'a'.repeat(40), completeReviewMetadata())[0]
+  const report = render(merged)
+  assert.ok(report.includes(canonical.content))
+  assert.equal(report, render({ ...merged, comments: [canonical] }))
+  assert.equal(parseReviewMetadata(report).findings.length, 1)
+
+  const wide = finding('`const separator = "```"`')
+  assert.ok(
+    render(completeReviewResult([wide])).includes(
+      '````const separator = "```"````'
+    )
+  )
+  const atLimit = { ...original, content: original.content.padEnd(12_000, 'x') }
+  assert.throws(
+    () => validateOCRResult(completeReviewResult([atLimit])),
+    /too long/
+  )
 })
 
 test('plans one resume from a valid partial OCR session', () => {

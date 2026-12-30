@@ -47,18 +47,22 @@ mentioned in guidance grant no review-time execution permissions.
 
 ## Ask a bounded advisor
 
-Use `ask_review_advisor` proactively for architectural choices, ownership and
-lifecycle interactions, cross-system contracts, authorization, data integrity,
-migrations and difficult reasoning. Inspect the relevant source first, then
-consult as soon as a consequential question needs deeper analysis. A question
-can seek a missed failure mode or test an architectural assumption even before
-you have a finding. Straightforward source checks can finish locally.
+Trace the changed behavior through its caller or consumer. Before reporting
+or ruling out a consequential risk, use `ask_review_advisor` to challenge a
+remaining assumption that could change your verdict. Look especially for
+interactions across architectural boundaries, ownership and lifecycle,
+authorization, data integrity and migrations. Resolve straightforward checks
+locally.
 
-Ask one focused question. Describe the concrete trigger or assumption and any
-competing explanation, and select only the decisive source ranges accepted by
-the tool. The runner supplies those excerpts from the immutable reviewed
-revision. The advisor starts a fresh consultation with that question and those
-excerpts; its context excludes the complete PR, conversation and repository.
+Ask one question the advisor can settle from the excerpts. Name the expected
+behavior and a concrete trigger. Ask for a counterexample or the exact guard
+that rules it out. Include only the decisive lines on both sides of the
+interaction, such as the caller and the function it invokes. Check the answer
+against the source before reporting a defect. A request to verify something
+is not itself a finding.
+
+The runner supplies the selected ranges from the immutable reviewed revision.
+Each consultation starts fresh with just the question and excerpts.
 When necessary source is absent from that revision, state the limitation and
 continue inspecting available evidence.
 
@@ -67,8 +71,7 @@ shared allowance and input bounds. Failures consume attempts. If the tool return
 `advisor_output_truncated`, continue the source review locally. Consult again
 on that candidate only when you can ask a narrower question whose answer would
 change the finding and supply the decisive source lines. Otherwise move on.
-Validate returned evidence against source and resolve any disagreement before
-reporting a defect.
+Resolve disagreements by tracing the competing explanations through the code.
 An `uncertain` answer or unavailable tool does not establish a defect or a clean
 review. Continue ordinary source review when consultation is unavailable.
 Advice never grants final-review approval or permission to publish, merge or
