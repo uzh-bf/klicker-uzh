@@ -6,7 +6,7 @@ import {
 } from '@klicker-uzh/adaptive-test-host/services/practiceQuizzes'
 import { prisma } from '@klicker-uzh/prisma'
 import * as DB from '@klicker-uzh/prisma/client'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, vi } from 'vitest'
 import {
   abandonAdaptivePracticeQuizAttempt,
   finalizeExpiredAdaptivePracticeQuizAttempts,
@@ -155,53 +155,59 @@ describe('adaptive practice quizzes in assessment mode', () => {
   })
 
   describe('mode', () => {
-    it('follows the course and forces a single attempt', async () => {
-      const owner = await createOwner()
-      const course = await createCourse(owner.id)
-      const ctx = lecturer(owner.id)
-      const fixture = await createTreeFixture(course.id, ctx)
+    itWithAdaptiveEngine(
+      'follows the course and forces a single attempt',
+      async () => {
+        const owner = await createOwner()
+        const course = await createCourse(owner.id)
+        const ctx = lecturer(owner.id)
+        const fixture = await createTreeFixture(course.id, ctx)
 
-      const normal = await createAdaptiveQuiz({
-        courseId: course.id,
-        fixture,
-        ctx,
-        name: 'normal',
-      })
-      expect(normal.isAssessmentEnabled).toBe(false)
-
-      await setAssessmentCourse(course.id, true)
-      const assessment = await createAdaptiveQuiz({
-        courseId: course.id,
-        fixture,
-        ctx,
-        name: 'assessment',
-      })
-      expect(assessment.isAssessmentEnabled).toBe(true)
-      await expect(
-        prisma.practiceQuizAdaptiveConfig.findUniqueOrThrow({
-          where: { practiceQuizId: assessment.id },
-        })
-      ).resolves.toMatchObject({ attemptSelectionPolicy: 'FIRST_COMPLETED' })
-    })
-
-    it('rejects research quizzes in an assessment course', async () => {
-      const owner = await createOwner()
-      const course = await createCourse(owner.id)
-      await setAssessmentCourse(course.id, true)
-      const ctx = lecturer(owner.id)
-      const fixture = await createTreeFixture(course.id, ctx)
-      await expect(
-        createAdaptiveQuiz({
+        const normal = await createAdaptiveQuiz({
           courseId: course.id,
           fixture,
           ctx,
-          preset: DB.AdaptivePracticeQuizPreset.RESEARCH,
+          name: 'normal',
         })
-      ).rejects.toMatchObject({
-        extensions: { code: 'ADAPTIVE_ASSESSMENT_CONFIG_UNSUPPORTED' },
-      })
-      await expect(prisma.practiceQuiz.count()).resolves.toBe(0)
-    })
+        expect(normal.isAssessmentEnabled).toBe(false)
+
+        await setAssessmentCourse(course.id, true)
+        const assessment = await createAdaptiveQuiz({
+          courseId: course.id,
+          fixture,
+          ctx,
+          name: 'assessment',
+        })
+        expect(assessment.isAssessmentEnabled).toBe(true)
+        await expect(
+          prisma.practiceQuizAdaptiveConfig.findUniqueOrThrow({
+            where: { practiceQuizId: assessment.id },
+          })
+        ).resolves.toMatchObject({ attemptSelectionPolicy: 'FIRST_COMPLETED' })
+      }
+    )
+
+    itWithAdaptiveEngine(
+      'rejects research quizzes in an assessment course',
+      async () => {
+        const owner = await createOwner()
+        const course = await createCourse(owner.id)
+        await setAssessmentCourse(course.id, true)
+        const ctx = lecturer(owner.id)
+        const fixture = await createTreeFixture(course.id, ctx)
+        await expect(
+          createAdaptiveQuiz({
+            courseId: course.id,
+            fixture,
+            ctx,
+            preset: DB.AdaptivePracticeQuizPreset.RESEARCH,
+          })
+        ).rejects.toMatchObject({
+          extensions: { code: 'ADAPTIVE_ASSESSMENT_CONFIG_UNSUPPORTED' },
+        })
+        await expect(prisma.practiceQuiz.count()).resolves.toBe(0)
+      }
+    )
 
     // Fails if practice quizzes are blocked in assessment courses without an
     // exception for adaptive quizzes.
@@ -491,7 +497,7 @@ describe('adaptive practice quizzes in assessment mode', () => {
       }
     )
 
-    it('returns nothing for a normal quiz', async () => {
+    itWithAdaptiveEngine('returns nothing for a normal quiz', async () => {
       const fixture = await createRuntimeFixture()
       await grantCourse(
         fixture.courseId,

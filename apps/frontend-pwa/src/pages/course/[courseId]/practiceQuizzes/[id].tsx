@@ -546,6 +546,20 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       }
     }
 
+    // The assessment app has no anonymous practice: signed-out students would
+    // only see "not available", so send them to the login and back.
+    if (process.env.ASSESSMENT_MODE === 'true') {
+      const localePrefix = ctx.locale ? `/${ctx.locale}` : ''
+      return {
+        redirect: {
+          destination: `${localePrefix}/login?redirect_to=${encodeURIComponent(
+            `${localePrefix}/course/${ctx.params.courseId}/practiceQuizzes/${ctx.params.id}`
+          )}`,
+          permanent: false,
+        },
+      }
+    }
+
     return addApolloState(apolloClient, {
       props: {
         id: ctx.params.id,
