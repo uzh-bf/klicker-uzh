@@ -100,12 +100,13 @@ TS
 verify_schema() {
   local status=0
 
-  # Compare the complete Prisma-managed schema without replaying migrations
-  # or changing either database. Raw engine diagnostics may contain URLs.
+  # Loading prisma.config.ts composes the adaptive models into .adaptive-schema.
+  # Compare that complete schema without replaying migrations or changing either
+  # database. Raw engine diagnostics may contain URLs.
   (
     cd "$ROOT/packages/prisma"
     pnpm exec prisma migrate diff --config prisma.config.ts \
-      --from-config-datasource --to-schema src/prisma/schema --exit-code \
+      --from-config-datasource --to-schema src/prisma/.adaptive-schema --exit-code \
       >/dev/null 2>&1
   ) || status=$?
   case "$status" in

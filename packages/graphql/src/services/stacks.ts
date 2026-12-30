@@ -1,4 +1,4 @@
-import { ICaseStudyElementEvaluationResults } from '@/schema/evaluation.js'
+import { createHash } from 'node:crypto'
 import {
   computeAwardedXp,
   computeSimpleAwardedPoints,
@@ -58,8 +58,8 @@ import {
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
 import { max, mean, median, min, quantileSeq, round, std } from 'mathjs'
-import { createHash } from 'node:crypto'
 import { toLowerCase } from 'remeda'
+import { ICaseStudyElementEvaluationResults } from '@/schema/evaluation.js'
 import type { Context } from '../lib/context.js'
 import { computeFsrsResult, type FsrsResult } from '../lib/spacedRepetition.js'
 import type {
@@ -73,6 +73,7 @@ type ExistingInstanceType = DB.ElementInstance & {
   elementStack?: {
     practiceQuizId?: string | null
     microLearningId?: string | null
+    practiceQuiz?: Pick<DB.PracticeQuiz, 'mode'> | null
   } | null
 }
 
@@ -331,7 +332,9 @@ async function getValidateFlashcardInstance({
       elementType: DB.ElementType.FLASHCARD,
     },
     include: {
-      elementStack: true,
+      elementStack: {
+        include: { practiceQuiz: { select: { mode: true } } },
+      },
       instanceStatistics: true,
       responses: participantId
         ? {
@@ -346,6 +349,8 @@ async function getValidateFlashcardInstance({
   // check if the instance exists and the response is valid
   if (
     !existingInstance ||
+    existingInstance.elementStack?.practiceQuiz?.mode ===
+      DB.PracticeQuizMode.ADAPTIVE ||
     existingInstance.elementType !== DB.ElementType.FLASHCARD ||
     ![
       FlashcardCorrectness.INCORRECT,
@@ -765,7 +770,9 @@ async function getValidateContentInstance({
       elementType: DB.ElementType.CONTENT,
     },
     include: {
-      elementStack: true,
+      elementStack: {
+        include: { practiceQuiz: { select: { mode: true } } },
+      },
       instanceStatistics: true,
       responses: participantId
         ? {
@@ -777,7 +784,10 @@ async function getValidateContentInstance({
     },
   })
 
-  return existingInstance
+  return existingInstance?.elementStack?.practiceQuiz?.mode ===
+    DB.PracticeQuizMode.ADAPTIVE
+    ? null
+    : existingInstance
 }
 
 async function createContentResponseDetail({
@@ -1117,7 +1127,9 @@ async function getValidateElementInstance({
       id,
     },
     include: {
-      elementStack: true,
+      elementStack: {
+        include: { practiceQuiz: { select: { mode: true } } },
+      },
       instanceStatistics: true,
       responses: participantId
         ? {
@@ -1129,7 +1141,10 @@ async function getValidateElementInstance({
     },
   })
 
-  return existingInstance
+  return existingInstance?.elementStack?.practiceQuiz?.mode ===
+    DB.PracticeQuizMode.ADAPTIVE
+    ? null
+    : existingInstance
 }
 
 function evaluateChoicesElementResponse({

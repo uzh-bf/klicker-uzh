@@ -1,12 +1,21 @@
 import { UserLoginScope } from '@klicker-uzh/prisma/client'
-import { COOKIE_NAMES, cookieName, verifyJWT } from '@klicker-uzh/util'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
+import type { ResponseServerDependencies } from './server.js'
 
 type AssessmentSession =
   | { participantId: string }
   | { error: 'missing_invalid_assessment_cookie' | 'invalid_assessment_cookie' }
 
 export async function assessmentSession(
-  header: string | undefined
+  header: string | undefined,
+  {
+    appSecret,
+    authOrigin,
+    verifyToken,
+  }: Pick<
+    ResponseServerDependencies,
+    'appSecret' | 'authOrigin' | 'verifyToken'
+  >
 ): Promise<AssessmentSession> {
   const prefix = `${cookieName(COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION)}=`
   const tokens = new Set<string>()
@@ -21,10 +30,12 @@ export async function assessmentSession(
     return { error: 'missing_invalid_assessment_cookie' }
   }
 
-  const { APP_SECRET: secret, APP_ORIGIN_AUTH: issuer } = process.env
-  if (!secret || !issuer) return { error: 'invalid_assessment_cookie' }
+  if (!appSecret || !authOrigin) return { error: 'invalid_assessment_cookie' }
   try {
-    const user = await verifyJWT(token, secret, { issuer, logFailure: false })
+    const user = await verifyToken(token, appSecret, {
+      issuer: authOrigin,
+      logFailure: false,
+    })
     if (
       typeof user.sub !== 'string' ||
       !user.sub ||

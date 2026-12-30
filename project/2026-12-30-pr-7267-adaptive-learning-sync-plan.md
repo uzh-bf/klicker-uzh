@@ -29,6 +29,10 @@ Confirm `sync-ancestry`, `check`, `check-gitleaks`, `test-graphql-status`, `test
 
 ## Progress
 
-The draft-resolution request authorizes the full integration through green draft checks. The initial source delta spans 229 files excluding the lockfile and project plans, with 20,228 additions and 1,087 deletions. The merge preview confirmed 24 conflicting paths. The next step is to combine the manifests and verify the frozen graph.
+The draft-resolution request authorizes the full integration through green draft checks. All 24 conflicts are resolved. The combined change spans 237 files excluding the lockfile and project plans, with 20,263 additions and 1,074 deletions before final verification.
+
+The response service now applies the scoped session checks within the adaptive server. The deployment and image suites, frozen dependency graph, workspace type checks and focused application tests passed. The startup comparison reproduced missing adaptive models with the plain schema. The composed schema matched the disposable database. The preserving startup check, recovery pins and contract test now use the same composition as Prisma.
+
+Verify the routed browser paths, complete the integrated review and confirm the draft workflows against the pushed head. Preserve the existing staging source and the draft boundary.
 
 Independent planning review called for explicit integration boundaries, test coverage, browser verification and check provenance. These requirements are included above.
