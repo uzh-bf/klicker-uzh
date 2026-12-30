@@ -10,6 +10,7 @@ permissions:
 
 env:
   ADMISSION: disabled
+  PLAYWRIGHT_CACHE_ENABLED: 'true'
   PREVIOUS: ${{ github.event.before }}
   SOURCE: 4d7cfd4eff06a5e10ad9a0d554c19e3fd08e07b7
 
