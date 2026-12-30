@@ -2446,9 +2446,15 @@ function validateStackOCRResult(result, knownPaths = null) {
   ) {
     throw new Error('Cumulative OCR result has incomplete summary counters')
   }
-  const findings = result.comments.map((comment, index) =>
-    validateFinding(comment, index)
-  )
+  const comments = result.comments.map((comment, index) => {
+    const { filePath, content } = validateFinding(comment, index)
+    if (knownPaths && !knownPaths.has(filePath)) {
+      throw new Error(
+        `Cumulative OCR finding ${index + 1} is outside the stack`
+      )
+    }
+    return { ...comment, content }
+  })
   const usage = validateUsage(
     {
       total_tokens: summary.total_tokens,
@@ -2457,16 +2463,7 @@ function validateStackOCRResult(result, knownPaths = null) {
     },
     'Cumulative OCR result'
   )
-  if (knownPaths) {
-    findings.forEach((finding, index) => {
-      if (!knownPaths.has(finding.filePath)) {
-        throw new Error(
-          `Cumulative OCR finding ${index + 1} is outside the stack`
-        )
-      }
-    })
-  }
-  return { comments: result.comments, summary, usage }
+  return { comments, summary, usage }
 }
 
 function validateProducerOCRResultForStack(result, knownPaths = null) {
@@ -3019,6 +3016,7 @@ function topologyPrompt({ manifest, codeSummary, mode, reviewRanges }) {
     'Review the supplied commit diffs for every layer, layer boundaries, dependency order, cross-layer integration, deployment and rollback behavior, and whether the cumulative code pass covered the changed paths.',
     'Complete coverage means every supplied layer diff was considered. It does not claim unchanged source or executed tests were reviewed.',
     'The evidence scope mode and repair ranges define finding admission. Full and incremental reviews both receive all layer diffs.',
+    'When a consequential interaction is unclear, ask the available advisor to test one concrete failure scenario against the smallest source ranges that show both sides of the layer boundary. Verify the answer against the diffs.',
     `The entire review job shares at most ${MAX_TOPOLOGY_ADVISOR_CALLS} consultations through ${ADVISOR_TOOL_NAME}, including consultations already used by the code pass. Make one tool call in a turn. If advice is unavailable, retain the evidence gap and continue your own review. When the tool is absent, return only the requested JSON object. Advice is evidence that you must verify against the supplied source.`,
     'A topology finding must depend on an interaction between stack layers. Omit single-layer concerns and any failure mode already reported by the code pass.',
     'Return only the requested JSON object. Report only verified merge-blocking correctness, security, data, contract, or operational failures supported by supplied diffs, a changed path, and valid owning layer numbers. Omit claims that require unavailable source or execution context. Do not report style preferences, speculative verification requests, or non-blocking follow-up suggestions.',

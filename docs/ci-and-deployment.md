@@ -560,9 +560,11 @@ The advisor receives one question and up to three source ranges, each at most
 120 lines and 8 KiB; the complete request is at most 16 KiB. Eight attempted
 consultations are shared across the job's workers, ranges, resume and topology.
 Its separate allowance is initialized once and cannot reset on a missing or
-corrupt continuation state. The portable reviewer skill directs difficult and
-architectural questions to the advisor after source inspection. The main
-reviewer validates the advice and owns all coverage and final findings. See
+corrupt continuation state. The reviewer traces the caller and asks the
+advisor to test one consequential assumption. Start with a specific failure
+scenario and the lines that would permit or prevent it. The suggested 20–30
+lines for the first question are guidance. The reviewer can include more
+evidence within the existing bounds and verifies the answer before reporting. See
 [the runtime guide](ocr-runtime.md). Unknown profiles and missing selected
 credentials fail closed without a provider switch.
 The adapter converts OCR's `max_completion_tokens` to `max_tokens` and exposes
@@ -586,8 +588,9 @@ MOAT final code reviews, the first tool-free main response may also finish with
 `stop`. OCR asks for a real tool call on the next iteration under the same
 limits. Empty text and prose carry no verdict. Another tool-free `stop` in that
 scope fails closed even if compression has removed the earlier turn.
-Auxiliary grouping, planning, filtering and compression requests remain
-unchanged. Manual jobs retain seven-day aggregate execution counters for request
+Manual individual and stack code reviews discard unusable plans in the
+same way as the draft runner. Auxiliary grouping, filtering and compression
+requests remain unchanged. Manual jobs retain seven-day counters for request
 counts, input/output usage, missing tools, length finishes and history
 restoration. These receipts contain no prompts, code, reasoning traces,
 credentials or raw provider errors. The trusted draft runner starts its adapters
@@ -768,9 +771,13 @@ The SDK still owns retries. Waiting uses the existing request and review time
 limits and counts toward neither upstream attempts nor provider latency.
 Preflight, advisor and topology calls keep their existing behavior.
 
-A finding can quote a source line containing backticks by using a longer
-backtick delimiter on both sides. Resume and publication validate the same
-three-line prefix. A valid finding cannot make incomplete coverage publishable.
+A finding quotes its motivating line in one code span. If matching outer
+delimiters collide with a single interior backtick run, the reviewer widens
+both delimiters and preserves the quoted bytes. Valid spans stay unchanged.
+Ambiguous spans, mismatched delimiters and oversized findings still fail.
+Individual and stack reports use the repaired content for both display and
+finding IDs. Resume and publication enforce the same confidence and coverage
+requirements.
 
 Draft runs emit `OCR availability status=unavailable` and preserve valid partial
 findings. An early rejection can leave no OCR result; coverage and cost remain
@@ -810,14 +817,16 @@ returns a local outline for a one-file group with at least 500 added and removed
 lines combined. It lists changed hunk coordinates and available declaration
 landmarks from the supplied diff. The full diff remains in the review.
 `local_outlines` counts these substitutions separately from provider usage.
-Other planning calls supply guidance only from a `stop` response with nonempty final text. Truncated
-or empty plans reach the stock CLI as an empty answer without reasoning, using
-its existing continue-without-plan path. HTTP success, original finish reason,
-returned usage and private native history remain intact; this adds no provider
-request or retry. Main-review reasoning and unrecognized task identities retain
-their existing handling. The separate final-review adapter is unchanged.
+For both draft and manual code reviews, the adapter accepts guidance from a
+recognized tool-free planning request only when the response ends with `stop`
+and contains nonblank final text. Otherwise OCR would fall back to the
+reasoning field when the answer is empty, or use unfinished text as a plan.
+The adapter returns an empty answer without reasoning so the CLI continues
+without a plan. HTTP success, original finish reason, returned usage and native
+history stay intact. This adds no provider request or retry. Only the draft
+runner can substitute a local outline.
 
-`OCR planning` logs and summaries count recognized responses as `usable`,
+Draft `OCR planning` logs and summaries count recognized responses as `usable`,
 `length`, `empty` or `invalid_finish`. `status=complete` means those diagnostic
 counters are available; `usable` identifies completed final plans. Missing or
 unfinished diagnostics report `status=unavailable`. Counters contain no affinity

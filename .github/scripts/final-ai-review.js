@@ -113,6 +113,7 @@ const FINDING_CATEGORIES = new Set([
 ])
 const FINDING_SEVERITIES = new Set(['critical', 'high', 'medium', 'low'])
 const DISPOSITION_STATES = new Set(['fixed', 'follow-up', 'rejected'])
+const MAX_FINDING_CONTENT_LENGTH = 12_000
 const FINDING_CONTENT_PREFIX_RE =
   /^Confidence: (\d{1,3})\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: ([^\n]*)(?:\n|$)/
 
@@ -1994,17 +1995,21 @@ function fencedBlock(value) {
   return `${fence}\n${value}\n${fence}`
 }
 
-function isSourceSpan(line) {
+function normalizeSourceSpan(line) {
   if (!line.startsWith('`') || !line.endsWith('`') || line.includes('\r'))
-    return false
+    return null
   const runs = line.match(/`+/g)
   const fence = runs[0]
-  return (
-    runs.length >= 2 &&
-    runs.at(-1) === fence &&
-    runs.slice(1, -1).every((run) => run.length < fence.length) &&
-    line.slice(fence.length, -fence.length).trim().length > 0
-  )
+  if (runs.length < 2 || runs.at(-1) !== fence) return null
+  const source = line.slice(fence.length, -fence.length)
+  if (!source.trim()) return null
+  if (runs.slice(1, -1).every((run) => run.length < fence.length)) return line
+
+  // One interior run can collide with the model's delimiters. More than
+  // one could be separate code spans, so we cannot infer a single quote.
+  if (runs.length !== 3) return null
+  const wider = '`'.repeat(runs[1].length + 1)
+  return wider + source + wider
 }
 
 function validateFinding(comment, index) {
@@ -2037,11 +2042,11 @@ function validateFinding(comment, index) {
     throw new Error(`Finding ${index + 1} has an invalid category`)
   }
 
-  const content = comment.content
+  let content = comment.content
   if (typeof content !== 'string' || !content) {
     throw new Error(`Finding ${index + 1} has invalid content`)
   }
-  if (content.length > 12_000) {
+  if (content.length > MAX_FINDING_CONTENT_LENGTH) {
     throw new Error(`Finding ${index + 1} content is too long`)
   }
   const confidenceMatch = content.match(FINDING_CONTENT_PREFIX_RE)
@@ -2050,8 +2055,16 @@ function validateFinding(comment, index) {
   if (!confidenceMatch || confidence < threshold || confidence > 100) {
     throw new Error(`Finding ${index + 1} has an invalid confidence score`)
   }
-  if (!isSourceSpan(confidenceMatch[3])) {
+  const span = confidenceMatch[3]
+  const normalized = normalizeSourceSpan(span)
+  if (normalized === null) {
     throw new Error(`Finding ${index + 1} has an invalid motivating line`)
+  }
+  if (normalized !== span) {
+    content = content.replace(span, () => normalized)
+    if (content.length > MAX_FINDING_CONTENT_LENGTH) {
+      throw new Error(`Finding ${index + 1} content is too long`)
+    }
   }
   if (
     Object.hasOwn(comment, 'suggestion_code') &&

@@ -57,6 +57,10 @@ rule alone would leave the procedure inactive.
 Stack topology can consult the advisor within its existing aggregate output
 allowance and deadline, then returns the existing strict final result.
 
+The advisor accepts a single `review_advice` call with a finish reason of
+`tool_calls` or `stop`. Both require valid arguments and evidence within the
+supplied source ranges. Prose alone and truncated responses are rejected.
+
 The advisor permits eight attempts shared across each review job, including
 workers, code ranges, resume and topology. Its private allowance is initialized
 once; unavailable or corrupt continuation state cannot reset it. Each attempt
