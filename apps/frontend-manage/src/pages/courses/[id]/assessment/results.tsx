@@ -2,6 +2,10 @@ import { useQuery } from '@apollo/client'
 import { faPenToSquare } from '@fortawesome/free-regular-svg-icons'
 import { faAward, faListCheck } from '@fortawesome/free-solid-svg-icons'
 import {
+  AdaptiveCourseResults,
+  AdaptiveSingleStudentResults,
+} from '@klicker-uzh/adaptive-manage-ui'
+import {
   GetAssessmentResultsCourseDocument,
   QGetCourseVerificationRecordCountDocument,
 } from '@klicker-uzh/graphql/dist/ops'
@@ -115,6 +119,7 @@ function CourseAssessmentResults() {
           </Button>
         </div>
       </div>
+      <AdaptiveCourseResults courseId={router.query.id as string} />
       <div className="flex w-full flex-row gap-2">
         <div className="w-1/2">
           <AssessmentStudentResultsTable
@@ -131,12 +136,18 @@ function CourseAssessmentResults() {
         </div>
         <div className="mt-11 w-1/2 pl-4">
           {!!selectedParticipant ? (
-            <Suspense>
-              <CourseSingleStudentResults
+            <>
+              <Suspense>
+                <CourseSingleStudentResults
+                  courseId={router.query.id as string}
+                  participantId={selectedParticipant.id}
+                />
+              </Suspense>
+              <AdaptiveSingleStudentResults
                 courseId={router.query.id as string}
                 participantId={selectedParticipant.id}
               />
-            </Suspense>
+            </>
           ) : (
             <UserNotification
               type="info"

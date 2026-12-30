@@ -1,3 +1,11 @@
+export {
+  type AdaptivePracticeQuizAssessmentCompetenceLevel,
+  type AdaptivePracticeQuizAssessmentResultStatus,
+  type AdaptivePracticeQuizAssessmentResults,
+  type AdaptivePracticeQuizAssessmentStudentResult,
+  finalizeExpiredAdaptivePracticeQuizAttempts,
+  getAdaptivePracticeQuizAssessmentResults,
+} from './adaptivePracticeQuizAssessmentResults.js'
 export type { AdaptiveAttemptReviewAccuracy } from './adaptivePracticeQuizAttemptAccuracy.js'
 export {
   type AdaptiveAttemptEstimateBackfill,
@@ -32,6 +40,12 @@ export {
   startAdaptivePracticeQuizAttempt,
   submitAdaptivePracticeQuizResponse,
 } from './adaptivePracticeQuizCommands.js'
+export {
+  type AdaptivePracticeQuizCourseAssessmentQuiz,
+  type AdaptivePracticeQuizCourseAssessmentStudentQuiz,
+  getAdaptivePracticeQuizCourseAssessment,
+  getAdaptivePracticeQuizCourseAssessmentStudent,
+} from './adaptivePracticeQuizCourseAssessment.js'
 export {
   type AdaptiveDryRunInput,
   type AdaptiveDryRunRecord,

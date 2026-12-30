@@ -6,18 +6,24 @@ interface useGamifiedCourseGroupingProps {
   gamifiedCourses: ElementSelectCourse[]
   nonGamifiedCourses: ElementSelectCourse[]
   assessmentCourses: ElementSelectCourse[]
+  /** Only adaptive practice quizzes can be created in assessment courses. */
+  allowAssessmentCourses?: boolean
 }
 
 function useGamifiedCourseGrouping({
   gamifiedCourses,
   nonGamifiedCourses,
   assessmentCourses,
+  allowAssessmentCourses = false,
 }: useGamifiedCourseGroupingProps): SelectGroup[] {
   const t = useTranslations()
 
   return [
     {
-      items: assessmentCourses.map((course) => ({ ...course, disabled: true })),
+      items: assessmentCourses.map((course) => ({
+        ...course,
+        disabled: !allowAssessmentCourses,
+      })),
       label: t('shared.generic.assessment'),
     },
     {

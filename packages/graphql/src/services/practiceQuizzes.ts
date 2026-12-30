@@ -1,6 +1,7 @@
 export { manipulatePracticeQuiz } from './practiceQuizManipulation.js'
 
 import { lockAdaptiveLearningCourseEnabled } from '@klicker-uzh/adaptive-server/services/adaptiveLearningRollout'
+import { syncAdaptiveAssessmentMode } from '@klicker-uzh/adaptive-server/services/adaptivePracticeQuizAssessmentMode'
 import {
   assertAdaptivePublishedPool,
   clearAdaptivePublishedPool,
@@ -447,6 +448,8 @@ export async function publishPracticeQuiz(
           )
         }
         await lockAdaptivePracticeQuizConfigForUpdate(id, prisma)
+        // The course may have changed since the draft was saved.
+        await syncAdaptiveAssessmentMode(id, prisma)
         const config = await prisma.practiceQuizAdaptiveConfig.findUnique({
           where: { practiceQuizId: id },
           select: { _count: { select: { attempts: true } } },

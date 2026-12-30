@@ -6,6 +6,14 @@ metadata:
   labels:
     {{- include "chart.labels" . | nindent 4 }}
 data:
+  {{- with include "chart.adaptiveEngineUrl" . }}
+  # Adaptive practice quizzes of assessment courses. The token comes from the
+  # backend secret (see deployment-assessment.yaml).
+  ADAPTIVE_ENGINE_URL: {{ . | quote }}
+  {{- end }}
+  {{- if and .Values.adaptiveEngine.enabled (not .Values.backendGraphql.adaptiveEngine.url) }}
+  ADAPTIVE_ENGINE_REVISION: {{ .Values.adaptiveEngine.image.tag | quote }}
+  {{- end }}
   API_DOMAIN: {{ .Values.assessment.backendGraphql.apiDomain | quote }}
   APP_MANAGE_DOMAIN: {{ .Values.assessment.backendGraphql.appManageDomain | quote }}
   APP_STUDENT_DOMAIN: {{ .Values.assessment.backendGraphql.appStudentDomain | quote }}

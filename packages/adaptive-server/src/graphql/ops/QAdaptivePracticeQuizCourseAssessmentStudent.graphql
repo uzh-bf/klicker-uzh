@@ -1,0 +1,17 @@
+query QAdaptivePracticeQuizCourseAssessmentStudent(
+  $courseId: String!
+  $participantId: String!
+) {
+  adaptivePracticeQuizCourseAssessmentStudent(
+    courseId: $courseId
+    participantId: $participantId
+  ) {
+    practiceQuizId
+    displayName
+    status
+    timeRanOut
+    levelLabel
+    confidence
+    completedAt
+  }
+}

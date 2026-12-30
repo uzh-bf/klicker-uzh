@@ -131,7 +131,8 @@ function CourseOverviewPage() {
     id: string,
     value: string,
     activityType: string,
-    dataCy: string
+    dataCy: string,
+    availableInAssessment = false
   ) => ({
     id,
     value,
@@ -141,12 +142,13 @@ function CourseOverviewPage() {
         <FontAwesomeIcon icon={faCrown} className="text-orange-400" />
       </div>
     ),
-    disabled: course.isAssessmentEnabled,
-    tooltip: course.isAssessmentEnabled
-      ? t('manage.course.activityNotAvailableAssessment', {
-          activityType,
-        })
-      : undefined,
+    disabled: course.isAssessmentEnabled && !availableInAssessment,
+    tooltip:
+      course.isAssessmentEnabled && !availableInAssessment
+        ? t('manage.course.activityNotAvailableAssessment', {
+            activityType,
+          })
+        : undefined,
     tooltipDelay: 0,
     data: { cy: dataCy },
   })
@@ -325,7 +327,9 @@ function CourseOverviewPage() {
                 'tab-practiceQuizzes',
                 'practiceQuizzes',
                 t('shared.generic.practiceQuizzes'),
-                'tab-practiceQuizzes'
+                'tab-practiceQuizzes',
+                // Adaptive practice quizzes can be used in assessment courses.
+                (course.practiceQuizzesInfo?.length ?? 0) > 0
               ),
               createAssessmentActivityTab(
                 'tab-microLearnings',
@@ -364,6 +368,7 @@ function CourseOverviewPage() {
                 courseId={course.id}
                 courseLanguage={course.language}
                 practiceQuizzes={course.practiceQuizzesInfo ?? []}
+                isAssessmentCourse={course.isAssessmentEnabled}
                 openCalendarView={() => showCalendarView(true)}
                 highlightedActivity={highlightedActivity}
               />
