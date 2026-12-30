@@ -1,22 +1,22 @@
 # DPO first-release completion and follow-up execution plan
 
-## Current reconciliation — 30 December 2026
+## Current reconciliation — 31 December 2026
 
-**Approval mode:** executable batch, approved by the user with “execute the plan with a goal.” Complete the six existing draft packages and their consequential verification, starting with R1 and coordinating R2 with the lecturer stack. Ordinary task-branch commits/pushes and draft descriptions are included. Stack restructuring, readiness changes, target merges, release/deployment, optional LA activation, real-environment writes and retained-data cleanup keep their existing named-authority boundaries. Transcript/media export extensions and KB use-time renewal remain deferred. Execution remains solo with one approved read-only review of #6257 scoring. Existing artifact root: `project/`; documentation vehicle: `rs/dpo-prd-prep`, draft [#6227](https://github.com/uzh-bf/klicker-uzh/pull/6227), target `v3`.
+**Scope.** Finish the six existing packages and their verification, starting with R1 and coordinating R2 with the lecturer workflow. Keep the plans in `project/` on `rs/dpo-prd-prep` ([#6227](https://github.com/uzh-bf/klicker-uzh/pull/6227) against `v3`). Work remains solo. The current review covers #6257 and #6227. Ordinary task-branch commits, pushes and PR descriptions are in scope. Changes to the stack or review status, target merges, deployment, optional analytics activation, real-environment writes and cleanup of retained data require separate approval. Transcript and media export extensions and KB use-time renewal remain deferred.
 
 This file owns execution/acceptance detail; the [DPO roadmap](./2026-09-06-dpo-integration-roadmap.md) owns cross-package order. The account-notice and choice-persistence foundation is already delivered. Preserve the September 8 DPO documents with tracked changes accepted and subsequent explicit user decisions. Public source/check evidence below is dated; runtime acceptance requires its own authorized verification.
 
 ### Published follow-up state
 
-| Package                     | Draft head / target                                                                                                                                             | Remaining boundary                                                                                                                    |
+| Package                     | Head / target                                                                                                                                                   | Remaining boundary                                                                                                                    |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | R1 chat notices/settings    | [#6249](https://github.com/uzh-bf/klicker-uzh/pull/6249), `a254b24b34`, `v3-ai`                                                                                 | Verify the hosted candidate with registered, guest and assessment accounts after review.                                              |
 | R2 KB confirmations         | [#6282](https://github.com/uzh-bf/klicker-uzh/pull/6282), `c6bf18d22b`, `v3-ai`                                                                                 | Verify the migration and scoped ingestion and retrieval on the selected staging candidate.                                            |
 | R3 exports                  | [#6253](https://github.com/uzh-bf/klicker-uzh/pull/6253), `892e509868`, `v3-ai`                                                                                 | Review the release boundary and coordinate the shared migration with #6913.                                                           |
-| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `a602ab0297`, `v3-ai`                                                                                 | Complete human review. Verify concurrent courses and near-deadline submissions on staging.                                            |
+| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `4da0227361`, `v3-ai`                                                                                 | Complete human review. Verify concurrent courses and near-deadline submissions on staging.                                            |
 | R4 withdrawal / eligibility | [#6258](https://github.com/uzh-bf/klicker-uzh/pull/6258), `03fd350f2c` and [#6267](https://github.com/uzh-bf/klicker-uzh/pull/6267), `a0f2888dc1`, both `v3-ai` | Keep analytics disabled. Resolve correctness for mixed histories, remaining empty scopes and legacy first refusals before activation. |
 
-All six remain drafts. See the [active checkpoint](#active-execution-checkpoint) for verification by source revision and outstanding acceptance work.
+Private points (#6257) and the two plans (#6227) are ready for review. The other five implementation PRs remain drafts. See the [active checkpoint](#active-execution-checkpoint) for verification by source revision and outstanding acceptance work.
 
 ### Alignment with other work
 
@@ -54,7 +54,7 @@ Application rollback retains the additive schema and saved decisions. A rollback
 
 Before reusing #5819/#5825 or the old consent/analytics stack, produce a per-operation schema mapping against the deployed four migrations. Generate only the missing schema delta with Prisma; retain unavoidable custom SQL with its reason. Prove upgrade from the deployed schema and a clean install in a disposable database, without duplicate columns, tables, indexes or rewritten applied migrations. Regenerate GraphQL output and synchronize analytics schema through repository tooling.
 
-Before a release, reconcile the current repository sync instructions and the `STG_SOURCE_BRANCH` selector. The October 26 source review finds maintained sync PRs for `v3 → v3-ai` and sibling destinations `v3-audit` and `v3-adaptive-learning`; the selector currently chooses `v3-adaptive-learning`. Earlier audit-only/direct-push instructions are stale for that operational route. Preserve merge commits and every required hop. This plan update changes no branch topology, integration authority or deployment configuration. Verify the selected candidate through staging before an independently authorized production rollout.
+Before promotion, check the [integration route](./2026-09-06-dpo-integration-roadmap.md#integration-and-release-route) against repository instructions and the current `STG_SOURCE_BRANCH` selector. Preserve the required hops and merge commits. Verify the selected staging candidate before a separately authorized production rollout.
 
 ## Binding behavior
 
@@ -150,7 +150,7 @@ The published completion route bypasses only the account-completion check, never
 | Private points and all-member averages                                                            | Existing scoring/group tests and retained draft cases                                                                                                          | **Reuse published retained-score cases:** extend only uncovered current scoring/group behavior.                                                                                    |
 | Wording, layout and publication                                                                   | Accepted-change document comparison, public website checks, prior screenshots                                                                                  | **None (automated content tests):** no prose-pinning tests. Human-readable comparison plus real default/all-expanded browser captures for changed surfaces.                        |
 
-Before each package's release, verify the complete delta against its immediate target, preserve the four applied migrations, run focused container checks and required exact-head CI, simplify/review at the workflow's applicable gates, and maintain the draft description with screenshot provenance. Promote through merge commits and independently validated STG candidate; acquire named PRD activation authority. Rollback preserves data and contains processing rather than restoring an old schema. No new provider or broad security audit is implied.
+Before each package's release, verify the complete delta against its immediate target, preserve the four applied migrations, run focused container checks and required exact-head CI, simplify/review at the workflow's applicable gates, and maintain the PR description with screenshot provenance. Promote through merge commits and independently validated STG candidate; acquire named PRD activation authority. Rollback preserves data and contains processing rather than restoring an old schema. No new provider or broad security audit is implied.
 
 ### Concrete verification and stop conditions
 
@@ -247,18 +247,22 @@ Research refusal never withdraws otherwise permitted LA. LA refusal never suppre
 
 ## Progress and next action
 
-The 29 December service tests cover the microlearning correction. The 27 December classroom simulations cover the earlier browser and worker revisions. Keep real-environment evidence private.
+Review the private points integration against `v3-ai` before including it in any staging candidate. The 31 December checks cover account deletion, cookies and group cache invalidation. The 29 December service tests cover the microlearning correction. The 27 December classroom simulations cover the earlier browser and worker revisions. Keep real-environment evidence private.
 
 LA activation, transcript and media export extensions, KB use-time renewal and retained-data cleanup remain separate milestones.
 
-The documentation vehicle changes only these two plans relative to its `v3` merge base. Explicit formatting, local links/anchors/fences, whitespace and staged secret scans passed. Main performed documentation simplification and self-review. Documentation verification requires no application runtime and does not establish application or hosted acceptance.
+[#6227](https://github.com/uzh-bf/klicker-uzh/pull/6227) changes only the two plans relative to `v3`. Its checks cover documentation. Each feature needs its own CI and staging verification.
 
 ### Active execution checkpoint
 
+**31 December — private points integration.** [`4da0227361`](https://github.com/uzh-bf/klicker-uzh/commit/4da0227361ca4b907d91e820785e07e05279dee2) incorporates `v3-ai` at `4ac10307c1`. The new regression check covers both effects of account deletion. The server expires the participant cookie for the active namespace and invalidates both the surviving group and the group that lost its only member. All 23 cookie and authentication tests and 49 focused GraphQL tests passed. The live response API and processor match the target.
+
+In Chromium, a synthetic student declined both optional uses and acknowledged the policy. The profile showed both refusals after login. The database contained both choice timestamps and the versioned acknowledgement. Deletion removed the synthetic account and the browser cookie. Revisiting the protected profile returned to account creation.
+
 **30 December — private points review.** [Greptile Plus](https://github.com/uzh-bf/klicker-uzh/pull/6257#issuecomment-7903835658) reviewed [`a602ab0297`](https://github.com/uzh-bf/klicker-uzh/commit/a602ab02978925c02484eb2ad00ebf2ada417fd2) against `v3-ai` at `1a06e3114e`. The [duplicate-attempt finding](https://github.com/uzh-bf/klicker-uzh/pull/6257#discussion_r5080348671) is resolved. The review scored 4/5 and raised no new findings. All nine required checks passed.
 
-- **GraphQL imports.** The sole remaining [Greptile finding](https://github.com/uzh-bf/klicker-uzh/pull/6257#discussion_r4999585221) concerns the shared group-score helper. Both `@/lib/groupScores.js` and `@/lib/groupScores` failed with `MODULE_NOT_FOUND` when code generation loaded the executable schema. Keep `../lib/groupScores.js` in the account, course and group services. With this import restored, generation, the GraphQL build, type checking and 49 tests across eight suites passed.
-- **Earlier comments.** The [draft description](https://github.com/uzh-bf/klicker-uzh/pull/6257) links the membership invalidation, bounded group refresh, batched quiz completion and response locking changes. Human review and any remaining GitHub conversation closures precede merge.
+- **GraphQL imports.** The [import finding](https://github.com/uzh-bf/klicker-uzh/pull/6257#discussion_r4999585221) concerns the shared group-score helper. Both `@/lib/groupScores.js` and `@/lib/groupScores` failed with `MODULE_NOT_FOUND` when code generation loaded the executable schema. Keep `../lib/groupScores.js` in the account, course and group services. With this import restored, generation, the GraphQL build, type checking and 49 tests across eight suites passed.
+- **Earlier comments.** The [PR description](https://github.com/uzh-bf/klicker-uzh/pull/6257) links the membership invalidation, bounded group refresh, batched quiz completion and response locking changes. Human review and any remaining GitHub conversation closures precede merge.
 
 **29 December — one microlearning attempt.** [Apex reported a race](https://github.com/uzh-bf/klicker-uzh/pull/6257#discussion_r5080348671) on `bfbfee2a4d`. Two requests from the same student both passed the initial check. In the reproduction, both wrote answer details, trials and raw scores. The points and XP windows prevented a second payout.
 

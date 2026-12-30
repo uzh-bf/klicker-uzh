@@ -72,7 +72,10 @@ export function validateLaunchTarget(
     }
   }
 
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+  // launch targets receive a bearer token in the URL, so only HTTPS is
+  // accepted, independent of LTI_DEV_MODE (which controls ltijs cookie
+  // validation, not the redirect target)
+  if (target.protocol !== 'https:') {
     return {
       ok: false,
       source,
@@ -114,6 +117,10 @@ function extractCustomRedirectTarget(token: unknown): unknown {
   if (!isRecord(custom)) return undefined
 
   return custom[CUSTOM_REDIRECT_CLAIM_KEY]
+}
+
+export function isAllowedLaunchHost(host: string): boolean {
+  return isAllowedHost(host, getAllowedDomains())
 }
 
 function getAllowedDomains(): string[] {

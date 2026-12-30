@@ -23,7 +23,8 @@ import { prop, sortBy } from 'remeda'
 import type { ICourse, ILeaderboardEntry } from '@/schema/course.js'
 import type { Context, ContextWithUser } from '../lib/context.js'
 import convertDateToUTCDatetime from '../lib/convertDateToUTCDatetime.js'
-import { computeRanks, orderStacks } from '../lib/util.js'
+import { orderStacks } from '../lib/spacedRepetition.js'
+import { computeRanks } from '../lib/util.js'
 import {
   calculateAssessmentCourseScores,
   getInstanceAvailablePoints,
@@ -2217,7 +2218,17 @@ export async function getPreviousPointCorrections(
 
   // fetch the course and include all live quiz and instance corrections
   const course = await ctx.prisma.course.findUnique({
-    where: { id: courseId! },
+    where: {
+      id: courseId!,
+      permissions: {
+        some: {
+          userId: ctx.user.sub,
+          permissionLevel: {
+            in: [DB.PermissionLevel.OWNER, DB.PermissionLevel.ADMIN],
+          },
+        },
+      },
+    },
     include: {
       liveQuizzes: {
         include: {

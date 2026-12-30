@@ -53,7 +53,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 12000,
-            "description": "Start with Confidence: NN/100, Autofix: mechanical or manual or not-applicable, and Motivating line: `exact source line` on consecutive lines. Confidence must be 50-100 for critical findings and 75-100 otherwise."
+            "description": "Start with Confidence: NN/100, Autofix: mechanical or manual or not-applicable, and Motivating line: `exact source line` on consecutive lines. Use one code span with a backtick delimiter longer than any backtick run in the source. Add a space inside each delimiter if the source starts or ends with a backtick. Confidence must be 50-100 for critical findings and 75-100 otherwise."
           }
         },
         "required": [

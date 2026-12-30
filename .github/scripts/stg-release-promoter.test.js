@@ -31,6 +31,8 @@ const {
   readCiEvidence,
   resolveInputs,
   validateCiSelection,
+  CI_SELECTION_STEP,
+  CI_SUITE_STEPS,
   REQUIRED_CI_WORKFLOWS,
   MANUAL_CONFIRMATION,
   PROMOTION_REF,
@@ -80,7 +82,7 @@ async function fixtureScanAdmission() {
 async function fixtureCiEvidence({ run }) {
   const workflow = REQUIRED_CI_WORKFLOWS[run.id - 500]
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     repository: REPOSITORY,
     workflow: { path: workflow.path, terminalJob: workflow.jobs[0].id },
     event: { name: 'push', branch: 'v3', sha: CANDIDATE_SHA },
@@ -88,13 +90,26 @@ async function fixtureCiEvidence({ run }) {
     selection: { state: 'run', reason: 'success' },
     reuse: null,
     decision: { outcome: 'pass', reason: 'success' },
-    jobs: [
-      ...workflow.jobs
-        .slice(1)
-        .map(({ id }) => ({ name: id, role: 'suite', result: 'success' })),
-      { name: 'filter', role: 'selection', result: 'success' },
+    jobs: [],
+    steps: [
+      { name: 'select', role: 'selection', result: 'success' },
+      ...Object.keys(CI_SUITE_STEPS[path.basename(workflow.path)] ?? {}).map(
+        (name) => ({
+          name,
+          role: 'suite',
+          result: 'success',
+        })
+      ),
     ],
   }
+}
+
+// The steps GitHub reports for the terminal job of a single-job workflow.
+function observedSteps(workflowPath) {
+  return Object.values({
+    ...CI_SELECTION_STEP,
+    ...CI_SUITE_STEPS[path.basename(workflowPath)],
+  }).map((name) => ({ name, status: 'completed', conclusion: 'success' }))
 }
 
 function reviewContext(eventName = 'workflow_dispatch', inputs = {}) {
@@ -170,18 +185,8 @@ function evidenceGithub({
       head_sha: CANDIDATE_SHA,
       status: 'completed',
       conclusion: 'success',
+      steps: observedSteps(w.path),
     }))
-  }
-  for (const [i] of REQUIRED_CI_WORKFLOWS.entries()) {
-    jobs[500 + i].push(
-      ...['filter'].map((name, n) => ({
-        id: 6000 + i * 10 + n,
-        name,
-        head_sha: CANDIDATE_SHA,
-        status: 'completed',
-        conclusion: 'success',
-      }))
-    )
   }
   runs = { ...ciRuns, ...runs }
   const runEndpoint = async (params) => ({
@@ -482,10 +487,23 @@ test('rejects unsafe workflow publication changes', () => {
     fixtureDefinitions({ pushBranches: ["'v3'"] }),
     /approved push triggers/
   )
+  // A candidate branch that has not synced the priority router yet keeps the
+  // previous types and must still promote.
+  const preRouter = mutate(
+    'types: [opened, synchronize, reopened, ready_for_review, labeled]',
+    'types: [opened, synchronize, reopened, ready_for_review]'
+  )
+  validateFixture({
+    definitions: preRouter,
+    expectedWorkflows: FIXTURE_STAGING_WORKFLOWS,
+    repository: REPOSITORY,
+    sourceBranch: 'v3',
+    targetIds: FIXTURE_TARGET_IDS,
+  })
   reject(
     'reduced pull-request types',
     mutate(
-      'types: [opened, synchronize, reopened, ready_for_review]',
+      'types: [opened, synchronize, reopened, ready_for_review, labeled]',
       'types: [opened]'
     ),
     /approved pull-request triggers/
@@ -493,8 +511,8 @@ test('rejects unsafe workflow publication changes', () => {
   reject(
     'workflow-level path filter',
     mutate(
-      '    types: [opened, synchronize, reopened, ready_for_review]',
-      '    paths:\n      - apps/auth/**\n    types: [opened, synchronize, reopened, ready_for_review]'
+      '    types: [opened, synchronize, reopened, ready_for_review, labeled]',
+      '    paths:\n      - apps/auth/**\n    types: [opened, synchronize, reopened, ready_for_review, labeled]'
     ),
     /must not filter pull-request paths/
   )
@@ -586,7 +604,10 @@ test('rejects unsafe workflow publication changes', () => {
   )
   reject(
     'ARM build no longer defers drafts',
-    mutate('github.event.pull_request.draft == false', 'true'),
+    mutate(
+      "(github.event_name != 'pull_request' || github.event.pull_request.draft == false)",
+      'true'
+    ),
     /does not defer draft builds/
   )
   reject(
@@ -621,8 +642,8 @@ test('rejects unsafe workflow publication changes', () => {
   reject(
     'status job no longer reports',
     mutate(
-      '    if: always()\n    runs-on: ubuntu-latest\n    timeout-minutes: 10',
-      '    if: success()\n    runs-on: ubuntu-latest\n    timeout-minutes: 10'
+      "(always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true'))",
+      'success()'
     ),
     /must report for every outcome/
   )
@@ -2572,40 +2593,127 @@ test('rejects manual apply when controller or release changed after dry run', as
   }
 })
 
-test('selection evidence binds identities and proves the selected suite result', async () => {
+function unitSelection(jobNames) {
   const definition = REQUIRED_CI_WORKFLOWS.find((w) =>
     w.path.endsWith('/test-unit.yml')
   )
-  const workflow = {
+  return {
     path: definition.path,
     jobs: [{ name: 'test-unit-status' }],
     run: { id: 504, attempt: 1 },
-    observedJobs: ['test-unit', 'filter'].map((name) => ({
+    observedJobs: jobNames.map((name) => ({
       name,
       status: 'completed',
       conclusion: 'success',
+      steps: observedSteps(definition.path),
     })),
   }
-  const evidence = await fixtureCiEvidence({ run: workflow.run })
+}
+
+const IDENTITY_MUTATIONS = [
+  (e) => {
+    e.schemaVersion = 3
+  },
+  (e) => {
+    e.event.name = 'pull_request'
+  },
+  (e) => {
+    e.run.attempt = 2
+  },
+  (e) => {
+    e.event.sha = CURRENT_SHA
+  },
+  (e) => {
+    e.reuse = { duplicateRunId: 123 }
+  },
+  (e) => {
+    e.selection.state = 'unknown'
+  },
+  (e) => {
+    e.selection = { state: 'no-change', reason: 'no-change' }
+  },
+]
+
+function assertSelection(evidence, workflow, mutations) {
   const validate = (value) =>
     validateCiSelection(value, workflow, REPOSITORY, CANDIDATE_SHA, 'v3')
   assert.equal(validate(evidence), evidence)
-  for (const mutate of [
+  for (const mutate of [...IDENTITY_MUTATIONS, ...mutations]) {
+    const invalid = structuredClone(evidence)
+    mutate(invalid)
+    assert.throws(() => validate(invalid), undefined, String(mutate))
+  }
+}
+
+test('selection evidence binds identities and proves the steps of a single job', async () => {
+  const workflow = unitSelection(['test-unit-status', 'SonarCloud'])
+  const evidence = await fixtureCiEvidence({ run: workflow.run })
+  assertSelection(evidence, workflow, [
     (e) => {
-      e.event.name = 'pull_request'
+      e.steps[0].result = 'failure'
     },
     (e) => {
-      e.run.attempt = 2
+      e.steps[1].result = 'skipped'
     },
     (e) => {
-      e.event.sha = CURRENT_SHA
+      e.steps[1].name = 'select'
     },
     (e) => {
-      e.reuse = { duplicateRunId: 123 }
+      e.steps[1].role = 'auxiliary'
     },
     (e) => {
-      e.selection.state = 'unknown'
+      e.steps.push(e.steps[1])
     },
+    (e) => {
+      e.steps = []
+    },
+    (e) => {
+      delete e.steps
+    },
+    (e) => {
+      e.jobs = [{ name: 'test-unit', role: 'suite', result: 'success' }]
+    },
+  ])
+
+  // The recorded steps never outrank the observed jobs and steps of the run.
+  const [terminal] = workflow.observedJobs
+  const [selection, suite] = terminal.steps
+  for (const observedJobs of [
+    [{ ...terminal, steps: undefined }],
+    [{ ...terminal, steps: [suite] }],
+    [{ ...terminal, steps: [selection] }],
+    [{ ...terminal, steps: [selection, { ...suite, conclusion: 'skipped' }] }],
+    [{ ...terminal, steps: [selection, suite, suite] }],
+    [],
+    unitSelection(['test-unit-status', 'test-unit']).observedJobs,
+    unitSelection(['test-unit-status', 'filter']).observedJobs,
+    [{ ...workflow.observedJobs[0], conclusion: 'failure' }],
+    [{ ...workflow.observedJobs[0], status: 'in_progress' }],
+  ]) {
+    assert.throws(() =>
+      validateCiSelection(
+        evidence,
+        { ...workflow, observedJobs },
+        REPOSITORY,
+        CANDIDATE_SHA,
+        'v3'
+      )
+    )
+  }
+})
+
+test('selection evidence of separate jobs still proves the selected suite', async () => {
+  const workflow = unitSelection(['test-unit', 'filter', 'test-unit-status'])
+  const { steps, ...current } = await fixtureCiEvidence({ run: workflow.run })
+  const evidence = {
+    ...current,
+    schemaVersion: 1,
+    jobs: [
+      { name: 'test-unit', role: 'suite', result: 'success' },
+      { name: 'filter', role: 'selection', result: 'success' },
+    ],
+  }
+  assertSelection(evidence, workflow, [
     (e) => {
       e.jobs[0].result = 'skipped'
     },
@@ -2621,16 +2729,13 @@ test('selection evidence binds identities and proves the selected suite result',
     (e) => {
       e.jobs = []
     },
-  ]) {
-    const invalid = structuredClone(evidence)
-    mutate(invalid)
-    assert.throws(() => validate(invalid))
-  }
-  const noChange = structuredClone(evidence)
-  noChange.selection = { state: 'no-change', reason: 'no-change' }
-  noChange.jobs[0].result = 'skipped'
+  ])
+  const skipped = structuredClone(evidence)
+  skipped.jobs[0].result = 'skipped'
   workflow.observedJobs[0].conclusion = 'skipped'
-  assert.throws(() => validate(noChange))
+  assert.throws(() =>
+    validateCiSelection(skipped, workflow, REPOSITORY, CANDIDATE_SHA, 'v3')
+  )
 })
 
 test('manual bootstrap explicitly binds an absent release', async () => {
@@ -2684,6 +2789,51 @@ test('default CI evidence reader decodes bounded archives and rejects ambiguous 
   artifacts.pop()
   artifacts[0].size_in_bytes = 1048577
   await assert.rejects(readCiEvidence(args), /ambiguous/)
+})
+
+test('default CI evidence reader selects the verified attempt among re-run artifacts', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-artifact-test-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const archives = {}
+  for (const attempt of [1, 2]) {
+    fs.writeFileSync(
+      path.join(dir, 'required-ci-evidence.json'),
+      JSON.stringify(await fixtureCiEvidence({ run: { id: 504, attempt } }))
+    )
+    execFileSync(
+      'zip',
+      ['-q', `evidence-${attempt}.zip`, 'required-ci-evidence.json'],
+      { cwd: dir }
+    )
+    archives[attempt] = fs.readFileSync(
+      path.join(dir, `evidence-${attempt}.zip`)
+    )
+  }
+  const artifacts = [1, 2].map((attempt) => ({
+    id: attempt,
+    name: 'required-ci-evidence',
+    expired: false,
+    size_in_bytes: archives[attempt].length,
+  }))
+  const github = {
+    paginate: async () => artifacts,
+    rest: {
+      actions: {
+        listWorkflowRunArtifacts: async () => {},
+        downloadArtifact: async ({ artifact_id }) => ({
+          data: archives[artifact_id],
+        }),
+      },
+    },
+  }
+  const args = (attempt) => ({
+    github,
+    context: reviewContext(),
+    run: { id: 504, attempt },
+  })
+  assert.equal((await readCiEvidence(args(2))).run.attempt, 2)
+  assert.equal((await readCiEvidence(args(1))).run.attempt, 1)
+  await assert.rejects(readCiEvidence(args(3)), /ambiguous/)
 })
 
 // The Sonar job delegates to the reusable analysis workflow, so GitHub reports

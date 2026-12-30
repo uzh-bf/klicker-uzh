@@ -14,21 +14,275 @@ const {
   MISTRAL_URL,
   MISTRAL_MODEL,
   MISTRAL_FLASH_MODEL,
+  MISTRAL_DEEPSEEK_MODEL,
+  MOAT_URL,
+  MOAT_FLASH_MODEL,
+  MOAT_ADVISOR_MODEL,
   normalizeMistralResponse,
   translateMistralRequest,
   createHistoryStore,
   createUsageJournal,
+  createProviderAvailability,
+  parseProviderPause,
   startAdapter,
   callMistral,
   estimateCost,
   buildCostReport,
   createProgressFilter,
   createProgressReporter,
+  summarizePlanGuidance,
 } = require('./ocr-mistral-adapter.cjs')
 
 const ADAPTER = path.join(__dirname, 'ocr-mistral-adapter.cjs')
 const CHAT_PATH = '/v1/chat/completions'
 const SHUTDOWN_PATH = '/shutdown'
+
+test('plan compatibility supplies only completed final text without retries or lost usage', async () => {
+  const key = '1234abcd-plan_task-0123456789abcdef'
+  const cases = [
+    { finish: 'stop', content: 'synthetic final plan', outcome: 'usable' },
+    { finish: 'length', content: '', outcome: 'length' },
+    { finish: 'length', content: 'partial final plan', outcome: 'length' },
+    { finish: 'stop', content: '', outcome: 'empty' },
+    { finish: 'stop', content: ' \n ', outcome: 'empty' },
+    { finish: 'content_filter', content: 'partial', outcome: 'invalid_finish' },
+    { finish: 'stop', content: '', outcome: null, enabled: false },
+    { finish: 'length', content: '', outcome: null, key: '1234abcd-plan_task' },
+    { finish: 'length', content: '', outcome: null, key: `x${key}` },
+    { finish: 'length', content: '', outcome: null, key: `${key}x` },
+    {
+      finish: 'length',
+      content: '',
+      outcome: null,
+      key: key.replace('plan_task', 'grouping_task'),
+    },
+    {
+      finish: 'length',
+      content: '',
+      outcome: null,
+      key: key.replace('0123456789abcdef', 'not-a-scope-hash'),
+    },
+    {
+      finish: 'length',
+      content: '',
+      outcome: null,
+      tools: [{ type: 'function', function: { name: 'synthetic_tool' } }],
+    },
+    {
+      finish: 'length',
+      content: '',
+      outcome: null,
+      tools: [{ type: 'function', function: { name: 'task_done' } }],
+    },
+  ]
+  for (const item of cases) {
+    const message = {
+      role: 'assistant',
+      content: item.content,
+      reasoning_content: 'SYNTHETIC_REASONING_ONLY',
+    }
+    const payload = completion(message, item.finish)
+    payload.usage = {
+      prompt_tokens: 100,
+      completion_tokens: 16384,
+      total_tokens: 16484,
+      prompt_tokens_details: { cached_tokens: 80 },
+    }
+    const fetchImpl = upstream(() => jsonResponse(200, payload))
+    const adapter = await startAdapter({
+      apiKey: 'synthetic',
+      finalPlanGuidance: item.enabled !== false,
+      fetchImpl,
+    })
+    try {
+      const result = await postJson(adapter, {
+        prompt_cache_key: item.key ?? key,
+        messages: [{ role: 'user', content: 'synthetic plan request' }],
+        max_tokens: 16384,
+        reasoning_effort: 'max',
+        ...(item.tools ? { tools: item.tools } : {}),
+      })
+      assert.equal(result.status, 200)
+      assert.equal(fetchImpl.calls.length, 1)
+      assert.equal(fetchImpl.calls[0].body.max_tokens, 16384)
+      assert.equal(fetchImpl.calls[0].body.reasoning_effort, 'max')
+      assert.equal(result.json.choices[0].finish_reason, item.finish)
+      assert.deepEqual(result.json.usage, {
+        prompt_tokens: 20,
+        completion_tokens: 16384,
+        total_tokens: 16404,
+      })
+      assert.deepEqual(
+        result.json.choices[0].message,
+        item.outcome && item.outcome !== 'usable'
+          ? { role: 'assistant', content: '' }
+          : message
+      )
+      assert.deepEqual(payload.choices[0].message, message)
+      const diagnostic = adapter.diagnostics()
+      assert.equal(diagnostic.completion_tokens, 16384)
+      assert.equal(diagnostic.prompt_tokens, 100)
+      assert.equal(diagnostic.cached_prompt_tokens, 80)
+      assert.equal(diagnostic.accepted_responses, 1)
+      assert.equal(diagnostic.length_finishes, item.finish === 'length' ? 1 : 0)
+      if (item.enabled === false) assert.equal(diagnostic.plan_guidance, null)
+      else {
+        assert.equal(diagnostic.plan_guidance.responses, item.outcome ? 1 : 0)
+        if (item.outcome)
+          assert.equal(diagnostic.plan_guidance[item.outcome], 1)
+      }
+    } finally {
+      await adapter.close()
+    }
+  }
+})
+
+test('only draft compression skips unusable snapshots and accounts for every upstream response once', async () => {
+  const request = {
+    prompt_cache_key: '1234abcd-memory_compression_task-0123456789abcdef',
+    messages: [{ role: 'user', content: 'first snapshot' }],
+    reasoning_effort: 'max',
+    max_tokens: 16384,
+  }
+  const fetchImpl = upstream(({ body }) => {
+    const visible = body.messages[0].content === 'changed snapshot'
+    const reply = completion(
+      {
+        role: 'assistant',
+        content: visible ? 'completed summary' : '',
+        reasoning_content: 'private fixture reasoning',
+        ...(visible
+          ? {}
+          : {
+              tool_calls: [
+                {
+                  id: 'unused',
+                  type: 'function',
+                  function: { name: 'unexpected', arguments: '{}' },
+                },
+              ],
+            }),
+      },
+      visible ? 'stop' : 'tool_calls'
+    )
+    reply.model = MOAT_FLASH_MODEL
+    return jsonResponse(200, reply)
+  })
+  const adapter = await startAdapter({
+    provider: 'moat-flash',
+    apiKey: 'synthetic',
+    guardDraftCompression: true,
+    fetchImpl,
+  })
+  try {
+    const first = await postJson(adapter, request)
+    const repeat = await postJson(adapter, request)
+    assert.deepEqual(first.json.choices[0].message, {
+      role: 'assistant',
+      content: '',
+    })
+    assert.deepEqual(
+      repeat.json.choices[0].message,
+      first.json.choices[0].message
+    )
+    assert.equal(first.json.usage.total_tokens, 7)
+    assert.equal(repeat.json.usage, undefined)
+    const changed = await postJson(adapter, {
+      ...request,
+      messages: [{ role: 'user', content: 'changed snapshot' }],
+    })
+    assert.deepEqual(changed.json.choices[0].message, {
+      role: 'assistant',
+      content: 'completed summary',
+    })
+    for (const other of [
+      {
+        ...request,
+        prompt_cache_key: request.prompt_cache_key.replace(
+          'memory_compression_task',
+          'review_filter_task'
+        ),
+      },
+      {
+        ...request,
+        tools: [{ type: 'function', function: { name: 'unexpected' } }],
+      },
+    ]) {
+      const reply = await postJson(adapter, other)
+      assert.equal(reply.json.choices[0].message.tool_calls.length, 1)
+    }
+    assert.equal(fetchImpl.calls.length, 4)
+    const diag = adapter.diagnostics()
+    assert.deepEqual(diag.draft_compression, {
+      usable: 1,
+      skipped: 1,
+      repeat_skips: 1,
+    })
+    assert.equal(diag.responses, 4)
+    assert.equal(diag.prompt_tokens, 12)
+    assert.equal(diag.completion_tokens, 16)
+  } finally {
+    await adapter.close()
+  }
+})
+
+test('draft compression discards private and unfinished text even without a tool call', async () => {
+  for (const [content, finish] of [
+    ['<think>synthetic reasoning</think>', 'stop'],
+    ['unfinished summary', 'length'],
+    ['interrupted summary', 'content_filter'],
+  ]) {
+    const payload = completion({ role: 'assistant', content }, finish)
+    payload.model = MOAT_FLASH_MODEL
+    const adapter = await startAdapter({
+      provider: 'moat-flash',
+      apiKey: 'synthetic',
+      guardDraftCompression: true,
+      fetchImpl: async () => jsonResponse(200, payload),
+    })
+    try {
+      const reply = await postJson(adapter, {
+        prompt_cache_key: '1234abcd-memory_compression_task-0123456789abcdef',
+        messages: [{ role: 'user', content: 'synthetic snapshot' }],
+      })
+      assert.deepEqual(reply.json.choices[0].message, {
+        role: 'assistant',
+        content: '',
+      })
+      assert.equal(adapter.diagnostics().draft_compression.skipped, 1)
+    } finally {
+      await adapter.close()
+    }
+  }
+})
+
+test('planning summary rejects missing, unfinished or inconsistent counters and reflects only fixed fields', () => {
+  const plan = {
+    responses: 4,
+    usable: 1,
+    length: 1,
+    empty: 1,
+    invalid_finish: 1,
+    PRIVATE_SENTINEL: 7,
+  }
+  assert.equal(
+    summarizePlanGuidance({ unfinished_requests: 0, plan_guidance: plan }),
+    'OCR planning status=complete responses=4 usable=1 length=1 empty=1 invalid_finish=1'
+  )
+  for (const record of [
+    null,
+    {},
+    { unfinished_requests: 0 },
+    { unfinished_requests: 1, plan_guidance: plan },
+    { unfinished_requests: 0, plan_guidance: { ...plan, responses: 5 } },
+    { unfinished_requests: 0, plan_guidance: { ...plan, length: -1 } },
+    { unfinished_requests: 0, plan_guidance: { ...plan, usable: null } },
+  ])
+    assert.equal(
+      summarizePlanGuidance(record),
+      'OCR planning status=unavailable'
+    )
+})
 
 test('usage journals bound output, reject symlinks and do not retain payload fields', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-usage-journal-'))
@@ -504,46 +758,77 @@ test('observed context results are isolated by conversation and deduplicate hist
   )
 })
 
-test('Mistral Flash fixes the draft model and max effort while preserving native tool requests', () => {
-  const body = {
-    model: MISTRAL_FLASH_MODEL,
-    messages: [{ role: 'user', content: 'synthetic' }],
-    reasoning_effort: 'max',
-    reasoning: { effort: 'none' },
-    provider: { only: ['untrusted'] },
-    max_completion_tokens: 16384,
-    prompt_cache_key: 'synthetic-session',
-    tools: [{ type: 'function', function: { name: 'task_done' } }],
-  }
-  const translated = translateMistralRequest(body, undefined, 'mistral-flash')
-  assert.equal(translated.model, MISTRAL_FLASH_MODEL)
-  assert.equal(translated.reasoning_effort, 'max')
-  assert.equal(translated.reasoning, undefined)
-  assert.equal(translated.provider, undefined)
-  assert.equal(translated.max_tokens, 16384)
-  assert.equal(translated.prompt_cache_key, 'synthetic-session')
-  assert.equal(translated.tool_choice, 'any')
-  for (const [change, code] of [
-    [{ reasoning_effort: 'high' }, 'invalid_request'],
-    [{ model: MISTRAL_MODEL }, 'model_mismatch'],
-  ])
+for (const [provider, model] of [
+  ['moat-flash', MOAT_FLASH_MODEL],
+  ['moat-advisor', MOAT_ADVISOR_MODEL],
+  ['mistral-flash', MISTRAL_FLASH_MODEL],
+  ['mistral-deepseek', MISTRAL_DEEPSEEK_MODEL],
+])
+  test(`${provider} fixes the model and max effort while preserving native tool requests`, () => {
+    const body = {
+      model,
+      messages: [{ role: 'user', content: 'synthetic' }],
+      reasoning_effort: 'max',
+      reasoning: { effort: 'none' },
+      provider: { only: ['untrusted'] },
+      max_completion_tokens: 16384,
+      prompt_cache_key: 'synthetic-session',
+      tools: [{ type: 'function', function: { name: 'task_done' } }],
+    }
+    const translated = translateMistralRequest(body, undefined, provider)
+    assert.equal(translated.model, model)
+    assert.equal(translated.reasoning_effort, 'max')
+    assert.equal(translated.reasoning, undefined)
+    assert.equal(translated.provider, undefined)
+    assert.equal(translated.max_tokens, 16384)
+    assert.equal(translated.prompt_cache_key, 'synthetic-session')
+    assert.equal(
+      translated.tool_choice,
+      provider.startsWith('moat-') ? 'required' : 'any'
+    )
+    for (const [change, code] of [
+      [{ reasoning_effort: 'high' }, 'invalid_request'],
+      [{ model: MISTRAL_MODEL }, 'model_mismatch'],
+    ])
+      assert.throws(
+        () =>
+          translateMistralRequest({ ...body, ...change }, undefined, provider),
+        { code }
+      )
     assert.throws(
       () =>
-        translateMistralRequest(
-          { ...body, ...change },
-          undefined,
-          'mistral-flash'
+        normalizeMistralResponse(
+          completion({ role: 'assistant', content: 'ok' }),
+          provider
         ),
-      { code }
+      { code: 'response_model_mismatch' }
     )
-  assert.throws(
-    () =>
-      normalizeMistralResponse(
-        completion({ role: 'assistant', content: 'ok' }),
-        'mistral-flash'
-      ),
-    { code: 'response_model_mismatch' }
-  )
+  })
+
+test('DeepSeek cost receipts use snapshot prices and reject GLM and unidentified receipts', () => {
+  const row = {
+    ...costReceipt(),
+    provider: 'mistral-deepseek',
+    model: MISTRAL_DEEPSEEK_MODEL,
+  }
+  const estimate = estimateCost(JSON.stringify(row), 'mistral-deepseek')
+  assert.ok(Math.abs(estimate.withCache - 0.20025) < 1e-10)
+  assert.ok(Math.abs(estimate.withoutCache - 0.42) < 1e-10)
+  assert.ok(Math.abs(estimate.savings - 0.21975) < 1e-10)
+  for (const bad of [
+    costReceipt(),
+    { ...row, model: MISTRAL_FLASH_MODEL },
+    { ...row, provider: 'mistral-flash' },
+  ]) {
+    const report = buildCostReport(
+      `${JSON.stringify(row)}\n${JSON.stringify({ ...bad, upstream_attempts: 2 })}`,
+      { adapter: 2 },
+      'mistral-deepseek'
+    )
+    assert.equal(report.estimate, null)
+    assert.equal(report.reportedResponseEstimate, null)
+    assert.ok(report.reasons.includes('provider_mismatch'))
+  }
 })
 
 test('Flash cost receipts use their model prices and reject mixed or unidentified models', () => {
@@ -1497,7 +1782,7 @@ test('manual workflows reconcile shared stage receipts against independent step 
     const preflight = steps.find((step) => step.includes('id: preflight'))
     const execution = steps.find((step) => step.includes(`id: ${stepId}`))
     const summary = steps.find((step) =>
-      step.includes('ocr-mistral-adapter.cjs summary')
+      step.includes('ocr-mistral-adapter.cjs final-summary')
     )
     const receiptPath = execution.match(/OCR_ADAPTER_DIAGNOSTICS_PATH: (.+)/)[1]
     assert.equal(
@@ -2005,7 +2290,7 @@ function loadReadRequestBody() {
   return sandboxModule.exports.__readRequestBody
 }
 
-async function loadLoopbackTransport(t, handler) {
+async function loadLoopbackTransport(t, handler, expectedUrl = MISTRAL_URL) {
   const server = http.createServer(handler)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
@@ -2021,7 +2306,7 @@ async function loadLoopbackTransport(t, handler) {
       if (name !== 'node:https') return require(name)
       return {
         request(upstreamUrl, options, callback) {
-          assert.equal(upstreamUrl, MISTRAL_URL)
+          assert.equal(upstreamUrl, expectedUrl)
           attempts++
           return http.request(url, options, callback)
         },
@@ -2033,6 +2318,8 @@ async function loadLoopbackTransport(t, handler) {
     Buffer,
     URL,
     AbortController,
+    AbortSignal,
+    Date,
     performance,
     setTimeout,
     clearTimeout,
@@ -2041,7 +2328,10 @@ async function loadLoopbackTransport(t, handler) {
       return Promise.reject(new Error('OCR_TRANSPORT_PRIVATE_SENTINEL'))
     },
   })
-  vm.runInContext(fs.readFileSync(ADAPTER, 'utf8'), context)
+  vm.runInContext(
+    `${fs.readFileSync(ADAPTER, 'utf8')}\nmodule.exports.__commandRun = commandRun\n`,
+    context
+  )
   return {
     ...sandboxModule.exports,
     attempts: () => attempts,
@@ -2610,80 +2900,256 @@ test('a finished response ignoring required tool use fails without entering OCR 
   }
 })
 
-test('one length-limited tool-free turn can continue natively; a repeated failure stops', async () => {
-  for (const recover of [true, false]) {
-    const native = {
-      role: 'assistant',
-      content: 'private unfinished answer',
-      reasoning_content: 'private unfinished reasoning',
-    }
-    const fetchImpl = upstream(({ body: { messages } }) =>
-      jsonResponse(
-        200,
-        recover && messages.some((message) => message.role === 'assistant')
-          ? completion(
-              {
-                role: 'assistant',
-                content: '',
-                tool_calls: [
-                  {
-                    id: 'done',
-                    type: 'function',
-                    function: {
-                      name: 'task_done',
-                      arguments: '{"state":"DONE"}',
-                    },
-                  },
-                ],
-              },
-              'tool_calls'
-            )
-          : completion(native, 'length')
-      )
-    )
-    const adapter = await startAdapter({ apiKey: 'synthetic-key', fetchImpl })
-    const request = {
-      messages: [{ role: 'user', content: 'synthetic input' }],
-      tools: [{ type: 'function', function: { name: 'task_done' } }],
-      max_completion_tokens: 55,
-    }
-    try {
-      const first = await postJson(adapter, request)
-      assert.equal(first.status, 200)
-      assert.equal(first.json.choices[0].finish_reason, 'length')
-      assert.equal(first.json.usage.completion_tokens, 4)
-      const echoed = { ...first.json.choices[0].message }
-      delete echoed.reasoning_content
-      const next = await postJson(adapter, {
-        ...request,
-        messages: [
-          ...request.messages,
-          echoed,
-          { role: 'user', content: 'continue' },
-        ],
-      })
-      assert.equal(next.status, recover ? 200 : 422)
-      if (recover) {
-        assert.equal(
-          next.json.choices[0].message.tool_calls[0].function.name,
-          'task_done'
-        )
-      } else {
-        assert.equal(next.json.error.code, 'required_tool_call_missing')
+for (const [provider, finish, content] of [
+  ['mistral', 'length', 'private unfinished answer'],
+  ['moat-flash', 'stop', ''],
+  ['moat-flash', 'stop', 'synthetic prose'],
+]) {
+  test(`required tool continuation for ${provider} ${finish} with ${content ? 'text' : 'empty text'}`, async () => {
+    for (const recover of [true, false]) {
+      const native = {
+        role: 'assistant',
+        content,
+        reasoning_content: 'private unfinished reasoning',
       }
-      assert.equal(fetchImpl.calls.length, 2)
-      assert.deepEqual(fetchImpl.calls[1].body.messages[1], native)
-      assert.ok(fetchImpl.calls.every((call) => call.body.max_tokens === 55))
-      const receipt = adapter.diagnostics()
-      assert.equal(receipt.completion_tokens, 8)
-      assert.equal(receipt.accepted_responses, recover ? 2 : 1)
-      assert.equal(receipt.history.misses, 0)
-      assert.equal(receipt.failures.length_no_tool, recover ? 0 : 1)
-      assert.equal(receipt.failures.required_tool_call_missing, 0)
-      assert.doesNotMatch(JSON.stringify(receipt), /private unfinished/)
-    } finally {
-      await adapter.close()
+      const fetchImpl = upstream(({ body: { messages } }) => {
+        const payload =
+          recover && messages.some((message) => message.role === 'assistant')
+            ? completion(
+                {
+                  role: 'assistant',
+                  content: '',
+                  tool_calls: [
+                    {
+                      id: 'done',
+                      type: 'function',
+                      function: {
+                        name: 'task_done',
+                        arguments: '{"state":"DONE"}',
+                      },
+                    },
+                  ],
+                },
+                'tool_calls'
+              )
+            : completion(native, finish)
+        if (provider === 'moat-flash') payload.model = MOAT_FLASH_MODEL
+        return jsonResponse(200, payload)
+      })
+      const adapter = await startAdapter({
+        apiKey: 'synthetic-key',
+        fetchImpl,
+        provider,
+        finalReviewContinuation: provider === 'moat-flash',
+      })
+      const request = {
+        messages: [{ role: 'user', content: 'synthetic input' }],
+        tools: [{ type: 'function', function: { name: 'task_done' } }],
+        max_completion_tokens: 55,
+        prompt_cache_key: '1234abcd-main_task-0123456789abcdef',
+      }
+      try {
+        const first = await postJson(adapter, request)
+        assert.equal(first.status, 200)
+        assert.equal(first.json.choices[0].finish_reason, finish)
+        assert.equal(first.json.choices[0].message.tool_calls, undefined)
+        assert.equal(first.json.usage.completion_tokens, 4)
+        const echoed = { ...first.json.choices[0].message }
+        delete echoed.reasoning_content
+        const next = await postJson(adapter, {
+          ...request,
+          messages: [
+            ...request.messages,
+            echoed,
+            { role: 'user', content: 'continue' },
+          ],
+        })
+        assert.equal(next.status, recover ? 200 : 422)
+        if (recover) {
+          assert.equal(
+            next.json.choices[0].message.tool_calls[0].function.name,
+            'task_done'
+          )
+        } else {
+          assert.equal(next.json.error.code, 'required_tool_call_missing')
+        }
+        assert.equal(fetchImpl.calls.length, 2)
+        assert.deepEqual(fetchImpl.calls[1].body.messages[1], native)
+        assert.ok(fetchImpl.calls.every((call) => call.body.max_tokens === 55))
+        const receipt = adapter.diagnostics()
+        assert.equal(receipt.completion_tokens, 8)
+        assert.equal(receipt.accepted_responses, recover ? 2 : 1)
+        assert.equal(receipt.history.misses, 0)
+        assert.equal(
+          receipt.failures.length_no_tool,
+          !recover && finish === 'length' ? 1 : 0
+        )
+        assert.equal(
+          receipt.failures.required_tool_call_missing,
+          !recover && finish === 'stop' ? 1 : 0
+        )
+        assert.doesNotMatch(JSON.stringify(receipt), /private unfinished/)
+      } finally {
+        await adapter.close()
+      }
     }
+  })
+}
+
+test('draft length recovery needs a matched tool result and survives compaction only once', async (t) => {
+  const response = (message, finish) => {
+    const payload = completion(
+      { role: 'assistant', content: '', ...message },
+      finish
+    )
+    payload.model = MOAT_FLASH_MODEL
+    return jsonResponse(200, payload)
+  }
+  let reply
+  const adapter = await startAdapter({
+    provider: 'moat-flash',
+    draftToolContinuation: true,
+    apiKey: 'synthetic',
+    fetchImpl: async () => reply(),
+  })
+  t.after(() => adapter.close())
+  const request = {
+    messages: [{ role: 'user', content: 'review' }],
+    tools: ['file_find', 'task_done'].map((name) => ({
+      type: 'function',
+      function: { name },
+    })),
+    prompt_cache_key: '1234abcd-main_task-0123456789abcdef',
+  }
+  const send = (messages) => postJson(adapter, { ...request, messages })
+  const initial = request.messages
+  const compact = [{ role: 'user', content: 'summary' }]
+
+  reply = () => response({}, 'length')
+  const first = await send(initial)
+  assert.equal(first.status, 200)
+  const retry = [
+    ...initial,
+    first.json.choices[0].message,
+    { role: 'user', content: 'continue' },
+  ]
+  assert.equal((await send(retry)).status, 422)
+  assert.equal((await send(compact)).status, 422)
+
+  const toolTurn = (name, finish, args = '{}') =>
+    response(
+      {
+        tool_calls: [
+          { id: name, type: 'function', function: { name, arguments: args } },
+        ],
+      },
+      finish
+    )
+  const receipt = {
+    role: 'tool',
+    tool_call_id: 'file_find',
+    content: 'fixture.js',
+  }
+  reply = () => toolTurn('file_find', 'length')
+  const truncatedTool = await send(retry)
+  assert.equal(truncatedTool.status, 200)
+  reply = () => response({}, 'length')
+  assert.equal(
+    (await send([...compact, truncatedTool.json.choices[0].message, receipt]))
+      .status,
+    422
+  )
+  reply = () => toolTurn('task_done', 'tool_calls', '{"state":"INVALID"}')
+  assert.equal((await send(retry)).status, 200)
+  reply = () => response({}, 'length')
+  assert.equal((await send(compact)).status, 422)
+
+  reply = () => toolTurn('file_find', 'tool_calls')
+  const tool = await send(retry)
+  assert.equal(tool.status, 200)
+  const echoed = [...compact, tool.json.choices[0].message]
+  const progress = [...echoed, receipt]
+  reply = () => response({}, 'length')
+  assert.equal((await send(echoed)).status, 422)
+  assert.equal(
+    (await send([...echoed, { ...receipt, tool_call_id: 'other' }])).status,
+    422
+  )
+  reply = () => response({ content: 'unfinished review' }, 'length')
+  assert.equal((await send(progress)).status, 422)
+  reply = () => response({}, 'stop')
+  assert.equal((await send(progress)).status, 422)
+  reply = () => response({}, 'length')
+  assert.equal(adapter.diagnostics().first_wrap_up_dispatch, null)
+  const reminder = {
+    role: 'user',
+    content: '[ocr:second-pass-wrap-up] fixture',
+  }
+  assert.equal((await send([...echoed, reminder])).status, 422)
+  const firstDispatch = adapter.diagnostics().requests
+  assert.equal(adapter.diagnostics().first_wrap_up_dispatch, firstDispatch)
+  const resumed = await send([...progress, reminder])
+  assert.equal(adapter.diagnostics().first_wrap_up_dispatch, firstDispatch)
+  assert.equal(resumed.status, 200)
+  assert.equal(resumed.json.choices[0].finish_reason, 'length')
+  assert.equal(resumed.json.choices[0].message.tool_calls, undefined)
+  assert.equal((await send(progress)).status, 422)
+  assert.equal((await send(compact)).status, 422)
+
+  // Stock OCR also completes a pass when task_done omits the state.
+  reply = () => toolTurn('task_done', 'tool_calls')
+  assert.equal((await send(progress)).status, 200)
+  const nextPass = [{ role: 'user', content: 'next pass' }]
+  reply = () => response({}, 'length')
+  const nextFirst = await send(nextPass)
+  assert.equal(nextFirst.status, 200)
+  reply = () => toolTurn('file_find', 'tool_calls')
+  const nextTool = await send([...nextPass, nextFirst.json.choices[0].message])
+  assert.equal(nextTool.status, 200)
+  reply = () => response({}, 'length')
+  assert.equal(
+    (await send([...compact, nextTool.json.choices[0].message, receipt]))
+      .status,
+    422
+  )
+})
+
+test('a final stop cannot gain a fresh continuation by dropping the echoed assistant turn', async () => {
+  const payload = completion(
+    {
+      role: 'assistant',
+      content: '',
+      reasoning_content: 'synthetic reasoning',
+    },
+    'stop'
+  )
+  payload.model = MOAT_FLASH_MODEL
+  const adapter = await startAdapter({
+    provider: 'moat-flash',
+    finalReviewContinuation: true,
+    apiKey: 'synthetic',
+    fetchImpl: async () => jsonResponse(200, payload),
+  })
+  const request = {
+    messages: [{ role: 'user', content: 'synthetic input' }],
+    tools: [{ type: 'function', function: { name: 'task_done' } }],
+    prompt_cache_key: '1234abcd-main_task-0123456789abcdef',
+  }
+  try {
+    assert.equal((await postJson(adapter, request)).status, 200)
+    const repeat = await postJson(adapter, {
+      ...request,
+      messages: [{ role: 'user', content: 'compacted input' }],
+    })
+    assert.equal(repeat.status, 422)
+    assert.equal(repeat.json.error.code, 'required_tool_call_missing')
+    assert.equal(
+      (await postJson(adapter, { ...request, prompt_cache_key: undefined }))
+        .status,
+      422
+    )
+  } finally {
+    await adapter.close()
   }
 })
 
@@ -2949,29 +3415,26 @@ test('conversation diagnostics have a fixed bound without losing aggregate usage
 })
 
 test('close drains accounting and attempts diagnostics once before its closure receipt', async () => {
-  let started
-  const upstreamStarted = new Promise((resolve) => {
-    started = resolve
-  })
+  const started = Promise.withResolvers()
+  const upstream = Promise.withResolvers()
+  let clock = 0
   const snapshots = []
-  const fetchImpl = async (_url, init) => {
-    started()
-    await new Promise((_resolve, reject) => {
-      init.signal.addEventListener('abort', () =>
-        setTimeout(() => reject(new Error('private-upstream-error')), 25)
-      )
-    })
+  const fetchImpl = (_url, init) => {
+    started.resolve(init.signal)
+    return upstream.promise
   }
   const adapter = await startAdapter({
     apiKey: 'private-key',
     fetchImpl,
+    now: () => clock,
     onClose: (snapshot) => snapshots.push(snapshot),
   })
   const request = postJson(adapter, {
     messages: [{ role: 'user', content: 'private-prompt' }],
   }).catch(() => undefined)
-  await upstreamStarted
+  const signal = await started.promise
   const closing = adapter.close()
+  assert.equal(signal.aborted, true)
   assert.equal(
     (
       await postJson(adapter, {
@@ -2980,6 +3443,9 @@ test('close drains accounting and attempts diagnostics once before its closure r
     ).status,
     503
   )
+  assert.equal(snapshots.length, 0)
+  clock += 25
+  upstream.reject(new Error('private-upstream-error'))
   await Promise.all([closing, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
@@ -2988,17 +3454,371 @@ test('close drains accounting and attempts diagnostics once before its closure r
   assert.doesNotMatch(JSON.stringify(snapshots), /private-/)
 })
 
-test('lifetime expiry uses the same single diagnostics callback', async () => {
+test('default lifetime drains an active request once at 50 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const snapshots = []
+  const started = Promise.withResolvers()
   const adapter = await startAdapter({
     apiKey: 'synthetic-key',
-    maxLifetimeMs: 20,
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
     onClose: (snapshot) => snapshots.push(snapshot),
   })
-  await adapter.closed
-  await adapter.close()
+  t.after(() => adapter.close())
+  t.mock.timers.tick(50 * 60 * 1000 - 1)
+  const request = postJson(adapter, {
+    messages: [{ role: 'user', content: 'synthetic' }],
+  }).catch(() => undefined)
+  const signal = await started.promise
+  assert.equal(signal.aborted, false)
+  t.mock.timers.tick(1)
+  assert.equal(signal.aborted, true)
+  await Promise.all([adapter.closed, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
+})
+
+// Use a fresh socket so pooled fetch timers cannot cross mock clocks.
+function manualRequest(adapter, signal) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      adapter.url + CHAT_PATH,
+      {
+        method: 'POST',
+        agent: false,
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + adapter.token,
+        },
+      },
+      (response) => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      }
+    )
+    request.on('error', reject)
+    request.end(
+      JSON.stringify({ messages: [{ role: 'user', content: 'synthetic' }] })
+    )
+  })
+}
+
+// Wait for a loopback request to reach the adapter without advancing mock time.
+async function received(adapter, count) {
+  const limit = performance.now() + 5000
+  while (adapter.diagnostics().requests < count) {
+    assert.ok(performance.now() < limit, 'request did not reach the adapter')
+    await new Promise(setImmediate)
+  }
+}
+
+test('manual workers share Retry-After and send one recovery request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const initial = Promise.withResolvers()
+  const probe = Promise.withResolvers()
+  const ok = completion({ role: 'assistant', content: 'synthetic' })
+  let calls = 0
+  const transport = await loadLoopbackTransport(t, async (req, res) => {
+    req.resume()
+    const attempt = ++calls
+    if (attempt <= 2) {
+      if (attempt === 2) initial.resolve()
+      await initial.promise
+      res.writeHead(429, { 'retry-after': attempt === 1 ? '45' : '5' })
+      return res.end('{}')
+    }
+    if (attempt === 3) await probe.promise
+    res.end(JSON.stringify(ok))
+  })
+  const adapter = await transport.startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  const first = await Promise.all([send(), send()])
+  assert.deepEqual(first, [502, 502])
+  const pending = Promise.all([send(), send()])
+  await received(adapter, 4)
+  t.mock.timers.tick(44_999)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+  probe.resolve()
+  assert.deepEqual(await pending, [200, 200])
+  const receipt = adapter.diagnostics()
+  assert.equal(receipt.upstream_attempts, 4)
+  assert.equal(receipt.failures.upstream_throttled, 2)
+  assert.equal(receipt.max_request_duration_ms, 0)
+  assert.equal(receipt.provider_availability.status, 'available')
+})
+
+for (const status of [200, 429]) {
+  test(`manual workers can proceed on probe headers while a ${status} body stalls`, {
+    timeout: 5000,
+  }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+    const ok = completion({ role: 'assistant', content: 'synthetic' })
+    const body = Promise.withResolvers()
+    const adapter = await startAdapter({
+      apiKey: 'synthetic',
+      now: Date.now,
+      onReviewDeadline() {},
+      fetchImpl: upstream((_record, n) => {
+        if (n === 1) return jsonResponse(429, {})
+        if (n !== 2) return jsonResponse(200, ok)
+        const stream = new ReadableStream({
+          async start(controller) {
+            await body.promise
+            controller.enqueue(Buffer.from(JSON.stringify(ok)))
+            controller.close()
+          },
+        })
+        return new Response(stream, { status })
+      }),
+    })
+    t.after(() => adapter.close())
+    assert.equal(await manualRequest(adapter), 502)
+    const workers = Promise.all([
+      manualRequest(adapter),
+      manualRequest(adapter),
+    ])
+    await received(adapter, 3)
+    t.mock.timers.tick(30_000)
+    await new Promise(setImmediate)
+    const atHeaders = adapter.diagnostics().upstream_attempts
+    if (status === 429) {
+      t.mock.timers.tick(59_999)
+      await new Promise(setImmediate)
+      assert.equal(adapter.diagnostics().upstream_attempts, 2)
+      t.mock.timers.tick(1)
+      await new Promise(setImmediate)
+    }
+    const beforeBody = adapter.diagnostics().upstream_attempts
+    body.resolve()
+    assert.deepEqual(
+      (await workers).sort(),
+      status === 429 ? [200, 502] : [200, 200]
+    )
+    assert.equal(atHeaders, status === 429 ? 2 : 3)
+    assert.equal(beforeBody, 3)
+  })
+}
+
+test('manual throttling reads all HTTP dates in UTC and rejects invalid dates', {
+  timeout: 5000,
+}, async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2050, 0, 5, 12),
+  })
+  const headers = [
+    'Wednesday, 05-Jan-50 12:01:00 GMT',
+    'Wed Jan  5 12:02:00 2050',
+    'Wed, 05 Jan 2050 12:03:00 GMT',
+    'Wed, 31 Feb 2050 12:03:00 GMT',
+    'Tuesday, 05-Jan-00 12:18:00 GMT', // More than 50 years ahead means 2000.
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  for (const [index, seconds] of [60, 60, 60, 120, 120].entries()) {
+    const worker = manualRequest(adapter)
+    await received(adapter, index + 2)
+    t.mock.timers.tick(seconds * 1000 - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await worker, 502)
+  }
+})
+
+test('persistent throttling backs off within the manual deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const headers = [
+    undefined,
+    'invalid',
+    undefined,
+    undefined,
+    new Date(500_000).toUTCString(),
+    '9999999999999',
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 600_000,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  assert.equal(await send(), 502)
+  for (const [index, end] of [30, 90, 210, 330, 500, 600].entries()) {
+    const request = send()
+    await received(adapter, index + 2)
+    t.mock.timers.tick(end * 1000 - Date.now() - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await request, end === 600 ? 410 : 502)
+  }
+  assert.equal(adapter.diagnostics().upstream_attempts, 6)
+  assert.equal(adapter.diagnostics().failures.upstream_throttled, 6)
+})
+
+test('a disconnected probe lets another waiting worker test recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const probe = Promise.withResolvers()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream(({ init }, n) => {
+      if (n === 1) return jsonResponse(429, {})
+      if (n === 2) {
+        probe.resolve()
+        return new Promise((_, reject) => {
+          init.signal.addEventListener('abort', () =>
+            reject(init.signal.reason)
+          )
+        })
+      }
+      return jsonResponse(
+        200,
+        completion({ role: 'assistant', content: 'synthetic' })
+      )
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const controller = new AbortController()
+  const cancelled = assert.rejects(manualRequest(adapter, controller.signal), {
+    name: 'AbortError',
+  })
+  await received(adapter, 2)
+  t.mock.timers.tick(30_000)
+  await probe.promise
+  const next = manualRequest(adapter)
+  await received(adapter, 3)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  controller.abort()
+  await cancelled
+  assert.equal(await next, 200)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+})
+
+test('payment refusal interrupts a manual rate-limit wait before dispatch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const availability = createProviderAvailability()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    availability,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: async () => jsonResponse(429, {}),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const queued = manualRequest(adapter)
+  await received(adapter, 2)
+  availability.markPaymentRequired()
+  assert.equal(await queued, 402)
+  assert.equal(adapter.diagnostics().upstream_attempts, 1)
+})
+
+test('manual expiry fails active and queued groups without provider retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const started = Promise.withResolvers()
+  let dispatches = 0
+  const advisor = new AbortController()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 4000,
+    onReviewDeadline: () => advisor.abort(),
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        dispatches++
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
+  })
+  t.after(() => adapter.close())
+  const send = () =>
+    postJson(adapter, {
+      messages: [{ role: 'user', content: 'synthetic' }],
+    })
+  const active = send()
+  const signal = await started.promise
+  t.mock.timers.tick(4000)
+  assert.equal(signal.aborted, true)
+  assert.equal(advisor.signal.aborted, true)
+  assert.equal((await active).status, 410)
+  const queued = await Promise.all(Array.from({ length: 8 }, send))
+  for (const response of queued) assert.equal(response.status, 410)
+  assert.equal(dispatches, 1)
+  t.mock.timers.tick(40_000)
+  await adapter.closed
+  assert.equal(adapter.diagnostics().unfinished_requests, 0)
+})
+
+test('only a configured manual review accepts a bounded adapter lifetime', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-window-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const config = path.join(directory, 'config.json')
+  const original = JSON.stringify({ llm: { model: MOAT_FLASH_MODEL } })
+  fs.writeFileSync(config, original, { mode: 0o600 })
+  fs.writeFileSync(
+    path.join(directory, 'ocr'),
+    '#!/usr/bin/env node\nsetTimeout(() => {}, 1300)\n',
+    { mode: 0o700 }
+  )
+  const env = {
+    PATH: directory + path.delimiter + process.env.PATH,
+    CMD_API_KEY: 'synthetic',
+    OCR_ADAPTER_PROVIDER: 'moat-flash',
+    OCR_ADAPTER_PROGRESS_FD: '3',
+  }
+  const command = ['--ocr-config', config, '--', 'ocr', 'review']
+  const run = (seconds, args = command) =>
+    runCli(['run', '--final-lifetime-seconds', seconds, ...args], env, {
+      liveProgress: true,
+    })
+  for (const invalid of ['0', '-1', '1.5', '4801', '1e3']) {
+    const result = await run(invalid)
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /invalid_final_lifetime/)
+  }
+  assert.equal((await run('1', ['--', 'ocr', 'review'])).code, 1)
+  assert.equal((await run('1', [...command.slice(0, -1), 'scan'])).code, 1)
+  for (const seconds of ['1', '4800']) {
+    const result = await run(seconds)
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(
+      result.live.includes('event=adapter_lifetime_expired'),
+      seconds === '1'
+    )
+    assert.equal(fs.readFileSync(config, 'utf8'), original)
+  }
 })
 
 test('close bounds an uncooperative request and marks its accounting incomplete', async () => {
@@ -3039,7 +3859,7 @@ test('close bounds an uncooperative request and marks its accounting incomplete'
   }
 })
 
-for (const provider of ['mistral', 'mistral-flash'])
+for (const provider of ['mistral', 'mistral-flash', 'mistral-deepseek'])
   test(`${provider}: compression restores only exact reasoned turns, retaining native thinking and bounds`, () => {
     const history = createHistoryStore({ maxEntries: 3, provider })
     const prefix = [
@@ -3124,7 +3944,7 @@ for (const provider of ['mistral', 'mistral-flash'])
     assert.equal(misses.misses, 6)
   })
 
-for (const provider of ['mistral', 'mistral-flash'])
+for (const provider of ['mistral', 'mistral-flash', 'mistral-deepseek'])
   test(`${provider}: compressed tool replay without echoed reasoning requires the same conversation and unique native state`, () => {
     const history = createHistoryStore({ maxEntries: 3, provider })
     const prefix = [{ role: 'user', content: 'original' }]
@@ -3271,6 +4091,7 @@ test('request conversion and native replay work over the loopback listener', asy
 for (const [provider, model] of [
   ['mistral', MISTRAL_MODEL],
   ['mistral-flash', MISTRAL_FLASH_MODEL],
+  ['mistral-deepseek', MISTRAL_DEEPSEEK_MODEL],
 ])
   test(`${provider}: native memory keeps concurrent groups with reused tool-call ids apart`, async () => {
     const make = (marker) => ({
@@ -3638,6 +4459,338 @@ test('upstream failures are redacted to a fixed safe error', async () => {
   }
 })
 
+test('provider pause parsing is strict and paused adapters never dispatch', async () => {
+  for (const value of [undefined, '', 'false', false])
+    assert.equal(parseProviderPause(value), false)
+  for (const value of ['true', true])
+    assert.equal(parseProviderPause(value), true)
+  for (const value of ['FALSE', '0', 0, null])
+    assert.throws(
+      () => parseProviderPause(value),
+      { code: 'invalid_provider_pause' },
+      String(value)
+    )
+
+  const availability = createProviderAvailability()
+  assert.deepEqual(availability.snapshot(), {
+    status: 'available',
+    reason: null,
+  })
+  availability.markPaymentRequired()
+  assert.deepEqual(availability.snapshot(), {
+    status: 'unavailable',
+    reason: 'provider_payment_required',
+  })
+
+  const fetchImpl = upstream(() =>
+    jsonResponse(200, completion({ role: 'assistant', content: 'synthetic' }))
+  )
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    paused: true,
+    fetchImpl,
+  })
+  try {
+    const response = await postJson(adapter, {
+      messages: [{ role: 'user', content: 'synthetic' }],
+    })
+    assert.equal(response.status, 403)
+    assert.equal(response.json.error.code, 'provider_paused')
+    assert.equal(fetchImpl.calls.length, 0)
+    assert.deepEqual(adapter.diagnostics().provider_availability, {
+      status: 'unavailable',
+      reason: 'provider_paused',
+    })
+  } finally {
+    await adapter.close()
+  }
+})
+
+test('confirmed upstream 402 stops repeated requests and a separate shared advisor adapter', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-402-latch-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const file = path.join(directory, 'events.jsonl')
+  const secret = 'PRIVATE_PROVIDER_SENTINEL'
+  const fetchImpl = upstream(() =>
+    jsonResponse(402, {
+      error: { code: 402, message: secret },
+      echo: secret,
+    })
+  )
+  const availability = createProviderAvailability()
+  const adapter = await startAdapter({
+    availability,
+    apiKey: 'synthetic',
+    usageJournalPath: file,
+    fetchImpl,
+  })
+  const advisor = await startAdapter({
+    apiKey: 'synthetic',
+    availability,
+    fetchImpl,
+  })
+  const mainBody = {
+    model: MISTRAL_MODEL,
+    messages: [{ role: 'user', content: 'synthetic main' }],
+    tools: [
+      { type: 'function', function: { name: 'task_done', parameters: {} } },
+    ],
+  }
+  const advisorBody = {
+    model: MISTRAL_MODEL,
+    messages: [{ role: 'user', content: 'synthetic advisor' }],
+  }
+  try {
+    const first = await postJson(adapter, mainBody)
+    assert.equal(first.status, 402)
+    assert.equal(first.json.error.code, 'provider_payment_required')
+    assert.doesNotMatch(first.text, /PRIVATE_PROVIDER_SENTINEL/)
+    for (const body of [mainBody, advisorBody, mainBody, advisorBody]) {
+      const response = await postJson(adapter, body)
+      assert.equal(response.status, 402)
+      assert.equal(response.json.error.code, 'provider_payment_required')
+      assert.doesNotMatch(response.text, /PRIVATE_PROVIDER_SENTINEL/)
+    }
+    assert.equal((await postJson(advisor, advisorBody)).status, 402)
+    assert.equal(advisor.diagnostics().upstream_attempts, 0)
+    assert.equal(fetchImpl.calls.length, 1)
+    const diagnostics = adapter.diagnostics()
+    assert.equal(diagnostics.upstream_attempts, 1)
+    assert.equal(diagnostics.responses, 0)
+    assert.deepEqual(diagnostics.last_upstream_error, {
+      http_status: 402,
+      code: 402,
+      reason: 'unknown',
+    })
+    assert.deepEqual(diagnostics.provider_availability, {
+      status: 'unavailable',
+      reason: 'provider_payment_required',
+    })
+    const rows = fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map(JSON.parse)
+    assert.equal(rows.filter((row) => row.event === 'dispatch').length, 1)
+    assert.deepEqual(
+      rows
+        .filter((row) => row.event === 'finished')
+        .map((row) => row.http_status),
+      [402, null, null, null, null]
+    )
+  } finally {
+    await advisor.close()
+    await adapter.close()
+  }
+})
+
+test('a 402 latch does not abort already dispatched work or lose its usage', async () => {
+  const firstHeaders = Promise.withResolvers()
+  const secondHeaders = Promise.withResolvers()
+  const draining = Promise.withResolvers()
+  const releaseDrain = Promise.withResolvers()
+  const fetchImpl = upstream((_record, index) => {
+    if (index === 1) return firstHeaders.promise
+    if (index === 2) return secondHeaders.promise
+    return jsonResponse(500, { error: { message: 'unexpected dispatch' } })
+  })
+  const availability = createProviderAvailability()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    availability,
+    fetchImpl,
+  })
+  const body = {
+    model: MISTRAL_MODEL,
+    messages: [{ role: 'user', content: 'synthetic' }],
+  }
+  let first
+  let second
+  let third
+  try {
+    first = postJson(adapter, body)
+    await waitFor(() => fetchImpl.calls.length === 1)
+    second = postJson(adapter, body)
+    await waitFor(() => fetchImpl.calls.length === 2)
+
+    let read = false
+    firstHeaders.resolve({
+      status: 402,
+      ok: false,
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (read) return { done: true }
+            read = true
+            draining.resolve()
+            await releaseDrain.promise
+            return {
+              done: false,
+              value: Buffer.from(
+                JSON.stringify({ error: { code: 402, message: 'synthetic' } })
+              ),
+            }
+          },
+        }),
+      },
+    })
+    await draining.promise
+    assert.equal(availability.reason, 'provider_payment_required')
+
+    third = postJson(adapter, body)
+    secondHeaders.resolve(
+      jsonResponse(
+        200,
+        completion({ role: 'assistant', content: 'already dispatched' })
+      )
+    )
+    const secondResult = await second
+    assert.equal(secondResult.status, 200)
+    assert.equal((await third).status, 402)
+    releaseDrain.resolve()
+    assert.equal((await first).status, 402)
+
+    const diagnostics = adapter.diagnostics()
+    assert.equal(fetchImpl.calls.length, 2)
+    assert.equal(diagnostics.upstream_attempts, 2)
+    assert.equal(diagnostics.responses, 1)
+    assert.equal(diagnostics.accepted_responses, 1)
+    assert.equal(diagnostics.prompt_tokens, 3)
+    assert.deepEqual(diagnostics.provider_availability, {
+      status: 'unavailable',
+      reason: 'provider_payment_required',
+    })
+  } finally {
+    firstHeaders.resolve(jsonResponse(402, { error: { code: 402 } }))
+    secondHeaders.resolve(
+      jsonResponse(200, completion({ role: 'assistant', content: 'synthetic' }))
+    )
+    releaseDrain.resolve()
+    await Promise.allSettled([first, second, third].filter(Boolean))
+    await adapter.close()
+  }
+})
+
+test('other rejected and transient upstream responses do not latch availability', async () => {
+  for (const status of [401, 403, 429, 502, 503]) {
+    const fetchImpl = upstream(() =>
+      jsonResponse(status, { error: { message: 'synthetic' } })
+    )
+    const adapter = await startAdapter({ apiKey: 'synthetic', fetchImpl })
+    try {
+      const response = await postJson(adapter, {
+        messages: [{ role: 'user', content: 'synthetic' }],
+      })
+      assert.equal(response.status, 502)
+      assert.equal(fetchImpl.calls.length, 1)
+      assert.deepEqual(adapter.diagnostics().provider_availability, {
+        status: 'available',
+        reason: null,
+      })
+    } finally {
+      await adapter.close()
+    }
+  }
+})
+
+test('direct provider 402 is fixed and nonretryable, and pause blocks dispatch', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-direct-402-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const file = path.join(directory, 'events.jsonl')
+  const secret = 'PRIVATE_PROVIDER_SENTINEL'
+  const availability = createProviderAvailability()
+  const fetchImpl = upstream(
+    () =>
+      new Response(secret, {
+        status: 402,
+        headers: { 'content-type': 'text/plain' },
+      })
+  )
+  const options = {
+    apiKey: 'synthetic',
+    availability,
+    usageJournalPath: file,
+    fetchImpl,
+    body: {
+      model: MISTRAL_MODEL,
+      messages: [{ role: 'user', content: 'synthetic' }],
+    },
+  }
+  await assert.rejects(
+    () => callMistral(options),
+    (error) => {
+      assert.equal(error.code, 'provider_payment_required')
+      assert.equal(error.status, 402)
+      assert.equal(error.retryable, false)
+      assert.doesNotMatch(error.message, /PRIVATE_PROVIDER_SENTINEL/)
+      return true
+    }
+  )
+  assert.equal(availability.reason, 'provider_payment_required')
+  await assert.rejects(
+    () => callMistral(options),
+    (error) => {
+      assert.equal(error.code, 'provider_payment_required')
+      assert.equal(error.status, 402)
+      assert.equal(error.retryable, false)
+      return true
+    }
+  )
+  assert.equal(fetchImpl.calls.length, 1)
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse)
+  assert.equal(rows.filter((row) => row.event === 'dispatch').length, 1)
+  assert.deepEqual(
+    rows
+      .filter((row) => row.event === 'finished')
+      .map((row) => row.http_status),
+    [402]
+  )
+
+  const pausedFetch = upstream(() =>
+    jsonResponse(200, completion({ role: 'assistant', content: 'synthetic' }))
+  )
+  const summaryPath = path.join(directory, 'summary.md')
+  const outputPath = path.join(directory, 'output.txt')
+  fs.writeFileSync(summaryPath, '')
+  fs.writeFileSync(outputPath, '')
+  const previousSummary = process.env.GITHUB_STEP_SUMMARY
+  const previousOutput = process.env.GITHUB_OUTPUT
+  process.env.GITHUB_STEP_SUMMARY = summaryPath
+  process.env.GITHUB_OUTPUT = outputPath
+  try {
+    await assert.rejects(
+      () =>
+        callMistral({
+          ...options,
+          apiKey: undefined,
+          availability: undefined,
+          paused: true,
+          fetchImpl: pausedFetch,
+        }),
+      (error) => {
+        assert.equal(error.code, 'provider_paused')
+        assert.equal(error.status, 403)
+        assert.equal(error.retryable, false)
+        return true
+      }
+    )
+  } finally {
+    if (previousSummary === undefined) delete process.env.GITHUB_STEP_SUMMARY
+    else process.env.GITHUB_STEP_SUMMARY = previousSummary
+    if (previousOutput === undefined) delete process.env.GITHUB_OUTPUT
+    else process.env.GITHUB_OUTPUT = previousOutput
+  }
+  assert.equal(pausedFetch.calls.length, 0)
+  assert.equal(
+    fs.readFileSync(summaryPath, 'utf8'),
+    'OCR provider availability status=unavailable reason=provider_paused\n'
+  )
+  assert.equal(
+    fs.readFileSync(outputPath, 'utf8'),
+    'provider_unavailable=provider_paused\n'
+  )
+})
+
 test('rejection diagnostics keep only HTTP status and allowlisted numeric codes', async () => {
   const secret = 'PRIVATE_PROVIDER_SENTINEL'
   const cases = [
@@ -3796,8 +4949,11 @@ test('OpenRouter budget reasons are content-free, bounded and provider-scoped', 
         const response = await postJson(adapter, {
           messages: [{ role: 'user', content: 'synthetic' }],
         })
-        assert.equal(response.status, 502)
-        assert.equal(response.json.error.code, 'upstream_error')
+        assert.equal(response.status, status === 402 ? 402 : 502)
+        assert.equal(
+          response.json.error.code,
+          status === 402 ? 'provider_payment_required' : 'upstream_error'
+        )
         const receipt = adapter.diagnostics()
         assert.deepEqual(receipt.last_upstream_error, {
           http_status: status,
@@ -3859,7 +5015,7 @@ test('late rejection bodies cannot overwrite a newer observed error or an earlie
   try {
     await draining.promise
     const snapshot = adapter.diagnostics()
-    assert.equal((await postJson(adapter, body)).status, 502)
+    assert.equal((await postJson(adapter, body)).status, 402)
     release.resolve('{"error":{"code":403,"message":"Key limit exceeded"}}')
     assert.equal((await first).status, 502)
     assert.deepEqual(adapter.diagnostics().last_upstream_error, {
@@ -4188,6 +5344,71 @@ test('default upstream transport completes delayed headers and streamed bodies a
   assert.equal(receipt.completion_tokens, 4)
 })
 
+test('run exits nonzero after a confirmed 402 even when the child succeeds', {
+  timeout: 6000,
+}, async (t) => {
+  const requests = []
+  const transport = await loadLoopbackTransport(t, async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    requests.push(JSON.parse(body))
+    res.writeHead(402, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: { code: 402, message: 'synthetic' } }))
+  })
+  const names = [
+    'GITHUB_OUTPUT',
+    'GITHUB_STEP_SUMMARY',
+    'MISTRAL_API_KEY',
+    'OCR_ADAPTER_DIAGNOSTICS_PATH',
+    'OCR_ADAPTER_PROVIDER',
+    'OCR_PROVIDER_PAUSED',
+  ]
+  const previous = Object.fromEntries(
+    names.map((name) => [name, process.env[name]])
+  )
+  delete process.env.GITHUB_OUTPUT
+  delete process.env.GITHUB_STEP_SUMMARY
+  process.env.MISTRAL_API_KEY = 'synthetic-key'
+  delete process.env.OCR_ADAPTER_DIAGNOSTICS_PATH
+  process.env.OCR_ADAPTER_PROVIDER = 'mistral'
+  process.env.OCR_PROVIDER_PAUSED = 'false'
+  try {
+    const child = `
+      ;(async () => {
+        const response = await fetch(process.env.OCR_LLM_URL, {
+          method: 'POST',
+          headers: {
+            authorization: \`Bearer \${process.env.OCR_LLM_TOKEN}\`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: process.env.OCR_LLM_MODEL,
+            messages: [{ role: 'user', content: 'synthetic' }],
+          }),
+        })
+        await response.arrayBuffer()
+        process.exitCode = response.status === 402 ? 0 : 7
+      })().catch(() => { process.exitCode = 7 })
+    `
+    const code = await transport.__commandRun([
+      '--',
+      process.execPath,
+      '-e',
+      child,
+    ])
+    assert.equal(code, 1)
+    assert.equal(transport.attempts(), 1)
+    assert.deepEqual(requests[0].messages, [
+      { role: 'user', content: 'synthetic' },
+    ])
+  } finally {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name]
+      else process.env[name] = previous[name]
+    }
+  }
+})
+
 test('default upstream transport bounds stalled headers, bodies, size and redirects at both callers', {
   timeout: 6000,
 }, async (t) => {
@@ -4437,6 +5658,7 @@ test('callMistral wraps raw fetch failures instead of leaking them', async () =>
 
 const RUN_SCRIPT =
   'process.stdout.write(JSON.stringify({' +
+  ' moatKey: process.env.CMD_API_KEY ?? null,' +
   ' key: process.env.MISTRAL_API_KEY ?? null,' +
   ' routerKey: process.env.OPENROUTER_API_KEY ?? null,' +
   ' url: process.env.OCR_LLM_URL ?? null,' +
@@ -4560,15 +5782,19 @@ test('run completes the existing OCR config per attempt and restores it on every
   }
 })
 
-test('run strips both upstream keys and injects only the selected loopback model', async () => {
+test('run strips upstream keys and injects only the selected loopback model', async () => {
   for (const [provider, model] of [
     [undefined, MISTRAL_MODEL],
+    ['moat-flash', MOAT_FLASH_MODEL],
+    ['moat-advisor', MOAT_ADVISOR_MODEL],
     ['mistral-flash', MISTRAL_FLASH_MODEL],
+    ['mistral-deepseek', MISTRAL_DEEPSEEK_MODEL],
     ['openrouter', 'deepseek/deepseek-v4.1-flash-1017'],
   ]) {
     const result = await runCli(
       ['run', '--', process.execPath, '-e', RUN_SCRIPT],
       {
+        CMD_API_KEY: 'synthetic-moat-key',
         MISTRAL_API_KEY: 'sk-synthetic-run',
         OPENROUTER_API_KEY: 'sk-synthetic-router',
         OCR_ADAPTER_PROVIDER: provider,
@@ -4577,6 +5803,7 @@ test('run strips both upstream keys and injects only the selected loopback model
     assert.equal(result.code, 0)
     const seen = JSON.parse(result.stdout)
     assert.equal(seen.key, null)
+    assert.equal(seen.moatKey, null)
     assert.equal(seen.routerKey, null)
     assert.match(seen.url, /^http:\/\/127\.0\.0\.1:\d+\/v1\/chat\/completions$/)
     assert.equal(seen.token, true)
@@ -5118,5 +6345,343 @@ test('run with live progress terminates its listener on SIGTERM', async () => {
     child.kill('SIGKILL')
     await exited
     fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('direct DeepSeek calls retain native tool reasoning, usage identity and the shared cancellation signal', async () => {
+  const history = createHistoryStore({ provider: 'mistral-deepseek' })
+  const receipts = []
+  const messages = [{ role: 'user', content: 'synthetic bounded question' }]
+  let calls = 0
+  const fetchImpl = async (_url, options) => {
+    const body = JSON.parse(options.body)
+    calls += 1
+    assert.equal(body.model, MISTRAL_DEEPSEEK_MODEL)
+    assert.equal(body.reasoning_effort, 'max')
+    if (calls === 2)
+      assert.equal(
+        body.messages[1].reasoning_content,
+        'synthetic native reasoning'
+      )
+    return new Response(
+      JSON.stringify({
+        model: MISTRAL_DEEPSEEK_MODEL,
+        choices: [
+          {
+            finish_reason: calls === 1 ? 'tool_calls' : 'stop',
+            message:
+              calls === 1
+                ? {
+                    role: 'assistant',
+                    content: '',
+                    reasoning_content: 'synthetic native reasoning',
+                    tool_calls: [
+                      {
+                        id: 'call_1',
+                        type: 'function',
+                        function: {
+                          name: 'ask_review_advisor',
+                          arguments: '{}',
+                        },
+                      },
+                    ],
+                  }
+                : { role: 'assistant', content: '{}' },
+          },
+        ],
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 20,
+          total_tokens: 120,
+          prompt_tokens_details: { cached_tokens: 80 },
+        },
+      })
+    )
+  }
+  const request = (body) =>
+    callMistral({
+      apiKey: 'synthetic',
+      provider: 'mistral-deepseek',
+      body,
+      history,
+      fetchImpl,
+      diagnosticsStage: 'topology',
+      diagnosticsSink: (row) => receipts.push(row),
+    })
+  const first = await request({ messages })
+  messages.push(first.choices[0].message, {
+    role: 'tool',
+    tool_call_id: 'call_1',
+    content: 'synthetic advice',
+  })
+  await request({ messages })
+  assert.equal(receipts.length, 2)
+  assert.ok(
+    receipts.every(
+      (row) =>
+        row.provider === 'mistral-deepseek' &&
+        row.model === MISTRAL_DEEPSEEK_MODEL &&
+        row.completion_tokens === 20
+    )
+  )
+  const controller = new AbortController()
+  const pending = callMistral({
+    apiKey: 'synthetic',
+    provider: 'mistral-deepseek',
+    body: { messages: [{ role: 'user', content: 'synthetic' }] },
+    signal: controller.signal,
+    fetchImpl: async (_url, init) =>
+      new Promise((_resolve, reject) =>
+        init.signal.addEventListener(
+          'abort',
+          () => reject(new Error('PRIVATE_SENTINEL')),
+          { once: true }
+        )
+      ),
+  })
+  controller.abort()
+  await assert.rejects(
+    pending,
+    (error) =>
+      error.code === 'upstream_error' &&
+      !error.message.includes('PRIVATE_SENTINEL')
+  )
+})
+
+test('final summary prices MOAT Flash and advisor lifetimes once and preserves missing advisor receipts as unknown', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-final-cost-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const mainPath = path.join(directory, 'main.jsonl')
+  const advisorPath = path.join(directory, 'advisor.jsonl')
+  const summary = path.join(directory, 'summary.md')
+  fs.writeFileSync(
+    mainPath,
+    JSON.stringify(
+      costReceipt({
+        provider: 'moat-flash',
+        model: MOAT_FLASH_MODEL,
+      })
+    )
+  )
+  fs.writeFileSync(
+    advisorPath,
+    JSON.stringify(
+      costReceipt({ provider: 'moat-advisor', model: MOAT_ADVISOR_MODEL })
+    )
+  )
+  fs.writeFileSync(
+    `${advisorPath}.expected.json`,
+    JSON.stringify({
+      schema: 'ocr-advisor-expectations/v1',
+      expected_receipts: 1,
+    })
+  )
+  const run = () =>
+    runCli(['final-summary', mainPath, 'adapter=1'], {
+      OCR_ADAPTER_PROVIDER: 'moat-flash',
+      OCR_ADVISOR_DIAGNOSTICS_PATH: advisorPath,
+      GITHUB_STEP_SUMMARY: summary,
+    })
+  const complete = await run()
+  assert.equal(complete.code, 0)
+  assert.match(complete.stdout, /scope=glm_flash_main status=complete/)
+  const cachedRate = /\$([0-9.]+) cached input/.exec(complete.stdout)
+  assert.equal(Number(cachedRate?.[1]), 0.009)
+  assert.match(complete.stdout, /scope=glm_advisor status=complete/)
+  assert.match(complete.stdout, /scope=final_and_advisor status=complete/)
+  const sum =
+    estimateCost(fs.readFileSync(mainPath, 'utf8'), 'moat-flash').withCache +
+    estimateCost(fs.readFileSync(advisorPath, 'utf8'), 'moat-advisor').withCache
+  assert.ok(
+    complete.stdout.includes(
+      `scope=final_and_advisor status=complete estimated_with_cache_usd=${sum.toFixed(4)}`
+    )
+  )
+  fs.writeFileSync(
+    `${advisorPath}.expected.json`,
+    JSON.stringify({
+      schema: 'ocr-advisor-expectations/v1',
+      expected_receipts: 0,
+    })
+  )
+  const unexpected = await run()
+  assert.match(unexpected.stdout, /scope=glm_advisor status=unavailable/)
+  fs.writeFileSync(
+    `${advisorPath}.expected.json`,
+    JSON.stringify({
+      schema: 'ocr-advisor-expectations/v1',
+      expected_receipts: 1,
+    })
+  )
+  fs.unlinkSync(advisorPath)
+  const partial = await run()
+  assert.match(partial.stdout, /scope=glm_advisor status=unavailable/)
+  assert.match(partial.stdout, /scope=final_and_advisor status=unavailable/)
+})
+
+test('final wrapper attaches focused tools and trusted guidance, drops unfinished plans, hides credentials and restores config', async (t) => {
+  const { execFileSync } = require('node:child_process')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-final-wrapper-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim()
+  git('init', '-b', 'main')
+  git('config', 'user.name', 'Synthetic fixture')
+  git('config', 'user.email', 'fixture@example.invalid')
+  git('config', 'core.hooksPath', '/dev/null')
+  fs.mkdirSync(path.join(directory, '.agents/skills/ocr-reviewer'), {
+    recursive: true,
+  })
+  fs.mkdirSync(path.join(directory, '.github/open-code-review'), {
+    recursive: true,
+  })
+  fs.writeFileSync(
+    path.join(directory, '.agents/skills/ocr-reviewer/SKILL.md'),
+    'synthetic trusted procedure'
+  )
+  const rule = '.github/open-code-review/final-review-rules.json'
+  fs.writeFileSync(
+    path.join(directory, rule),
+    JSON.stringify({
+      rules: [
+        {
+          path: '**/*',
+          rule: 'synthetic final policy',
+          merge_system_rule: true,
+        },
+      ],
+      exclude: ['**/*.md'],
+    })
+  )
+  git('add', '.')
+  git('commit', '-m', 'chore: synthetic policy')
+  const head = git('rev-parse', 'HEAD')
+  const config = path.join(directory, 'config.json')
+  const original = JSON.stringify({
+    llm: { model: MOAT_FLASH_MODEL, protocol: 'openai' },
+  })
+  fs.writeFileSync(config, original, { mode: 0o600 })
+  const output = path.join(directory, 'child.json')
+  const previous = Object.fromEntries(
+    [
+      'CMD_API_KEY',
+      'OPENROUTER_API_KEY',
+      'OCR_ADAPTER_PROVIDER',
+      'OCR_ADVISOR_STATE_PATH',
+      'OCR_ADVISOR_DIAGNOSTICS_PATH',
+      'HEAD_SHA',
+      'TRUSTED_SHA',
+      'RUNNER_TEMP',
+    ].map((name) => [name, process.env[name]])
+  )
+  const cwd = process.cwd()
+  let closed = 0
+  try {
+    process.chdir(directory)
+    Object.assign(process.env, {
+      CMD_API_KEY: 'UPSTREAM_PRIVATE_SENTINEL',
+      OPENROUTER_API_KEY: 'ROUTER_PRIVATE_SENTINEL',
+      OCR_ADAPTER_PROVIDER: 'moat-flash',
+      OCR_ADVISOR_STATE_PATH: path.join(directory, 'state.json'),
+      OCR_ADVISOR_DIAGNOSTICS_PATH: path.join(directory, 'advisor.jsonl'),
+      HEAD_SHA: head,
+      TRUSTED_SHA: head,
+      RUNNER_TEMP: directory,
+    })
+    const transport = await loadLoopbackTransport(
+      t,
+      (_req, res) => {
+        const payload = completion(
+          { role: 'assistant', content: '', reasoning_content: 'unfinished' },
+          'length'
+        )
+        payload.model = MOAT_FLASH_MODEL
+        res.end(JSON.stringify(payload))
+      },
+      MOAT_URL
+    )
+    // Use the same review subcommand as the manual individual and stack jobs.
+    fs.writeFileSync(
+      'review',
+      `const fs = require('node:fs')
+      const rule = process.argv[process.argv.indexOf('--rule') + 1]
+      fetch(process.env.OCR_LLM_URL, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + process.env.OCR_LLM_TOKEN,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: 'synthetic plan request' }],
+          prompt_cache_key: '1234abcd-plan_task-0123456789abcdef',
+        }),
+      }).then(res => res.json()).then(plan => fs.writeFileSync(${JSON.stringify(output)}, JSON.stringify({
+        config: JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8')),
+        rules: JSON.parse(fs.readFileSync(rule, 'utf8')),
+        key: process.env.CMD_API_KEY ?? null,
+        router: process.env.OPENROUTER_API_KEY ?? null,
+        state: process.env.OCR_ADVISOR_STATE_PATH ?? null,
+        token: process.env.OCR_REVIEW_TOOLS_TOKEN,
+        plan: plan.choices[0],
+      })))`
+    )
+    const result = await transport.__commandRun(
+      [
+        '--ocr-config',
+        config,
+        '--',
+        process.execPath,
+        'review',
+        '--to',
+        head,
+        '--rule',
+        rule,
+      ],
+      {
+        startFocusedAdvisor: async (options) => {
+          assert.equal(options.apiKey, 'UPSTREAM_PRIVATE_SENTINEL')
+          assert.equal(options.head, head)
+          assert.equal(options.policy, head)
+          return {
+            token: 'local-capability',
+            mcpConfig: {
+              type: 'remote',
+              url: 'http://127.0.0.1:1234/mcp',
+              tools: ['ask_review_advisor', 'read_review_context'],
+            },
+            close: async () => {
+              closed++
+            },
+          }
+        },
+      }
+    )
+    assert.equal(result, 0)
+    const seen = JSON.parse(fs.readFileSync(output, 'utf8'))
+    assert.equal(transport.attempts(), 1)
+    assert.equal(seen.plan.finish_reason, 'length')
+    assert.deepEqual(seen.plan.message, { role: 'assistant', content: '' })
+    assert.equal(seen.key, null)
+    assert.equal(seen.router, null)
+    assert.equal(seen.state, null)
+    assert.equal(seen.token, 'local-capability')
+    assert.deepEqual(seen.config.mcp_servers.klicker_review.tools, [
+      'ask_review_advisor',
+      'read_review_context',
+    ])
+    assert.equal(seen.rules.rules.length, 2)
+    assert.deepEqual(seen.rules.rules[0], {
+      path: '**/*',
+      rule: 'synthetic final policy\n\nsynthetic trusted procedure',
+      merge_system_rule: true,
+    })
+    assert.deepEqual(seen.rules.exclude, ['**/*.md'])
+    assert.equal(fs.readFileSync(config, 'utf8'), original)
+    assert.ok(closed > 0)
+  } finally {
+    process.chdir(cwd)
+    for (const [name, value] of Object.entries(previous))
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
   }
 })

@@ -1,10 +1,10 @@
 # DPO integration roadmap
 
-## Current direction — 30 December 2026
+## Current direction — 31 December 2026
 
 The account notices, stored choices and profile settings have shipped. The next release covers registered and guest chat onboarding (#6249) and lecturer material confirmations (#6282). Both remain drafts for review. The fourteen lecturer setup layers are already on `v3-ai`.
 
-The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md) owns current source pins and detailed acceptance. Existing documentation vehicle: draft [#6227](https://github.com/uzh-bf/klicker-uzh/pull/6227), target `v3`. ClickUp remains the product tracker. Real-environment findings are kept privately; repository artifacts contain public source/check evidence, reviewed synthetic evidence and generic acceptance requirements only.
+The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md) tracks the source revisions and acceptance checks. [This roadmap (#6227)](https://github.com/uzh-bf/klicker-uzh/pull/6227) targets `v3`. [Private points (#6257)](https://github.com/uzh-bf/klicker-uzh/pull/6257) targets `v3-ai`. Both are ready for review. ClickUp remains the product tracker. Keep real-environment evidence private.
 
 ## Delivery order and ownership
 
@@ -13,7 +13,7 @@ The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md) owns cu
 | Parallel acceptance         | DPO/release owner, R0                                    | Authorized hosted account journeys, processing containment and purpose/provenance reconciliation; private evidence for real environments.                                       |
 | Next user-facing milestone  | R1 / #6249                                               | Validate registered, guest and assessment entry, renewal and settings. A competing submission must show the stored choices and require fresh acknowledgement before continuing. |
 | Coordinated KB milestone    | DPO task, R2 / #6282, with existing lecturer-setup owner | Confirmation before batch transfer, per-file provenance, URL/replacement enforcement, preserved automatic ingestion and combined synthetic retrieval proof.                     |
-| Later drafts                | R3–R5 / #6253, #6258, #6267, #6257                       | Release audited exports, verify withdrawal and eligibility before enabling LA, and preserve private scores with all-member group averages.                                      |
+| Further work                | R3–R5 / #6253, #6258, #6267, #6257                       | Release audited exports, verify withdrawal and eligibility before enabling LA, and preserve private scores with all-member group averages.                                      |
 | Separate release/activation | Release owner after named authority                      | Qualify the actual selected staging candidate, verify synthetic journeys, then prepare production. Optional activation and cleanup retain their own conditions.                 |
 
 ## Lecturer KB/setup alignment
@@ -63,9 +63,12 @@ Applied migration identities are immutable. Generate only genuinely missing delt
 
 ## Integration and release route
 
-On 21 December the staging selector was `v3-adaptive-learning`. Recheck `STG_SOURCE_BRANCH` at promotion. The sync candidate #7174 starts from `v3-ai` at `f227133884` and predates both drafts. After approved feature merges, refresh the sync candidate and use a merge commit. Verify the staging revision and migration, then run synthetic account, chat and KB journeys before a separate production decision.
+The earlier `v3-adaptive-learning` syncs [#7174](https://github.com/uzh-bf/klicker-uzh/pull/7174) and [#7234](https://github.com/uzh-bf/klicker-uzh/pull/7234) have merged. Recheck `STG_SOURCE_BRANCH` and the required branch sequence before promotion. Preserve merge commits at each integration step. Verify the selected revision and migrations on staging, then run the synthetic account, chat and KB journeys before a separate production decision.
 
-The local merge of chat `a254b24b34` with the selected staging branch at `686ca45d49` conflicts in `apps/chat/src/lib/server/apiGuards.ts`. The chat options and route logger both use the same argument position. Preserve both through every caller. Only notice completion may allow incomplete choices. Check registered, guest and embedded sessions, rejected tokens and protected routes before promotion.
+Local merge previews against `v3-adaptive-learning` at `efd615015a` identify two issues for a future staging integration.
+
+- Chat `a254b24b34` conflicts in `apps/chat/src/lib/server/apiGuards.ts`. Keep both the route logger and the chat options at each call site. Only notice completion may allow incomplete choices. Test registered, guest and embedded sessions, rejected tokens and protected routes.
+- The `v3-ai` base `4ac10307c1` already conflicts in 26 files. Including private points `4da0227361` adds four GraphQL service files. Preserve balances in `courses.ts`, group refresh and failure reporting in `groups.ts`, batched awards in `liveQuizzes.ts` and submission safeguards in `stacks.ts`. Repeat the classroom checks after resolving these conflicts on the release candidate.
 
 Each release needs current source checks/review, named merge authority, staging candidate qualification and synthetic acceptance, then separately authorized production delivery and verification. Use repository release scripts and preserve saved choices/audit data during rollback. Optional processing activation, retained-data cleanup and extended export/use-time contracts remain separately bounded.
 
@@ -84,6 +87,8 @@ Each release needs current source checks/review, named merge authority, staging 
 **29 December.** [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257) now guards one microlearning attempt per enrolled student and stack. In the [two-question service test](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint), 501 students each submitted twice. Each student received one accepted attempt. Practice retries and live vote collection remain separate.
 
 **30 December.** [Greptile Plus](https://github.com/uzh-bf/klicker-uzh/pull/6257#issuecomment-7903835658) reviewed `a602ab0297` and confirmed the fix for duplicate microlearning attempts. All nine required checks passed. The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records why the GraphQL services retain their relative import.
+
+**31 December.** [Private points `4da0227361`](https://github.com/uzh-bf/klicker-uzh/commit/4da0227361ca4b907d91e820785e07e05279dee2) integrates `v3-ai` at `4ac10307c1`. Account deletion expires the participant cookie in the active namespace and invalidates the affected groups. The [verification record](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) separates the current checks from the earlier classroom trials.
 
 **After this release**
 

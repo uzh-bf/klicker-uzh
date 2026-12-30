@@ -15,12 +15,15 @@ const http = require('node:http')
 const https = require('node:https')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
+const { EventEmitter, once } = require('node:events')
+const timers = require('node:timers/promises')
 const { StringDecoder } = require('node:string_decoder')
 const { Readable } = require('node:stream')
 
 const MISTRAL_URL = 'https://api.mistral.ai/v1/chat/completions'
 const MISTRAL_MODEL = 'zai-glm-5-3'
 const MISTRAL_FLASH_MODEL = 'zai-glm-5-3-flash'
+const MISTRAL_DEEPSEEK_MODEL = 'deepseek-v4-1-flash-1017'
 const MISTRAL_EFFORT = 'max'
 
 // USD per million tokens, checked 2026-10-16 against the provider's model page.
@@ -31,7 +34,37 @@ const MISTRAL_PRICING = {
   cachedInput: 0.14,
   output: 4.4,
 }
+const MOAT_URL = 'https://api.commandcode.ai/inference/v1/chat/completions'
+const MOAT_FLASH_MODEL = 'z-ai/glm-5.3-flash'
+const MOAT_ADVISOR_MODEL = 'zai-org/GLM-5.3'
+const MOAT_PRICING = {
+  date: '2026-11-26',
+  source: 'https://commandcode.ai/docs/moat',
+}
 const PROVIDERS = {
+  'moat-flash': {
+    name: 'moat-flash',
+    label: 'Command Code MOAT',
+    url: MOAT_URL,
+    model: MOAT_FLASH_MODEL,
+    responseModels: [MOAT_FLASH_MODEL],
+    secret: 'CMD_API_KEY',
+    pricing: {
+      ...MOAT_PRICING,
+      input: 0.045,
+      cachedInput: 0.009,
+      output: 0.15,
+    },
+  },
+  'moat-advisor': {
+    name: 'moat-advisor',
+    label: 'Command Code MOAT',
+    url: MOAT_URL,
+    model: MOAT_ADVISOR_MODEL,
+    responseModels: [MOAT_ADVISOR_MODEL],
+    secret: 'CMD_API_KEY',
+    pricing: { ...MOAT_PRICING, input: 0.49, cachedInput: 0.091, output: 1.54 },
+  },
   mistral: {
     name: 'mistral',
     label: 'Mistral',
@@ -54,6 +87,21 @@ const PROVIDERS = {
       input: 0.15,
       cachedInput: 0.03,
       output: 0.5,
+    },
+  },
+  'mistral-deepseek': {
+    name: 'mistral-deepseek',
+    label: 'Mistral',
+    url: MISTRAL_URL,
+    model: MISTRAL_DEEPSEEK_MODEL,
+    responseModels: [MISTRAL_DEEPSEEK_MODEL],
+    secret: 'MISTRAL_API_KEY',
+    pricing: {
+      date: '2026-10-28',
+      source: 'https://docs.mistral.ai/models/deepseek-v4-flash-1017',
+      input: 0.3,
+      cachedInput: 0.007,
+      output: 1.2,
     },
   },
   openrouter: {
@@ -155,6 +203,89 @@ class AdapterError extends Error {
     super(message ?? code)
     this.name = 'AdapterError'
     this.code = code
+  }
+}
+
+const PROVIDER_AVAILABILITY_REASONS = new Set([
+  'provider_paused',
+  'provider_payment_required',
+])
+
+function invalidProviderPause() {
+  return new AdapterError(
+    'invalid_provider_pause',
+    'provider pause must be true or false'
+  )
+}
+
+function parseProviderPause(value) {
+  if (
+    value === undefined ||
+    value === '' ||
+    value === 'false' ||
+    value === false
+  )
+    return false
+  if (value === 'true' || value === true) return true
+  throw invalidProviderPause()
+}
+
+function createProviderAvailability(paused = false) {
+  if (typeof paused !== 'boolean') throw invalidProviderPause()
+  let reason = paused ? 'provider_paused' : null
+  const unavailable = new AbortController()
+  return {
+    signal: unavailable.signal,
+    get reason() {
+      return reason
+    },
+    markPaymentRequired() {
+      if (reason === null) reason = 'provider_payment_required'
+      unavailable.abort()
+    },
+    snapshot() {
+      return {
+        status: reason === null ? 'available' : 'unavailable',
+        reason,
+      }
+    },
+  }
+}
+
+function providerAvailabilityError(reason) {
+  if (!PROVIDER_AVAILABILITY_REASONS.has(reason)) return null
+  const error = new AdapterError(reason, 'provider unavailable')
+  error.status = reason === 'provider_payment_required' ? 402 : 403
+  error.retryable = false
+  return error
+}
+
+function reportProviderAvailability(availability) {
+  let reason
+  try {
+    reason = availability?.reason
+  } catch {
+    return
+  }
+  if (!PROVIDER_AVAILABILITY_REASONS.has(reason)) return
+  const line = `OCR provider availability status=unavailable reason=${reason}\n`
+  try {
+    if (process.env.OCR_ADAPTER_PROGRESS_FD === '3') fs.writeSync(3, line)
+    else process.stderr.write(line)
+  } catch {
+    // Availability reporting must not replace the adapter result.
+  }
+  for (const [name, contents] of [
+    ['GITHUB_STEP_SUMMARY', line],
+    ['GITHUB_OUTPUT', `provider_unavailable=${reason}\n`],
+  ]) {
+    const file = process.env[name]
+    if (typeof file !== 'string' || file.length === 0) continue
+    try {
+      fs.appendFileSync(file, contents)
+    } catch {
+      // Output sinks are best effort and cannot change the adapter outcome.
+    }
   }
 }
 
@@ -723,7 +854,16 @@ function translateMistralRequest(
       'reasoning effort must be high or max'
     )
   }
-  if (['openrouter', 'mistral-flash'].includes(provider) && effort !== 'max') {
+  if (
+    [
+      'openrouter',
+      'mistral-flash',
+      'mistral-deepseek',
+      'moat-flash',
+      'moat-advisor',
+    ].includes(provider) &&
+    effort !== 'max'
+  ) {
     throw new AdapterError('invalid_request', 'draft reasoning must be max')
   }
 
@@ -759,9 +899,26 @@ function translateMistralRequest(
   if (hasCompletionTool(body) && typeof translated.tool_choice !== 'object') {
     // OCR completes through task_done. Optional tool use lets a prose answer
     // enter its zero-tool retry path, which replays the growing history.
-    translated.tool_choice = provider === 'openrouter' ? 'required' : 'any'
+    translated.tool_choice =
+      provider === 'openrouter' || provider.startsWith('moat-')
+        ? 'required'
+        : 'any'
   }
   return translated
+}
+
+// Only a complete checkpoint can start a fresh draft pass. OCR can return
+// an ordinary tool error for a malformed task_done and continue the same pass.
+function isDraftCheckpoint(call) {
+  if (call.function.name !== 'task_done') return false
+  try {
+    const args = JSON.parse(call.function.arguments)
+    return (
+      isPlainObject(args) && [undefined, 'DONE', 'FAILED'].includes(args.state)
+    )
+  } catch {
+    return false
+  }
 }
 
 function hasCompletionTool(body) {
@@ -803,6 +960,8 @@ function sendJson(res, status, payload) {
 }
 
 function statusForErrorCode(code) {
+  if (code === 'provider_paused') return 403
+  if (code === 'provider_payment_required') return 402
   if (
     code === 'required_tool_call_missing' ||
     code === 'truncated_completion'
@@ -968,6 +1127,7 @@ function requestMistral(url, options) {
         resolve({
           status,
           ok: status >= 200 && status < 300,
+          retryAfter: response.headers['retry-after'],
           body: Readable.toWeb(response),
         })
       }
@@ -1223,13 +1383,108 @@ const OBSERVED_TOOLS = [
   'lookup_library_docs',
 ]
 
+// Normalize the two legacy HTTP-date forms before checking the exact UTC
+// representation. Native parsing alone assumes local time for asctime and a
+// fixed century for two-digit years (RFC 9110 section 5.6.7).
+function normalizeHttpDate(value, now) {
+  const asctime =
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
+      value
+    )
+  if (asctime) {
+    const [, weekday, month, day, time, year] = asctime
+    return `${weekday}, ${day.replace(' ', '0')} ${month} ${year} ${time} GMT`
+  }
+
+  const rfc850 =
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
+      value
+    )
+  if (!rfc850) return value
+  const [, weekday, day, month, shortYear, time] = rfc850
+  const limit = new Date(now)
+  const lastYear = limit.getUTCFullYear() + 50
+  limit.setUTCFullYear(lastYear)
+  const year = lastYear - ((lastYear - Number(shortYear)) % 100)
+  const date = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`
+  // Beyond the 50-year cutoff the prior century applies, so the delay expired.
+  return Date.parse(date) > limit.getTime() ? '' : date
+}
+
+function retryAfterMs(value) {
+  if (typeof value !== 'string') return 0
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+  const now = Date.now()
+  const normalized = normalizeHttpDate(value, now)
+  const date = new Date(normalized)
+  return date > now && date.toUTCString() === normalized
+    ? date.getTime() - now
+    : 0
+}
+
+// OCR owns retries. One existing worker tests recovery before both can proceed.
+function createReviewThrottle(now, maxLifetimeMs, availability) {
+  const events = new EventEmitter()
+  let pauseUntil = 0
+  let backoffMs = 0
+  let probe = null
+
+  return {
+    async wait(request) {
+      if (!pauseUntil || availability.reason) return
+      const signal = AbortSignal.any([request, availability.signal])
+      try {
+        while (pauseUntil) {
+          signal.throwIfAborted()
+          const remaining = Math.ceil(pauseUntil - now())
+          if (remaining > 0) {
+            await timers.setTimeout(remaining, undefined, { signal })
+          } else if (probe) {
+            await once(events, 'release', { signal })
+          } else {
+            probe = request
+            return
+          }
+        }
+      } catch (error) {
+        throw providerAvailabilityError(availability.reason) ?? error
+      }
+    },
+    observe(request, response) {
+      if (response.status === 429) {
+        // Concurrent rejections extend one pause. Only a failed probe doubles it.
+        if (!pauseUntil) backoffMs = 30_000
+        else if (probe === request) backoffMs = Math.min(120_000, backoffMs * 2)
+        const retryMs = retryAfterMs(response.retryAfter)
+        const delay = Math.min(maxLifetimeMs, retryMs > 0 ? retryMs : backoffMs)
+        pauseUntil = Math.max(pauseUntil, now() + delay)
+      } else if (probe === request && pauseUntil <= now()) {
+        pauseUntil = 0
+      }
+    },
+    release(request) {
+      if (probe !== request) return
+      probe = null
+      events.emit('release')
+    },
+  }
+}
+
 async function startAdapter(options = {}) {
   const profile = providerConfig(options.provider)
   const apiKey = options.apiKey
   const fetchImpl = options.fetchImpl ?? requestMistral
+  const availability =
+    options.availability ??
+    createProviderAvailability(
+      parseProviderPause(options.paused ?? process.env.OCR_PROVIDER_PAUSED)
+    )
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxLifetimeMs = options.maxLifetimeMs ?? DEFAULT_MAX_LIFETIME_MS
   const now = options.now ?? (() => performance.now())
+  const throttle = options.onReviewDeadline
+    ? createReviewThrottle(now, maxLifetimeMs, availability)
+    : null
   const maxRequestBytes = options.maxRequestBytes ?? MAX_REQUEST_BYTES
   const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES
   const journal = createUsageJournal(
@@ -1271,10 +1526,22 @@ async function startAdapter(options = {}) {
   const conversationSalt = crypto.randomBytes(32)
   const conversations = new Map()
   const observedToolIds = new Map()
+  const planGuidance =
+    options.finalPlanGuidance === true
+      ? { responses: 0, usable: 0, length: 0, empty: 0, invalid_finish: 0 }
+      : null
+  let firstWrapUpDispatch = null
+  const draftCompression = options.guardDraftCompression
+    ? { usable: 0, skipped: 0, repeat_skips: 0 }
+    : null
+  // A main-task key spans both review passes and survives history compression.
+  const draftContinuations = new Map()
+  const skippedSnapshots = new Set()
   const pendingRequests = new Set()
-  const active = new Set()
+  const active = new Map()
   const sockets = new Set()
   let closing = null
+  let draining = false
   let resolveClosed
   const closed = new Promise((resolve) => {
     resolveClosed = resolve
@@ -1284,7 +1551,7 @@ async function startAdapter(options = {}) {
     if (closing) return closing
     closing = (async () => {
       clearTimeout(lifetime)
-      for (const controller of active) {
+      for (const controller of active.keys()) {
         try {
           controller.abort()
         } catch {
@@ -1332,6 +1599,14 @@ async function startAdapter(options = {}) {
     })
   }
 
+  function rejectExpired(res) {
+    // A closed socket or a 5xx makes the pinned SDK retry each queued group.
+    // A terminal response lets OCR record the unfinished items immediately.
+    sendJson(res, 410, {
+      error: { message: 'review window ended', code: 'review_window_ended' },
+    })
+  }
+
   async function handleChat(req, res) {
     let raw
     try {
@@ -1341,6 +1616,8 @@ async function startAdapter(options = {}) {
       sendAdapterError(res, error)
       return
     }
+    // Check after reading the bounded body, including a request spanning expiry.
+    if (draining) return rejectExpired(res)
     let body
     try {
       body = JSON.parse(raw)
@@ -1370,6 +1647,57 @@ async function startAdapter(options = {}) {
         )
       }
       sendAdapterError(res, error)
+      return
+    }
+
+    const toolFree =
+      !body.tools || (Array.isArray(body.tools) && body.tools.length === 0)
+    const planScope =
+      planGuidance && toolFree
+        ? /^[0-9a-f]{8}-plan_task-([0-9a-f]{16})$/.exec(
+            body.prompt_cache_key
+          )?.[1]
+        : null
+    if (planScope && options.singleFileOutline && !availability.reason) {
+      const outline = options.singleFileOutline(body.messages, planScope)
+      if (outline) {
+        planGuidance.local_outlines = (planGuidance.local_outlines ?? 0) + 1
+        sendJson(res, 200, {
+          model: profile.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: 'stop',
+              message: { role: 'assistant', content: outline },
+            },
+          ],
+        })
+        return
+      }
+    }
+
+    const requestBody = JSON.stringify(mistralBody)
+    const compressionSnapshot =
+      draftCompression &&
+      !availability.reason &&
+      toolFree &&
+      /^[0-9a-f]{8}-memory_compression_task-[0-9a-f]{16}$/.test(
+        body.prompt_cache_key
+      )
+        ? crypto.createHash('sha256').update(requestBody).digest('hex')
+        : null
+    if (compressionSnapshot && skippedSnapshots.has(compressionSnapshot)) {
+      draftCompression.repeat_skips++
+      sendJson(res, 200, {
+        model: profile.model,
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            message: { role: 'assistant', content: '' },
+          },
+        ],
+      })
       return
     }
 
@@ -1443,8 +1771,7 @@ async function startAdapter(options = {}) {
       } else diagnostics.omitted_conversation_requests += 1
     } else diagnostics.unattributed_requests += 1
     diagnostics[main ? 'main_requests' : 'auxiliary_requests'] += 1
-    const startedAt = now()
-    const requestBody = JSON.stringify(mistralBody)
+    let startedAt
     const requestBytes = Buffer.byteLength(requestBody)
     for (const counter of counters) {
       counter.requests += 1
@@ -1468,6 +1795,15 @@ async function startAdapter(options = {}) {
       conversation,
       attempt,
     }
+    const mainTaskScope =
+      main && /^[0-9a-f]{8}-main_task-[0-9a-f]{16}$/.test(body.prompt_cache_key)
+    const tail = mistralBody.messages.at(-1)
+    const wrapUpTurn =
+      options.draftToolContinuation &&
+      mainTaskScope &&
+      tail?.role === 'user' &&
+      typeof tail.content === 'string' &&
+      tail.content.startsWith('[ocr:second-pass-wrap-up] ')
     let accepted = false
     const fail = (category) => {
       if (failureRecorded) return
@@ -1476,7 +1812,7 @@ async function startAdapter(options = {}) {
       recordFailure(counters, category)
     }
     const controller = new AbortController()
-    active.add(controller)
+    active.set(controller, res)
     const abort = () => {
       try {
         controller.abort()
@@ -1501,7 +1837,13 @@ async function startAdapter(options = {}) {
     }, timeoutMs)
 
     try {
+      if (throttle) await throttle.wait(controller.signal)
+      controller.signal.throwIfAborted()
+      const unavailable = providerAvailabilityError(availability.reason)
+      if (unavailable) throw unavailable
+      startedAt = now()
       for (const counter of counters) counter.upstream_attempts += 1
+      if (wrapUpTurn) firstWrapUpDispatch ??= attempt
       journal.write({ ...receipt, event: 'dispatch' })
       const upstream = await fetchImpl(profile.url, {
         method: 'POST',
@@ -1516,6 +1858,10 @@ async function startAdapter(options = {}) {
       if (!upstream || typeof upstream.status !== 'number') {
         throw new AdapterError('upstream_error', 'invalid upstream response')
       }
+      if (upstream.status === 402) availability.markPaymentRequired()
+      throttle?.observe(controller.signal, upstream)
+      // The probe decision is final at headers, even if the body stalls.
+      throttle?.release(controller.signal)
       httpStatus =
         Number.isInteger(upstream.status) &&
         upstream.status >= 100 &&
@@ -1542,7 +1888,12 @@ async function startAdapter(options = {}) {
         )
         rejection.code = details.code
         rejection.reason = details.reason
-        sendAdapterError(res, new AdapterError('upstream_error', 'status'))
+        sendAdapterError(
+          res,
+          upstream.status === 402
+            ? providerAvailabilityError('provider_payment_required')
+            : new AdapterError('upstream_error', 'status')
+        )
         return
       }
       const text = await readBoundedBody(upstream, maxResponseBytes)
@@ -1593,18 +1944,56 @@ async function startAdapter(options = {}) {
           'completion was truncated'
         )
       }
+      const draftScope =
+        options.draftToolContinuation && mainTaskScope && conversation
+      const continuation = draftScope && draftContinuations.get(conversation)
+      let extraContinuation = false
       if (main && !choice.message.tool_calls?.length) {
         for (const counter of counters) counter.main_no_tool_responses += 1
-        // OCR 1.13.0 echoes a tool-free assistant turn before requesting its
-        // continuation. Permit one interrupted turn in that replayed chain;
-        // another tool-free answer still fails instead of retrying prose.
-        const canContinue =
+        // OCR prompts for a real tool call on its next budgeted loop iteration.
+        // A final-review scope survives transcript compression, so a missing
+        // echoed assistant message cannot renew the stop continuation.
+        const firstFinalStop =
+          options.finalReviewContinuation &&
+          choice.finish_reason === 'stop' &&
+          mainTaskScope &&
+          conversations.get(conversation)?.main_no_tool_responses === 1
+        if (
+          continuation?.toolTurn &&
+          !continuation.extraUsed &&
           choice.finish_reason === 'length' &&
+          !choice.message.content.trim()
+        ) {
+          // restoreMessages has already authenticated the replayed assistant.
+          // Require a tool receipt from its latest issued turn in this pass.
+          // The pinned draft CLI may append its deadline notice after genuine
+          // receipts. It neither supplies a result nor invalidates those receipts.
+          const messages = wrapUpTurn
+            ? mistralBody.messages.slice(0, -1)
+            : mistralBody.messages
+          const last = messages.findLastIndex((entry) => entry.role !== 'tool')
+          const calls = messages[last]?.tool_calls
+          extraContinuation =
+            messages[last]?.role === 'assistant' &&
+            calls?.length > 0 &&
+            continuation.toolTurn === hashIdentity(calls) &&
+            messages
+              .slice(last + 1)
+              .some(
+                (result) =>
+                  typeof result.tool_call_id === 'string' &&
+                  result.tool_call_id.length > 0 &&
+                  calls.some((call) => call.id === result.tool_call_id)
+              )
+        }
+        const firstContinuation =
+          !continuation?.inPass &&
+          (choice.finish_reason === 'length' || firstFinalStop) &&
           !body.messages.some(
             (message) =>
               message.role === 'assistant' && !message.tool_calls?.length
           )
-        if (!canContinue) {
+        if (!firstContinuation && !extraContinuation) {
           fail(
             choice.finish_reason === 'length'
               ? 'length_no_tool'
@@ -1618,6 +2007,59 @@ async function startAdapter(options = {}) {
       }
       const message = payload.choices[0].message
       history.remember(body.messages, message, body.prompt_cache_key)
+      if (draftScope) {
+        if (!choice.message.tool_calls?.length) {
+          draftContinuations.set(conversation, {
+            extraUsed: extraContinuation || Boolean(continuation?.extraUsed),
+            inPass: true,
+            toolTurn: null,
+          })
+        } else if (continuation?.inPass) {
+          const calls = choice.message.tool_calls
+          continuation.toolTurn = null
+          if (choice.finish_reason === 'tool_calls') {
+            if (calls.some(isDraftCheckpoint)) continuation.inPass = false
+            else if (calls.every((call) => call.function.name !== 'task_done'))
+              continuation.toolTurn = hashIdentity(message.tool_calls)
+          }
+        }
+      }
+      if (planScope) {
+        const outcome =
+          choice.finish_reason === 'length'
+            ? 'length'
+            : choice.finish_reason !== 'stop'
+              ? 'invalid_finish'
+              : choice.message.content.trim()
+                ? 'usable'
+                : 'empty'
+        planGuidance.responses += 1
+        planGuidance[outcome] += 1
+        // Stock planning uses Content(), which falls back to reasoning when
+        // final text is empty. An empty projection keeps its no-plan path
+        // without turning this response into a retried HTTP error.
+        if (outcome !== 'usable')
+          choice.message = { role: 'assistant', content: '' }
+      }
+      if (compressionSnapshot) {
+        // Stock OCR retains working history on an empty summary. Strip private
+        // reasoning as well: its Content() accessor otherwise falls back to it.
+        const text = choice.message.content.trim()
+        const usable =
+          choice.finish_reason === 'stop' &&
+          !choice.message.tool_calls?.length &&
+          text.length > 0 &&
+          !/<\/?think>/i.test(text)
+        choice.message = { role: 'assistant', content: usable ? text : '' }
+        if (usable) {
+          draftCompression.usable++
+        } else {
+          draftCompression.skipped++
+          if (skippedSnapshots.size >= 256)
+            skippedSnapshots.delete(skippedSnapshots.values().next().value)
+          skippedSnapshots.add(compressionSnapshot)
+        }
+      }
       if (normalized.usage) normalized.usage = billableUsage(normalized.usage)
       sendJson(res, 200, normalized)
       accepted = true
@@ -1625,6 +2067,7 @@ async function startAdapter(options = {}) {
       fail(controller.signal.aborted ? 'cancelled' : responseFailure(error))
       sendAdapterError(res, error)
     } finally {
+      throttle?.release(controller.signal)
       journal.write({
         ...receipt,
         event: 'finished',
@@ -1639,7 +2082,8 @@ async function startAdapter(options = {}) {
         finish_reason: finishReason,
         http_status: httpStatus,
       })
-      const duration = Math.max(0, Math.round(now() - startedAt))
+      const duration =
+        startedAt === undefined ? 0 : Math.max(0, Math.round(now() - startedAt))
       for (const counter of counters) {
         counter.request_duration_ms += duration
         counter.max_request_duration_ms = Math.max(
@@ -1717,8 +2161,18 @@ async function startAdapter(options = {}) {
   })
 
   const baseUrl = `http://${LOOPBACK_HOST}:${server.address().port}`
-  const lifetime = setTimeout(() => {
-    close()
+  let lifetime = setTimeout(() => {
+    if (!options.onReviewDeadline) return close()
+    draining = true
+    for (const [controller, res] of active) {
+      rejectExpired(res)
+      controller.abort()
+    }
+    // Only the manual wrapper drains. Bound the listener even without its
+    // outer process timeout, and close earlier when the CLI returns.
+    lifetime = setTimeout(close, 40_000)
+    lifetime.unref?.()
+    options.onReviewDeadline()
   }, maxLifetimeMs)
   if (typeof lifetime.unref === 'function') lifetime.unref()
 
@@ -1727,6 +2181,7 @@ async function startAdapter(options = {}) {
       schema_version: 1,
       provider: profile.name,
       model: profile.model,
+      provider_availability: availability.snapshot(),
       ...diagnostics,
       last_upstream_error: diagnostics.last_upstream_error
         ? { ...diagnostics.last_upstream_error }
@@ -1754,6 +2209,13 @@ async function startAdapter(options = {}) {
       })),
       history: history.diagnostics(),
       usage_events: journal.snapshot(),
+      ...(options.draftToolContinuation
+        ? { first_wrap_up_dispatch: firstWrapUpDispatch }
+        : {}),
+      ...(draftCompression
+        ? { draft_compression: { ...draftCompression } }
+        : {}),
+      plan_guidance: planGuidance ? { ...planGuidance } : null,
     }
   }
 
@@ -1766,11 +2228,43 @@ async function startAdapter(options = {}) {
   }
 }
 
+function summarizePlanGuidance(record) {
+  const counters = record?.plan_guidance
+  const fields = ['responses', 'usable', 'length', 'empty', 'invalid_finish']
+  if (
+    record?.unfinished_requests !== 0 ||
+    !fields.every(
+      (field) => Number.isSafeInteger(counters?.[field]) && counters[field] >= 0
+    ) ||
+    counters.responses !==
+      counters.usable +
+        counters.length +
+        counters.empty +
+        counters.invalid_finish
+  )
+    return 'OCR planning status=unavailable'
+  if (Number.isSafeInteger(counters.local_outlines))
+    fields.push('local_outlines')
+  return `OCR planning status=complete ${fields.map((field) => `${field}=${counters[field]}`).join(' ')}`
+}
+
 async function callMistral(options = {}) {
+  const profile = providerConfig(options.provider)
   const apiKey = options.apiKey
   const fetchImpl = options.fetchImpl ?? requestMistral
+  const availability =
+    options.availability ??
+    createProviderAvailability(
+      parseProviderPause(options.paused ?? process.env.OCR_PROVIDER_PAUSED)
+    )
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES
+
+  const unavailable = providerAvailabilityError(availability.reason)
+  if (unavailable) {
+    reportProviderAvailability(availability)
+    throw unavailable
+  }
 
   if (typeof apiKey !== 'string' || apiKey.length === 0) {
     throw new AdapterError('missing_api_key', 'an upstream API key is required')
@@ -1784,10 +2278,14 @@ async function callMistral(options = {}) {
 
   const mistralBody = translateMistralRequest(
     options.body,
-    createHistoryStore()
+    options.history ?? createHistoryStore({ provider: profile.name }),
+    profile.name
   )
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const abort = () => controller.abort()
+  options.signal?.addEventListener('abort', abort, { once: true })
+  if (options.signal?.aborted) controller.abort()
   const diagnostics = {
     schema_version: 1,
     stage: options.diagnosticsStage,
@@ -1804,8 +2302,8 @@ async function callMistral(options = {}) {
     stage: ['preflight', 'topology'].includes(options.diagnosticsStage)
       ? options.diagnosticsStage
       : 'adapter',
-    provider: 'mistral',
-    model: MISTRAL_MODEL,
+    provider: profile.name,
+    model: profile.model,
     kind: 'auxiliary',
     conversation: null,
     attempt: 1,
@@ -1817,7 +2315,7 @@ async function callMistral(options = {}) {
     diagnostics.requests += 1
     diagnostics.upstream_attempts += 1
     journal.write({ ...receipt, event: 'dispatch' })
-    const response = await fetchImpl(MISTRAL_URL, {
+    const response = await fetchImpl(profile.url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -1838,7 +2336,11 @@ async function callMistral(options = {}) {
         : null
     if (!response.ok) {
       failureCategory = upstreamFailure(response.status)
+      if (response.status === 402) availability.markPaymentRequired()
       await drain(response, maxResponseBytes)
+      if (response.status === 402) {
+        throw providerAvailabilityError('provider_payment_required')
+      }
       // Only the numeric status is surfaced; the upstream body is discarded.
       const failure = new AdapterError(
         'upstream_error',
@@ -1859,7 +2361,7 @@ async function callMistral(options = {}) {
       ...receipt,
       event: 'response',
       ...observedUsage(payload),
-      ...observedResponseShape(payload, 'mistral'),
+      ...observedResponseShape(payload, profile.name),
       finish_reason: [
         'stop',
         'length',
@@ -1871,8 +2373,13 @@ async function callMistral(options = {}) {
         : 'unknown',
       http_status: httpStatus,
     })
-    const normalized = normalizeMistralResponse(payload)
+    const normalized = normalizeMistralResponse(payload, profile.name)
     recordResponseUsage(diagnostics, normalized.usage, payload.usage)
+    options.history?.remember(
+      mistralBody.messages,
+      payload.choices[0].message,
+      options.body.prompt_cache_key
+    )
     accepted = true
     return normalized
   } catch (error) {
@@ -1883,6 +2390,7 @@ async function callMistral(options = {}) {
     // A raw fetch error is never surfaced; a bounded status error is enough.
     throw new AdapterError('upstream_error', 'upstream request failed')
   } finally {
+    reportProviderAvailability(availability)
     journal.write({
       ...receipt,
       event: 'finished',
@@ -1891,15 +2399,21 @@ async function callMistral(options = {}) {
       http_status: httpStatus,
     })
     clearTimeout(timer)
+    options.signal?.removeEventListener('abort', abort)
     if (['preflight', 'topology'].includes(options.diagnosticsStage)) {
-      writeDiagnostics({
+      const snapshot = {
         schema_version: 1,
         stage: options.diagnosticsStage,
+        provider: profile.name,
+        model: profile.model,
+        provider_availability: availability.snapshot(),
         requests: diagnostics.requests,
         ...Object.fromEntries(
           COST_USAGE_FIELDS.map((field) => [field, diagnostics[field]])
         ),
-      })
+      }
+      if (options.diagnosticsSink) options.diagnosticsSink(snapshot)
+      else writeDiagnostics(snapshot)
     }
   }
 }
@@ -2350,7 +2864,14 @@ function commandSummary(args) {
   }
   const estimate = report.estimate
   const pricing = profile.pricing
-  const priceDigits = profile.name === 'openrouter' ? 3 : 2
+  const priceDigits = [
+    'openrouter',
+    'mistral-deepseek',
+    'moat-flash',
+    'moat-advisor',
+  ].includes(profile.name)
+    ? 3
+    : 2
   const failures = Object.fromEntries(
     FAILURE_CATEGORIES.map((category) => [category, 0])
   )
@@ -2396,7 +2917,7 @@ function commandSummary(args) {
   const summary = [
     '### OCR estimated cost and caching savings',
     '',
-    `${profile.label} \`${profile.model}\`; [list pricing](${pricing.source}) checked ${pricing.date}: ` +
+    `${profile.label} \`${profile.model}\`; [reference pricing](${pricing.source}) checked ${pricing.date}: ` +
       `$${pricing.input.toFixed(priceDigits)} input / $${pricing.cachedInput.toFixed(priceDigits)} cached input / $${pricing.output.toFixed(priceDigits)} output per million tokens (USD).`,
     '',
   ]
@@ -2495,7 +3016,7 @@ function commandSummary(args) {
     '',
     'OCR budget counters use uncached input plus output as reported to OCR. Provider usage includes cached input; estimated USD charges it at the pinned cached-input rate. Failed calls can have provider usage without appearing in the OCR result counters.',
     '',
-    'Estimate covers recorded invocations in the expected stages only. Missing receipts prevent a complete total. Excludes taxes, account discounts and runner costs. Prices are pinned to the date above.',
+    'Estimate covers recorded invocations in the expected stages only. Missing receipts prevent a complete total. Excludes subscription fees, taxes, additional discounts and runner costs. Prices are pinned to the date above.',
     ''
   )
   const output = summary.join('\n')
@@ -2515,6 +3036,71 @@ function commandSummary(args) {
   } catch {
     process.stderr.write('OCR cost summary unavailable\n')
   }
+  return 0
+}
+
+function commandFinalSummary(args) {
+  commandSummary(args)
+  const advisorPath = process.env.OCR_ADVISOR_DIAGNOSTICS_PATH
+  const readReport = (file, expected, provider) => {
+    try {
+      return buildCostReport(fs.readFileSync(file, 'utf8'), expected, provider)
+        .estimate
+    } catch {
+      return null
+    }
+  }
+  const expected = {}
+  for (const arg of args.slice(1)) {
+    const match = /^(adapter|preflight|topology)=(\d{1,16})$/.exec(arg)
+    if (match && !Object.hasOwn(expected, match[1]))
+      expected[match[1]] = Number(match[2])
+  }
+  const main = readReport(args[0], expected, 'moat-flash')
+  let advisor
+  try {
+    const receipt = JSON.parse(
+      fs.readFileSync(`${advisorPath}.expected.json`, 'utf8')
+    )
+    if (
+      receipt.schema === 'ocr-advisor-expectations/v1' &&
+      Number.isSafeInteger(receipt.expected_receipts) &&
+      receipt.expected_receipts >= 0
+    ) {
+      advisor =
+        receipt.expected_receipts === 0
+          ? buildCostReport(
+              fs.existsSync(advisorPath)
+                ? fs.readFileSync(advisorPath, 'utf8')
+                : '',
+              { adapter: 0 },
+              'moat-advisor'
+            ).estimate
+          : readReport(
+              advisorPath,
+              { adapter: receipt.expected_receipts },
+              'moat-advisor'
+            )
+    }
+  } catch {
+    /* Missing expectations remain unknown. */
+  }
+  const line = (scope, value) =>
+    value
+      ? `OCR cost scope=${scope} status=complete estimated_with_cache_usd=${value.withCache.toFixed(4)} estimated_without_cache_usd=${value.withoutCache.toFixed(4)} estimated_savings_usd=${value.savings.toFixed(4)} savings_percent=${(value.withoutCache ? (100 * value.savings) / value.withoutCache : 0).toFixed(1)}`
+      : `OCR cost scope=${scope} status=unavailable`
+  const sum =
+    main && advisor
+      ? {
+          withCache: main.withCache + advisor.withCache,
+          withoutCache: main.withoutCache + advisor.withoutCache,
+          savings: main.savings + advisor.savings,
+        }
+      : null
+  const text = `\n${line('glm_flash_main', main)}\n${line('glm_advisor', advisor)}\n${line('final_and_advisor', sum)}\nAdvisor usage has a separate allowance and is excluded from OCR's main review budget counters.\n`
+  process.stdout.write(text)
+  if (process.env.GITHUB_STEP_SUMMARY)
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text)
   return 0
 }
 
@@ -2594,7 +3180,11 @@ function createProgressFilter(write, onCompression = () => {}) {
         /^\[ocr\] compression_finished outcome=(rebuilt|unchanged|failed|cancelled) before_estimated_tokens=(\d{1,12}) after_estimated_tokens=(\d{1,12})$/.exec(
           line
         )
-      if (line.startsWith('[ocr] compression_')) {
+      if (line === '[ocr] second_pass_started') {
+        event = 'event=second_pass_started'
+      } else if (line === '[ocr] second_pass_completed') {
+        event = 'event=second_pass_completed'
+      } else if (line.startsWith('[ocr] compression_')) {
         let record = null
         if (line === '[ocr] compression_telemetry version=1') {
           record = { kind: 'ready' }
@@ -2827,7 +3417,7 @@ function createProgressReporter(write, options = {}) {
   }
 }
 
-function configureAttempt(configPath, url) {
+function configureAttempt(configPath, url, mcpConfig) {
   let original
   let config
   try {
@@ -2860,6 +3450,7 @@ function configureAttempt(configPath, url) {
     }
   }
   config.llm.url = url
+  if (mcpConfig) config.mcp_servers = { klicker_review: mcpConfig }
   try {
     replace(JSON.stringify(config))
   } catch {
@@ -2880,7 +3471,15 @@ function configureAttempt(configPath, url) {
   }
 }
 
-async function commandRun(args) {
+async function commandRun(args, options = {}) {
+  let maxLifetimeMs
+  if (args[0] === '--final-lifetime-seconds') {
+    const seconds = args[1]
+    if (!/^[1-9][0-9]{0,3}$/.test(seconds) || Number(seconds) > 80 * 60)
+      throw new AdapterError('invalid_final_lifetime', 'invalid review window')
+    maxLifetimeMs = Number(seconds) * 1000
+    args = args.slice(2)
+  }
   let configPath
   if (args[0] === '--ocr-config') {
     if (!args[1] || args[2] !== '--') {
@@ -2897,19 +3496,50 @@ async function commandRun(args) {
     throw new AdapterError('missing_command', 'run requires an executable')
   }
   const profile = providerConfig(process.env.OCR_ADAPTER_PROVIDER)
+  const finalReview =
+    Boolean(configPath) && argv[1] === 'review' && profile.name === 'moat-flash'
+  if (maxLifetimeMs && (!finalReview || argv[0] !== 'ocr'))
+    throw new AdapterError('invalid_final_lifetime', 'expected manual review')
+  const availability = createProviderAvailability(
+    parseProviderPause(process.env.OCR_PROVIDER_PAUSED)
+  )
+  const unavailable = providerAvailabilityError(availability.reason)
+  if (unavailable) {
+    reportProviderAvailability(availability)
+    throw unavailable
+  }
   const apiKey = requireEnv(profile.secret)
   let executionReceipt
   let progress
+  const review = maxLifetimeMs ? new AbortController() : null
+  function endReview() {
+    review.abort()
+    if (process.env.OCR_ADAPTER_PROGRESS_FD === '3') {
+      try {
+        fs.writeSync(3, 'OCR progress event=adapter_lifetime_expired\n')
+      } catch {
+        // Reporting cannot prevent the CLI from saving its checkpoint.
+      }
+    }
+  }
   const adapter = await startAdapter({
     apiKey,
     provider: profile.name,
+    availability,
+    maxLifetimeMs,
+    finalReviewContinuation: finalReview,
+    finalPlanGuidance: finalReview,
+    onReviewDeadline: review ? endReview : undefined,
     onClose: (snapshot) => {
       executionReceipt = snapshot
     },
   })
   const childEnv = { ...process.env }
+  delete childEnv.CMD_API_KEY
   delete childEnv.MISTRAL_API_KEY
   delete childEnv.OPENROUTER_API_KEY
+  delete childEnv.OCR_ADVISOR_STATE_PATH
+  delete childEnv.OCR_ADVISOR_DIAGNOSTICS_PATH
   const liveProgress = childEnv.OCR_ADAPTER_PROGRESS_FD === '3'
   delete childEnv.OCR_ADAPTER_PROGRESS_FD
   childEnv.OCR_LLM_URL = `${adapter.url}${CHAT_PATH}`
@@ -2918,10 +3548,75 @@ async function commandRun(args) {
   childEnv.OCR_LLM_PROTOCOL = 'openai'
   childEnv.OCR_USE_ANTHROPIC = 'false'
 
-  let restoreConfig
+  let restoreConfig, focusedAdvisor, rulesPath
   try {
+    if (process.env.OCR_ADVISOR_STATE_PATH) {
+      if (!configPath || !process.env.OCR_ADVISOR_DIAGNOSTICS_PATH)
+        throw new AdapterError(
+          'invalid_advisor',
+          'advisor configuration is unavailable'
+        )
+      const { startFocusedAdvisor } = require('./ocr-review-tools.cjs')
+      const { readPolicyBlob } = require('./ocr-runtime-config.cjs')
+      const toIndex = argv.indexOf('--to')
+      if (toIndex < 0 || !/^[a-f0-9]{40}$/.test(argv[toIndex + 1] ?? ''))
+        throw new AdapterError('invalid_advisor', 'review head unavailable')
+      const reviewedHead = argv[toIndex + 1]
+      focusedAdvisor = await (
+        options.startFocusedAdvisor ?? startFocusedAdvisor
+      )({
+        repo: process.cwd(),
+        head: reviewedHead,
+        policy: process.env.TRUSTED_SHA,
+        identityHead: process.env.HEAD_SHA,
+        signal: review?.signal,
+        maxLifetimeMs,
+        statePath: process.env.OCR_ADVISOR_STATE_PATH,
+        diagnosticsPath: process.env.OCR_ADVISOR_DIAGNOSTICS_PATH,
+        apiKey,
+        availability,
+      })
+      childEnv.OCR_REVIEW_TOOLS_TOKEN = focusedAdvisor.token
+      delete childEnv.OCR_ADVISOR_STATE_PATH
+      delete childEnv.OCR_ADVISOR_DIAGNOSTICS_PATH
+      const ruleIndex = argv.indexOf('--rule')
+      if (ruleIndex < 0)
+        throw new AdapterError('invalid_advisor', 'review rules unavailable')
+      const rules = JSON.parse(
+        readPolicyBlob(
+          process.cwd(),
+          process.env.TRUSTED_SHA,
+          argv[ruleIndex + 1],
+          262144
+        )
+      )
+      const skill = readPolicyBlob(
+        process.cwd(),
+        process.env.TRUSTED_SHA,
+        '.agents/skills/ocr-reviewer/SKILL.md',
+        32768
+      )
+      rules.rules = rules.rules.map((rule) => ({
+        ...rule,
+        rule: `${rule.rule}\n\n${skill}`,
+      }))
+      rules.rules.push({ path: '**/*', rule: skill, merge_system_rule: true })
+      rulesPath = path.join(
+        process.env.RUNNER_TEMP,
+        `final-ocr-rules-${crypto.randomUUID()}.json`
+      )
+      fs.writeFileSync(rulesPath, JSON.stringify(rules), {
+        mode: 0o600,
+        flag: 'wx',
+      })
+      argv[ruleIndex + 1] = rulesPath
+    }
     if (configPath)
-      restoreConfig = configureAttempt(configPath, childEnv.OCR_LLM_URL)
+      restoreConfig = configureAttempt(
+        configPath,
+        childEnv.OCR_LLM_URL,
+        focusedAdvisor?.mcpConfig
+      )
     const child = spawn(argv[0], argv.slice(1), {
       stdio: liveProgress ? ['inherit', 'inherit', 'pipe'] : 'inherit',
       env: childEnv,
@@ -2967,6 +3662,7 @@ async function commandRun(args) {
       child.on('exit', (code, signal) => resolve({ code, signal }))
     })
     try {
+      await focusedAdvisor?.close()
       await adapter.close()
       if (liveProgress) {
         // A descendant can retain stderr after the review process exits. Bound
@@ -2994,12 +3690,19 @@ async function commandRun(args) {
       )
     }
     if (result.signal) return 1
+    if (availability.reason === 'provider_payment_required') {
+      return typeof result.code === 'number' && result.code !== 0
+        ? result.code
+        : 1
+    }
     return typeof result.code === 'number' ? result.code : 1
   } finally {
     try {
+      await focusedAdvisor?.close()
       await adapter.close()
     } finally {
       try {
+        reportProviderAvailability(availability)
         if (executionReceipt) {
           writeDiagnostics({
             ...executionReceipt,
@@ -3008,6 +3711,7 @@ async function commandRun(args) {
         }
       } finally {
         restoreConfig?.()
+        if (rulesPath) fs.rmSync(rulesPath, { force: true })
       }
     }
   }
@@ -3101,6 +3805,7 @@ async function main(argv) {
   if (command === 'serve') return commandServe(rest)
   if (command === 'stop') return commandStop(rest)
   if (command === 'summary') return commandSummary(rest)
+  if (command === 'final-summary') return commandFinalSummary(rest)
   process.stderr.write(
     'usage: ocr-mistral-adapter.cjs <run|start|serve|stop|summary> [args]\n'
   )
@@ -3108,20 +3813,30 @@ async function main(argv) {
 }
 
 module.exports = {
+  MOAT_URL,
+  MOAT_FLASH_MODEL,
+  MOAT_ADVISOR_MODEL,
   MISTRAL_URL,
   MISTRAL_MODEL,
   MISTRAL_FLASH_MODEL,
+  MISTRAL_DEEPSEEK_MODEL,
   MISTRAL_EFFORT,
   normalizeMistralResponse,
   translateMistralRequest,
   createHistoryStore,
   createUsageJournal,
+  createProviderAvailability,
+  parseProviderPause,
+  reportProviderAvailability,
   startAdapter,
   callMistral,
+  writeDiagnostics,
   estimateCost,
   buildCostReport,
   createProgressFilter,
   createProgressReporter,
+  summarizePlanGuidance,
+  commandFinalSummary,
 }
 
 if (require.main === module) {
