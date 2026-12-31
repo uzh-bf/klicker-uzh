@@ -63,12 +63,13 @@ Applied migration identities are immutable. Generate only genuinely missing delt
 
 ## Integration and release route
 
-The earlier `v3-adaptive-learning` syncs [#7174](https://github.com/uzh-bf/klicker-uzh/pull/7174) and [#7234](https://github.com/uzh-bf/klicker-uzh/pull/7234) have merged. Recheck `STG_SOURCE_BRANCH` and the required branch sequence before promotion. Preserve merge commits at each integration step. Verify the selected revision and migrations on staging, then run the synthetic account, chat and KB journeys before a separate production decision.
+The `v3-adaptive-learning` syncs [#7174](https://github.com/uzh-bf/klicker-uzh/pull/7174), [#7234](https://github.com/uzh-bf/klicker-uzh/pull/7234) and [#7267](https://github.com/uzh-bf/klicker-uzh/pull/7267) have merged. Recheck `STG_SOURCE_BRANCH` and the required branch sequence before promotion. Preserve merge commits at each integration step. Verify the selected revision and migrations on staging, then run the synthetic account, chat and KB journeys before a separate production decision.
 
-Local merge previews against `v3-adaptive-learning` at `efd615015a` identify two issues for a future staging integration.
+As of 31 December, `v3-adaptive-learning` at [`513bd49636`](https://github.com/uzh-bf/klicker-uzh/commit/513bd49636fc2ef5ed1314ce9129feeefaa76959) includes the `v3-ai` base `4ac10307c1`. The sync cleared the 26 earlier conflicts between those branches. Separate local merge previews show what remains for each candidate.
 
 - Chat `a254b24b34` conflicts in `apps/chat/src/lib/server/apiGuards.ts`. Keep both the route logger and the chat options at each call site. Only notice completion may allow incomplete choices. Test registered, guest and embedded sessions, rejected tokens and protected routes.
-- The `v3-ai` base `4ac10307c1` already conflicts in 26 files. Including `c7f2f2dfd8` adds four conflicts in GraphQL services. Preserve balances in `courses.ts`, the enrollment, group and instance lock order in `groups.ts`, batched awards in `liveQuizzes.ts` and submission safeguards in `stacks.ts`. Repeat the classroom checks after resolving these conflicts on the release candidate.
+- KB confirmations `c6bf18d22b` merge cleanly in isolation. Verify the migration, lecturer confirmation and scoped retrieval on the combined candidate.
+- The private points revision `c7f2f2dfd8` conflicts in four GraphQL services. Preserve balances in `courses.ts`, the enrollment, group and instance lock order in `groups.ts`, batched awards in `liveQuizzes.ts` and submission safeguards in `stacks.ts`. Repeat the classroom checks after resolving these conflicts on the release candidate.
 
 Each release needs current source checks/review, named merge authority, staging candidate qualification and synthetic acceptance, then separately authorized production delivery and verification. Use repository release scripts and preserve saved choices/audit data during rollback. Optional processing activation, retained-data cleanup and extended export/use-time contracts remain separately bounded.
 
