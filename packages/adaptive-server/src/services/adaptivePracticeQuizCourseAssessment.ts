@@ -24,7 +24,13 @@ export type AdaptivePracticeQuizCourseAssessmentStudentQuiz = {
   displayName: string
 } & Pick<
   AdaptivePracticeQuizAssessmentStudentResult,
-  'status' | 'timeRanOut' | 'levelLabel' | 'confidence' | 'completedAt'
+  | 'status'
+  | 'timeRanOut'
+  | 'levelLabel'
+  | 'abstractLevelLabel'
+  | 'abstractMastered'
+  | 'confidence'
+  | 'completedAt'
 >
 
 /**
@@ -105,6 +111,8 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
           status: 'NOT_STARTED' as const,
           timeRanOut: false,
           levelLabel: null,
+          abstractLevelLabel: null,
+          abstractMastered: null,
           confidence: null,
           completedAt: null,
         }
@@ -113,13 +121,22 @@ export async function getAdaptivePracticeQuizCourseAssessmentStudent(
         includeAlgorithmData: true,
         publicationId: attempt.publicationId,
       })
-      const { status, timeRanOut, levelLabel, confidence, completedAt } =
-        describeAssessmentAttempt(runtime, attempt)
+      const {
+        status,
+        timeRanOut,
+        levelLabel,
+        abstractLevelLabel,
+        abstractMastered,
+        confidence,
+        completedAt,
+      } = describeAssessmentAttempt(runtime, attempt)
       return {
         ...quiz,
         status,
         timeRanOut,
         levelLabel,
+        abstractLevelLabel,
+        abstractMastered,
         confidence,
         completedAt,
       }

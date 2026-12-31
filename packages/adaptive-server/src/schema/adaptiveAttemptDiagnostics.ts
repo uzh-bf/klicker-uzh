@@ -50,6 +50,12 @@ export function createAdaptiveAttemptDiagnosticsSchema(
         theta: t.exposeFloat('theta', { nullable: true }),
         standardError: t.exposeFloat('standardError', { nullable: true }),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
+        abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+          nullable: true,
+        }),
+        abstractMastered: t.exposeBoolean('abstractMastered', {
+          nullable: true,
+        }),
         lowerLevelLabel: t.exposeString('lowerLevelLabel', { nullable: true }),
         upperLevelLabel: t.exposeString('upperLevelLabel', { nullable: true }),
         responseCount: t.exposeInt('responseCount'),

@@ -173,6 +173,37 @@ describe('adaptive attempt diagnostics', () => {
     )
   })
 
+  it('shows the abstract level of the reported level once determined', () => {
+    const answers: Array<[number, boolean]> = [
+      [3, true],
+      [4, false],
+    ]
+    const abstractLevelOf = ({ levelId }: { levelId: number }) => ({
+      abstractLevelLabel: `group of ${levelId}`,
+      abstractMastered: true,
+    })
+    const summaryFor = (determined: boolean) =>
+      buildAdaptiveAttemptDiagnostic(
+        { ...context, isDetermined: () => determined, abstractLevelOf },
+        attempt(answers, 0.3),
+        1
+      ).summary
+    const shown = {
+      levelLabel: 'L4',
+      abstractLevelLabel: 'group of 4',
+      abstractMastered: true,
+    }
+    expect(summaryFor(true)).toMatchObject({
+      overall: shown,
+      competences: [shown],
+    })
+    expect(summaryFor(false).overall).toMatchObject({
+      levelLabel: 'L4',
+      abstractLevelLabel: null,
+      abstractMastered: null,
+    })
+  })
+
   it('flags contradictory answers as unreliable person fit', () => {
     // Hard items right, easy items wrong.
     const { summary } = buildAdaptiveAttemptDiagnostic(

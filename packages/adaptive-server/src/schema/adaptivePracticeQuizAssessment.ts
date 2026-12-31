@@ -56,6 +56,12 @@ export function createAdaptivePracticeQuizAssessmentSchema(
       fields: (t) => ({
         competenceId: t.exposeInt('competenceId'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
+        abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+          nullable: true,
+        }),
+        abstractMastered: t.exposeBoolean('abstractMastered', {
+          nullable: true,
+        }),
         roughLevelLabel: t.exposeString('roughLevelLabel', { nullable: true }),
       }),
     })
@@ -76,6 +82,12 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         status: t.expose('status', { type: ResultStatus }),
         timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
+        abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+          nullable: true,
+        }),
+        abstractMastered: t.exposeBoolean('abstractMastered', {
+          nullable: true,
+        }),
         confidence: t.exposeString('confidence', { nullable: true }),
         competenceLevels: t.expose('competenceLevels', {
           type: [CompetenceLevelType],
@@ -126,6 +138,12 @@ export function createAdaptivePracticeQuizAssessmentSchema(
         status: t.expose('status', { type: ResultStatus }),
         timeRanOut: t.exposeBoolean('timeRanOut'),
         levelLabel: t.exposeString('levelLabel', { nullable: true }),
+        abstractLevelLabel: t.exposeString('abstractLevelLabel', {
+          nullable: true,
+        }),
+        abstractMastered: t.exposeBoolean('abstractMastered', {
+          nullable: true,
+        }),
         confidence: t.exposeString('confidence', { nullable: true }),
         completedAt: t.expose('completedAt', { type: 'Date', nullable: true }),
       }),

@@ -8,6 +8,7 @@ import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { Button, H3, Select, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { useState } from 'react'
+import { useAdaptiveAbstractLevel } from '../useAdaptiveAbstractLevel'
 import { useVisibleRowsHeight, VISIBLE_ROWS } from '../useVisibleRowsHeight'
 import AdaptiveAttemptAccuracy from './AdaptiveAttemptAccuracy'
 import AdaptiveAttemptDiagnosticDetail from './AdaptiveAttemptDiagnosticDetail'
@@ -54,6 +55,7 @@ function AdaptiveAttemptDiagnostics({
 }) {
   const t = useTranslations()
   const formatter = useFormatter()
+  const abstractLevel = useAdaptiveAbstractLevel()
   const [filter, setFilter] = useState<Filter>('ALL')
   const [openCode, setOpenCode] = useState<string | null>(null)
   const { data, loading, error, refetch } = useQuery(
@@ -286,6 +288,11 @@ function AdaptiveAttemptDiagnostics({
                       <div className="font-medium">
                         {attempt.overall.levelLabel ?? '–'}
                       </div>
+                      {abstractLevel(attempt.overall) ? (
+                        <div className="text-xs">
+                          {abstractLevel(attempt.overall)}
+                        </div>
+                      ) : null}
                       <div className="text-xs text-gray-600">
                         {formatAdaptiveLevelRange(attempt.overall)}
                       </div>
@@ -295,6 +302,9 @@ function AdaptiveAttemptDiagnostics({
                         <div key={competence.nodeId ?? competence.name}>
                           <span className="font-medium">{competence.name}</span>
                           {`: ${competence.levelLabel ?? '–'}`}
+                          {abstractLevel(competence)
+                            ? ` (${abstractLevel(competence)})`
+                            : ''}
                         </div>
                       ))}
                     </td>

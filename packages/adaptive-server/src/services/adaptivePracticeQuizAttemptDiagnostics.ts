@@ -18,6 +18,7 @@ import {
   loadAdaptiveRuntime,
 } from './adaptivePracticeQuizRuntimeData.js'
 import { isAdaptiveTestingInfoEnabled } from './adaptivePracticeQuizTestingInfo.js'
+import { serializeMasteryView } from './adaptivePracticeQuizV1EstimateView.js'
 import { getAdaptiveRootWeightShares } from './adaptivePracticeQuizWeightShares.js'
 
 /**
@@ -163,6 +164,7 @@ function buildDiagnostics(
     ])
   )
   const levels = runtime.algorithm.levels
+  const levelsById = new Map(levels.map((level) => [level.id, level]))
   const levelIdsWithElements = new Set(
     runtime.pool.map(({ levelId }) => levelId)
   )
@@ -199,6 +201,15 @@ function buildDiagnostics(
         weightShares,
         isDetermined: (nodeId, estimate) =>
           determination.isDetermined(nodeId, estimate),
+        abstractLevelOf: (estimate) =>
+          serializeMasteryView({
+            estimate,
+            levelsById,
+            settings: runtime.algorithm.settings,
+            masteryFrom: runtime.masteryFrom,
+            levelGroups: runtime.levelGroups,
+            masteryTier: runtime.masteryTier,
+          }),
       },
       { ...attempt, review: attempt.reviews[0] ?? null },
       attemptNumber

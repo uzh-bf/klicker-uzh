@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { formatAdaptiveAbstractLevel } from '../src/components/evaluation/adaptive/formatAdaptiveAbstractLevel'
 import {
   buildStudentResultRows,
   competenceColumnKey,
@@ -10,6 +11,11 @@ const labels = {
   confidence: (confidence: string) => `confidence:${confidence}`,
   roughLevel: (level: string) => `${level} (rough)`,
   notDetermined: 'Not determined',
+  abstractLevel: (entry: Parameters<typeof formatAdaptiveAbstractLevel>[0]) =>
+    formatAdaptiveAbstractLevel(entry, {
+      mastered: (level) => `${level} mastered`,
+      notYetMastered: (level) => `${level} not yet`,
+    }),
 }
 
 const student = (overrides: Record<string, unknown> = {}) => ({
@@ -56,6 +62,45 @@ describe('adaptive student result rows', () => {
       [competenceColumnKey(3)]: 'Not determined',
       answeredQuestions: '12',
       completedAt: '2026-01-02 03:04',
+    })
+  })
+
+  test('adds the abstract level to determined levels only', () => {
+    const [row] = build([
+      student({
+        levelLabel: 'B1.2',
+        abstractLevelLabel: 'B1',
+        abstractMastered: true,
+        competenceLevels: [
+          {
+            competenceId: 1,
+            levelLabel: 'A2.3',
+            roughLevelLabel: null,
+            abstractLevelLabel: 'A2',
+            abstractMastered: false,
+          },
+          {
+            competenceId: 2,
+            levelLabel: null,
+            roughLevelLabel: 'B2.1',
+            abstractLevelLabel: 'B2',
+            abstractMastered: true,
+          },
+          {
+            competenceId: 3,
+            levelLabel: 'B1.3',
+            roughLevelLabel: null,
+            abstractLevelLabel: 'B1',
+            abstractMastered: null,
+          },
+        ],
+      }),
+    ])
+    expect(row).toMatchObject({
+      level: 'B1.2 (B1 mastered)',
+      [competenceColumnKey(1)]: 'A2.3 (A2 not yet)',
+      [competenceColumnKey(2)]: 'B2.1 (rough)',
+      [competenceColumnKey(3)]: 'B1.3 (B1)',
     })
   })
 

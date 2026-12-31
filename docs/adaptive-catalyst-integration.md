@@ -247,6 +247,12 @@ and the reported level are unchanged.
   track and the level palette (separators and lightness steps) use the
   explicit groups and fall back to the label prefixes only when a scale has
   none.
+- **Lecturer views.** When a publication shows mastery for abstract levels,
+  the results per student (also in the CSV), the course assessment results and
+  the attempt diagnostics show the abstract level and its mastery next to the
+  reported level. The values come from the same `serializeMasteryView` as the
+  student's note; an undetermined level shows none. Group distributions and
+  dry runs still use the detailed levels only.
 
 ### Retake context (engine contract)
 
