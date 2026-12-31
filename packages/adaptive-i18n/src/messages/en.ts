@@ -1173,6 +1173,10 @@ const messages = {
           timeRanOutOn: 'Completed on {date} (time ran out)',
           open: 'Results per student and CSV',
         },
+        abstractLevel: {
+          mastered: '{level} mastered',
+          notYetMastered: '{level} not yet fully mastered',
+        },
         studentResults: {
           title: 'Results per student',
           summary: '{completed} of {total} students have finished the quiz.',

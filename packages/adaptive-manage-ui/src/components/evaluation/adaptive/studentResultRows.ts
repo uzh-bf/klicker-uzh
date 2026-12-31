@@ -12,6 +12,10 @@ export type StudentResultLabels = {
   confidence: (confidence: string) => string
   roughLevel: (level: string) => string
   notDetermined: string
+  abstractLevel: (entry: {
+    abstractLevelLabel?: string | null
+    abstractMastered?: boolean | null
+  }) => string | null
 }
 
 /**
@@ -29,10 +33,20 @@ export function buildStudentResultRows(
 ): StudentResultRow[] {
   return students.map((student) => {
     const completed = Boolean(student.completedAt)
-    const level = (label?: string | null, rough?: string | null) =>
-      !completed
-        ? ''
-        : (label ?? (rough ? labels.roughLevel(rough) : labels.notDetermined))
+    const level = (
+      entry?: Partial<StudentResult['competenceLevels'][number]>
+    ) => {
+      if (!completed) return ''
+      if (entry?.levelLabel) {
+        const abstractLevel = labels.abstractLevel(entry)
+        return abstractLevel
+          ? `${entry.levelLabel} (${abstractLevel})`
+          : entry.levelLabel
+      }
+      return entry?.roughLevelLabel
+        ? labels.roughLevel(entry.roughLevelLabel)
+        : labels.notDetermined
+    }
     const levels = new Map(
       student.competenceLevels.map((entry) => [entry.competenceId, entry])
     )
@@ -46,18 +60,18 @@ export function buildStudentResultRows(
       status: student.timeRanOut
         ? labels.timeRanOut
         : labels.status(student.status),
-      level: level(student.levelLabel),
+      level: level({
+        levelLabel: student.levelLabel,
+        abstractLevelLabel: student.abstractLevelLabel,
+        abstractMastered: student.abstractMastered,
+      }),
       confidence:
         completed && student.confidence
           ? labels.confidence(student.confidence)
           : '',
       ...Object.fromEntries(
         competences.map(({ id }) => {
-          const entry = levels.get(id)
-          return [
-            competenceColumnKey(id),
-            level(entry?.levelLabel, entry?.roughLevelLabel),
-          ]
+          return [competenceColumnKey(id), level(levels.get(id))]
         })
       ),
       answeredQuestions: student.answeredQuestions?.toString() ?? '',

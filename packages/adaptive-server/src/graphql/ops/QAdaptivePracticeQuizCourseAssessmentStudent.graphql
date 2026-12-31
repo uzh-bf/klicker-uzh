@@ -11,6 +11,8 @@ query QAdaptivePracticeQuizCourseAssessmentStudent(
     status
     timeRanOut
     levelLabel
+    abstractLevelLabel
+    abstractMastered
     confidence
     completedAt
   }

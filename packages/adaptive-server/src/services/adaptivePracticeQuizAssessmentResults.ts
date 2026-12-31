@@ -29,12 +29,21 @@ export type AdaptivePracticeQuizAssessmentResultStatus =
   | 'EXPIRED'
   | 'COMPLETED'
 
+/**
+ * Abstract level (B1 for B1.2) as in the student's mastery note. Null when the
+ * quiz shows mastery for each level or the level has no abstract level.
+ */
+export type AdaptiveReportedAbstractLevel = {
+  abstractLevelLabel: string | null
+  abstractMastered: boolean | null
+}
+
 export type AdaptivePracticeQuizAssessmentCompetenceLevel = {
   competenceId: number
   levelLabel: string | null
   /** Best guess when there is too little evidence to report a level. */
   roughLevelLabel: string | null
-}
+} & AdaptiveReportedAbstractLevel
 
 export type AdaptivePracticeQuizAssessmentStudentResult = {
   participantId: string
@@ -51,7 +60,7 @@ export type AdaptivePracticeQuizAssessmentStudentResult = {
   answeredQuestions: number | null
   durationSeconds: number | null
   completedAt: Date | null
-}
+} & AdaptiveReportedAbstractLevel
 
 export type AdaptivePracticeQuizAssessmentResults = {
   practiceQuizId: string
@@ -116,6 +125,8 @@ export async function getAdaptivePracticeQuizAssessmentResults(
       status: 'NOT_STARTED',
       timeRanOut: false,
       levelLabel: null,
+      abstractLevelLabel: null,
+      abstractMastered: null,
       confidence: null,
       competenceLevels: [],
       answeredQuestions: null,
@@ -154,6 +165,8 @@ export function describeAssessmentAttempt(
   | 'status'
   | 'timeRanOut'
   | 'levelLabel'
+  | 'abstractLevelLabel'
+  | 'abstractMastered'
   | 'confidence'
   | 'competenceLevels'
   | 'answeredQuestions'
@@ -168,6 +181,8 @@ export function describeAssessmentAttempt(
         : 'IN_PROGRESS',
       timeRanOut: false,
       levelLabel: null,
+      abstractLevelLabel: null,
+      abstractMastered: null,
       confidence: null,
       competenceLevels: [],
       competenceNames: [],
@@ -184,11 +199,15 @@ export function describeAssessmentAttempt(
     timeRanOut:
       attempt.stopReason === DB.AdaptivePracticeQuizStopReason.TIME_LIMIT,
     levelLabel: result.levelLabel,
+    abstractLevelLabel: result.abstractLevelLabel,
+    abstractMastered: result.abstractMastered,
     confidence: result.confidence,
     competenceLevels: result.competenceProfile.map((node) => ({
       competenceId: node.id,
       levelLabel: node.levelLabel,
       roughLevelLabel: node.roughLevelLabel,
+      abstractLevelLabel: node.abstractLevelLabel,
+      abstractMastered: node.abstractMastered,
     })),
     competenceNames: result.competenceProfile.map(({ id, name }) => [id, name]),
     answeredQuestions,

@@ -5,8 +5,9 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import { H3, UserNotification } from '@uzh-bf/design-system'
-import { useFormatter, useTranslations } from 'next-intl'
 import Link from 'next/link'
+import { useFormatter, useTranslations } from 'next-intl'
+import { useAdaptiveAbstractLevel } from './useAdaptiveAbstractLevel'
 
 // Adaptive quizzes of the student selected on the assessment results page.
 function AdaptiveSingleStudentResults({
@@ -18,6 +19,7 @@ function AdaptiveSingleStudentResults({
 }) {
   const t = useTranslations('manage.evaluation.adaptive')
   const formatter = useFormatter()
+  const abstractLevel = useAdaptiveAbstractLevel()
   const { data, loading, error } = useQuery(
     QAdaptivePracticeQuizCourseAssessmentStudentDocument,
     { variables: { courseId, participantId }, fetchPolicy: 'network-only' }
@@ -71,6 +73,11 @@ function AdaptiveSingleStudentResults({
                     </dt>
                     <dd className="font-medium">
                       {quiz.levelLabel ?? t('studentResults.notDetermined')}
+                      {quiz.levelLabel && abstractLevel(quiz) ? (
+                        <div className="text-muted-foreground text-xs font-normal">
+                          {abstractLevel(quiz)}
+                        </div>
+                      ) : null}
                     </dd>
                   </div>
                   <div className="bg-muted/50 rounded border border-slate-100 px-2 py-1">

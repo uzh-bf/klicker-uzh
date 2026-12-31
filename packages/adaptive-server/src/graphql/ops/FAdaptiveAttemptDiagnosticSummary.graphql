@@ -7,6 +7,8 @@ fragment FAdaptiveAttemptNodeResult on AdaptiveAttemptNodeResult {
   theta
   standardError
   levelLabel
+  abstractLevelLabel
+  abstractMastered
   lowerLevelLabel
   upperLevelLabel
   responseCount

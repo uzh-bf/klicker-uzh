@@ -38,6 +38,9 @@ export type AdaptiveDiagnosticNodeResult = {
   theta: number | null
   standardError: number | null
   levelLabel: string | null
+  /** As in the student's mastery note; null while undetermined. */
+  abstractLevelLabel: string | null
+  abstractMastered: boolean | null
   lowerLevelLabel: string | null
   upperLevelLabel: string | null
   responseCount: number
@@ -162,6 +165,11 @@ export type AdaptiveDiagnosticContext = {
       stopReason?: string | null
     }
   ) => boolean
+  /** Abstract level the student sees for a determined estimate. */
+  abstractLevelOf?: (estimate: { theta: number; levelId: number }) => {
+    abstractLevelLabel: string | null
+    abstractMastered: boolean | null
+  }
 }
 
 export function buildAdaptiveAttemptDiagnostic(
@@ -197,6 +205,19 @@ export function buildAdaptiveAttemptDiagnostic(
       standardError !== null &&
       Number.isFinite(standardError)
     const spread = hasEstimate ? settings.classificationZ * standardError! : 0
+    const level = hasEstimate ? levelAt(theta!) : null
+    const determined =
+      hasEstimate &&
+      attempt.measurementVersion === 'IRT_V1' &&
+      context.isDetermined(nodeId, {
+        theta: theta!,
+        standardError: standardError!,
+        stopReason: estimate?.stopReason,
+      })
+    const abstractLevel =
+      determined && level
+        ? context.abstractLevelOf?.({ theta: theta!, levelId: level.id })
+        : undefined
     return {
       nodeId,
       parentId: node?.parentId ?? null,
@@ -207,7 +228,9 @@ export function buildAdaptiveAttemptDiagnostic(
       depth: node?.depth ?? 0,
       theta,
       standardError,
-      levelLabel: hasEstimate ? (levelAt(theta!)?.label ?? null) : null,
+      levelLabel: level?.label ?? null,
+      abstractLevelLabel: abstractLevel?.abstractLevelLabel ?? null,
+      abstractMastered: abstractLevel?.abstractMastered ?? null,
       lowerLevelLabel: hasEstimate
         ? (levelAt(theta! - spread)?.label ?? null)
         : null,
@@ -215,14 +238,7 @@ export function buildAdaptiveAttemptDiagnostic(
         ? (levelAt(theta! + spread)?.label ?? null)
         : null,
       responseCount: estimate?.responseCount ?? 0,
-      determined:
-        hasEstimate &&
-        attempt.measurementVersion === 'IRT_V1' &&
-        context.isDetermined(nodeId, {
-          theta: theta!,
-          standardError: standardError!,
-          stopReason: estimate?.stopReason,
-        }),
+      determined,
       coverageStatus: estimate?.coverageStatus ?? null,
       weightShare:
         nodeId === null ? null : (context.weightShares.get(nodeId) ?? null),

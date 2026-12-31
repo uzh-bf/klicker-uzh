@@ -326,6 +326,8 @@ input AdaptiveAttemptExpectedLevelInput {
 }
 
 type AdaptiveAttemptNodeResult {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   coverageStatus: String
   depth: Int!
   determined: Boolean!
@@ -584,6 +586,8 @@ type AdaptivePracticeQuizAssessmentCompetence {
 }
 
 type AdaptivePracticeQuizAssessmentCompetenceLevel {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   competenceId: Int!
   levelLabel: String
   roughLevelLabel: String
@@ -604,6 +608,8 @@ type AdaptivePracticeQuizAssessmentResults {
 }
 
 type AdaptivePracticeQuizAssessmentStudentResult {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   answeredQuestions: Int
   competenceLevels: [AdaptivePracticeQuizAssessmentCompetenceLevel!]!
   completedAt: Date
@@ -774,6 +780,8 @@ type AdaptivePracticeQuizCourseAssessmentQuiz {
 }
 
 type AdaptivePracticeQuizCourseAssessmentStudentQuiz {
+  abstractLevelLabel: String
+  abstractMastered: Boolean
   completedAt: Date
   confidence: String
   displayName: String!

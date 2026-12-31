@@ -15,6 +15,7 @@ import {
   competenceColumnKey,
   type StudentResultRow,
 } from './studentResultRows'
+import { useAdaptiveAbstractLevel } from './useAdaptiveAbstractLevel'
 
 const PAGE_SIZE = 30
 
@@ -29,6 +30,7 @@ function AdaptiveStudentResults({
   practiceQuizId: string
 }) {
   const t = useTranslations('manage.evaluation.adaptive.studentResults')
+  const abstractLevel = useAdaptiveAbstractLevel()
   const { data, loading, error, refetch } = useQuery(
     QAdaptivePracticeQuizAssessmentResultsDocument,
     { variables: { practiceQuizId }, fetchPolicy: 'network-only' }
@@ -50,9 +52,10 @@ function AdaptiveStudentResults({
             confidence: (confidence) => t(`confidence.${confidence as 'HIGH'}`),
             roughLevel: (level) => t('roughLevel', { level }),
             notDetermined: t('notDetermined'),
+            abstractLevel,
           })
         : [],
-    [results, t]
+    [results, t, abstractLevel]
   )
 
   const column = (accessorKey: string, title: string) => ({

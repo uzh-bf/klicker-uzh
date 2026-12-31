@@ -1195,6 +1195,10 @@ const messages = {
           timeRanOutOn: 'Abgeschlossen am {date} (Zeit abgelaufen)',
           open: 'Ergebnisse pro Person und CSV',
         },
+        abstractLevel: {
+          mastered: '{level} gemeistert',
+          notYetMastered: '{level} noch nicht vollständig gemeistert',
+        },
         studentResults: {
           title: 'Ergebnisse pro Person',
           summary:

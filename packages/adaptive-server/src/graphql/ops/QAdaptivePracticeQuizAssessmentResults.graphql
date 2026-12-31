@@ -15,11 +15,15 @@ query QAdaptivePracticeQuizAssessmentResults($practiceQuizId: String!) {
       status
       timeRanOut
       levelLabel
+      abstractLevelLabel
+      abstractMastered
       confidence
       competenceLevels {
         competenceId
         levelLabel
         roughLevelLabel
+        abstractLevelLabel
+        abstractMastered
       }
       answeredQuestions
       durationSeconds
