@@ -15,6 +15,7 @@ const config = defineConfig([
       'src/clientAuth.ts',
       'src/participantAccountDataUse.ts',
       'src/publicUrl.ts',
+      'src/uzhCatalogue.ts',
       'src/responseExampleDigest.ts',
       'src/responseExampleEligibility.ts',
       'src/responseExampleReceipt.ts',

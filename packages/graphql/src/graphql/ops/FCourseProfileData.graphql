@@ -39,6 +39,7 @@ fragment CourseProfileContentData on CourseProfileContent {
   gradedWorkSource {
     ...CourseProfileSourceData
   }
+  catalogueUrl
 }
 
 fragment CourseProfileData on CourseProfile {

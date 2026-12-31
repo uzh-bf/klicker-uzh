@@ -281,6 +281,7 @@ export function buildCourseProfileExtraction(
     gradedWorkRule,
     gradedWorkSource:
       gradedWorkRule === 'STANDARD' ? null : locate(proposal.gradedWork.quote),
+    catalogueUrl: null,
   }
 }
 

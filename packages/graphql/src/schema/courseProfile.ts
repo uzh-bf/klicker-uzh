@@ -89,6 +89,7 @@ export const CourseProfileContent = builder
         type: CourseProfileSource,
         nullable: true,
       }),
+      catalogueUrl: t.exposeString('catalogueUrl', { nullable: true }),
     }),
   })
 
@@ -162,6 +163,7 @@ export const CourseProfileContentInput = builder.inputType(
         type: CourseProfileSourceInput,
         required: false,
       }),
+      catalogueUrl: t.string({ required: false }),
     }),
   }
 )

@@ -28,6 +28,8 @@ const content: CourseProfileContent = {
   examFormat: null,
   gradedWorkRule: 'HINTS_ONLY',
   gradedWorkSource: { ...source, page: null, status: 'NOT_FOUND' },
+  catalogueUrl:
+    'https://studentservices.uzh.ch/uzh/anonym/vvz/index.html#/details/2026/003/SM/51144540',
 }
 
 describe('parseCourseProfileContent', () => {
@@ -53,7 +55,17 @@ describe('parseCourseProfileContent', () => {
     ).toBeNull()
   })
 
+  it('accepts stored profiles without a catalogue link', () => {
+    const { catalogueUrl: _, ...older } = content
+    expect(parseCourseProfileContent(older).catalogueUrl).toBeNull()
+  })
+
   it.each([
+    ['a link to another site', { catalogueUrl: 'https://example.com/' }],
+    [
+      'a catalogue link without a semester',
+      { catalogueUrl: content.catalogueUrl!.replace('/2026/003', '') },
+    ],
     ['an empty goal', { goals: [{ ...content.goals[0], text: ' ' }] }],
     ['duplicate ids', { goals: [content.goals[0], content.goals[0]] }],
     [

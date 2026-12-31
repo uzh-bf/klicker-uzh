@@ -5143,6 +5143,18 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         HINTS_ONLY: 'Hints only, no solutions',
         NO_HELP: 'No help',
       },
+      catalogueTitle: 'UZH course catalogue (optional)',
+      catalogueDescription:
+        'For courses at UZH. Paste the link to the module page. KlickerUZH stores only the link and reads nothing from the catalogue.',
+      catalogueInvalid:
+        'This is not a link to a module in the UZH course catalogue. Open the module there and copy its address.',
+      catalogueSemester: 'Semester',
+      catalogueChooseSemester: 'Choose semester',
+      catalogueSemesterMissing:
+        'The link names no semester. Choose one, otherwise the catalogue may later show a different semester.',
+      autumnSemester: 'Autumn semester {year}',
+      springSemester: 'Spring semester {year}',
+      catalogueOpen: 'Open in the catalogue',
       statusUnsaved: 'You have unsaved changes.',
       statusDraft: 'Draft saved. The changes are not published yet.',
       statusPublished: 'Published on {date}.',
@@ -5152,6 +5164,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       publish: 'Publish',
       saveConflict:
         'Someone else has changed the profile in the meantime. Copy your changes and reload the page.',
+      saveCatalogueLink:
+        'Not saved. Correct the course catalogue link and choose its semester, or remove the link.',
       saveFailed: 'The profile could not be saved. Please try again.',
     },
     course: {

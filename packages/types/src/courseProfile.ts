@@ -87,4 +87,6 @@ export type CourseProfileContent = {
   gradedWorkRule: CourseProfileGradedWorkRule
   /** Always null for the standard rule, which no document has to support. */
   gradedWorkSource: CourseProfileSource | null
+  /** Module page in the UZH course catalogue, always for one semester. */
+  catalogueUrl: string | null
 }

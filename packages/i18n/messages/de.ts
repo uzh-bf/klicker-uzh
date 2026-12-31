@@ -5266,6 +5266,18 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         HINTS_ONLY: 'Nur Hinweise, keine Lösungen',
         NO_HELP: 'Keine Hilfe',
       },
+      catalogueTitle: 'Vorlesungsverzeichnis der UZH (optional)',
+      catalogueDescription:
+        'Für Kurse an der UZH. Fügen Sie den Link zur Modulseite ein. KlickerUZH speichert nur den Link und liest nichts aus dem Vorlesungsverzeichnis.',
+      catalogueInvalid:
+        'Das ist kein Link zu einem Modul im Vorlesungsverzeichnis der UZH. Öffnen Sie das Modul dort und kopieren Sie die Adresse.',
+      catalogueSemester: 'Semester',
+      catalogueChooseSemester: 'Semester wählen',
+      catalogueSemesterMissing:
+        'Der Link nennt kein Semester. Wählen Sie eines, sonst zeigt das Verzeichnis später möglicherweise ein anderes.',
+      autumnSemester: 'Herbstsemester {year}',
+      springSemester: 'Frühjahrssemester {year}',
+      catalogueOpen: 'Im Vorlesungsverzeichnis öffnen',
       statusUnsaved: 'Sie haben ungespeicherte Änderungen.',
       statusDraft:
         'Entwurf gespeichert. Die Änderungen sind noch nicht veröffentlicht.',
@@ -5276,6 +5288,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       publish: 'Veröffentlichen',
       saveConflict:
         'Jemand anderes hat das Profil in der Zwischenzeit geändert. Kopieren Sie Ihre Änderungen und laden Sie die Seite neu.',
+      saveCatalogueLink:
+        'Nicht gespeichert. Korrigieren Sie den Link zum Vorlesungsverzeichnis und wählen Sie das Semester, oder entfernen Sie den Link.',
       saveFailed:
         'Das Profil konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
     },
