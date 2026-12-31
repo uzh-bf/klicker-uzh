@@ -19,6 +19,8 @@
 
 @plugin "@tailwindcss/typography";
 
+@source "../../../../packages/markdown/src";
+
 @custom-variant fine-pointer (@media (hover: hover) and (pointer: fine));
 
 /* The shadcn surface tokens previously pinned here at `:root:root` are now
