@@ -1291,19 +1291,29 @@ test.describe.serial('Create, edit and share answer collections', () => {
     await loginLecturer(page)
     await page.getByTestId('resources').click()
     await page.getByTestId('catalog').click()
-    await expect(
-      page.getByTestId(`${data.restricted.name}-object-access`)
-    ).toContainText(messages.manage.catalog.accessRESTRICTED)
-    await page.getByTestId(`${data.restricted.name}-object-access`).click()
+    const accessTrigger = page.getByTestId(
+      `${data.restricted.name}-object-access`
+    )
+    await expect(accessTrigger).toContainText(
+      messages.manage.catalog.accessRESTRICTED
+    )
+    await accessTrigger.click()
     await expectByAssertion(
       page.getByTestId('object-access-restricted'),
       'exist'
     )
     await page.getByTestId('object-access-public').click()
+    await expect(page.getByRole('dialog').locator(':focus')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(accessTrigger).toBeFocused()
+
+    await accessTrigger.click()
+    await page.getByTestId('object-access-public').click()
     await page.getByTestId('confirm-access-change').click()
-    await expect(
-      page.getByTestId(`${data.restricted.name}-object-access`)
-    ).toContainText(messages.manage.catalog.accessPUBLIC)
+    await expect(accessTrigger).toBeFocused()
+    await expect(accessTrigger).toContainText(
+      messages.manage.catalog.accessPUBLIC
+    )
   })
 
   test('Verify that answer collections can now be imported or requested', async ({

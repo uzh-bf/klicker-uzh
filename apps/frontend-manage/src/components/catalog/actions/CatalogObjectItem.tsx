@@ -19,7 +19,7 @@ import {
 import { Dropdown, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import useCatalogObjectActionsDropdown from '../../../lib/hooks/useCatalogObjectActionsDropdown'
 import ObjectSharingModalWrapper from '../../sharing/ObjectSharingModalWrapper'
@@ -61,6 +61,7 @@ function CatalogObjectItem({
     useState(false)
   const [copyModal, setCopyModal] = useState(false)
   const [importModal, setImportModal] = useState(false)
+  const accessTriggerRef = useRef<HTMLButtonElement>(null)
   const [changeAccessModal, setChangeAccessModal] = useState(false)
   const [sharingModal, setSharingModal] = useState(false)
   const [removalModal, setRemovalModal] = useState(false)
@@ -164,8 +165,9 @@ function CatalogObjectItem({
           ) : null}
 
           {managedAccess ? (
-            <div className="ml-2">
+            <div className="ml-2" onClick={(event) => event.stopPropagation()}>
               <ObjectAccessSelection
+                ref={accessTriggerRef}
                 compact
                 restrictedDisabled={
                   object.objectType === ObjectType.LiveQuiz &&
@@ -286,6 +288,7 @@ function CatalogObjectItem({
         <>
           {changeAccessModal && (
             <CatalogChangeAccessModal
+              triggerRef={accessTriggerRef}
               onClose={() => setChangeAccessModal(false)}
               objectType={object.objectType}
               objectName={object.name}

@@ -405,7 +405,6 @@ function CSTwoDimScatterPlot({
             lineHeight: '1.75rem',
             paddingTop: '10px',
           }}
-          className={textSize.textLg}
         />
       </ScatterChart>
     </ResponsiveContainer>

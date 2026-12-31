@@ -9,9 +9,11 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import { Modal, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import { type RefObject, useEffect, useRef } from 'react'
 
 function CatalogChangeAccessModal({
   onClose,
+  triggerRef,
   objectType,
   objectName,
   assignmentId,
@@ -19,6 +21,7 @@ function CatalogChangeAccessModal({
   catalogCollectionId,
 }: {
   onClose: () => void
+  triggerRef: RefObject<HTMLButtonElement | null>
   objectType: ObjectType
   objectName: string
   assignmentId?: number
@@ -32,6 +35,18 @@ function CatalogChangeAccessModal({
     changeCatalogCollectionObjectAccess,
     { loading: changingCatalogCollectionAccess },
   ] = useMutation(ChangeCatalogCollectionObjectAccessDocument)
+
+  const descriptionRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const trigger = triggerRef.current
+    // The access picker restores focus to its trigger as it closes.
+    const frame = requestAnimationFrame(() => descriptionRef.current?.focus())
+    return () => {
+      cancelAnimationFrame(frame)
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    }
+  }, [triggerRef])
 
   return (
     <Modal
@@ -127,7 +142,7 @@ function CatalogChangeAccessModal({
       className={{ content: 'max-w-lg' }}
       data={{ cy: 'change-access-modal' }}
     >
-      <div className="flex flex-col gap-4">
+      <div ref={descriptionRef} tabIndex={-1} className="flex flex-col gap-4">
         <div>
           {t('manage.catalog.changeAccessDescription', {
             objectType: t(`shared.types.${objectType}`),

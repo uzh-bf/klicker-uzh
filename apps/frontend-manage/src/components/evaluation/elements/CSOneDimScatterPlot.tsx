@@ -299,7 +299,6 @@ function CSOneDimScatterPlot({
             paddingTop: '10px',
             paddingBottom: twMerge(selectedCases.length > 1 && '35px'),
           }}
-          className={textSize.textLg}
         />
       </ScatterChart>
     </ResponsiveContainer>

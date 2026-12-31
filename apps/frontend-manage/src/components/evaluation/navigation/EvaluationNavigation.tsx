@@ -73,7 +73,7 @@ function EvaluationNavigation({
   )
 
   return (
-    <div className="flex w-full flex-row justify-between border-b-2 border-solid bg-white px-3 print:hidden">
+    <div className="flex w-full flex-wrap items-center justify-between gap-x-3 border-b-2 border-solid bg-white px-3 print:hidden [@media(max-height:36rem)]:min-w-max">
       {typeof activeStack === 'number' ? (
         <InstanceNavigation
           stack={stacks[activeStack]}
@@ -85,7 +85,7 @@ function EvaluationNavigation({
       ) : (
         <div />
       )}
-      <div className="flex flex-row items-center gap-4">
+      <div className="flex max-w-full flex-row items-center gap-4">
         {type === 'Asynchronous' ? (
           learningAnalyticsEnabled ? (
             analyticsButton

@@ -62,9 +62,9 @@ function EvaluationFooter({
   const hasSolutionAndExplanation = hasSolution && hasExplanation
 
   return (
-    <Footer>
+    <Footer className="scroll-px-8 overflow-x-auto">
       {typeof activeStack === 'number' && (
-        <div className="m-0 flex flex-row items-center justify-between py-2.5">
+        <div className="m-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 [@media(max-height:36rem)]:min-w-max">
           <div className="text-lg" data-cy="live-quiz-total-participants">
             {(currentInstance?.results.anonymousAnswers ?? 0) > 0 &&
             type === 'Asynchronous'
@@ -76,8 +76,8 @@ function EvaluationFooter({
                   number: currentInstance?.results.totalAnswers ?? 0,
                 })}
           </div>
-          <div className="flex flex-row items-center gap-7">
-            <div className="ml-2 flex flex-row items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 lg:gap-x-7">
+            <div className="flex flex-row items-center gap-2 sm:ml-2">
               <Button
                 onClick={() => {
                   setTextSize({ type: 'decrease' })
@@ -86,6 +86,7 @@ function EvaluationFooter({
                 className={{
                   root: 'h-8 w-8',
                 }}
+                ariaLabel={t('manage.evaluation.decreaseFontSize')}
                 data={{ cy: 'decrease-font-size' }}
               >
                 <Button.Icon withoutLabel icon={faMinus} />
@@ -98,6 +99,7 @@ function EvaluationFooter({
                 className={{
                   root: 'h-8 w-8',
                 }}
+                ariaLabel={t('manage.evaluation.increaseFontSize')}
                 data={{ cy: 'increase-font-size' }}
               >
                 <Button.Icon withoutLabel icon={faPlus} />
@@ -171,7 +173,7 @@ function EvaluationFooter({
               <Select
                 value={router.locale}
                 contentPosition="popper"
-                className={{ trigger: '-ml-3 w-16 border-slate-400' }}
+                className={{ trigger: 'w-16 border-slate-400 lg:-ml-3' }}
                 items={Object.values(LocaleType).map((language) => ({
                   label: t(`shared.generic.${language}`),
                   shortLabel: t(`shared.generic.${language}Short`),

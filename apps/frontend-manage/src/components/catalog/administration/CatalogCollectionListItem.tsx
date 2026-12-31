@@ -13,7 +13,7 @@ import {
 import { Dropdown, toast } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import useCatalogCollectionActionsDropdown from '../../../lib/hooks/useCatalogCollectionActionsDropdown'
 import ObjectSharingModalWrapper from '../../sharing/ObjectSharingModalWrapper'
 import ObjectAccessLabel from '../ObjectAccessLabel'
@@ -35,6 +35,7 @@ function CatalogCollectionListItem({
   const [sharingModal, setSharingModal] = useState(false)
   const [deletionModal, setDeletionModal] = useState(false)
   const [requestModal, setRequestModal] = useState(false)
+  const accessTriggerRef = useRef<HTMLButtonElement>(null)
   const [changeAccessModal, setChangeAccessModal] = useState(false)
   const [nameChangeModal, setNameChangeModal] = useState(false)
   const [newAccess, setNewAccess] = useState<ObjectAccess>(collection.access)
@@ -126,8 +127,9 @@ function CatalogCollectionListItem({
             </div>
           ) : null}
           {collection.isManager ? (
-            <div className="ml-2">
+            <div className="ml-2" onClick={(event) => event.stopPropagation()}>
               <ObjectAccessSelection
+                ref={accessTriggerRef}
                 compact
                 value={collection.access}
                 onChange={(access) => {
@@ -182,6 +184,7 @@ function CatalogCollectionListItem({
           )}
           {changeAccessModal && (
             <CatalogChangeAccessModal
+              triggerRef={accessTriggerRef}
               onClose={() => setChangeAccessModal(false)}
               objectType={ObjectType.CatalogCollection}
               objectName={collection.name}

@@ -193,13 +193,6 @@ function TimelineCourseChart({ course }: { course: CourseStudentTimeline }) {
                     </div>
                   )
                 }}
-                labelFormatter={(label) =>
-                  new Date(label).toLocaleDateString('de-DE', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  })
-                }
               />
               <Legend verticalAlign="top" align="right" height={36} />
               {gamified && (

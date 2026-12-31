@@ -47,7 +47,7 @@ const NavigationButton = ({
     disabled={disabled}
     className={{
       root: twMerge(
-        'h-full rounded-none border-b-2 border-transparent pt-2',
+        'h-11 rounded-none border-b-2 border-transparent pt-2',
         active && `border-primary-80 border-solid`,
         className || ''
       ),
@@ -79,7 +79,7 @@ function StackNavigation({
   })
 
   return (
-    <div className="flex h-11 flex-row">
+    <div className="flex flex-wrap gap-x-2">
       {visibleStacks.length > 0 && (
         <Button
           basic
@@ -93,7 +93,8 @@ function StackNavigation({
             stacks.length <= 2 * width + 1 ||
             (typeof activeStack === 'number' && activeStack - width <= 0)
           }
-          className={{ root: 'h-full px-1' }}
+          className={{ root: 'h-11 px-1' }}
+          ariaLabel={t('manage.evaluation.previousBlock')}
           data={{ cy: 'evaluate-previous-block' }}
         >
           <Button.Icon withoutLabel icon={faChevronLeft} />
@@ -131,7 +132,8 @@ function StackNavigation({
             (typeof activeStack === 'number' &&
               activeStack + width >= stacks.length - 1)
           }
-          className={{ root: 'h-full px-1' }}
+          className={{ root: 'h-11 px-1' }}
+          ariaLabel={t('manage.evaluation.nextBlock')}
           data={{ cy: 'evaluate-next-block' }}
         >
           <Button.Icon withoutLabel icon={faChevronRight} />

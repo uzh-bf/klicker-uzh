@@ -35,6 +35,7 @@ function InstanceNavigation({
             activeInstance === 0 && 'text-uzh-grey-80 cursor-not-allowed'
           ),
         }}
+        ariaLabel={t('manage.evaluation.previousElement')}
         data={{ cy: 'evaluate-previous-question' }}
       >
         <Button.Icon withoutLabel icon={faArrowLeft} />
@@ -52,6 +53,7 @@ function InstanceNavigation({
               'text-uzh-grey-80 cursor-not-allowed'
           ),
         }}
+        ariaLabel={t('manage.evaluation.nextElement')}
         data={{ cy: 'evaluate-next-question' }}
       >
         <Button.Icon withoutLabel icon={faArrowRight} />
