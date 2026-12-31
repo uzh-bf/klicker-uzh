@@ -649,6 +649,45 @@ test('rejects unsafe workflow publication changes', () => {
   )
 })
 
+// A manual preview run publishes no staging image, so the status job may skip
+// that event. Every other event must still report every outcome.
+test('the image status may skip only manual preview runs', () => {
+  const validateCondition = (condition) => {
+    const definitions = fixtureDefinitions()
+    const { content } = definitions[0]
+    const statusJob = content.indexOf('\n  build-images-status:\n')
+    assert.notEqual(statusJob, -1)
+    const replaced = content
+      .slice(statusJob)
+      .replace(/^([ ]{6})\(always\(\) && .*\)$/m, `$1(${condition})`)
+    assert.ok(replaced.includes(`      (${condition})\n`))
+    definitions[0].content = content.slice(0, statusJob) + replaced
+    return validateFixture({
+      definitions,
+      expectedWorkflows: FIXTURE_STAGING_WORKFLOWS,
+      repository: REPOSITORY,
+      sourceBranch: 'v3',
+      targetIds: FIXTURE_TARGET_IDS,
+    })
+  }
+  const labelGate =
+    "(github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')"
+  const preview = `always() && github.event_name != 'workflow_dispatch' && ${labelGate}`
+
+  assert.doesNotThrow(() => validateCondition(preview))
+  for (const unsafe of [
+    `always() && github.event_name != 'push' && ${labelGate}`,
+    `${preview} && needs.build.result == 'success'`,
+    preview.replace('always()', '!cancelled()'),
+  ]) {
+    assert.throws(
+      () => validateCondition(unsafe),
+      /must report for every outcome/,
+      unsafe
+    )
+  }
+})
+
 test('requires the candidate to be an ancestor of the selected source', async () => {
   const context = reviewContext()
   const github = evidenceGithub({ workflows: validWorkflows() }).github
