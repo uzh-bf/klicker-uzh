@@ -1,6 +1,6 @@
 name: Build staging images
 run-name: >-
-  ${{ github.event_name == 'workflow_dispatch' && inputs.correlationId || (vars.PRIORITY_CI_ENABLED == 'true' &&
+  ${{ github.event_name == 'workflow_dispatch' && (inputs.evidenceRequestJson && format('{0}:{1}:{2}', inputs.correlationId, fromJSON(inputs.evidenceRequestJson).operation, fromJSON(inputs.evidenceRequestJson).parent) || inputs.correlationId) || (vars.PRIORITY_CI_ENABLED == 'true' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.draft == false &&
@@ -53,6 +53,14 @@ on:
       correlationId:
         description: Unique preview publication correlation ID
         required: true
+        type: string
+      evidenceRequestJson:
+        description: Exact scan-only or evaluation-only request; empty selects normal builds
+        required: false
+        type: string
+      admissionSelectionJson:
+        description: Trusted installation and approval IDs; empty selects strict admission
+        required: false
         type: string
       scanExceptionPolicyJson:
         description: Optional operator-approved finite pilot scan policy
@@ -909,7 +917,7 @@ jobs:
   # scripts are checked out before the candidate source, so candidate code can
   # never replace the planner or receipt writer that runs with a registry login.
   preview-plan:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.evidenceRequestJson == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -961,6 +969,7 @@ jobs:
           SOURCE_REVISION: ${{ inputs.sourceSha }}
           TARGETS: ${{ inputs.targets }}
           PREVIEW_IMAGE_SCAN_POLICY_JSON: ${{ inputs.scanExceptionPolicyJson }}
+          PREVIEW_ADMISSION_SELECTION: ${{ inputs.admissionSelectionJson }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1157,9 +1166,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    env:
-      TRIVY_PLATFORM: ${{ matrix.platform }}
-      SCAN_PREFIX: image-scan-${{ matrix.id }}
     strategy:
       fail-fast: false
       matrix:
@@ -1178,20 +1184,6 @@ jobs:
           name: preview-build-${{ matrix.id }}
           path: ${{ runner.temp }}/build
 
-      - name: Resolve the immutable image reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          metadata="$RUNNER_TEMP/build/preview-build.json"
-          test -s "$metadata"
-          image="$(node -e 'process.stdout.write(require(process.argv[1]).image)' "$metadata")"
-          digest="$(node -e 'process.stdout.write(require(process.argv[1]).digest)' "$metadata")"
-          case "$image" in
-            *@sha256:*) ;;
-            *) echo "::error::the build metadata carries no immutable image"; exit 1 ;;
-          esac
-          printf 'PREVIEW_IMAGE=%s\nPREVIEW_DIGEST=%s\n' "$image" "$digest" >> "$GITHUB_ENV"
-
       - name: Log into the registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -1199,56 +1191,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Scan the pushed image for vulnerabilities
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+      - name: Install the pinned scanner
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
         with:
           version: v0.74.0
-          scan-type: image
-          image-ref: ${{ env.PREVIEW_IMAGE }}
-          format: json
-          severity: HIGH,CRITICAL
-          exit-code: '0'
-          output: image-scan-${{ matrix.id }}-findings.json
-          timeout: 10m
+          cache: false
 
-      - name: Generate a CycloneDX SBOM
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
-        with:
-          version: v0.74.0
-          scan-type: image
-          image-ref: ${{ env.PREVIEW_IMAGE }}
-          format: cyclonedx
-          exit-code: '0'
-          output: image-scan-${{ matrix.id }}-sbom.cdx.json
-          timeout: 10m
-
-      - name: Write the scan receipt
+      - name: Produce complete immutable scan evidence
         env:
+          PLATFORM: ${{ matrix.platform }}
           SOURCE_REVISION: ${{ needs.preview-plan.outputs.source-revision }}
-        shell: bash
+          CONTROL_REVISION: ${{ needs.preview-plan.outputs.control-revision }}
         run: |
-          set -euo pipefail
-          node trusted/.github/scripts/image-scan-receipt.cjs receipt \
-            --output "${SCAN_PREFIX}-receipt.json" \
-            --image "$PREVIEW_IMAGE" \
-            --digest "$PREVIEW_DIGEST" \
-            --architecture "$TRIVY_PLATFORM" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \
-            --git-sha "$SOURCE_REVISION" \
-            --engine-version v0.74.0 \
-            --action-ref aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 \
-            --findings "${SCAN_PREFIX}-findings.json" \
-            --sbom "${SCAN_PREFIX}-sbom.cdx.json"
-
-      - name: Enforce preview image admission
-        env:
-          PREVIEW_IMAGE_SCAN_POLICY_JSON: ${{ inputs.scanExceptionPolicyJson }}
-          SOURCE_REVISION: ${{ needs.preview-plan.outputs.source-revision }}
-        run: |
-          node trusted/.github/scripts/preview-image-receipt.cjs scan \
+          node trusted/.github/scripts/preview-image-receipt.cjs produce \
             --metadata "$RUNNER_TEMP/build/preview-build.json" \
-            --scan-receipt "${SCAN_PREFIX}-receipt.json"
+            --directory "$RUNNER_TEMP/evidence"
 
       - name: Upload the scan evidence
         if: always()
@@ -1256,44 +1213,101 @@ jobs:
         with:
           name: preview-scan-${{ matrix.id }}
           path: |
-            image-scan-${{ matrix.id }}-findings.json
-            image-scan-${{ matrix.id }}-sbom.cdx.json
-            image-scan-${{ matrix.id }}-receipt.json
-          if-no-files-found: warn
+            ${{ runner.temp }}/evidence/image-scan-*-receipt.json
+            ${{ runner.temp }}/evidence/findings.json
+            ${{ runner.temp }}/evidence/sbom.json
+            ${{ runner.temp }}/evidence/catalogue.json
+          if-no-files-found: error
+
+  preview-admission:
+    needs: [preview-plan, preview-scan]
+    if: >-
+      !cancelled() && needs.preview-plan.result == 'success' &&
+      needs.preview-scan.result == 'success'
+    name: preview-admission-${{ matrix.id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.preview-plan.outputs.scan-matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.preview-plan.outputs.control-revision }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: preview-scan-${{ matrix.id }}
+          path: ${{ runner.temp }}/evidence
+      - name: Decide admission using the trusted controller policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL_REVISION: ${{ needs.preview-plan.outputs.control-revision }}
+          CONTROL_REF: ${{ github.ref_name }}
+          PREVIEW_ADMISSION_SELECTION: ${{ inputs.admissionSelectionJson }}
+        run: node trusted/.github/scripts/preview-image-receipt.cjs decide --directory "$RUNNER_TEMP/evidence"
+      - name: Preserve the admission decision even on refusal
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: preview-admission-${{ matrix.id }}
+          path: ${{ runner.temp }}/evidence/admission.json
+          if-no-files-found: error
 
   preview-finalize:
-    needs: [preview-plan, preview-build, preview-scan]
+    needs: [preview-plan, preview-build, preview-scan, preview-admission]
     if: >-
       !cancelled() &&
       needs.preview-plan.outputs.build == 'true' &&
       needs.preview-build.result == 'success' &&
-      needs.preview-scan.result == 'success'
+      needs.preview-scan.result == 'success' &&
+      needs.preview-admission.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - name: Check out the trusted controller revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.preview-plan.outputs.control-revision }}
           path: trusted
           persist-credentials: false
 
       - name: Download the build metadata
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: preview-build-*
           path: ${{ runner.temp }}/builds
 
       - name: Download the scan evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: preview-scan-*
           path: ${{ runner.temp }}/scans
 
+      - name: Download admission decisions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: preview-admission-*
+          path: ${{ runner.temp }}/decisions
+      - name: Bind decisions to their scan evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          for directory in "$RUNNER_TEMP"/decisions/preview-admission-*; do
+            target="${directory##*/preview-admission-}"
+            cp "$directory/admission.json" "$RUNNER_TEMP/scans/preview-scan-$target/admission.json"
+          done
       - name: Write the preview image receipts
         env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL_REF: ${{ github.ref_name }}
           ADMISSION_PASSED: 'true'
           BUILD_ARTIFACTS: ${{ runner.temp }}/builds
           CI_PASSED: 'true'
@@ -1304,6 +1318,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           SCAN_ARTIFACTS: ${{ runner.temp }}/scans
           PREVIEW_IMAGE_SCAN_POLICY_JSON: ${{ inputs.scanExceptionPolicyJson }}
+          PREVIEW_ADMISSION_SELECTION: ${{ inputs.admissionSelectionJson }}
           SOURCE_REVISION: ${{ needs.preview-plan.outputs.source-revision }}
           TARGET_MAP: ${{ needs.preview-plan.outputs.target-map }}
           WORKFLOW_PATH: .github/workflows/v3_images-stg.yml
@@ -1314,10 +1329,94 @@ jobs:
             --output "$RUNNER_TEMP/preview-images"
 
       - name: Publish the preview image receipts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: preview-images-${{ inputs.correlationId }}
           path: ${{ runner.temp }}/preview-images
+          if-no-files-found: error
+
+  preview-evidence-operation:
+    if: github.event_name == 'workflow_dispatch' && inputs.evidenceRequestJson != ''
+    runs-on: ${{ inputs.platform == 'linux/arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - name: Verify exact original build and source evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVIDENCE_REQUEST_JSON: ${{ inputs.evidenceRequestJson }}
+          CORRELATION_ID: ${{ inputs.correlationId }}
+          CONTROL_REF: ${{ github.ref_name }}
+        run: node trusted/.github/scripts/preview-image-receipt.cjs operation-prepare --directory "$RUNNER_TEMP/operation"
+      - if: fromJSON(inputs.evidenceRequestJson).operation == 'scan'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - if: fromJSON(inputs.evidenceRequestJson).operation == 'scan'
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.74.0
+          cache: false
+      - name: Rescan existing digests or retain verified evidence
+        run: node trusted/.github/scripts/preview-image-receipt.cjs operation-run --directory "$RUNNER_TEMP/operation"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: preview-operation-${{ inputs.correlationId }}
+          path: |
+            ${{ runner.temp }}/operation/request.json
+            ${{ runner.temp }}/operation/*/preview-build.json
+            ${{ runner.temp }}/operation/*/image-scan-*-receipt.json
+            ${{ runner.temp }}/operation/*/findings.json
+            ${{ runner.temp }}/operation/*/sbom.json
+            ${{ runner.temp }}/operation/*/catalogue.json
+          if-no-files-found: error
+
+  preview-operation-admission:
+    needs: preview-evidence-operation
+    if: >-
+      !cancelled() && needs.preview-evidence-operation.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: preview-operation-${{ inputs.correlationId }}
+          path: ${{ runner.temp }}/operation
+      - name: Recompute admission for every requested digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL_REF: ${{ github.ref_name }}
+        run: |
+          node trusted/.github/scripts/preview-image-receipt.cjs operation-finalize \
+            --directory "$RUNNER_TEMP/operation" \
+            --output "$RUNNER_TEMP/operation/result.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: preview-operation-result-${{ inputs.correlationId }}
+          path: |
+            ${{ runner.temp }}/operation/result.json
+            ${{ runner.temp }}/operation/*/admission.json
           if-no-files-found: error
 
   priority-execution:

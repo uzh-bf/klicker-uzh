@@ -483,3 +483,133 @@ These are installation instructions only. No timer or provider credentials are
 installed by this package. The trusted operator must verify image support,
 private storage, edge headers, wildcard routing, browser login and actual
 cleanup in a separately approved run.
+
+## Scan evidence and environment admission
+
+Preview scan evidence and admission decisions are separate artifacts. A complete
+scan job succeeds even when the subsequent admission job refuses deployment.
+Every run retains the complete findings, CycloneDX inventory and CISA catalogue.
+The evidence binds their hashes to the immutable image, native platform, build
+provenance, scan run, scanner configuration and database snapshots. A new scan
+has its own provenance and never replaces the original build identity.
+
+The trusted controller's default policy remains strict: fixable HIGH and
+CRITICAL findings block. Restricted-preview policy is available only through a
+reviewed installation entry in `ADMISSION_REGISTRY` in
+`.github/scripts/preview-image-receipt.cjs`. The registry ships empty; deploying
+this source does not qualify an installation or approve a finding. A qualified
+entry requires UZH-only ingress, synthetic data, native expiry, a maximum
+120-minute session and disabled extensions. Live qualification and activation
+are separate operator actions.
+
+A qualified restricted preview warns on ordinary HIGH findings. CRITICAL
+findings and findings in the known-exploited catalogue block, including those
+without a fix. LOW, MEDIUM and UNKNOWN findings remain in the evidence, and a
+known-exploited match blocks at every severity. An accepted decision with
+warnings is not a vulnerability-free image. CI summaries and decision artifacts
+contain remediation identifiers and an owner role. The image adapter also emits
+verified warning metadata to its stderr diagnostics, preserving its JSON receipt
+contract. No issue or notification is sent automatically. Staging uses its
+own policy and refuses preview evidence.
+
+Staging can report fixable HIGH and CRITICAL findings without failing the scan.
+The resolver uses a successful staging publication only to locate an eligible
+ARM64 digest. This applies to receipts with and without the warning-only marker.
+The trusted operation checks the source, workflow, jobs, digest and fingerprint
+again. The digest needs fresh preview evidence and a successful preview decision
+before handoff. The first reuse can therefore require a scan without a rebuild.
+
+`DEVROUTER_PREVIEW_ADMISSION_SELECTION` in the trusted installation selects an
+installation ID and approval IDs. Candidate code cannot qualify itself. This
+selection is passed as `admissionSelectionJson` for normal builds and is bound
+inside scan-only requests. The workflow and resolver use the exact installed
+controller revision; moving `DEVROUTER_PREVIEW_GITHUB_CONTROL_REF` causes refusal
+until the installation is reviewed and updated. Historical controller revisions
+must be explicitly listed in the trusted registry before their build provenance
+can be reused under another controller revision.
+
+A risk approval records its authority reference, owner, reason, exact image,
+platform, source/build identity, evidence hash, advisory/component/version,
+occurrence bound, approval/start/expiry times and revocation state. Its maximum
+lifetime is seven days and may be shorter under an installation's qualification
+window. Dispatch inputs select existing registry IDs; approval-shaped JSON has
+no authority. No new active risk approval is included. The earlier finite-pilot
+JSON format remains specific to its original controller and cannot activate
+exceptions in this evidence format. Reviewed non-applicability evidence may
+inform a future policy revision; absent such evidence a matched known-exploited
+finding remains blocking.
+
+Scans and vulnerability database updates expire after 24 hours. Download
+times are recorded separately. Fetching an old database does not refresh it.
+Catalogue retrieval must also be verified within 24 hours. Unchanged official catalogue
+content is valid after a fresh retrieval. All timestamps permit at most five
+minutes of future skew. Decision expiry is the earliest evidence, qualification
+or approval deadline. Expiry, missing evidence, hash mismatches and unavailable
+catalogue data refuse admission. A refreshed scan rejects catalogue rollback
+relative to its retained predecessor. New deployment requests revalidate at use;
+live refresh/extension must remain disabled unless its consumer path performs
+the same check. Source tests do not prove the installed lifecycle hooks.
+
+### Rescanning and reevaluation
+
+The trusted image backend recognizes reusable build evidence separately from
+current scan acceptance. Stale scans request scan-only work on the same digest;
+fresh evidence requiring a new policy decision requests evaluation-only work.
+The latter retains the exact raw report hashes, allowing an operator-approved
+exception to cover previously blocked evidence without rebuilding or rescanning.
+Successful scan-only evidence remains reusable even if its admission job fails;
+reevaluation verifies the indexed member and its original build separately.
+Neither path builds, publishes images or allocates environments.
+
+Operation run names retain the content correlation plus parent and operation
+kind. Discovery can therefore keep the existing child when another target
+finishes building. A parent request never dispatches a second child of the same
+kind to accommodate that target.
+
+The existing workflow's `evidenceRequestJson` carries a validated operation:
+parent correlation, operation kind, policy revision, source revision, platform,
+selection and exact metadata/build/evidence references. Its child correlation is
+the canonical request hash. The controller verifies original successful build
+and evidence jobs, source CI, immutable image inventory and operation artifacts.
+The admission job then writes a separate decision. An overall failed run can
+supply complete successful build/scan evidence; it cannot supply accepted image
+receipts without successful admission.
+
+Repeated resolution observes the same child. A failed child refuses that parent
+request; an explicit new operator request with a new parent correlation permits
+a new attempt. Multiple runs claiming one correlation refuse as ambiguous.
+There is no automatic retry, rebuild fallback or hidden persistent job store.
+Actual registry scan dispatch remains an operator-authorized action. CI/registry
+cost and elapsed scan time require an approved finite live qualification run.
+
+### Comparing a repair with its baseline
+
+A scan-only operation may name an explicit baseline and replacement pair in its
+`comparison` field. Both entries need original build evidence. The scanner
+loads one database set, scans both images with updates disabled, and verifies
+that its database hashes did not change. Admission evaluates the replacement
+independently; improvement relative to the baseline cannot waive a blocker.
+
+The audit result separates removed findings, shared advisories and findings
+introduced in the replacement. Component identity ignores package-version
+changes while preserving package/type/path context. Compare two digests of the
+same image on the same platform. Different scanner settings, database snapshots
+or catalogue hashes prevent comparison. The result includes both inventory
+hashes and lists which component versions left or entered the image. Missing
+or malformed inventories prevent comparison. Without earlier trusted scans,
+disclosure timing is unknown.
+
+For already retrieved evidence, the local read-only comparison command is:
+
+```sh
+node .github/scripts/preview-image-receipt.cjs compare \
+  --baseline /path/to/baseline-evidence \
+  --replacement /path/to/replacement-evidence \
+  --output /path/to/comparison.json
+```
+
+Each input directory must contain one digest-bound evidence receipt and its raw
+reports. Optional `--previous-baseline` and `--previous-replacement` directories
+identify earlier scans of those same images. They can establish that a shared
+finding was newly observed in both; that observation alone does not establish
+its public disclosure date. No input report or image is modified.

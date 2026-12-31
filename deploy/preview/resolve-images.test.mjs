@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import {
@@ -262,7 +263,7 @@ function adapterFor(fixture, options = {}) {
   })
 }
 
-test('reuses an exact staging fingerprint adoption without dispatching', async () => {
+function stagingScenario() {
   const stagingDigest = `sha256:${'f'.repeat(64)}`
   const stagingImage = `ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm@${stagingDigest}`
   const buildJob = job(
@@ -312,14 +313,14 @@ test('reuses an exact staging fingerprint adoption without dispatching', async (
       },
     },
   }
+  return options
+}
+
+test('staging provenance alone never admits a digest or triggers a build', async () => {
+  const options = stagingScenario()
   const fixture = transportFor(options)
-
   const result = await adapterFor(fixture).execute(JSON.stringify(request()))
-
-  assert.equal(result.pending, false)
-  assert.equal(result.receipts.length, 1)
-  assert.equal(result.receipts[0].image, stagingImage)
-  assert.equal(result.receipts[0].controlRevision, controlRevision)
+  assert.deepEqual(result, { pending: false, receipts: [] })
   assert.equal(
     fixture.calls.filter(
       ({ command, args }) => command === 'gh' && args[0] === 'workflow'
@@ -397,7 +398,10 @@ test('reuses an exact staging fingerprint adoption without dispatching', async (
   const mixed = await adapterFor(transportFor(mixedOptions)).execute(
     JSON.stringify(mixedRequest)
   )
-  assert.equal(mixed.receipts.length, 2)
+  assert.deepEqual(
+    mixed.receipts.map((item) => item.target),
+    ['fixtures']
+  )
 })
 
 test('pending correlated run returns pending without dispatching', async () => {
@@ -1035,4 +1039,954 @@ test('single-manifest pinned images use their actual top-level OCI architecture'
     )
   )
   assert.deepEqual(result, { receipts: [], pending: false })
+})
+
+function evidenceScenario({
+  stale = false,
+  admission = true,
+  blocked = false,
+} = {}) {
+  const {
+    buildMetadata,
+    buildPreviewEvidence,
+    evaluateAdmission,
+    operationCorrelation,
+  } = requirePolicy()
+  const now = Date.parse('2026-10-29T12:00:00Z')
+  const time = stale ? '2026-10-27T12:00:00Z' : '2026-10-29T11:00:00Z'
+  const image = `ghcr.io/uzh-bf/klicker-uzh/preview-api@${digest}`
+  const metadata = buildMetadata({
+    id: 'api',
+    logicalTargets: ['api'],
+    image,
+    imageDigest: digest,
+    platform: 'linux/arm64',
+    sourceRevision: revision,
+    controlRevision,
+    inputFingerprint: `sha256:${'1'.repeat(64)}`,
+    configurationDigest: configurationDigest({}),
+  })
+  const producer = {
+    runId: '101',
+    attempt: '2',
+    controlRevision,
+    sourceRevision: revision,
+  }
+  const files = {
+    findings: JSON.stringify({
+      SchemaVersion: 2,
+      ArtifactName: image,
+      ArtifactType: 'container_image',
+      Results: [
+        {
+          Target: 'package.json',
+          Type: 'npm',
+          Vulnerabilities: blocked
+            ? [
+                {
+                  VulnerabilityID: 'CVE-2026-12345',
+                  PkgName: 'tool',
+                  InstalledVersion: '1',
+                  Severity: 'HIGH',
+                  FixedVersion: '2',
+                },
+              ]
+            : [],
+        },
+      ],
+    }),
+    sbom: JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      components: [{ name: 'tool', version: '1', type: 'library' }],
+    }),
+    catalogue: JSON.stringify({
+      catalogVersion: '2026.10.27',
+      dateReleased: '2026-10-27T00:00:00Z',
+      count: 1,
+      vulnerabilities: [{ cveID: 'CVE-2026-54321' }],
+    }),
+  }
+  const evidence = buildPreviewEvidence({
+    metadata,
+    build: producer,
+    scan: producer,
+    files,
+    databases: [
+      { name: 'vulnerability', digest, updatedAt: time, downloadedAt: time },
+    ],
+    retrievedAt: time,
+    scannedAt: time,
+    now: Date.parse(time),
+  })
+  const decision = evaluateAdmission({
+    evidence,
+    files,
+    controlRevision,
+    now: Date.parse(time),
+  })
+  const artifactMembers = {
+    'image-scan-api-receipt.json': evidence,
+    ...Object.fromEntries(
+      Object.entries(files).map(([name, bytes]) => [`${name}.json`, bytes])
+    ),
+  }
+  const args = {
+    runs: [run()],
+    jobs: [
+      job('preview-api-arm64', controlRevision, '2026-10-27T10:00:00Z'),
+      job('preview-scan-api', controlRevision, '2026-10-27T10:01:00Z'),
+      ...(admission
+        ? [
+            job(
+              'preview-admission-api',
+              controlRevision,
+              '2026-10-27T10:02:00Z'
+            ),
+            job('preview-finalize', controlRevision, '2026-10-27T10:03:00Z'),
+          ]
+        : []),
+    ],
+    artifacts: [
+      artifact('preview-build-api', 501, '2026-10-27T10:00:30Z'),
+      artifact('preview-scan-api', 502, '2026-10-27T10:01:30Z'),
+      ...(admission
+        ? [artifact('preview-admission-api', 503, '2026-10-27T10:02:30Z')]
+        : []),
+    ],
+    members: {
+      501: { 'preview-build.json': metadata },
+      502: artifactMembers,
+      503: { 'admission.json': decision },
+    },
+  }
+  return {
+    args,
+    now,
+    metadata,
+    producer,
+    evidence,
+    decision,
+    files,
+    operationCorrelation,
+  }
+}
+
+// The pure module owns policy; the transport fixture exercises real adapter orchestration.
+import { createRequire } from 'node:module'
+
+const policyRequire = createRequire(import.meta.url)
+function requirePolicy() {
+  return policyRequire('../../.github/scripts/preview-image-receipt.cjs')
+}
+
+test('fresh evidence is verified through separate build, scan and admission jobs', async () => {
+  const scenario = evidenceScenario()
+  scenario.args.workflowText = readFileSync(
+    new URL('../../.github/workflows/v3_images-stg.yml', import.meta.url),
+    'utf8'
+  )
+  const fixture = transportFor(scenario.args)
+  const result = await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify(request())
+  )
+  assert.equal(result.receipts[0].image, scenario.metadata.image)
+  assert.equal(
+    fixture.calls.some(({ args }) => args[0] === 'workflow'),
+    false
+  )
+  scenario.args.members[502]['findings.json'] += ' '
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(request())),
+    /hash mismatch/
+  )
+})
+
+test('stale evidence dispatches the same bounded scan-only child and never rebuilds', async () => {
+  const scenario = evidenceScenario({ stale: true })
+  const fixture = transportFor(scenario.args)
+  const adapter = adapterFor(fixture, { now: () => scenario.now })
+  const result = await adapter.execute(JSON.stringify(request()))
+  assert.deepEqual(result, { receipts: [], pending: false })
+  await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch' }))
+  )
+  const command = fixture.calls.find(({ args }) => args[0] === 'workflow').args
+  const manifest = JSON.parse(
+    command
+      .find((arg) => arg.startsWith('evidenceRequestJson='))
+      .split('=')
+      .slice(1)
+      .join('=')
+  )
+  assert.equal(manifest.operation, 'scan')
+  assert.equal(manifest.entries[0].metadata.image, scenario.metadata.image)
+  assert.equal(manifest.entries[0].build.runId, '101')
+  assert.equal(manifest.parent, correlation)
+  assert.notEqual(manifest.correlation, correlation)
+  scenario.args.runs.push({
+    ...run({ status: 'in_progress' }),
+    id: 102,
+    display_title: manifest.correlation,
+  })
+  const pending = transportFor(scenario.args)
+  await adapterFor(pending, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch' }))
+  )
+  assert.equal(
+    pending.calls.some(({ args }) => args[0] === 'workflow'),
+    false
+  )
+  assert.equal(
+    (
+      await adapterFor(pending, { now: () => scenario.now }).execute(
+        JSON.stringify(request())
+      )
+    ).pending,
+    true
+  )
+  scenario.args.runs.push({
+    ...run({ status: 'in_progress' }),
+    id: 103,
+    display_title: manifest.correlation,
+  })
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(request())),
+    /more than one/
+  )
+})
+
+test('fresh retained evidence without admission selects evaluation-only and blockers do not become success', async () => {
+  const scenario = evidenceScenario({ admission: false })
+  const fixture = transportFor(scenario.args)
+  await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch' }))
+  )
+  const command = fixture.calls.find(({ args }) => args[0] === 'workflow').args
+  const manifest = JSON.parse(
+    command
+      .find((arg) => arg.startsWith('evidenceRequestJson='))
+      .slice('evidenceRequestJson='.length)
+  )
+  assert.equal(manifest.operation, 'evaluate')
+  const blocked = evidenceScenario({ blocked: true })
+  await assert.rejects(
+    adapterFor(transportFor(blocked.args), { now: () => blocked.now }).execute(
+      JSON.stringify(request())
+    ),
+    /findings block/
+  )
+})
+
+test('completed scan-only operation proves original build and new scan runs without a same-run build', async () => {
+  const scenario = evidenceScenario({ stale: true })
+  const dispatch = transportFor(scenario.args)
+  await adapterFor(dispatch, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch' }))
+  )
+  const command = dispatch.calls.find(({ args }) => args[0] === 'workflow').args
+  const manifest = JSON.parse(
+    command
+      .find((arg) => arg.startsWith('evidenceRequestJson='))
+      .slice('evidenceRequestJson='.length)
+  )
+  const evidence = completedEvidenceOperation(scenario, manifest)
+  const resolved = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+  }).execute(JSON.stringify(request()))
+  assert.equal(resolved.receipts[0].image, scenario.metadata.image)
+  assert.equal(resolved.receipts[0].runId, '102')
+  scenario.args.members[1020]['0/image-scan-api-receipt.json'] = {
+    ...evidence,
+    build: { ...scenario.producer, runId: '102' },
+  }
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(request())),
+    /original build/
+  )
+})
+
+test('failed rescan refuses its parent and a new explicit request may retry with a distinct correlation', async () => {
+  const scenario = evidenceScenario({ stale: true })
+  const dispatch = transportFor(scenario.args)
+  await adapterFor(dispatch, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch' }))
+  )
+  const original = dispatch.calls.find(
+    ({ args }) => args[0] === 'workflow'
+  ).args
+  const manifest = JSON.parse(
+    original
+      .find((arg) => arg.startsWith('evidenceRequestJson='))
+      .slice('evidenceRequestJson='.length)
+  )
+  scenario.args.runs.push({
+    ...run(),
+    id: 102,
+    display_title: manifest.correlation,
+    conclusion: 'failure',
+  })
+  scenario.args.runData = { 102: { jobs: [], artifacts: [] } }
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(request())),
+    (error) => error.code === 'run_failed'
+  )
+  const retry = transportFor(scenario.args)
+  await adapterFor(retry, { now: () => scenario.now }).execute(
+    JSON.stringify(request({ action: 'dispatch', correlation: 'e'.repeat(64) }))
+  )
+  const next = retry.calls.find(({ args }) => args[0] === 'workflow').args
+  assert.notEqual(
+    next.find((arg) => arg.startsWith('correlationId=')),
+    original.find((arg) => arg.startsWith('correlationId='))
+  )
+})
+
+test('partial current evidence remains reusable while only the other target is built', async () => {
+  const scenario = evidenceScenario()
+  scenario.args.runs[0].display_title = '9'.repeat(64)
+  const input = request({
+    missing: ['api', 'response-api'],
+    request: {
+      revision,
+      platform: 'linux/arm64',
+      targets: [
+        { target: 'api', configuration: {} },
+        { target: 'response-api', configuration: {} },
+      ],
+    },
+  })
+  const fixture = transportFor(scenario.args)
+  const resolved = await adapterFor(fixture, {
+    now: () => scenario.now,
+  }).execute(JSON.stringify(input))
+  assert.deepEqual(
+    resolved.receipts.map((receipt) => receipt.target),
+    ['api']
+  )
+  await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify({ ...input, action: 'dispatch' })
+  )
+  const command = fixture.calls.find(({ args }) => args[0] === 'workflow').args
+  assert.ok(command.includes('targets=response-api'))
+  assert.equal(
+    command.some((arg) => arg.startsWith('evidenceRequestJson=')),
+    false
+  )
+})
+
+test('current evidence never bypasses platform validation of pinned images', async () => {
+  const scenario = evidenceScenario()
+  const image = `ghcr.io/example/pinned@${digest}`
+  scenario.args.registry = {
+    [image]: {
+      manifests: [{ platform: { os: 'linux', architecture: 'amd64' } }],
+    },
+  }
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(request({ pinnedImages: [image] }))),
+    (error) => error.code === 'registry_platform_mismatch'
+  )
+})
+
+function completedEvidenceOperation(
+  scenario,
+  manifest,
+  { id = 102, refused = false } = {}
+) {
+  const policy = requirePolicy()
+  const time = '2026-10-29T12:00:00Z'
+  const evidence =
+    manifest.operation === 'scan'
+      ? policy.buildPreviewEvidence({
+          metadata: scenario.metadata,
+          build: scenario.producer,
+          scan: { ...scenario.producer, controlRevision, runId: String(id) },
+          files: scenario.files,
+          databases: [
+            {
+              name: 'vulnerability',
+              digest,
+              updatedAt: time,
+              downloadedAt: time,
+            },
+          ],
+          scannedAt: time,
+          retrievedAt: time,
+          now: scenario.now,
+        })
+      : scenario.evidence
+  const decision = policy.evaluateAdmission({
+    evidence,
+    files: scenario.files,
+    controlRevision,
+    selection: manifest.selection,
+    now: scenario.now,
+  })
+  scenario.args.runs.push({
+    ...run(),
+    id,
+    display_title: `${manifest.correlation}:${manifest.operation}:${manifest.parent}`,
+    conclusion: refused ? 'failure' : 'success',
+  })
+  scenario.args.runData ??= {}
+  scenario.args.runData[id] = {
+    jobs: ['preview-evidence-operation', 'preview-operation-admission'].map(
+      (name) => ({
+        ...job(name, controlRevision, time),
+        run_id: id,
+        conclusion:
+          name === 'preview-operation-admission' && refused
+            ? 'failure'
+            : 'success',
+      })
+    ),
+    artifacts: [
+      artifact(`preview-operation-${manifest.correlation}`, id * 10, time),
+      artifact(
+        `preview-operation-result-${manifest.correlation}`,
+        id * 10 + 1,
+        time
+      ),
+    ],
+  }
+  scenario.args.members[id * 10] = {
+    'request.json': manifest,
+    '0/image-scan-api-receipt.json': evidence,
+    ...Object.fromEntries(
+      Object.entries(scenario.files).map(([name, bytes]) => [
+        `0/${name}.json`,
+        bytes,
+      ])
+    ),
+  }
+  scenario.args.members[id * 10 + 1] = {
+    '0/admission.json': decision,
+    'result.json': {
+      schemaVersion: 1,
+      request: manifest,
+      receipts: refused
+        ? []
+        : [
+            previewReceipt({
+              runId: String(id),
+              image: scenario.metadata.image,
+              inputFingerprint: scenario.metadata.inputFingerprint,
+            }),
+          ],
+    },
+  }
+  return evidence
+}
+
+async function dispatchedManifest(
+  scenario,
+  input = request({ action: 'dispatch' }),
+  options = {}
+) {
+  const fixture = transportFor(scenario.args)
+  await adapterFor(fixture, { now: () => scenario.now, ...options }).execute(
+    JSON.stringify(input)
+  )
+  const command = fixture.calls.find(
+    ({ args }) =>
+      args[0] === 'workflow' &&
+      args.some((arg) => arg.startsWith('evidenceRequestJson='))
+  )
+  return (
+    command &&
+    JSON.parse(
+      command.args
+        .find((arg) => arg.startsWith('evidenceRequestJson='))
+        .slice('evidenceRequestJson='.length)
+    )
+  )
+}
+
+function qualifiedSelection(t) {
+  const { ADMISSION_REGISTRY } = requirePolicy()
+  const installation = {
+    id: 'test-preview',
+    uzhOnly: true,
+    syntheticOnly: true,
+    nativeExpiry: true,
+    extensions: false,
+    maxSessionMinutes: 120,
+    expiresAt: '2026-10-30T00:00:00Z',
+  }
+  ADMISSION_REGISTRY.installations.push(installation)
+  t.after(() =>
+    ADMISSION_REGISTRY.installations.splice(
+      ADMISSION_REGISTRY.installations.indexOf(installation),
+      1
+    )
+  )
+  const selection = { installationId: installation.id, approvalIds: [] }
+  return {
+    selection,
+    environment: {
+      [TOKEN_NAME]: token,
+      [CONTROL_REF_NAME]: 'v3-ai',
+      DEVROUTER_PREVIEW_ADMISSION_SELECTION: JSON.stringify(selection),
+    },
+  }
+}
+
+test('admission-failed scan-only evidence can be retained for exact-approval reevaluation', async (t) => {
+  const scenario = evidenceScenario({
+    stale: true,
+    blocked: true,
+    admission: false,
+  })
+  const manifest = await dispatchedManifest(scenario)
+  const retained = completedEvidenceOperation(scenario, manifest, {
+    refused: true,
+  })
+  const { selection, environment } = qualifiedSelection(t)
+  const policy = requirePolicy()
+  // A synthetic CRITICAL finding needs an exact approval under restricted admission.
+  const report = JSON.parse(scenario.files.findings)
+  report.Results[0].Vulnerabilities[0].Severity = 'CRITICAL'
+  scenario.files.findings = JSON.stringify(report)
+  retained.reports.findings.digest = policy.hashBytes(scenario.files.findings)
+  scenario.args.members[1020]['0/findings.json'] = scenario.files.findings
+  const finding = policy.previewFindings(report, scenario.metadata.image)[0]
+  const approval = {
+    id: 'synthetic-approval',
+    approvalReference: 'test-only',
+    owner: 'test-role',
+    reason: 'synthetic scope',
+    installationId: selection.installationId,
+    scope: {
+      image: scenario.metadata.image,
+      platform: scenario.metadata.platform,
+      sourceRevision: revision,
+      build: scenario.producer,
+      evidenceHash: policy.objectHash(retained),
+    },
+    finding: Object.fromEntries(
+      [
+        'vulnerabilityId',
+        'packageName',
+        'installedVersion',
+        'component',
+        'type',
+        'severity',
+      ].map((key) => [key, finding[key]])
+    ),
+    maxOccurrences: 1,
+    approvedAt: '2026-10-29T11:00:00Z',
+    validFrom: '2026-10-29T11:00:00Z',
+    expiresAt: '2026-10-29T20:00:00Z',
+    revoked: false,
+  }
+  policy.ADMISSION_REGISTRY.approvals.push(approval)
+  t.after(() =>
+    policy.ADMISSION_REGISTRY.approvals.splice(
+      policy.ADMISSION_REGISTRY.approvals.indexOf(approval),
+      1
+    )
+  )
+  selection.approvalIds.push(approval.id)
+  environment.DEVROUTER_PREVIEW_ADMISSION_SELECTION = JSON.stringify(selection)
+  const input = request({ action: 'dispatch', correlation: 'e'.repeat(64) })
+  const evaluation = await dispatchedManifest(scenario, input, { environment })
+  assert.equal(evaluation.operation, 'evaluate')
+  assert.equal(evaluation.entries[0].evidence.hash, policy.objectHash(retained))
+  assert.deepEqual(evaluation.entries[0].evidence.operation, {
+    correlation: manifest.correlation,
+    index: 0,
+  })
+  scenario.evidence = retained
+  completedEvidenceOperation(scenario, evaluation, { id: 103 })
+  const diagnostics = []
+  const accepted = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+    environment,
+    diagnostic: (value) => diagnostics.push(value),
+  }).execute(JSON.stringify({ ...input, action: 'resolve' }))
+  assert.equal(accepted.receipts[0].runId, '103')
+  assert.equal(diagnostics[0].accepted[0].id, approval.id)
+  approval.revoked = true
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+      environment,
+    }).execute(JSON.stringify({ ...input, action: 'resolve' })),
+    /revoked/
+  )
+})
+
+test('an approved historical controller requires reevaluation while altered decision evidence is refused', async (t) => {
+  const scenario = evidenceScenario()
+  const policy = requirePolicy()
+  const historical = '8'.repeat(40)
+  scenario.metadata.controlRevision = historical
+  scenario.producer.controlRevision = historical
+  scenario.args.runs[0].head_sha = historical
+  scenario.args.jobs.forEach((job) => {
+    job.head_sha = historical
+  })
+  scenario.args.members[503]['admission.json'] = policy.evaluateAdmission({
+    evidence: scenario.evidence,
+    files: scenario.files,
+    controlRevision: historical,
+    now: scenario.now,
+  })
+  policy.ADMISSION_REGISTRY.producers.push(historical)
+  t.after(() =>
+    policy.ADMISSION_REGISTRY.producers.splice(
+      policy.ADMISSION_REGISTRY.producers.indexOf(historical),
+      1
+    )
+  )
+  assert.equal((await dispatchedManifest(scenario)).operation, 'evaluate')
+  scenario.args.members[503]['admission.json'].evidenceHash =
+    `sha256:${'9'.repeat(64)}`
+  await assert.rejects(dispatchedManifest(scenario), /origin differs/)
+})
+
+test('one pending scan child survives discovery of an independently completed missing target', async () => {
+  const scenario = evidenceScenario({ stale: true })
+  scenario.args.runs[0].display_title = '9'.repeat(64)
+  const input = request({
+    action: 'dispatch',
+    missing: ['api', 'response-api'],
+    request: {
+      revision,
+      platform: 'linux/arm64',
+      targets: [
+        { target: 'api', configuration: {} },
+        { target: 'response-api', configuration: {} },
+      ],
+    },
+  })
+  const manifest = await dispatchedManifest(scenario, input)
+  const other = evidenceScenario()
+  other.metadata.id = 'response-api'
+  other.metadata.logicalTargets = ['response-api']
+  other.metadata.image = `ghcr.io/uzh-bf/klicker-uzh/preview-response-api@${digest}`
+  const report = JSON.parse(other.files.findings)
+  report.ArtifactName = other.metadata.image
+  other.files.findings = JSON.stringify(report)
+  other.evidence.reports.findings.digest = requirePolicy().hashBytes(
+    other.files.findings
+  )
+  other.producer.runId = '104'
+  scenario.args.runs.push(
+    { ...run(), id: 104 },
+    {
+      ...run({ status: 'in_progress' }),
+      id: 102,
+      display_title: `${manifest.correlation}:scan:${correlation}`,
+    }
+  )
+  scenario.args.runData = {
+    104: {
+      jobs: other.args.jobs.map((value) => ({
+        ...value,
+        run_id: 104,
+        name: value.name.replace('api', 'response-api'),
+      })),
+      artifacts: other.args.artifacts.map((value) => ({
+        ...value,
+        name: value.name.replace('api', 'response-api'),
+        id: value.id + 200,
+      })),
+    },
+  }
+  scenario.args.members[701] = { 'preview-build.json': other.metadata }
+  scenario.args.members[702] = {
+    'image-scan-response-api-receipt.json': other.evidence,
+    ...Object.fromEntries(
+      Object.entries(other.files).map(([name, bytes]) => [
+        `${name}.json`,
+        bytes,
+      ])
+    ),
+  }
+  scenario.args.members[703] = {
+    'admission.json': requirePolicy().evaluateAdmission({
+      evidence: other.evidence,
+      files: other.files,
+      controlRevision,
+      now: scenario.now,
+    }),
+  }
+  assert.equal(await dispatchedManifest(scenario, input), undefined)
+  const pending = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+  }).execute(JSON.stringify({ ...input, action: 'resolve' }))
+  assert.equal(pending.pending, true)
+  assert.deepEqual(
+    pending.receipts.map((receipt) => receipt.target),
+    ['response-api']
+  )
+  scenario.args.runs = scenario.args.runs.filter((run) => run.id !== 102)
+  completedEvidenceOperation(scenario, manifest)
+  const resolved = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+  }).execute(JSON.stringify({ ...input, action: 'resolve' }))
+  assert.deepEqual(
+    resolved.receipts.map((receipt) => receipt.target),
+    ['api', 'response-api']
+  )
+})
+
+test('mixed preview and staging reuse avoids publication of the staging target', async () => {
+  const scenario = evidenceScenario()
+  scenario.args.runs[0].display_title = '9'.repeat(64)
+  const image = `ghcr.io/uzh-bf/klicker-uzh/backend-docker-migrator-arm@${digest}`
+  scenario.args.runs.push({ ...run({ event: 'push', sha: revision }), id: 201 })
+  scenario.args.sourceChecks = checks(STAGING_CONTEXTS)
+  scenario.args.runData = {
+    201: {
+      jobs: [
+        'build-arm-backend-docker-migrator',
+        'scan-arm-backend-docker-migrator',
+        'build-images-status',
+      ].map((name) => ({
+        ...job(name, revision, '2026-10-28T10:00:00Z'),
+        run_id: 201,
+      })),
+      artifacts: [
+        artifact(
+          'build-digest-backend-docker-migrator-arm',
+          801,
+          '2026-10-28T10:01:00Z'
+        ),
+        artifact(
+          'image-scan-backend-docker-migrator-arm',
+          802,
+          '2026-10-28T10:01:00Z'
+        ),
+      ],
+    },
+  }
+  scenario.args.members[801] = {
+    'digest.txt': digest,
+    'image-input-fingerprint-backend-docker-migrator-arm.json': {
+      target: 'backend-docker-migrator-arm',
+      fingerprint: `sha256:${'1'.repeat(64)}`,
+      tag: `fp-${'1'.repeat(64)}`,
+    },
+    'image-reuse-backend-docker-migrator-arm.json': {
+      adopted: true,
+      digest,
+      schemaVersion: 1,
+      tag: `fp-${'1'.repeat(64)}`,
+    },
+  }
+  const scan = scanReceipt({ image })
+  scan.run.id = '201'
+  scenario.args.members[802] = {
+    'image-scan-backend-docker-migrator-arm-receipt.json': scan,
+  }
+  const input = request({
+    missing: ['api', 'migrator'],
+    request: {
+      revision,
+      platform: 'linux/arm64',
+      targets: [
+        { target: 'api', configuration: {} },
+        { target: 'migrator', configuration: {} },
+      ],
+    },
+  })
+  const fixture = transportFor(scenario.args)
+  const result = await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify(input)
+  )
+  assert.deepEqual(
+    result.receipts.map((receipt) => receipt.target),
+    ['api']
+  )
+  await adapterFor(fixture, { now: () => scenario.now }).execute(
+    JSON.stringify({ ...input, action: 'dispatch' })
+  )
+  const calls = fixture.calls.filter(({ args }) => args[0] === 'workflow')
+  assert.equal(calls.length, 1)
+  const manifest = JSON.parse(
+    calls[0].args
+      .find((arg) => arg.startsWith('evidenceRequestJson='))
+      .slice('evidenceRequestJson='.length)
+  )
+  assert.equal(manifest.operation, 'scan')
+  assert.deepEqual(
+    manifest.entries.map((entry) => entry.metadata.image),
+    [image]
+  )
+  // The same request can require a new decision for a still-fresh preview scan.
+  scenario.args.jobs = scenario.args.jobs.filter(
+    (job) => job.name !== 'preview-admission-api'
+  )
+  const mixed = transportFor(scenario.args)
+  await adapterFor(mixed, { now: () => scenario.now }).execute(
+    JSON.stringify({ ...input, action: 'dispatch' })
+  )
+  const operations = mixed.calls
+    .filter(({ args }) => args[0] === 'workflow')
+    .map(({ args }) =>
+      JSON.parse(
+        args
+          .find((arg) => arg.startsWith('evidenceRequestJson='))
+          .slice('evidenceRequestJson='.length)
+      )
+    )
+  assert.equal(operations.length, 2)
+  const scanOnly = operations.find((op) => op.operation === 'scan')
+  const evaluate = operations.find((op) => op.operation === 'evaluate')
+  assert.deepEqual(scanOnly, manifest)
+  assert.deepEqual(
+    evaluate.entries.map((entry) => entry.evidence.hash),
+    [requirePolicy().objectHash(scenario.evidence)]
+  )
+  completedEvidenceOperation(scenario, evaluate, { id: 103 })
+  scenario.args.runs.push({
+    ...run({ status: 'in_progress' }),
+    id: 102,
+    display_title: `${scanOnly.correlation}:scan:${correlation}`,
+  })
+  const pending = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+  }).execute(JSON.stringify(input))
+  assert.equal(pending.pending, true)
+  assert.deepEqual(
+    pending.receipts.map((receipt) => receipt.runId),
+    ['103']
+  )
+})
+
+test('staging digests require verified preview evidence even with a warning-only receipt', async (t) => {
+  const scenario = evidenceScenario({ blocked: true })
+  scenario.args = stagingScenario()
+  const policy = requirePolicy()
+  const receipt =
+    scenario.args.members[202]['image-scan-backend-docker-arm-receipt.json']
+  const strict = await dispatchedManifest(scenario)
+  assert.equal(strict.operation, 'scan')
+  receipt.policy.fixableFindings = 'unknown'
+  await assert.rejects(
+    dispatchedManifest(scenario),
+    /unknown staging scan policy/
+  )
+  receipt.policy.fixableFindings = 'warned-not-gating'
+  const { environment } = qualifiedSelection(t)
+  const options = { environment, now: () => scenario.now, diagnostic: () => {} }
+  const manifest = await dispatchedManifest(
+    scenario,
+    request({ action: 'dispatch' }),
+    options
+  )
+  const entry = manifest.entries[0]
+  assert.deepEqual(entry.build, {
+    ...scenario.producer,
+    controlRevision: revision,
+  })
+  assert.equal(entry.metadata.image, receipt.artifact.image)
+  await adapterFor(transportFor(scenario.args)).verifyStagingOrigins(
+    manifest.entries,
+    revision,
+    manifest.platform
+  )
+  const changed = structuredClone(manifest.entries)
+  changed[0].build.attempt = '1'
+  await assert.rejects(
+    adapterFor(transportFor(scenario.args)).verifyStagingOrigins(
+      changed,
+      revision,
+      manifest.platform
+    ),
+    /original publication/
+  )
+  scenario.metadata = entry.metadata
+  scenario.producer = entry.build
+  const report = JSON.parse(scenario.files.findings)
+  report.ArtifactName = entry.metadata.image
+  scenario.files.findings = JSON.stringify(report)
+  const evidence = completedEvidenceOperation(scenario, manifest)
+  const resolve = () =>
+    adapterFor(transportFor(scenario.args), options).execute(
+      JSON.stringify(request())
+    )
+  const accepted = await resolve()
+  assert.equal(accepted.receipts[0].image, entry.metadata.image)
+  assert.equal(accepted.receipts[0].runId, '102')
+  assert.equal(
+    await dispatchedManifest(
+      scenario,
+      request({ action: 'dispatch' }),
+      options
+    ),
+    undefined
+  )
+  for (const [severity, id] of [
+    ['CRITICAL', 'CVE-2026-12345'],
+    ['LOW', 'CVE-2026-54321'],
+  ]) {
+    report.Results[0].Vulnerabilities[0] = {
+      ...report.Results[0].Vulnerabilities[0],
+      Severity: severity,
+      VulnerabilityID: id,
+      FixedVersion: '',
+    }
+    const raw = JSON.stringify(report)
+    scenario.args.members[1020]['0/findings.json'] = raw
+    evidence.reports.findings.digest = policy.hashBytes(raw)
+    await assert.rejects(
+      resolve(),
+      (error) => error.code === 'scan_admission_blocked'
+    )
+  }
+})
+
+test('verified ordinary and scan-only warning decisions reach adapter diagnostics', async (t) => {
+  const scenario = evidenceScenario({ blocked: true })
+  const { selection, environment } = qualifiedSelection(t)
+  scenario.args.members[503]['admission.json'] =
+    requirePolicy().evaluateAdmission({
+      evidence: scenario.evidence,
+      files: scenario.files,
+      controlRevision,
+      selection,
+      now: scenario.now,
+    })
+  const diagnostics = []
+  const options = {
+    now: () => scenario.now,
+    environment,
+    diagnostic: (value) => diagnostics.push(value),
+  }
+  await adapterFor(transportFor(scenario.args), options).execute(
+    JSON.stringify(request())
+  )
+  assert.equal(diagnostics[0].warnings[0].owner, 'preview-maintainers')
+  assert.match(diagnostics[0].warnings[0].remediationId, /^sha256:/)
+  const stale = evidenceScenario({ blocked: true, stale: true })
+  const manifest = await dispatchedManifest(
+    stale,
+    request({ action: 'dispatch' }),
+    options
+  )
+  completedEvidenceOperation(stale, manifest)
+  const result = await adapterFor(transportFor(stale.args), options).execute(
+    JSON.stringify(request())
+  )
+  assert.equal(result.receipts[0].runId, '102')
+  assert.equal(diagnostics.length, 2)
+  assert.equal(diagnostics[1].image, stale.metadata.image)
+  assert.deepEqual(
+    diagnostics[1].warnings[0].remediationId,
+    diagnostics[0].warnings[0].remediationId
+  )
 })

@@ -35,8 +35,13 @@
 
 const STAGING_WORKFLOW_NAME = 'Build staging images'
 const STAGING_STATUS_JOB_ID = 'build-images-status'
+const PRIORITY_STATUS_EXPRESSION =
+  "(vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'build-images-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'build-images-status' || 'build-images-status (priority not admitted)')"
+const PRIORITY_STATUS_JOB_NAME = '${{ ' + PRIORITY_STATUS_EXPRESSION + ' }}'
 const PREVIEW_EVENT_STATUS_JOB_NAME =
-  "${{ github.event_name == 'workflow_dispatch' && 'preview-build-images-status' || ((vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority') && (github.event.action != 'labeled' || github.event.label.name == 'ci:priority')) && 'build-images-status (delegated)' || ((github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'build-images-status' || 'build-images-status (priority not admitted)')) }}"
+  "${{ github.event_name == 'workflow_dispatch' && 'preview-build-images-status' || (" +
+  PRIORITY_STATUS_EXPRESSION +
+  ') }}'
 const STAGING_PLAN_JOB_ID = 'plan'
 const STAGING_SCAN_JOB_ID = 'scan'
 const STAGING_AMD_JOB_ID = 'build-amd'
@@ -529,6 +534,7 @@ function validateStatusJob(block, path, jobId) {
   if (
     statusName !== undefined &&
     statusName !== STAGING_STATUS_JOB_ID &&
+    !(statusName === PRIORITY_STATUS_JOB_NAME && !reportsOutsideDispatch) &&
     statusName !== PREVIEW_EVENT_STATUS_JOB_NAME
   ) {
     fail(
