@@ -588,7 +588,7 @@ adaptiveEngine:
   # secret (ADAPTIVE_ENGINE_DOCKER_AUTH) must hold credentials for that host.
   image:
     repository: cr.gitlab.uzh.ch/uzh-bf/tc/klicker-uzh-catalyst/adaptive-engine
-    tag: e215c041556a654be6b47c3b60a7309ff1833909-arm
+    tag: eedf6712e49e1797d2a6b05e18972981ea01fa6a-arm
   resources:
     requests:
       cpu: 25m
