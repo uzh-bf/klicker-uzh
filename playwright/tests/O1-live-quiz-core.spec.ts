@@ -3687,10 +3687,31 @@ test.describe.serial('Core live-quiz workflows', () => {
       await gotoEmbeddingLink(page, link)
     }
     await expectByAssertion(page.getByText(data.SCML.content).first(), 'exist')
-    await page.getByTestId('evaluate-next-question').click()
-    await expectByAssertion(page.getByText(data.MCML.content).first(), 'exist')
-    await page.getByTestId('evaluate-previous-question').click()
-    await expectByAssertion(page.getByText(data.SCML.content).first(), 'exist')
+    const originalViewport = page.viewportSize()
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(page.getByTestId('evaluate-next-question')).toBeVisible()
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const root = document.documentElement
+            return root.scrollWidth - root.clientWidth
+          })
+        )
+        .toBeLessThanOrEqual(0)
+      await page.getByTestId('evaluate-next-question').click()
+      await expectByAssertion(
+        page.getByText(data.MCML.content).first(),
+        'exist'
+      )
+      await page.getByTestId('evaluate-previous-question').click()
+      await expectByAssertion(
+        page.getByText(data.SCML.content).first(),
+        'exist'
+      )
+    } finally {
+      if (originalViewport) await page.setViewportSize(originalViewport)
+    }
     {
       const link = aliases.get('publicLinkQuestion0')
       await gotoEmbeddingLink(page, link)

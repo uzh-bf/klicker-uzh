@@ -140,7 +140,7 @@ function ActivityEvaluation({
       </Head>
 
       {router.query.hideControls !== 'true' && (
-        <div className="z-20 h-11 flex-none">
+        <div className="z-20 flex-none scroll-px-8 overflow-x-auto">
           <EvaluationNavigation
             courseId={courseId ?? ''}
             activityId={activityId}

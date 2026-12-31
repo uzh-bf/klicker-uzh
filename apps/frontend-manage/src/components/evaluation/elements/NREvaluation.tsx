@@ -3,6 +3,7 @@ import type {
   NumericalActivityEvaluationData,
 } from '@klicker-uzh/graphql/dist/ops'
 import type { ChartType } from '@klicker-uzh/shared-components/src/constants'
+import { panelLayoutStorage } from '@klicker-uzh/shared-components/src/utils/panelLayoutStorage'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -50,6 +51,7 @@ function NREvaluation({
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: 'evaluation-nr',
     panelIds: ['evaluation-nr-chart', 'evaluation-nr-sidebar'],
+    storage: panelLayoutStorage,
   })
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [showStatistics, setShowStatistics] = useState<ShowStatisticsType>({

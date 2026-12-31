@@ -17,6 +17,7 @@ import {
 } from '@klicker-uzh/graphql/dist/ops'
 import { QUESTION_GROUPS } from '@klicker-uzh/shared-components/src/constants'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { panelLayoutStorage } from '@klicker-uzh/shared-components/src/utils/panelLayoutStorage'
 import { addApolloState, initializeApollo } from '@lib/apollo'
 import {
   Button,
@@ -39,7 +40,6 @@ import Layout from '../../components/Layout'
 import LiveQuizQuestionColumn from '../../components/liveQuiz/LiveQuizQuestionColumn'
 import LiveQuizSidebarColumn from '../../components/liveQuiz/LiveQuizSidebarColumn'
 import LiveQuizSubscriber from '../../components/liveQuiz/LiveQuizSubscriber'
-import { liveQuizLayoutStorage } from '../../lib/liveQuizLayoutStorage'
 
 const DynamicAccountSelector = dynamic(
   () => import('../../components/liveQuiz/AccountSelector'),
@@ -148,7 +148,7 @@ function Index({ id }: { id: string }) {
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: `live-quiz-${id}-panels`,
     panelIds: [`live-quiz-${id}-question`, `live-quiz-${id}-sidebar`],
-    storage: liveQuizLayoutStorage,
+    storage: panelLayoutStorage,
   })
   const t = useTranslations()
   const router = useRouter()

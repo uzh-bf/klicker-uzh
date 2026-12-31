@@ -1,5 +1,5 @@
 // The layout hook reads storage during server rendering as well as in the browser.
-export const liveQuizLayoutStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+export const panelLayoutStorage: Pick<Storage, 'getItem' | 'setItem'> = {
   getItem(key) {
     try {
       return typeof window === 'undefined'
@@ -15,7 +15,7 @@ export const liveQuizLayoutStorage: Pick<Storage, 'getItem' | 'setItem'> = {
         window.localStorage.setItem(key, value)
       }
     } catch {
-      // A storage restriction must not prevent participation in a live quiz.
+      // Keep the panels usable when the browser blocks storage.
     }
   },
 }

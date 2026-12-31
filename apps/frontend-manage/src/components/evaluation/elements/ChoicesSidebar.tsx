@@ -38,7 +38,7 @@ function ChoicesSidebar({
         textSize.text
       )}
     >
-      <div className="flex h-max max-h-full flex-col gap-2 overflow-y-auto px-2">
+      <div className="flex h-max max-h-full flex-col gap-2 overflow-y-auto sm:px-2">
         <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto">
           {instance.results.choices.map((choice, innerIndex) => {
             const correctFraction =
@@ -48,7 +48,7 @@ function ChoicesSidebar({
 
             return (
               <div key={`${instance.id}-${innerIndex}`}>
-                <div className="flex flex-row items-center justify-between leading-5">
+                <div className="flex flex-wrap items-center justify-between leading-5">
                   <div
                     style={{
                       backgroundColor: showSolution
@@ -71,12 +71,13 @@ function ChoicesSidebar({
                   </div>
                 </div>
 
-                <div className="line-clamp-3 w-full">
+                <div className="line-clamp-3 w-full wrap-anywhere">
                   <Ellipsis
                     maxLines={3}
                     // maxLength={60}
                     className={{
-                      tooltip: 'min-w-100 z-20 float-right',
+                      tooltip:
+                        'z-20 float-right max-w-[calc(100vw-2rem)] sm:min-w-100 sm:max-w-md',
                       markdown: textSize.text,
                     }}
                   >

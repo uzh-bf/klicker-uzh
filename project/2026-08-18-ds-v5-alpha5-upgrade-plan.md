@@ -1497,3 +1497,31 @@ evidence. The attempt grants no retry, recreation, cleanup or guard bypass.
   terminal-stop allowances are consumed. Requalify current resources and the
   selected CLI before preparing a new bounded runtime decision; keep hosted
   CI, readiness, merge and deployment separate. Preserve synthetic quiz state.
+
+### Alpha.8 integration in the existing pilot
+
+#### Approval summary
+
+The December 31 request continues draft [#6652](https://github.com/uzh-bf/klicker-uzh/pull/6652) as one application integration. The goal is to install the published 5.0.0-alpha.8 package in all nine consumers and exercise the application paths affected by the release. Preserve the UZH theme, SSR layout fix, Radix interfaces and Formik support. Follow the existing release exception pattern for this exact internal prerelease only. Keep the 14-day rule for new third-party versions and remove the expired Panels exception. Use Recharts 3.11.3 across the four consumers for keyboard tooltip resizing.
+
+This executable batch covers an ordinary integration of v3 into the pilot, dependency and necessary application corrections, isolated local checks with synthetic data, independent review, a normal push and an updated draft with evidence. Preserve the local Compose file byte for byte. No target merge, readiness, deployment, second PR, shared runtime operation, retained database modification, secret or provider change, external AI inference or additional release is part of this batch.
+
+#### Execution and evidence
+
+1. Reconcile the historical f0dfec3b2c head with v3 at e9e606a7c4. Preserve v3's database-preserving bootstrap, runtime tests and CI tooling, its Matomo events and body-parser fix. Keep the theme and v5 package choices. Verify the parent history and review the effective pilot diff against v3.
+2. Check npm integrity and provenance against the published code. Update the nine exact design-system pins, four Recharts pins, matching react-is 19.2.8 pins and workspace policy. Use Node 24.21.0 and pnpm 11.5.0 in a disposable build container. Generate the lock natively from the current target and explain new packages and any unrelated drift. Check all nine installed copies against the signed npm archive (304 files). Verify peer ranges, shared React and ReactDOM, react-is and the chart runtime, strict release age and the absence of stale pilot artifacts.
+3. Run frozen installation, repository checks and builds, native PWA layout tests and focused consumer checks. Exercise real application components in a disposable browser fixture with synthetic inputs, including keyboard navigation of the time fields at 568 × 320 with submit and reopen, the active tooltip and document bounds after settling at 390px, and saved layout hydration, resize and reload. Inspect compact German and English states. Keep focused component evidence separate from authenticated end-to-end flows. Use the repository's hosted suites for the latter where available.
+4. Review the integrated delta, run relevant scans and inspect every outgoing hunk. Push only the existing pilot branch. Verify current-head CI, actual executed jobs, feedback and conflicts. Preserve prior captures as historical and add current synthetic evidence with its exact scope. Close with passing results or an explicit remaining failure, the exact revision, a verified stopped test environment and the draft held open.
+
+#### Recovery
+
+Diagnose failures from their producing logs. Correct only reproducible in-scope regressions and repeat affected checks. Retry a verified transient job once. Preserve published history, local changes and all unrelated runtime state. Stop affected work on a new authority boundary, a material product conflict, an additional dependency-age exception or a changed remote head, and finish unaffected verification. Refresh the merge preview for target changes. Never reset a database or use the expired alpha.7 runtime scripts.
+
+#### Progress
+
+- December 31 — The direct continuation replaces the previous pilot version. The existing draft is 33 commits ahead and 120 behind v3. Its seven conflicts include overlapping recovery logic superseded by [#6772](https://github.com/uzh-bf/klicker-uzh/pull/6772). Use that recovery contract and retain the local Compose change outside Git.
+- The npm tarball for [alpha.8](https://github.com/uzh-bf/design-system/tree/v5.0.0-alpha.8) has SHA-256 `6721106d4360b7c7ed039df67ac1227ee27985a3ebd818875e5514a138500f65`. The plan review identified react-is 18 on the old Recharts peer path. Align it with React 19.2.8 as required by the migration guide. Keep unrelated 18.x dependents intact. Use the published archive as the reference since pnpm packing includes one additional license file. The alpha.8 release becomes 14 days old on January 14, 2027 at 01:30:00.466 UTC.
+- Integrated v3 into the pilot in `5f6e2d5899`. Verified each installed file against the published npm tarball. All 81 added registry versions relative to v3 trace to the design system and chart dependencies. The only new version under 14 days was alpha.8. Retained lockfile integrity hashes match v3.
+- Reproduced a storage error in five Manage evaluations during server rendering. All five rendered with the shared PWA adapter. The PWA kept a keyboard resize after reload. A synthetic subscription update selected the active block, and a repeated update preserved a manual selection.
+- The German evaluation page needed 830px at a 390px viewport. Its controls now wrap in portrait and scroll in separate rows in short landscape windows. Six previously unnamed buttons have German and English labels. The local synthetic tests covered keyboard navigation and both languages. The existing Playwright workflow now checks width and next and previous navigation at 390px.
+- All six web apps built. The isolated components retained the submitted time after reopening and kept both keyboard tooltips inside the resized viewport after settling. Chat now scans the Markdown source for styles. The local checks used synthetic data. Hosted results for the new revision belong in the draft. Full database-backed Playwright, authentication and manual assistive technology checks remain separate.

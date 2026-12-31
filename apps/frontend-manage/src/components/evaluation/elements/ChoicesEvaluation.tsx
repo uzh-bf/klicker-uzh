@@ -3,6 +3,7 @@ import type {
   LocaleType,
 } from '@klicker-uzh/graphql/dist/ops'
 import type { ChartType } from '@klicker-uzh/shared-components/src/constants'
+import { panelLayoutStorage } from '@klicker-uzh/shared-components/src/utils/panelLayoutStorage'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -41,6 +42,7 @@ function ChoicesEvaluation({
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: 'evaluation-choices',
     panelIds: ['evaluation-choices-chart', 'evaluation-choices-sidebar'],
+    storage: panelLayoutStorage,
   })
   return (
     <ResizablePanelGroup
@@ -54,7 +56,7 @@ function ChoicesEvaluation({
         id="evaluation-choices-chart"
         defaultSize="80%"
         minSize="50%"
-        className="px-4"
+        className="px-1 sm:px-4"
       >
         <ElementChart
           chartType={chartType}
@@ -71,7 +73,7 @@ function ChoicesEvaluation({
         minSize="10%"
         collapsible
         collapsedSize="0%"
-        className={twMerge('gap-2 border-l px-4 py-2', textSize.text)}
+        className={twMerge('gap-2 border-l px-1 py-2 sm:px-4', textSize.text)}
       >
         <ChoicesSidebar
           instance={instanceEvaluation}

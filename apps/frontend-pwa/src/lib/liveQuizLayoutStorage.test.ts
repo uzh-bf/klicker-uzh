@@ -1,24 +1,18 @@
 import assert from 'node:assert/strict'
 import { before, describe, it } from 'node:test'
+import { panelLayoutStorage } from '@klicker-uzh/shared-components/src/utils/panelLayoutStorage'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
-import { liveQuizLayoutStorage } from './liveQuizLayoutStorage'
 
 const layoutId = 'live-quiz-synthetic-panels'
 const panelIds = ['live-quiz-synthetic-question', 'live-quiz-synthetic-sidebar']
 let useDefaultLayout: typeof import('@uzh-bf/design-system')['useDefaultLayout']
 
-function LayoutProbe({
-  preserving,
-  onLayout,
-}: {
-  preserving: boolean
-  onLayout?: (layout: unknown) => void
-}) {
+function LayoutProbe({ onLayout }: { onLayout?: (layout: unknown) => void }) {
   const { defaultLayout } = useDefaultLayout({
     id: layoutId,
     panelIds,
-    ...(preserving ? { storage: liveQuizLayoutStorage } : {}),
+    storage: panelLayoutStorage,
   })
   onLayout?.(defaultLayout)
   return null
@@ -29,17 +23,12 @@ describe('live quiz layout storage during rendering', () => {
     useDefaultLayout = (await import('@uzh-bf/design-system')).useDefaultLayout
   })
 
-  it('avoids the real default hook failure when browser storage is absent', () => {
+  it('renders without browser storage on the server', () => {
     assert.equal(typeof window, 'undefined')
-    assert.throws(
-      () => renderToString(createElement(LayoutProbe, { preserving: false })),
-      ReferenceError
-    )
     let layout: unknown = 'not rendered'
     assert.doesNotThrow(() =>
       renderToString(
         createElement(LayoutProbe, {
-          preserving: true,
           onLayout: (value) => {
             layout = value
           },
@@ -47,7 +36,7 @@ describe('live quiz layout storage during rendering', () => {
       )
     )
     assert.equal(layout, undefined)
-    assert.doesNotThrow(() => liveQuizLayoutStorage.setItem('synthetic', '{}'))
+    assert.doesNotThrow(() => panelLayoutStorage.setItem('synthetic', '{}'))
   })
 
   it('reads saved percentages without writing defaults during a render', () => {
@@ -71,7 +60,6 @@ describe('live quiz layout storage during rendering', () => {
       let layout: unknown
       renderToString(
         createElement(LayoutProbe, {
-          preserving: true,
           onLayout: (value) => {
             layout = value
           },
@@ -84,7 +72,7 @@ describe('live quiz layout storage during rendering', () => {
         `react-resizable-panels:${[layoutId, ...panelIds].join(':')}`
       )
       assert.deepEqual(writes, [])
-      liveQuizLayoutStorage.setItem(reads[0], JSON.stringify(saved))
+      panelLayoutStorage.setItem(reads[0], JSON.stringify(saved))
       assert.deepEqual(writes, [[reads[0], JSON.stringify(saved)]])
     } finally {
       Reflect.deleteProperty(globalThis, 'window')
@@ -101,13 +89,9 @@ describe('live quiz layout storage during rendering', () => {
       },
     })
     try {
-      assert.equal(liveQuizLayoutStorage.getItem('synthetic'), null)
-      assert.doesNotThrow(() =>
-        liveQuizLayoutStorage.setItem('synthetic', '{}')
-      )
-      assert.doesNotThrow(() =>
-        renderToString(createElement(LayoutProbe, { preserving: true }))
-      )
+      assert.equal(panelLayoutStorage.getItem('synthetic'), null)
+      assert.doesNotThrow(() => panelLayoutStorage.setItem('synthetic', '{}'))
+      assert.doesNotThrow(() => renderToString(createElement(LayoutProbe)))
     } finally {
       Reflect.deleteProperty(globalThis, 'window')
     }

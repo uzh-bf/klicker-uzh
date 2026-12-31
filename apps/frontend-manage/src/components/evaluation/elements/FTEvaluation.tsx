@@ -3,6 +3,7 @@ import type {
   LocaleType,
 } from '@klicker-uzh/graphql/dist/ops'
 import type { ChartType } from '@klicker-uzh/shared-components/src/constants'
+import { panelLayoutStorage } from '@klicker-uzh/shared-components/src/utils/panelLayoutStorage'
 import {
   ResizableHandle,
   ResizablePanel,
@@ -42,6 +43,7 @@ function FTEvaluation({
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: 'evaluation-ft',
     panelIds: ['evaluation-ft-chart', 'evaluation-ft-sidebar'],
+    storage: panelLayoutStorage,
   })
   const [isCollapsed, setIsCollapsed] = useState(false)
 
