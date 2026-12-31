@@ -16,7 +16,7 @@
 - **Sync descriptions**: the controller owns the complete changelog body of maintained `sync/` PRs. Agents leave it to the controller and report verification or discussion in chat, existing checks, or separately authorized comments. Change the generator to change the format.
 - GitHub stacked PRs are enabled for this repository. Always use `$stacked-change` and `$gh-stack` for larger features: substantial cross-layer or multi-concern work, changes with distinct reviewer audiences or runtime models, and existing large branches that need decomposition. Keep an ordinary single PR for small, cohesive changes only.
 - This is a KlickerUZH repository capability, not a GitHub-wide assumption. Verify native stack support before using the workflow in another repository.
-- Final AI review is standing-authorized for all KlickerUZH PRs. Once exact-head CI and ordinary feedback are settled, agents may post `/final-review` for an unstacked PR or ordinary stack layer, and `/final-review-stack` only on the top PR of a verified native stack, without asking again. This approval covers sending the public PR diff to the workflow's configured Mistral model and the resulting usage cost; it does not authorize merging, approving, force-pushing, or exposing uncommitted or private data.
+- Use CommandCode on demand for a coherent draft (`/review-draft`) or the combined range of a verified native stack (`/review-stack` on its top PR). The existing aliases are `/final-review` and `/final-review-stack`. These commands are authorized for public Klicker PR diffs. Request Greptile on a stable PR after focused checks. Reserve hosted Claude Code Review for a consequential merge candidate once CI passes and earlier findings are settled. Batch corrections and identify the material change before requesting another review. See [AI review routing](docs/ci-and-deployment.md#ai-review-routing) for tiers, compatibility contexts and steward handoff.
 
 ## Release preparation
 
@@ -168,16 +168,15 @@ See [Domain Model](docs/domain-model.md) for the canonical explanation.
 
 ### Self-contained devcontainer (recommended)
 
-A self-contained devcontainer for an already initialized disposable database — no Infisical/Doppler, no EduID, no `/etc/hosts` edits. The container owns the whole stack (Node 24 + pnpm toolchain, Postgres, 3× Redis, MailHog, Hatchet) and runs **all core apps in ONE container** via `turbo dev`. Run pnpm, Prisma, and unit tests **inside the container**. Playwright is the exception: always run `node util/run-playwright-host.mjs <args>` from the host against the routed container stack. Never invoke Playwright or install its browsers through `devrouter exec`, a DevPod shell, or another local container; CI keeps its existing official Playwright container path.
+Clone-and-run via a self-contained devcontainer — no Infisical/Doppler, no EduID, no `/etc/hosts` edits. The container owns the whole stack (Node 24 + pnpm toolchain, Postgres, 3× Redis, MailHog, Hatchet) and runs **all core apps in ONE container** via `turbo dev`. Run pnpm, Prisma, and unit tests **inside the container**. Playwright is the exception: always run `node util/run-playwright-host.mjs <args>` from the host against the routed container stack. Never invoke Playwright or install its browsers through `devrouter exec`, a DevPod shell, or another local container; CI keeps its existing official Playwright container path.
 
 ```bash
 devrouter ensure .
 ```
 
-Post-create restores dependencies and build outputs, then verifies the existing
-marked databases and application schema. It never resets, pushes or seeds the
-database. An empty schema refuses startup; fresh initialization is a separate,
-explicitly approved operation and is not configured by this setup.
+New empty disposable databases require the explicit one-shot initialization
+contract in [.devcontainer/README.md](.devcontainer/README.md#fresh-disposable-database-initialization).
+Automatic startup verifies an existing schema and preserves its contents.
 
 The same command starts and proves primary and linked checkouts. Use `devrouter exec . -- <command...>` for one-shot commands or the exact DevPod ID printed by `ensure` for an interactive shell.
 
@@ -312,10 +311,10 @@ Traefik reverse proxy serves the apps on `*.klicker.com` domains (needs `/etc/ho
 
 ## Pre-commit / Pre-push
 
-- **pre-commit** (husky): a staged `gitleaks` secret scan (skipped with a notice when the binary isn't installed; CI enforces it), then `pnpm run check:all` (typecheck + format:check via lint-staged + lint + syncpack)
+- **pre-commit** (husky): a staged `gitleaks` secret scan (skipped with a notice when the binary isn't installed; CI enforces it), then `pnpm run check:all` (typecheck + whole-tree format:check + lint + syncpack)
 - **pre-push**: runs `pnpm run build`
 - Both `pnpm` steps go through `util/run-hook-pnpm.sh`. Devcontainer checkouts have no host dependency install, so they skip the step with a notice and rely on required CI. Never run a host `pnpm install` to satisfy a hook; see [Getting Started](docs/getting-started.md).
-- lint-staged: Biome on staged code files, Prettier on staged Markdown/YAML and `playwright/` specs
+- `pnpm run check:format` retains the staged-only lint-staged check: Biome on staged code files, Prettier on staged Markdown/YAML and `playwright/` specs. See [Playwright](playwright/README.md#local-run) for dependency-free launcher help and version inspection.
 
 ## Important Notes
 
@@ -334,6 +333,8 @@ Traefik reverse proxy serves the apps on `*.klicker.com` domains (needs `/etc/ho
 [docs/](docs/) is the selective, agent-facing OKF v0.1 engineering wiki for working on this codebase (not to be confused with `apps/docs`, the user-facing site). It contains durable knowledge that is non-obvious from the source: top-level area guides explain _what_ and _how_, [docs/adr/](docs/adr/) records _why_, and `docs/solutions/` captures reusable lessons from resolved problems. Preserve concept frontmatter and use descriptive filenames, direct links, and repository search. The OKF index and log paths (`docs/index.md`, `docs/log.md`, and `docs/log/`) are intentionally absent and must never be created or restored because they duplicate directory discovery and Git history.
 
 Read the relevant pages before working in an unfamiliar area. Update `docs/` and the relevant skills in `.agents/skills/` in the same PR when a change makes existing guidance inaccurate or introduces a durable contract that the code does not explain. A behavior change does not require a ceremonial documentation edit. The former `project/CODEBASE_NOTES.md` is a retired pointer stub.
+
+Before editing `apps/docs` or shipping a change to user-visible behavior, apply [User documentation](docs/developing-a-feature.md#user-documentation).
 
 ## AI Assistance (Skills)
 

@@ -1,4 +1,8 @@
 const crypto = require('node:crypto')
+const {
+  PLAYWRIGHT_SHARD_COUNT,
+  PLAYWRIGHT_ROUTE_JOBS,
+} = require('./ci-equivalent-run.cjs')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -107,6 +111,9 @@ const PUBLICATION_RECORD_SCHEMA_VERSION = 1
 // be bound to the revision that produced it.
 const REVISION_LABEL = 'org.opencontainers.image.revision'
 
+// The suites whose selection evidence admission validates. A source branch that
+// has not merged the single-job workflows yet still runs its suite and selector
+// as jobs of their own (schema version 1).
 const CI_SUITE_JOBS = Object.freeze({
   'test-graphql.yml': ['test-graphql'],
   'test-unit.yml': ['test-unit'],
@@ -115,6 +122,22 @@ const CI_SUITE_JOBS = Object.freeze({
     'intl-production-smoke (frontend-pwa)',
     'intl-production-smoke (frontend-manage)',
   ],
+})
+
+// The suite steps of the workflows that select, test and report in their
+// terminal job (schema version 2), as step id to step name. The evidence names
+// the ids, while GitHub reports the observed steps by name only.
+const CI_SELECTION_STEP = Object.freeze({
+  select: 'Record the suite selection',
+})
+const CI_SUITE_STEPS = Object.freeze({
+  'test-graphql.yml': { suite: 'Run tests' },
+  'test-unit.yml': { suite: 'Test util package' },
+  'test-olat-api.yml': { suite: 'Run tests using Docker' },
+  'test-intl-production.yml': {
+    pwa: 'Build and render frontend-pwa through the production provider',
+    manage: 'Build and render frontend-manage through the production provider',
+  },
 })
 
 const REQUIRED_CI_WORKFLOWS = Object.freeze(
@@ -140,11 +163,13 @@ const REQUIRED_CI_WORKFLOWS = Object.freeze(
       id === 'test-playwright-status'
         ? [
             { id },
-            ...Array.from({ length: 8 }, (_, i) => ({
-              id: `test-playwright-execution / test-playwright-hosted (${i + 1}, 8)`,
+            ...Array.from({ length: PLAYWRIGHT_SHARD_COUNT }, (_, i) => ({
+              id: `test-playwright-execution ${PLAYWRIGHT_ROUTE_JOBS.hosted.shards}${i + 1}, ${PLAYWRIGHT_SHARD_COUNT})`,
             })),
           ]
-        : [{ id }, ...(CI_SUITE_JOBS[file] ?? []).map((id) => ({ id }))],
+        : // validateCiSelection proves the suites, because they are separate jobs
+          // or steps of this terminal job depending on the evidence schema.
+          [{ id }],
   }))
 )
 
@@ -641,6 +666,77 @@ function jobState(job, expectedJobId, candidateSha) {
   return 'failed'
 }
 
+function skippedHostedShardEvidence(workflow, jobs, run, candidateSha) {
+  const matrixName = `test-playwright-execution ${PLAYWRIGHT_ROUTE_JOBS.hosted.shards.slice(0, -2)}`
+  const expectedIds = Array.from(
+    { length: PLAYWRIGHT_SHARD_COUNT },
+    (_, index) => `${matrixName} (${index + 1}, ${PLAYWRIGHT_SHARD_COUNT})`
+  )
+  const reported = jobs.filter(
+    (job) => typeof job?.name === 'string' && job.name.startsWith(matrixName)
+  )
+  if (
+    !reported.some(
+      (job) => job.name === matrixName || job.conclusion === 'skipped'
+    )
+  ) {
+    return null
+  }
+  const inventories = [
+    workflow.jobs.map(({ id }) => id),
+    requiredJobIds(workflow),
+  ].map((ids) => ids.filter((id) => id.startsWith(matrixName)))
+  if (
+    workflow.path !== '.github/workflows/test-playwright.yml' ||
+    inventories.some(
+      (inventory) =>
+        inventory.length !== expectedIds.length ||
+        expectedIds.some(
+          (id) => inventory.filter((actual) => actual === id).length !== 1
+        )
+    )
+  ) {
+    throw new Error('hosted-shard-inventory-invalid')
+  }
+  // GitHub collapses an entirely skipped matrix to one unsuffixed job. Neither
+  // that placeholder nor eight individually skipped jobs prove execution. They
+  // may only map the exact trusted inventory to independently verified reuse.
+  const collapsed = reported.length === 1 && reported[0].name === matrixName
+  const expanded =
+    reported.length === expectedIds.length &&
+    expectedIds.every(
+      (id) => reported.filter((job) => job.name === id).length === 1
+    )
+  if (
+    (!collapsed && !expanded) ||
+    new Set(reported.map((job) => job.id)).size !== reported.length ||
+    reported.some(
+      (job) =>
+        !Number.isSafeInteger(job.id) ||
+        job.id <= 0 ||
+        jobs.filter((actual) => actual.id === job.id).length !== 1 ||
+        job.run_id !== run.id ||
+        job.run_attempt !== run.run_attempt ||
+        job.head_sha !== candidateSha ||
+        job.status !== 'completed' ||
+        job.conclusion !== 'skipped'
+    )
+  ) {
+    throw new Error('hosted-shard-skip-shape-invalid')
+  }
+  return {
+    shape: collapsed ? 'collapsed' : 'expanded',
+    requiredJobIds: expectedIds,
+    jobs: reported,
+    matches: new Map(
+      expectedIds.map((id) => [
+        id,
+        collapsed ? reported[0] : reported.find((job) => job.name === id),
+      ])
+    ),
+  }
+}
+
 async function collectWorkflowEvidence({
   github,
   context,
@@ -710,6 +806,40 @@ async function collectWorkflowEvidence({
       per_page: 100,
     }
   )
+  let validationReuse = null
+  let skippedHostedShards = null
+  try {
+    skippedHostedShards = skippedHostedShardEvidence(
+      workflow,
+      jobs,
+      exact,
+      candidateSha
+    )
+    if (skippedHostedShards) {
+      // The trusted controller reconstructs proof; no candidate receipt or green
+      // reporter can authorize promotion by itself. All other gates still run.
+      validationReuse =
+        await require('./ci-verified-reuse.cjs').verifyPromotionReuse({
+          github,
+          context,
+          run: exact,
+          candidateSha,
+          sourceBranch,
+          controlSha: process.env.TRUSTED_WORKFLOW_SHA,
+          enabled: process.env.CI_VERIFIED_REUSE_ENABLED === 'true',
+        })
+    }
+  } catch (error) {
+    const cause = /^[a-z0-9-]+$/.test(error?.message ?? '')
+      ? error.message
+      : 'evidence-unavailable'
+    return {
+      path: workflow.path,
+      reason: `skipped Playwright shards lack independently verified reuse (${cause})`,
+      run: exact,
+      status: 'wrong_evidence',
+    }
+  }
   const verifiedJobs = []
   // Every job the candidate had to complete must be present and successful, but
   // only the ARM64 publisher jobs carry an image reference for promotion.
@@ -719,9 +849,11 @@ async function collectWorkflowEvidence({
     // job that delegates is still proved from the run's own job list. More than
     // one match stays a hard failure: two reported names cannot both be the one
     // trusted job this identifier names.
-    const matches = jobs.filter((job) =>
-      jobNameMatches(job?.name, requiredJobId)
-    )
+    const reusedJob =
+      validationReuse && skippedHostedShards.matches.get(requiredJobId)
+    const matches = reusedJob
+      ? [reusedJob]
+      : jobs.filter((job) => jobNameMatches(job?.name, requiredJobId))
     if (matches.length > 1) {
       return {
         path: workflow.path,
@@ -731,8 +863,10 @@ async function collectWorkflowEvidence({
       }
     }
     const matching = matches[0]
-    const stateForJob = jobState(matching, requiredJobId, candidateSha)
-    if (stateForJob !== 'success') {
+    const stateForJob = reusedJob
+      ? 'skipped'
+      : jobState(matching, requiredJobId, candidateSha)
+    if (stateForJob !== 'success' && !reusedJob) {
       return {
         path: workflow.path,
         reason: `${requiredJobId} is ${stateForJob.replace('_', ' ')}`,
@@ -749,6 +883,8 @@ async function collectWorkflowEvidence({
       }
     }
     if (!publisherIds.has(requiredJobId)) continue
+    if (reusedJob && verifiedJobs.some((job) => job.id === matching.id))
+      continue
     verifiedJobs.push({
       id: matching.id,
       name: matching.name,
@@ -757,12 +893,32 @@ async function collectWorkflowEvidence({
     })
   }
   return {
+    ...(validationReuse
+      ? {
+          validationReuse,
+          validationReuseCoverage: {
+            shape: skippedHostedShards.shape,
+            requiredJobIds: skippedHostedShards.requiredJobIds,
+            jobs: skippedHostedShards.jobs.map(({ id, name }) => ({
+              id,
+              name,
+            })),
+          },
+        }
+      : {}),
     jobs: verifiedJobs,
-    observedJobs: jobs.map(({ id, name, status, conclusion }) => ({
+    observedJobs: jobs.map(({ id, name, status, conclusion, steps }) => ({
       id,
       name,
       status,
       conclusion,
+      ...(CI_SUITE_STEPS[path.basename(workflow.path)] && {
+        steps: (steps ?? []).map((step) => ({
+          name: step.name,
+          status: step.status,
+          conclusion: step.conclusion,
+        })),
+      }),
     })),
     path: workflow.path,
     run: {
@@ -790,30 +946,50 @@ async function readCiEvidence({ github, context, run }) {
   const matches = artifacts.filter(
     (a) => a.name === 'required-ci-evidence' && !a.expired
   )
-  if (matches.length !== 1 || matches[0].size_in_bytes > 1048576) {
+  // A re-run of failed jobs uploads another evidence artifact for the same
+  // run, so every attempt's evidence is read and the verified attempt's chosen.
+  if (
+    matches.length < 1 ||
+    matches.length > 5 ||
+    matches.some((a) => a.size_in_bytes > 1048576)
+  ) {
     throw new Error('missing or ambiguous CI selection artifact')
   }
-  const response = await github.rest.actions.downloadArtifact({
-    ...context.repo,
-    artifact_id: matches[0].id,
-    archive_format: 'zip',
-  })
-  if (response.data.byteLength > 1048576)
-    throw new Error('CI selection archive too large')
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stg-ci-'))
-  try {
-    const archive = path.join(directory, 'evidence.zip')
-    fs.writeFileSync(archive, Buffer.from(response.data))
-    return JSON.parse(
-      execFileSync('unzip', ['-p', archive, 'required-ci-evidence.json'], {
-        encoding: 'utf8',
-        maxBuffer: 1048576,
-        timeout: 10000,
-      })
-    )
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true })
+  const candidates = []
+  for (const artifact of matches) {
+    const response = await github.rest.actions.downloadArtifact({
+      ...context.repo,
+      artifact_id: artifact.id,
+      archive_format: 'zip',
+    })
+    if (response.data.byteLength > 1048576)
+      throw new Error('CI selection archive too large')
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stg-ci-'))
+    try {
+      const archive = path.join(directory, 'evidence.zip')
+      fs.writeFileSync(archive, Buffer.from(response.data))
+      candidates.push(
+        JSON.parse(
+          execFileSync('unzip', ['-p', archive, 'required-ci-evidence.json'], {
+            encoding: 'utf8',
+            maxBuffer: 1048576,
+            timeout: 10000,
+          })
+        )
+      )
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true })
+    }
   }
+  if (candidates.length === 1) return candidates[0]
+  const selected = candidates.filter(
+    (evidence) =>
+      evidence?.run?.id === run.id && evidence.run.attempt === run.attempt
+  )
+  if (selected.length !== 1) {
+    throw new Error('missing or ambiguous CI selection artifact')
+  }
+  return selected[0]
 }
 
 // Scan receipts travel as one artifact per scanned image, next to the findings
@@ -977,6 +1153,59 @@ async function collectScanAdmission({
   throw new Error('bounded scan admission did not reach a terminal state')
 }
 
+// The candidate writes the evidence itself, so GitHub's own record of the
+// terminal job has to confirm the job and each named step. A run that also
+// reports a separate suite or selector job did not come from a single-job
+// workflow.
+function validateCiSelectionSteps(evidence, workflow) {
+  const file = path.basename(workflow.path)
+  const expectedSuites = CI_SUITE_STEPS[file]
+  if (!expectedSuites) throw new Error('unknown CI suite')
+  const observed = workflow.observedJobs ?? []
+  const terminal = observed.filter((job) => job.name === workflow.jobs[0].name)
+  const separate = new Set(['filter', ...CI_SUITE_JOBS[file]])
+  if (
+    terminal.length !== 1 ||
+    terminal[0].status !== 'completed' ||
+    terminal[0].conclusion !== 'success' ||
+    evidence.jobs.length !== 0 ||
+    observed.some((job) => separate.has(job.name))
+  ) {
+    throw new Error('CI selection does not match actual jobs')
+  }
+  const expected = [
+    'selection:select:success',
+    ...Object.keys(expectedSuites).map((id) => `suite:${id}:success`),
+  ]
+  const actual = Array.isArray(evidence.steps)
+    ? evidence.steps.map(
+        (step) => `${step?.role}:${step?.name}:${step?.result}`
+      )
+    : []
+  if (
+    actual.length !== expected.length ||
+    expected.some((entry) => !actual.includes(entry))
+  ) {
+    throw new Error(
+      'selected CI suite did not succeed or selection is unproven'
+    )
+  }
+  for (const name of Object.values({
+    ...CI_SELECTION_STEP,
+    ...expectedSuites,
+  })) {
+    const steps = (terminal[0].steps ?? []).filter((step) => step.name === name)
+    if (
+      steps.length !== 1 ||
+      steps[0].status !== 'completed' ||
+      steps[0].conclusion !== 'success'
+    ) {
+      throw new Error('CI selection does not match actual steps')
+    }
+  }
+  return evidence
+}
+
 function validateCiSelection(
   evidence,
   workflow,
@@ -985,7 +1214,7 @@ function validateCiSelection(
   sourceBranch
 ) {
   if (
-    evidence?.schemaVersion !== 1 ||
+    ![1, 2].includes(evidence?.schemaVersion) ||
     evidence.repository !== repository ||
     evidence.workflow?.path !== workflow.path ||
     evidence.workflow?.terminalJob !== workflow.jobs[0].name ||
@@ -997,9 +1226,14 @@ function validateCiSelection(
     evidence.decision?.outcome !== 'pass' ||
     evidence.reuse != null ||
     evidence.selection?.state !== 'run' ||
-    !Array.isArray(evidence.jobs) ||
-    evidence.jobs.length === 0
+    !Array.isArray(evidence.jobs)
   ) {
+    throw new Error('invalid CI selection evidence')
+  }
+  if (evidence.schemaVersion === 2) {
+    return validateCiSelectionSteps(evidence, workflow)
+  }
+  if (evidence.jobs.length === 0) {
     throw new Error('invalid CI selection evidence')
   }
   const expectedSuites = CI_SUITE_JOBS[path.basename(workflow.path)]
@@ -2451,6 +2685,8 @@ module.exports = {
   readCiEvidence,
   resolveInputs,
   validateCiSelection,
+  CI_SELECTION_STEP,
+  CI_SUITE_STEPS,
   REQUIRED_CI_WORKFLOWS,
   APPROVED_PUSH_BRANCHES,
   STAGING_IMAGE_TARGETS,

@@ -45,16 +45,14 @@ Existing volumes are not adopted or marked automatically. If bootstrap refuses
 an old database, preserve it and use an explicitly approved fresh disposable
 environment; do not bypass the guard. See [Testing](./testing.md#disposable-database-boundary).
 
-Use a self-contained devcontainer with an already initialized, marked disposable
-database — no Infisical, no external EduID, no `/etc/hosts` edits needed.
-Post-create restores dependencies and build outputs, then verifies the existing
-database identities and application schema without reset, schema push or seed.
-An empty schema refuses startup. Fresh initialization is a separate reviewed
-operation and is not configured here; do not replay a legacy bootstrap to bypass
-that refusal. The default `full` profile runs every
+Clone-and-run via a self-contained devcontainer — no Infisical, no external
+EduID, no `/etc/hosts` edits needed. The default `full` profile runs every
 routed app plus the two Hatchet workers. Dependency-aware profiles select only
 the needed app roots, optional services, and managed processes while keeping
 Postgres and Hatchet as the boot-critical base.
+
+Before starting either checkout kind, install the devrouter version required by
+[`.devrouter.yml`](../.devrouter.yml) and run `devrouter setup --yes` once.
 
 1. **Start and prove the checkout:**
    ```bash
@@ -64,7 +62,7 @@ Postgres and Hatchet as the boot-critical base.
 2. **Accessing the apps:**
    - **Mode 1 (Primary checkout):** Stable routes such as `https://manage.klicker.localhost` plus the fixed localhost application ports; the database listens on an ephemeral loopback port or `db.klicker.localhost:5432` through the router. Lecturer login is `lecturer`/`abcd`.
    - **Mode 2 (linked checkout):** Routes linked-worktree traffic over HTTPS at `https://manage.klicker.<workspace>.localhost`. Requires:
-     1. Install devrouter ≥ 0.0.55 and run `devrouter setup --yes` once. Version 0.0.42 does not enforce post-create lifecycle ordering for managed adapters, 0.0.44 serializes shared TLS refresh, 0.0.45 assigns collision-safe identities to parallel DevPod and Devsy worktrees, 0.0.46 queues parallel provider transitions fairly with visible wait progress and fail-closed detached-state recovery, 0.0.52 adds explicit `ensure --repair` for a retained degraded runtime, and 0.0.53-0.0.55 add synchronous adapter dependency preparation and correct retained-runtime configuration and mount comparison.
+     1. Complete the host prerequisite above before starting the linked checkout.
      2. From an existing linked worktree, start and prove the environment with:
         ```bash
         devrouter ensure .
@@ -118,7 +116,7 @@ and a failed profile transition restores the last usable generated config.
 
 The Dev Container waits for `postCreateCommand` before managed post-start.
 Post-create publishes a fixed container-local completion marker only after the
-preserving bootstrap and generated runtime inputs succeed; post-start checks
+destructive bootstrap and generated runtime inputs succeed; post-start checks
 that marker before it reads those inputs or starts a process. If the marker is
 missing or malformed, treat the workspace as incompletely bootstrapped and use
 the [guarded recovery procedure](../.devcontainer/README.md#guarded-retained-runtime-recovery). A warm profile switch never manufactures the
@@ -247,14 +245,13 @@ into other documents.
 
 ### Klicker chatbot evaluation
 
-Run the external evaluation framework from the main repository with:
-
-```bash
-git submodule update --init --checkout evaluation/framework
-pnpm run eval:klicker -- --mode eval --qa-file /path/to/synthetic-qa.json --limit 1
-```
-
-The wrapper's restricted secret mapping, model defaults, runtime requirements,
-and proof boundaries are documented in the
-[evaluation README](../evaluation/README.md). Eval mode judges an existing QA
-artifact; it does not test Klicker's authenticated chat target.
+The evaluation launcher, LiteLLM judge, metrics, ground truth and judge context
+live in the `klicker-uzh-catalyst` repository under `evaluation/` (run
+`pnpm run eval:klicker` there). Everything that runs Klicker chat code stays in
+`apps/chat/`: the local evaluation target, trajectory driver and runner,
+numeric reference, budget ledger, spend guard and context renderer in
+`scripts/`, and the synthetic trajectory corpora in `evaluation/`. The catalyst
+launcher loads the target from a klicker-uzh checkout set by
+`KLICKER_REPO_ROOT`.
+Eval mode judges an existing QA artifact; it does not test Klicker's
+authenticated chat target.

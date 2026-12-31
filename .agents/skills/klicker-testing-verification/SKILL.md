@@ -53,9 +53,14 @@ For OpenAI-compatible request-policy or prompt-cache changes, run
 see [docs/testing.md](../../../docs/testing.md#which-level-for-which-change)
 for contract details and evidence boundaries.
 
+The evaluation launcher, judge and data live in the `klicker-uzh-catalyst`
+repository under `evaluation/`; paths in this section are relative to it. This
+repository keeps only the chat-side target in `apps/chat/scripts/`, tested by
+`apps/chat/test/klicker-evaluation-target.test.mjs`.
+
 For the external synthetic evaluation wrapper, run
-`bash util/test-klicker-eval-wrapper.sh` before any credentialed smoke test.
-Then validate all FineCo Markdown cases against
+`bash evaluation/tests/test-klicker-eval-wrapper.sh` before any credentialed
+smoke test. Then validate all FineCo Markdown cases against
 `evaluation/data/tools/klicker_fineco.yaml` without a provider request. Use the
 approved secret manager or masked CI variables for live judge checks. Require
 caller-provided `LITELLM_API_BASE` and a visible namespaced model first;
@@ -74,7 +79,7 @@ active. Map the developer Foundry values to `UPSTREAM_OPENAI_API_KEY` and
 `UPSTREAM_OPENAI_BASE_URL` with the approved secret manager. The wrapper
 fetches its own judge key via the standard Infisical CLI when
 `LITELLM_API_KEY` is unset, so no personal operator is needed; the Infisical
-and CI examples are documented in `evaluation/README.md`.
+examples are documented in catalyst's `evaluation/README.md`.
 
 If the LiteLLM container already exists with different upstream values, stop
 the exact checkout and rerun this command. Run the wrapper fake-runtime test
@@ -152,12 +157,25 @@ from public PR code. Keep the build at four concurrent Turbo tasks for the
 four-runner, 16-vCPU host layout, and keep service health polling at five
 seconds so container readiness is detected promptly.
 
+For CI result-reuse changes, run `ci-verified-reuse.test.cjs`,
+`ci-reuse-policy.test.cjs`,
+`ci-equivalent-run.test.cjs`, `ci-event-gates.test.cjs`,
+`validate-public-playwright-workflow.test.cjs` and `stg-release-promoter.test.js`.
+Keep the sparse trusted-control boundary and fingerprint synchronized. Reuse
+requires real full coverage on the same route and architecture; neither a reduced
+plan nor an ARM64 PR result can satisfy hosted staging coverage. Test the
+promoter with real ZIP/digest fixtures, including forged and missing evidence.
+The opt-in `CI_VERIFIED_REUSE_ENABLED` variable must not be changed as part of a
+code-only task. PR tests exercise the verifier, but the `@v3` reusable workflow
+and trusted staging controller execute their new code only after landing.
+
 ## Decide whether e2e is warranted locally
 
 CI runs Playwright (8-way shard) on almost every code PR — CI is the real e2e gate. Run e2e locally only when your change plausibly breaks a flow (new UI, changed selectors/`data-cy`, auth/redirect changes, activity lifecycle). If you do:
 
 - Run `node util/run-playwright-host.mjs <args>` from the host. Never invoke Playwright or install browsers through `devrouter exec`, a DevPod shell, or another local container.
 - You are **authorized to start the required servers for this purpose** through the host launcher. By default it reconciles the full devrouter profile, including the Hatchet workers, response-api, and response processor. For focused tests with an existing synthetic baseline, explicit local options `--runtime-profile chat --preserve-database` before Playwright arguments select Chat dependencies and skip global reset/seed. Inspect the selected spec's own fixture writes and cleanup first; those remain active. CI and default setup are unchanged.
+- A local failure that CI does not show usually comes from the dev servers. Rerun with `--ci-runtime` before the Playwright arguments to serve CI's production test builds; a later run without the flag returns to the dev servers.
 - If the launcher started a runtime for your task, tear it down afterwards with `devrouter stop .`; leave the machine as you found it.
 - On environment failure, switch to `klicker-environment-doctor` before blaming the test.
 

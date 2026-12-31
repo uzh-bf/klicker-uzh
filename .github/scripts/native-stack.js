@@ -235,14 +235,13 @@ async function resolveNativeStackMembership({
     members.push({ number: record.number, record, pull: memberPull })
     if (
       memberPull.state !== 'open' ||
-      memberPull.draft ||
       !pullIdentityIsValid(memberPull, repository, record.number) ||
       stackRecordHeadSha(record) !== memberPull.head?.sha ||
       record.state !== memberPull.state ||
       record.draft !== memberPull.draft
     ) {
       reasons.push(
-        `stack member ${record.number} is not open and ready in the repository`
+        `stack member ${record.number} is not an open matching pull request in the repository`
       )
     }
     if (!stackRecordIsValid(record)) {

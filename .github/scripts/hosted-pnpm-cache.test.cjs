@@ -111,13 +111,13 @@ test('the check push is the only configured hosted writer and helper edits reach
     )
   }
   assert.deepEqual(workflows[0].on.push.branches, ['v3', 'v3*'])
-  const filter = workflows[1].jobs.filter.steps.find(
+  const filter = workflows[1].jobs['test-graphql-status'].steps.find(
     (step) => step.uses === './.github/actions/changed-paths'
   )
   assert.match(actionPath, new RegExp(filter.with.pattern))
-  // The unit selector moved from workflow-level paths to a job so a required
-  // status can always report; the filter must still cover helper edits.
-  const unitFilter = workflows[2].jobs.filter.steps.find(
+  // The unit selector is a step of the required job so its status can always
+  // report; the filter must still cover helper edits.
+  const unitFilter = workflows[2].jobs['test-unit-status'].steps.find(
     (step) => step.uses === './.github/actions/changed-paths'
   )
   for (const marker of [
@@ -126,5 +126,18 @@ test('the check push is the only configured hosted writer and helper edits reach
     '\\.github/scripts/required-ci-status\\.cjs$',
   ]) {
     assert.ok(unitFilter.with.pattern.includes(marker), marker)
+  }
+})
+
+test('trusted Playwright setup uses the candidate manifest pin in build and shard jobs', () => {
+  for (const kind of ['build', 'shard']) {
+    const composite = readYaml(`.github/actions/playwright-${kind}/action.yml`)
+    const steps = composite.runs.steps.filter((step) =>
+      step.uses?.startsWith('pnpm/action-setup@')
+    )
+    assert.equal(steps.length, 1, kind)
+    assert.equal(steps[0].with.version, undefined, kind)
+    assert.equal(steps[0].with.package_json_file, 'package.json', kind)
+    assert.equal(steps[0].with.run_install, false, kind)
   }
 })

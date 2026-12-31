@@ -333,3 +333,24 @@ test('readEnv normalizes the selector-driven inputs', () => {
   assert.equal(input.runAttempt, 3)
   assert.equal(readEnv({ DRAFT: 'false' }).draft, 'false')
 })
+
+test('a single-job workflow records its steps as schema version 2 evidence', () => {
+  const env = {
+    SELECTION_STEP: 'select',
+    SELECTION_STEP_RESULT: 'success',
+    SUITE_STEPS: '["pwa","manage"]',
+    SUITE_STEP_RESULT: 'success',
+  }
+  const evidence = buildEvidence(
+    { ...baseInput(), ...readEnv(env) },
+    { ok: true, reason: REASON.success },
+    resolveSelection('true')
+  )
+  assert.equal(evidence.schemaVersion, 2)
+  assert.deepEqual(evidence.jobs, [])
+  assert.deepEqual(evidence.steps, [
+    { role: 'selection', name: 'select', result: 'success' },
+    { role: 'suite', name: 'pwa', result: 'success' },
+    { role: 'suite', name: 'manage', result: 'success' },
+  ])
+})

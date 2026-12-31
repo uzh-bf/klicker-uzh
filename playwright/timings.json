@@ -84,7 +84,7 @@
     },
     {
       "spec": "tests/P-microlearning.spec.ts",
-      "duration": 724.074
+      "duration": 682
     },
     {
       "spec": "tests/P-pagination-show-all.spec.ts",
@@ -108,7 +108,7 @@
     },
     {
       "spec": "tests/Q-practice-quiz.spec.ts",
-      "duration": 646.394
+      "duration": 459
     },
     {
       "spec": "tests/R-bookmarking.spec.ts",

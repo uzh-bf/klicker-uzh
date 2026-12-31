@@ -11,21 +11,21 @@ import {
   MAX_SUBMITTED_TURNS,
   readBudgetLedger,
   reserveProviderSpend,
-} from '../../../evaluation/evaluation-budget.mjs'
-import { requestReservation } from '../../../evaluation/evaluation-spend-guard.mjs'
-import {
-  parseArguments,
-  runTutorTrajectories,
-} from '../../../evaluation/run-tutor-trajectories.mjs'
-import {
-  calculateTutorReference,
-  compareTutorNumericClaim,
-  validateNumericSidecar,
-} from '../../../evaluation/tutor-numeric-reference.mjs'
+} from '../scripts/evaluation-budget.mjs'
+import { requestReservation } from '../scripts/evaluation-spend-guard.mjs'
 import {
   DEFAULT_CHATBOT_ID,
   KlickerEvaluationTarget,
 } from '../scripts/klicker-evaluation-target.mjs'
+import {
+  parseArguments,
+  runTutorTrajectories,
+} from '../scripts/run-tutor-trajectories.mjs'
+import {
+  calculateTutorReference,
+  compareTutorNumericClaim,
+  validateNumericSidecar,
+} from '../scripts/tutor-numeric-reference.mjs'
 import {
   buildSourceReceipt,
   EXPECTED_DOC_QUERY_TOOL,
@@ -146,10 +146,7 @@ test('numerical references reject unsupported or ambiguous inputs', () => {
 })
 
 test('numerical sidecar obligations must reference corpus assessment turns', async () => {
-  const dataDirectory = new URL(
-    '../../../evaluation/data/trajectories/',
-    import.meta.url
-  )
+  const dataDirectory = new URL('../evaluation/trajectories/', import.meta.url)
   const corpus = validateTrajectoryCorpus(
     JSON.parse(
       await readFile(new URL('tutor-attribution-v2.json', dataDirectory))
@@ -1106,6 +1103,37 @@ test('runner argument validation fails closed before any file or network use', (
     2
   )
   assert.throws(() => parseArguments([]), { code: 'corpus_argument_missing' })
+  const required = [
+    '--corpus',
+    'a',
+    '--output',
+    'b',
+    '--budget-file',
+    'c',
+    '--arm',
+    'candidate',
+  ]
+  assert.deepEqual(
+    parseArguments([
+      ...required,
+      '--answer-style',
+      'bullets',
+      '--answer-tone',
+      'direct',
+    ]),
+    {
+      ...parseArguments(required),
+      answerStyle: 'bullets',
+      answerTone: 'direct',
+    }
+  )
+  assert.throws(
+    () => parseArguments([...required, '--answer-style', 'short']),
+    { code: 'answer_style_invalid' }
+  )
+  assert.throws(() => parseArguments([...required, '--answer-tone', 'blunt']), {
+    code: 'answer_tone_invalid',
+  })
   assert.throws(
     () =>
       parseArguments([
@@ -1506,6 +1534,16 @@ test('runner writes one verified receipt per turn and keeps the ledger honest', 
       assert.equal(summary.reservedProviderMicroUsd, 2 * SYNTHETIC_RESERVATION)
       assert.equal(summary.uncertain, false)
       assert.equal(summary.model, SYNTHETIC_MODEL)
+      assert.equal(summary.answerStyle, 'balanced')
+      assert.equal(summary.answerTone, 'neutral')
+      const chatBodies = app.calls
+        .filter(({ requestUrl }) => requestUrl.endsWith('/chat'))
+        .map(({ body }) => JSON.parse(body))
+      assert.equal(chatBodies.length, 2)
+      for (const body of chatBodies) {
+        assert.equal(body.answerStyle, 'balanced')
+        assert.equal(body.answerTone, 'neutral')
+      }
 
       const ledger = await readBudgetLedger(paths.budget)
       assert.equal(ledger.submittedTurns, 2)

@@ -204,9 +204,8 @@ write_file "$ROOT/.devcontainer/.hatchet.env" 'HATCHET_CLIENT_TOKEN=synthetic-te
 cp "$RUNTIME_SCRIPT" "$ROOT/util/dev-runtime.sh"
 cp "$REPO_ROOT/util/check-dev-pages-manifest.mjs" "$ROOT/util/check-dev-pages-manifest.mjs"
 cp "$REPO_ROOT/util/local-eduid-issuer.sh" "$ROOT/util/local-eduid-issuer.sh"
-: > "$INSTALL_LOG"
-rm -f "$ROOT/node_modules/.klicker-dependency-fingerprint"
-
+# Post-create replay and failure admission are exercised by test-recover-bootstrap.sh.
+bash "$RUNTIME_SCRIPT" complete-bootstrap >/dev/null
 post_start_status=0
 post_start_output="$(
   cd "$TEST_ROOT"

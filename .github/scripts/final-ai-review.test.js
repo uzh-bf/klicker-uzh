@@ -27,7 +27,7 @@ const {
   buildIndividualCleanEvidenceMetadata,
   buildOCRConfig,
   buildOCRResultDiagnostic,
-  buildMistralToolCanaryRequest,
+  buildMoatToolCanaryRequest,
   buildReviewPlan,
   buildPlanContext,
   buildReviewBackground,
@@ -55,7 +55,7 @@ const {
   startFinalReview,
   validateOCRResult,
   validateOCRPreview,
-  verifyMistralToolAccess,
+  verifyMoatToolAccess,
   writeOCRConfig,
 } = require('./final-ai-review.js')
 
@@ -117,21 +117,6 @@ function extractWorkflowJobEnv(workflow, jobName) {
   return env
 }
 
-function extractShellFunction(script, functionName) {
-  const lines = script.split('\n')
-  const startIndex = lines.findIndex(
-    (line) => line.trim() === `${functionName}() {`
-  )
-  assert.ok(startIndex >= 0, `missing shell function: ${functionName}`)
-
-  for (let index = startIndex + 1; index < lines.length; index += 1) {
-    if (lines[index].trim() === '}') {
-      return lines.slice(startIndex, index + 1).join('\n')
-    }
-  }
-  assert.fail(`unterminated shell function: ${functionName}`)
-}
-
 const SYNTHETIC_BACKGROUND = buildReviewBackground(
   'Synthetic change',
   'Requirements with "quoted" $(true) ; echo injected *\n\nKeep the declared boundary.'
@@ -167,10 +152,8 @@ function expectedOCRArgs({ from, to, timeout, budget, sessionId }) {
 
 function ocrInvocation({ kind, budget, sessionId }) {
   const resume = sessionId ? ` "\${SESSION_ID}"` : ''
-  if (kind === 'individual') {
-    return `run_ocr_attempt "\${OUTPUT_PATH}" ${budget}${resume}`
-  }
-  return `run_ocr_attempt "\${REVIEW_FROM}" "\${HEAD_SHA}" ${budget} "\${OUTPUT_PATH}"${resume}`
+  return `begin_ocr_range ${kind}
+run_ocr_attempt "\${REVIEW_FROM}" "\${HEAD_SHA}" ${budget} "\${OUTPUT_PATH}"${resume}`
 }
 
 function assertNoOCRSentinels(result) {
@@ -187,7 +170,7 @@ function assertOCRSummary(result, stage, expectedExit) {
   const match =
     stage === 'review'
       ? result.summary.match(
-          /^OCR stage=review exit=(\d+) stdout_bytes=[ \t]*(\d+) stderr_total_bytes=[ \t]*(\d+)\n$/
+          /^OCR stage=review exit=(\d+) stdout_bytes=[ \t]*(\d+) stderr_total_bytes=[ \t]*(\d+)$/m
         )
       : result.summary.match(/^OCR stage=version exit=(\d+)\n$/)
   assert.ok(match, 'missing structured OCR summary')
@@ -266,6 +249,12 @@ function executeExtractedOCRAttempt({
   reviewStatus = 0,
   previewStatus = 0,
   previewMode = 'ok',
+  startedAt = '1700000000',
+  elapsed = 0,
+  previewSeconds = 0,
+  results = [],
+  ranges,
+  hardTimeout = false,
 }) {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'final-review-ocr-shell-')
@@ -279,10 +268,19 @@ function executeExtractedOCRAttempt({
   const stdoutSentinel = 'OCR_STDOUT_SENTINEL'
   const stderrSentinel = 'OCR_STDERR_SENTINEL'
   const versionSentinel = 'OCR_VERSION_SENTINEL'
-  const functionText = extractShellFunction(
-    extractWorkflowStepScript(workflow, stepName),
-    'run_ocr_attempt'
-  )
+  const step = extractWorkflowStepScript(workflow, stepName)
+  assert.match(step, /source \.github\/scripts\/run-final-ocr\.sh/)
+  fs.writeFileSync(path.join(directory, 'now'), String(1700000000 + elapsed))
+  for (const [index, { result, end }] of results.entries()) {
+    fs.writeFileSync(
+      path.join(directory, `attempt-${index + 1}`),
+      JSON.stringify(result)
+    )
+    fs.writeFileSync(
+      path.join(directory, `end-${index + 1}`),
+      String(1700000000 + end)
+    )
+  }
   const jobEnv = extractWorkflowJobEnv(workflow, jobName)
   assert.equal(jobEnv.OCR_NO_UPDATE, '1', `missing OCR_NO_UPDATE: ${jobName}`)
 
@@ -296,8 +294,9 @@ function executeExtractedOCRAttempt({
     HOME: directory,
     LC_ALL: 'C',
     OCR_NO_UPDATE: jobEnv.OCR_NO_UPDATE,
-    OCR_LLM_TIMEOUT: jobEnv.OCR_LLM_TIMEOUT,
-    MISTRAL_API_KEY: 'synthetic-upstream-key',
+    PREVIEW_SECONDS: String(previewSeconds),
+    HARD_TIMEOUT: String(hardTimeout),
+    CMD_API_KEY: 'synthetic-upstream-key',
     OCR_CALLS_PATH: callsPath,
     OCR_ARGS_PATH: argsPath,
     OCR_REVIEW_STATUS: String(reviewStatus),
@@ -319,44 +318,63 @@ function executeExtractedOCRAttempt({
     REVIEW_FROM: environment.reviewFrom,
     HEAD_SHA: environment.reviewTo,
     BACKGROUND: SYNTHETIC_BACKGROUND,
-    REVIEW_JOB_STARTED_AT: String(Math.floor(Date.now() / 1000)),
+    REVIEW_JOB_STARTED_AT: startedAt,
+    PLAN_FROM: environment.reviewFrom,
+    RESULT_PATH: outputPath,
+    RANGE_DIR: path.join(directory, 'ranges'),
+    REJECTED_DIR: path.join(directory, 'rejected'),
+    REVIEW_MODE: ranges ? 'incremental' : 'full',
+    REVIEW_RANGES: JSON.stringify(ranges ?? []),
     SESSION_ID: environment.sessionId ?? '',
   }
 
   const script = [
     'set -euo pipefail',
-    functionText,
-    '',
+    'date() { cat "$HOME/now"; }',
     'timeout() {',
-    '  [[ "$1" == --kill-after=10 && "$2" == 120 ]] || return 99',
-    '  (( OCR_PREVIEW_STATUS == 0 )) || return "$OCR_PREVIEW_STATUS"',
+    '  case "$1" in',
+    '    --kill-after=5) [[ "$2" == 10 && "$4" == version ]] || return 99 ;;',
+    '    --kill-after=10)',
+    '      [[ "$2" == 120 && "$5" == --preview ]] || return 99',
+    '      (( OCR_PREVIEW_STATUS == 0 )) || return "$OCR_PREVIEW_STATUS"',
+    '      echo "$(( $(date) + PREVIEW_SECONDS ))" >"$HOME/now"',
+    '      ;;',
+    '    --kill-after=15)',
+    '      [[ "$3" == node && "$6" == --final-lifetime-seconds && "$2" == "$(( $7 + 40 ))" ]] || return 99',
+    '      if [[ "$HARD_TIMEOUT" == true ]]; then return 124; fi',
+    '      ;;',
+    '    *) return 99 ;;',
+    '  esac',
     '  shift 2',
     '  "$@"',
     '}',
     'node() {',
+    '  if [[ "$1" == -e ]]; then command node "$@"; return; fi',
     '  if [[ "$1" == .github/scripts/install-patched-ocr.cjs && "$2" == verify-version ]]; then command node "$@"; return; fi',
     '  if [[ "$1" == .github/scripts/final-ai-review.js && "$2" == validate-ocr-preview ]]; then',
     '    command node "$@" || return',
     '    printf "coverage checked\\n" >>"${OCR_CALLS_PATH}"',
     '    return 0',
     '  fi',
-    '  if [[ "$1" == .github/scripts/final-ai-review.js && "$2" == diagnose-ocr-failure ]]; then',
+    '  if [[ "$2" == plan-context ]]; then return 0; fi',
+    '  if [[ "$1" == .github/scripts/final-ai-review.js || "$1" == .github/scripts/final-ai-stack-review.js ]]; then',
     '    command node "$@"',
     '    return',
     '  fi',
-    '  [[ "$1" == .github/scripts/ocr-mistral-adapter.cjs && "$2" == run && "$3" == --ocr-config && "$4" == "${HOME}/.opencodereview/config.json" && "$5" == -- && "$6" == ocr ]] || return 99',
-    '  [[ "${MISTRAL_API_KEY-}" == synthetic-upstream-key ]] || return 98',
+    '  [[ "$1" == .github/scripts/ocr-mistral-adapter.cjs && "$2" == run && "$5" == --ocr-config && "$6" == "${HOME}/.opencodereview/config.json" && "$7" == -- && "$8" == ocr ]] || return 99',
+    '  [[ "${CMD_API_KEY-}" == synthetic-upstream-key ]] || return 98',
     '  [[ "${OCR_ADAPTER_PROGRESS_FD-}" == 3 ]] || return 96',
     '  [[ "$(tail -n 1 "$GITHUB_OUTPUT")" == "adapter_lifetimes=${OCR_ADAPTER_LIFETIMES}" ]] || return 95',
     "  printf 'OCR progress event=tool_started tool=file_read\\n' >&3",
-    '  shift 6',
+    '  [[ "$4" -ge "$OCR_LLM_TIMEOUT" ]] || return 94',
+    '  shift 8',
     '  ocr "$@"',
     '}',
     'ocr() {',
     '  local command="${1:-}"',
     '  case "${command}" in',
     '    version)',
-    '      [[ -z "${MISTRAL_API_KEY+x}" ]] || return 97',
+    '      [[ -z "${CMD_API_KEY+x}" ]] || return 97',
     '      printf \'version no_update=%s\\n\' "${OCR_NO_UPDATE-}" >>"${OCR_CALLS_PATH}"',
     '      if [[ "${OCR_VERSION_MODE}" == \'fail\' ]]; then',
     '        printf \'%s\' "${OCR_VERSION_STDERR}" >&2',
@@ -366,7 +384,7 @@ function executeExtractedOCRAttempt({
     '      ;;',
     '    review)',
     '      if [[ " $* " == *" --preview "* ]]; then',
-    '        [[ -z "${MISTRAL_API_KEY+x}" ]] || return 97',
+    '        [[ -z "${CMD_API_KEY+x}" ]] || return 97',
     '        local prompt_limit audience',
     '        while (($#)); do',
     '          if [[ "$1" == --max-tokens ]]; then prompt_limit="$2"; fi',
@@ -385,6 +403,11 @@ function executeExtractedOCRAttempt({
     '      printf \'review no_update=%s request_timeout=%s\\n\' "${OCR_NO_UPDATE-}" "${OCR_LLM_TIMEOUT-}" >>"${OCR_CALLS_PATH}"',
     '      shift',
     '      printf \'%s\\0\' "$@" >"${OCR_ARGS_PATH}"',
+    '      if [[ -f "$HOME/attempt-$OCR_ADAPTER_LIFETIMES" ]]; then',
+    '        cat "$HOME/end-$OCR_ADAPTER_LIFETIMES" >"$HOME/now"',
+    '        cat "$HOME/attempt-$OCR_ADAPTER_LIFETIMES"',
+    '        return 0',
+    '      fi',
     '      printf \'%s\' "${OCR_STDOUT_SENTINEL}"',
     '      printf \'%s\' "${OCR_STDERR_SENTINEL}" >&2',
     '      return "${OCR_REVIEW_STATUS}"',
@@ -395,12 +418,14 @@ function executeExtractedOCRAttempt({
     '  esac',
     '}',
     '',
-    'OCR_ADAPTER_LIFETIMES=0',
-    invocation,
+    invocation
+      ? `source .github/scripts/run-final-ocr.sh\n${invocation}`
+      : step,
   ].join('\n')
 
   const run = spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
+    cwd: path.join(__dirname, '../..'),
     env: childEnv,
   })
   assert.equal(run.error, undefined)
@@ -421,6 +446,86 @@ function executeExtractedOCRAttempt({
   fs.rmSync(directory, { recursive: true, force: true })
   return result
 }
+
+test('final setup resolves advisor paths on the runner and preserves them for later steps', (t) => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/check-ocr-final-review.yml'),
+    'utf8'
+  )
+  for (const jobName of ['review', 'review_stack']) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr setup '))
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+    const start = workflow.indexOf(`  ${jobName}:\n`)
+    const next = workflow.slice(start + 1).search(/^  \S/m)
+    const job = workflow.slice(start, next < 0 ? undefined : start + 1 + next)
+    const jobEnv = extractWorkflowJobEnv(job, jobName)
+    assert.ok(
+      Object.values(jobEnv).every((value) => !value.includes('runner.'))
+    )
+    const setup = job.slice(
+      job.indexOf('      - name: Configure ephemeral MOAT access')
+    )
+    const setupEnv = {}
+    for (const line of setup
+      .slice(0, setup.indexOf('        run: |'))
+      .split('\n')) {
+      const entry = line.match(/^          (OCR_ADVISOR_[A-Z_]+): (.+)$/)
+      if (entry)
+        setupEnv[entry[1]] = entry[2].replace('${{ runner.temp }}', directory)
+    }
+    const githubEnv = path.join(directory, 'github-env')
+    const observed = path.join(directory, 'observed')
+    const run = spawnSync(
+      'bash',
+      [
+        '-c',
+        [
+          'node() {',
+          '  printf "%s\\n%s\\n" "$OCR_ADVISOR_STATE_PATH" "$OCR_ADVISOR_DIAGNOSTICS_PATH" >>"$OBSERVED"',
+          '  mkdir -p "$HOME/.opencodereview"',
+          '  printf "{}" >"$HOME/.opencodereview/config.json"',
+          '}',
+          extractWorkflowStepScript(job, 'Configure ephemeral MOAT access'),
+        ].join('\n'),
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          PATH: '/usr/bin:/bin',
+          HOME: directory,
+          GITHUB_ENV: githubEnv,
+          OBSERVED: observed,
+          ...setupEnv,
+        },
+      }
+    )
+    assert.equal(run.status, 0, run.stderr)
+    const inherited = Object.fromEntries(
+      fs
+        .readFileSync(githubEnv, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => {
+          const at = line.indexOf('=')
+          return [line.slice(0, at), line.slice(at + 1)]
+        })
+    )
+    assert.deepEqual(Object.keys(inherited).sort(), [
+      'OCR_ADVISOR_DIAGNOSTICS_PATH',
+      'OCR_ADVISOR_STATE_PATH',
+    ])
+    assert.deepEqual(inherited, setupEnv)
+    assert.ok(
+      Object.values(inherited).every((file) => path.dirname(file) === directory)
+    )
+    assert.deepEqual(fs.readFileSync(observed, 'utf8').trim().split('\n'), [
+      inherited.OCR_ADVISOR_STATE_PATH,
+      inherited.OCR_ADVISOR_DIAGNOSTICS_PATH,
+      inherited.OCR_ADVISOR_STATE_PATH,
+      inherited.OCR_ADVISOR_DIAGNOSTICS_PATH,
+    ])
+  }
+})
 
 test('executes both workflow OCR command boundaries with pinned version diagnostics', () => {
   const workflow = fs.readFileSync(
@@ -507,6 +612,33 @@ test('executes both workflow OCR command boundaries with pinned version diagnost
     const result = runCase(form)
     assertReviewAttempt(result, form, 0)
   }
+
+  for (const [form, elapsed, timeout] of [
+    [forms[0], 66 * 60, 6],
+    [forms[1], 51 * 60, 28],
+    [forms[4], 51 * 60, 18],
+    [forms[4], 67 * 60, 2],
+  ]) {
+    const result = runCase(form, { elapsed })
+    assertReviewAttempt(result, { ...form, timeout }, 0)
+  }
+  for (const options of [
+    { startedAt: 'bad-clock' },
+    { startedAt: '1700000001' },
+    { elapsed: 77 * 60 + 1 },
+    { elapsed: 77 * 60, previewSeconds: 1 },
+  ]) {
+    const result = runCase(forms[1], options)
+    assert.equal(result.process.status, 1)
+    assert.equal(result.githubOutput, '')
+    assert.equal(result.output, null)
+    assertNoOCRSentinels(result)
+  }
+  const stopped = runCase(forms[1], { hardTimeout: true })
+  assert.equal(stopped.process.status, 124)
+  assert.match(stopped.summary, /stop=process_timeout/)
+  assert.equal(stopped.output, '')
+  assertNoOCRSentinels(stopped)
 
   for (const form of [forms[0], forms[2]]) {
     const previewFailure = runCase(form, { previewStatus: 124 })
@@ -745,11 +877,9 @@ test('bounds individual and stack review retries, tokens, and runtime', () => {
     'utf8'
   )
 
-  assert.equal(source.match(/--timeout 45/g)?.length, 1)
-  assert.equal(source.match(/--timeout 30/g)?.length, 1)
   assert.equal(source.match(/plan-ocr-resume/g)?.length, 2)
   assert.equal(source.match(/merge-ocr-resume/g)?.length, 2)
-  assert.match(source, /run_ocr_attempt "\$\{RESULT_PATH\}" 10000000/)
+  assert.match(source, /run_ocr_attempt .* 10000000 "\$\{RESULT_PATH\}"/)
   assert.match(source, /"\$\{REVIEW_FROM\}" "\$\{HEAD_SHA\}" 20000000/)
   assert.match(source, /resume_partial_result[\s\S]*750000 "\$\{RANGE_PATH\}"/)
   assert.equal(
@@ -762,14 +892,7 @@ test('bounds individual and stack review retries, tokens, and runtime', () => {
     )?.length,
     2
   )
-  assert.match(source, /now \+ 2760 > REVIEW_JOB_STARTED_AT \+ 4800/)
-  assert.match(source, /now \+ 1860 > REVIEW_JOB_STARTED_AT \+ 4200/)
   assert.equal(source.match(/timeout-minutes: 90/g)?.length, 2)
-  assert.equal(source.match(/RESUME_USED=true/g)?.length, 1)
-  assert.match(
-    source,
-    /Only one partial OCR result may be resumed per stack job/
-  )
 })
 
 test('validates one OCR preview selection and refuses oversized exclusions', () => {
@@ -848,6 +971,7 @@ test('validates one OCR preview selection and refuses oversized exclusions', () 
 })
 
 test('accepts only the exact command and calculated write permissions', () => {
+  assert.equal(isFinalReviewCommand('/review-draft'), true)
   assert.equal(isFinalReviewCommand('/final-review'), true)
   assert.equal(isFinalReviewCommand('/final-review please'), false)
   assert.equal(isFinalReviewCommand(' /final-review'), false)
@@ -1023,13 +1147,13 @@ test('propagates a clean publication result to final status', () => {
   }
 })
 
-test('authorizes and starts only the immutable ready PR range', async () => {
+test('authorizes and starts only the immutable draft PR range', async () => {
   const baseSha = 'b'.repeat(40)
   const headSha = 'a'.repeat(40)
   const pull = {
     number: 42,
     state: 'open',
-    draft: false,
+    draft: true,
     title: 'Ready change',
     body: 'Keep the synthetic behavior within its declared boundary.',
     base: {
@@ -1087,7 +1211,7 @@ test('authorizes and starts only the immutable ready PR range', async () => {
     eventName: 'issue_comment',
     issue: { number: 42 },
     payload: {
-      comment: { body: '/final-review', user: { login: 'reviewer' } },
+      comment: { body: '/review-draft', user: { login: 'reviewer' } },
       issue: { pull_request: {} },
       repository: { default_branch: 'v3' },
     },
@@ -1219,7 +1343,7 @@ test('writes secretless max-reasoning OCR config with mode 0600', () => {
 function toolCanaryResponse({
   args = { marker: 'KLICKER_FINAL_REVIEW_TOOL_CANARY' },
   model = FINAL_REVIEW_MODEL,
-  provider = 'Mistral',
+  provider = 'moat-flash',
   toolName = 'final_review_probe',
   usage,
 } = {}) {
@@ -1273,16 +1397,19 @@ function readDiagnosticsReceipts(diagnosticsPath) {
     .map((line) => JSON.parse(line))
 }
 
-test('verifies the exact public Mistral tool contract', async (t) => {
+test('verifies the exact public MOAT tool contract', async (t) => {
   const diagnosticsPath = prepareDiagnosticsReceipt(t)
   const token = 'dummy-canary-token'
   let fetchCalls = 0
   let request
-  const result = await verifyMistralToolAccess({
+  const result = await verifyMoatToolAccess({
     token,
     fetchImpl: async (url, options) => {
       fetchCalls += 1
-      assert.equal(url, 'https://api.mistral.ai/v1/chat/completions')
+      assert.equal(
+        url,
+        'https://api.commandcode.ai/inference/v1/chat/completions'
+      )
       assert.equal(options.headers.authorization, `Bearer ${token}`)
       request = JSON.parse(options.body)
       return new Response(
@@ -1300,13 +1427,13 @@ test('verifies the exact public Mistral tool contract', async (t) => {
     },
   })
 
-  assert.deepEqual(request, buildMistralToolCanaryRequest())
+  assert.deepEqual(request, buildMoatToolCanaryRequest())
   assert.equal(request.model, FINAL_REVIEW_MODEL)
   assert.equal(request.max_tokens, 16_384)
   assert.equal(request.reasoning_effort, 'max')
   assert.equal(Object.hasOwn(request, 'prompt_cache_key'), false)
   assert.equal(Object.hasOwn(request, 'provider'), false)
-  assert.deepEqual(result, { provider: 'Mistral' })
+  assert.deepEqual(result, { provider: 'moat-flash' })
   assert.equal(fetchCalls, 1)
 
   const receipts = readDiagnosticsReceipts(diagnosticsPath)
@@ -1315,6 +1442,8 @@ test('verifies the exact public Mistral tool contract', async (t) => {
   assert.deepEqual(receipts[0], {
     schema_version: 1,
     stage: 'preflight',
+    provider: 'moat-flash',
+    model: FINAL_REVIEW_MODEL,
     requests: 1,
     upstream_attempts: 1,
     responses: 1,
@@ -1327,10 +1456,11 @@ test('verifies the exact public Mistral tool contract', async (t) => {
     missing_cache_usage: 0,
     invalid_cache_usage: 0,
     unfinished_requests: 0,
+    provider_availability: { status: 'available', reason: null },
   })
 })
 
-test('rejects malformed successful Mistral tool responses', async () => {
+test('rejects malformed successful MOAT tool responses', async () => {
   for (const payload of [
     { model: FINAL_REVIEW_MODEL, choices: [] },
     toolCanaryResponse({ args: { marker: 'wrong' } }),
@@ -1341,7 +1471,7 @@ test('rejects malformed successful Mistral tool responses', async () => {
     toolCanaryResponse({ toolName: 'unexpected_tool' }),
   ]) {
     await assert.rejects(
-      verifyMistralToolAccess({
+      verifyMoatToolAccess({
         token: 'dummy-canary-token',
         fetchImpl: async () => new Response(JSON.stringify(payload)),
       }),
@@ -1365,14 +1495,14 @@ test('retains preflight usage when a successful canary answer is rejected', asyn
     toolCanaryResponse({ toolName: 'unexpected_tool', usage }),
   ]) {
     await assert.rejects(
-      verifyMistralToolAccess({
+      verifyMoatToolAccess({
         token,
         fetchImpl: async () => {
           fetchCalls += 1
           return new Response(JSON.stringify(payload))
         },
       }),
-      /Mistral tool canary did not return the expected tool call/
+      /Moat tool canary did not return the expected tool call/
     )
   }
   assert.equal(fetchCalls, 2)
@@ -1382,6 +1512,8 @@ test('retains preflight usage when a successful canary answer is rejected', asyn
     assert.deepEqual(receipt, {
       schema_version: 1,
       stage: 'preflight',
+      provider: 'moat-flash',
+      model: FINAL_REVIEW_MODEL,
       requests: 1,
       upstream_attempts: 1,
       responses: 1,
@@ -1394,6 +1526,7 @@ test('retains preflight usage when a successful canary answer is rejected', asyn
       missing_cache_usage: 0,
       invalid_cache_usage: 0,
       unfinished_requests: 0,
+      provider_availability: { status: 'available', reason: null },
     })
   }
 })
@@ -1402,7 +1535,7 @@ test('keeps the canary deadline and records the aborted preflight attempt', asyn
   const diagnosticsPath = prepareDiagnosticsReceipt(t)
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let fetchCalls = 0
-  const pending = verifyMistralToolAccess({
+  const pending = verifyMoatToolAccess({
     token: 'dummy-canary-token',
     fetchImpl: (_url, options) => {
       fetchCalls += 1
@@ -1423,10 +1556,10 @@ test('keeps the canary deadline and records the aborted preflight attempt', asyn
   assert.equal(receipts[0].responses, 0)
 })
 
-test('suppresses Mistral tool-canary error bodies and credentials', async () => {
+test('suppresses MOAT tool-canary error bodies and credentials', async () => {
   const token = 'dummy-secret-token'
   await assert.rejects(
-    verifyMistralToolAccess({
+    verifyMoatToolAccess({
       token,
       fetchImpl: async () =>
         new Response(
@@ -1461,90 +1594,44 @@ test('uses one qualified canary and OCR release in both manual jobs', () => {
       ?.length,
     2
   )
-  assert.equal(source.match(/verify-mistral-tools/g)?.length, 2)
-  assert.equal(source.match(/--effort low/g)?.length, 2)
+  assert.equal(source.match(/verify-moat-tools/g)?.length, 2)
+  assert.equal(
+    source.match(/CMD_API_KEY: \$\{\{ secrets\.CMD_API_KEY \}\}/g)?.length,
+    5
+  )
+  assert.doesNotMatch(source, /OCR_ADAPTER_PROVIDER: moat-advisor/)
+  assert.doesNotMatch(source, /MISTRAL_API_KEY/)
   assert.doesNotMatch(source, /@alibaba-group\/open-code-review@1\.9\.10/)
   assert.doesNotMatch(source, /ocr llm test/)
   assert.doesNotMatch(source, /OCR_CONFIG_PATH/)
   assert.deepEqual(
-    [...new Set(source.match(/OCR_LLM_\w+/g))],
+    [
+      ...new Set(
+        fs
+          .readFileSync(path.join(__dirname, 'run-final-ocr.sh'), 'utf8')
+          .match(/OCR_LLM_\w+/g)
+      ),
+    ],
     ['OCR_LLM_TIMEOUT']
   )
 
   for (const name of ['review', 'review_stack']) {
     const block = job(name)
+    const jobEnv = extractWorkflowJobEnv(source, name)
+    assert.equal(jobEnv.OCR_ADAPTER_PROVIDER, 'moat-flash')
+    assert.equal(Object.hasOwn(jobEnv, 'MOAT_URL'), false)
+    assert.equal(Object.hasOwn(jobEnv, 'MOAT_FLASH_MODEL'), false)
+    assert.equal(Object.hasOwn(jobEnv, 'MOAT_ADVISOR_MODEL'), false)
     assert.match(block, /runs-on: ubuntu-latest/)
     assert.ok(
-      block.indexOf('configure-ocr') < block.indexOf('verify-mistral-tools') &&
-        block.indexOf('verify-mistral-tools') < block.indexOf('ocr review')
+      block.indexOf('configure-ocr') < block.indexOf('verify-moat-tools') &&
+        block.indexOf('verify-moat-tools') <
+          block.indexOf('source .github/scripts/run-final-ocr.sh')
     )
     assert.match(
       block,
       /if: always\(\) && needs\.(?:start|start_stack)\.outputs\.run_review == 'true'/
     )
-  }
-})
-
-test('draft context preserves the complete multiline workflow output', () => {
-  const workflow = fs.readFileSync(
-    path.join(__dirname, '../workflows/check-ocr-review.yml'),
-    'utf8'
-  )
-  const script = extractWorkflowStepScript(
-    workflow,
-    'Prepare bounded review context'
-  )
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'ocr-context-output-')
-  )
-  const markerPath = path.join(directory, 'shell-executed-marker')
-  const title = 'Synthetic context with "quotes", EOF and $(exit 1)'
-  const body = [
-    'Literal body with "double" and \'single\' quotes.',
-    'Backtick `touch ' + markerPath + '` and $(touch ' + markerPath + ')',
-    '; touch ' + markerPath,
-    '$(exit 1)',
-    'A trailing backslash \\ and $NOT_A_VARIABLE and * glob.',
-    `<!-- ${'x'.repeat(9_000)} -->`,
-    'Visible boundaries.',
-    '![gallery](https://example.test/image_(1).png)',
-    '\u202e',
-    '🙂'.repeat(8_001),
-  ].join('\n')
-
-  try {
-    assert.match(script, /randomUUID\(\)/)
-    for (const [index, caseBody] of [undefined, body].entries()) {
-      const outputPath = path.join(directory, `github-output-${index}`)
-      const env = {
-        PATH: process.env.PATH,
-        PR_TITLE: title,
-        GITHUB_OUTPUT: outputPath,
-      }
-      if (caseBody !== undefined) env.PR_BODY = caseBody
-      const result = spawnSync('bash', ['-e', '-c', script], {
-        cwd: path.join(__dirname, '../..'),
-        env,
-        encoding: 'utf8',
-      })
-      assert.equal(result.status, 0, result.stderr)
-      const lines = fs.readFileSync(outputPath, 'utf8').split('\n')
-      const header = /^background<<(.+)$/.exec(lines[0])
-      assert.ok(header, 'background must use multiline output framing')
-      const endIndex = lines.indexOf(header[1], 1)
-      assert.equal(endIndex, lines.length - 2, 'exactly one complete output')
-      assert.equal(lines.at(-1), '')
-      const background = lines.slice(1, endIndex).join('\n')
-      assert.ok(background.includes('\n'), 'exercise a multiline value')
-      assert.equal(background, buildReviewBackground(title, caseBody))
-      assert.equal(
-        fs.existsSync(markerPath),
-        false,
-        'the workflow must not execute PR metadata'
-      )
-    }
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true })
   }
 })
 
@@ -1741,6 +1828,213 @@ function completedResumeResult(parent = partialResumeResult(), overrides = {}) {
     ...overrides,
   }
 }
+
+function exerciseReviewStep({ stack = false, results, ranges }) {
+  return executeExtractedOCRAttempt({
+    workflow: fs.readFileSync(
+      path.join(__dirname, '../workflows/check-ocr-final-review.yml'),
+      'utf8'
+    ),
+    jobName: stack ? 'review_stack' : 'review',
+    stepName: stack ? 'Run cumulative code review' : 'Run final review',
+    environment: { reviewFrom: 'd'.repeat(40), reviewTo: 'e'.repeat(40) },
+    elapsed: 120,
+    results,
+    ranges,
+  })
+}
+
+test('a late checkpoint reuses completed work and accounts for both attempts', () => {
+  const initial = partialResumeResult()
+  const resumed = completedResumeResult(initial)
+  const selected = Array.from({ length: 84 }, (_, i) => ({
+    item_id: i.toString(16).padStart(64, '0'),
+    path: `src/file-${i}.ts`,
+    fingerprint: (100 + i).toString(16).padStart(64, '0'),
+  }))
+  const finding = {
+    path: selected[0].path,
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'medium',
+    content: [
+      'Confidence: 75/100',
+      'Autofix: manual',
+      'Motivating line: ``    const label = `item-${id}` + suffix``',
+      'Synthetic finding.',
+    ].join('\n'),
+  }
+  for (const result of [initial, resumed]) {
+    result.comments = [finding]
+    result.summary.comments = 1
+  }
+  assert.throws(() => validateOCRResult(initial), /terminal status/)
+  const reused = selected.slice(0, 80)
+  const completed = selected.slice(80)
+  initial.summary.files_reviewed = selected.length
+  resumed.summary.files_reviewed = selected.length
+  Object.assign(initial.manifest.coverage, {
+    selected,
+    completed: reused,
+    failed: completed.map((item) => ({
+      ...item,
+      classification: 'provider',
+      reason: 'interrupted',
+    })),
+  })
+  Object.assign(resumed.manifest.coverage, { selected, completed, reused })
+  Object.assign(resumed.resume, {
+    reused_files: reused.length,
+    rerun_files: completed.length,
+  })
+
+  for (const stack of [false, true]) {
+    const run = exerciseReviewStep({
+      stack,
+      results: [
+        { result: initial, end: 52 * 60 + 13 },
+        { result: resumed, end: 57 * 60 },
+      ],
+    })
+    assert.equal(run.process.status, 0, run.process.stderr)
+    const merged = JSON.parse(run.output)
+    validateOCRResult(merged)
+    assert.deepEqual(merged.comments, [finding])
+    assert.equal(merged.resume.reused_files, reused.length)
+    assert.equal(merged.resume.rerun_files, completed.length)
+    assert.equal(merged.summary.total_tokens, 500)
+    assert.deepEqual(
+      run.args,
+      expectedOCRArgs({
+        from: 'd'.repeat(40),
+        to: 'e'.repeat(40),
+        budget: (stack ? 20_000_000 : 10_000_000) - 300,
+        timeout: stack ? 16 : 26,
+        sessionId: initial.session_id,
+      })
+    )
+    assert.equal(run.githubOutput, 'adapter_lifetimes=1\nadapter_lifetimes=2\n')
+    assert.match(
+      run.summary,
+      stack ? /adapter_seconds=3420 / : /adapter_seconds=4020 /
+    )
+    assertNoOCRSentinels(run)
+  }
+})
+
+test('incremental stack ranges reclaim time but cannot reset the resume allowance', () => {
+  const first = partialResumeResult()
+  const ranges = [1, 2].map((layer_number) => ({
+    layer_number,
+    base_sha: 'd'.repeat(40),
+    head_sha: 'e'.repeat(40),
+  }))
+  const run = (last) =>
+    exerciseReviewStep({
+      stack: true,
+      ranges,
+      results: [
+        { result: first, end: 23 * 60 },
+        { result: completedResumeResult(first), end: 27 * 60 },
+        { result: last, end: 33 * 60 },
+      ],
+    })
+  for (const invalid of [[], [ranges[0], ranges[0]]]) {
+    const refused = exerciseReviewStep({ stack: true, ranges: invalid })
+    assert.equal(refused.process.status, 1)
+    assert.equal(refused.calls, '')
+  }
+  const success = run(completeReviewResult())
+  assert.equal(success.process.status, 0, success.process.stderr)
+  assert.equal(JSON.parse(success.output).summary.total_tokens, 600)
+  assert.deepEqual(
+    [...success.summary.matchAll(/adapter_seconds=(\d+)/g)].map((m) =>
+      Number(m[1])
+    ),
+    [23 * 60, 12 * 60, 42 * 60]
+  )
+  const blocked = run(partialResumeResult())
+  assert.equal(blocked.process.status, 1)
+  assert.equal(blocked.output, null)
+  assert.equal(blocked.calls.match(/^review /gm).length, 3)
+  assert.match(blocked.githubOutput, /validation_failure=true/)
+})
+
+test('motivating lines require one nonempty code span and the original confidence floor', () => {
+  function validate(span, confidence = 75) {
+    const result = completeReviewResult([
+      {
+        path: 'src/example.ts',
+        start_line: 1,
+        end_line: 1,
+        category: 'bug',
+        severity: 'high',
+        content: `Confidence: ${confidence}/100\nAutofix: manual\nMotivating line: ${span}\nSynthetic finding.`,
+      },
+    ])
+    validateOCRResult(result)
+  }
+  validate('``` const value = "``" ```')
+  validate('`` `example` ``')
+  assert.throws(() => validate('`` `example` ``', 74), /confidence score/)
+  for (const span of [
+    'no delimiters',
+    '``',
+    '` `',
+    '``missing`',
+    '`extra``',
+    '`one` `two`',
+    '``one`` ``two``',
+    '`prefix`first`second`',
+    '``prefix``suffix`',
+    '`left`right\rend`',
+    '`value` trailing text',
+    '`split\nline`',
+    '`split\rline`',
+  ]) {
+    assert.throws(() => validate(span), /motivating line/)
+  }
+})
+
+test('a single conflicting backtick run preserves source and finding identity through resume', () => {
+  const source = '  return ch === "`" && label === "$&"'
+  const finding = (span) => ({
+    path: 'src/complete.ts',
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'high',
+    content: `Confidence: 75/100\nAutofix: manual\nMotivating line: ${span}\nCheck the caller.`,
+  })
+  const original = finding('`' + source + '`')
+  const canonical = finding('``' + source + '``')
+  const parent = partialResumeResult()
+  const resumed = completedResumeResult(parent)
+  for (const result of [parent, resumed]) {
+    result.comments = [Object.freeze(original)]
+    result.summary.comments = 1
+  }
+  const merged = mergeOCRResumeResults(parent, resumed, 750_000)
+  const render = (result) =>
+    renderFinalReviewChunks(result, 'a'.repeat(40), completeReviewMetadata())[0]
+  const report = render(merged)
+  assert.ok(report.includes(canonical.content))
+  assert.equal(report, render({ ...merged, comments: [canonical] }))
+  assert.equal(parseReviewMetadata(report).findings.length, 1)
+
+  const wide = finding('`const separator = "```"`')
+  assert.ok(
+    render(completeReviewResult([wide])).includes(
+      '````const separator = "```"````'
+    )
+  )
+  const atLimit = { ...original, content: original.content.padEnd(12_000, 'x') }
+  assert.throws(
+    () => validateOCRResult(completeReviewResult([atLimit])),
+    /too long/
+  )
+})
 
 test('plans one resume from a valid partial OCR session', () => {
   assert.equal(planOCRResume(completeReviewResult(), 750_000), null)
@@ -3010,7 +3304,7 @@ test('runs OCR validation after resume and gates individual publication', () => 
     '      - name: Summarize rejected final review result'
   )
   const cleanupIndex = workflow.indexOf(
-    '      - name: Remove ephemeral Mistral access'
+    '      - name: Remove ephemeral MOAT access'
   )
   assert.ok(runIndex >= 0)
   assert.ok(validateIndex > runIndex)
@@ -3301,6 +3595,7 @@ test('accepts a trusted clean status without requiring a review body', async () 
     { evidence_digest: 'e'.repeat(64) },
     { policy_digest: 'e'.repeat(64) },
     { background_digest: 'e'.repeat(64) },
+    { model: 'zai-org/GLM-5.3' },
   ]) {
     state.checkRuns[0] = {
       ...trustedCheck,
@@ -3315,6 +3610,18 @@ test('accepts a trusted clean status without requiring a review body', async () 
     )
   }
   state.checkRuns[0] = trustedCheck
+  state.statuses[0] = {
+    ...trustedStatus,
+    description: trustedStatus.description.replace(
+      FINAL_REVIEW_CLEAN_STATUS_PREFIX,
+      'zai-org/GLM-5.3 final review clean; evidence='
+    ),
+  }
+  assert.equal(
+    await hasCurrentSuccessfulFinalReview({ github, context, pull, plan }),
+    false
+  )
+  state.statuses[0] = trustedStatus
 
   assert.equal(
     await hasCurrentSuccessfulFinalReview({ github, context, pull, plan }),
@@ -3437,6 +3744,18 @@ test('publishes clean individual evidence as a check without a pull-request comm
     assert.equal(state.createdStatuses.at(-1).state, 'error')
   }
   pull.body = publishedBody
+  for (const providerUnavailable of [
+    'provider_paused',
+    'provider_payment_required',
+  ]) {
+    await finalizeFinalReview({ ...inputs, providerUnavailable })
+    assert.equal(state.createdCheckRuns.length, 0)
+    assert.equal(state.createdStatuses.at(-1).state, 'failure')
+    assert.equal(
+      state.createdStatuses.at(-1).description.includes(providerUnavailable),
+      true
+    )
+  }
   await finalizeFinalReview(inputs)
 
   assert.equal(state.createdCheckRuns.length, 1)
@@ -4045,10 +4364,7 @@ test('keeps the pending status for a consolidation-branch pull request', async (
 
   assert.equal(statuses.length, 1)
   assert.equal(statuses[0].state, 'pending')
-  assert.match(
-    statuses[0].description,
-    /Manual .* final review required for this head/
-  )
+  assert.equal(statuses[0].context, 'final-ai-review')
 })
 
 test('rejects a pull request targeting an unlisted integration branch', async () => {
@@ -4131,9 +4447,7 @@ test('explains every eligible base option when authorization is denied', async (
     }),
     false
   )
-  assert.deepEqual(notices, [
-    'Final review requires an open, ready PR targeting the default branch, a designated consolidation branch, or a verified native stack',
-  ])
+  assert.equal(notices.length, 1)
 })
 
 test('selects incremental attestation only for bounded repaired changes', async () => {
@@ -4401,6 +4715,12 @@ test('selects incremental attestation only for bounded repaired changes', async 
   for (const policyPath of [
     '.github/workflows/check-ocr-final-review.yml',
     '.github/scripts/final-ai-review-shared.js',
+    '.github/scripts/run-final-ocr.sh',
+    '.github/scripts/ocr-review-tools.cjs',
+    '.github/scripts/ocr-runtime-config.cjs',
+    '.github/open-code-review/repository.json',
+    '.github/open-code-review/runtime-manifest.json',
+    '.agents/skills/ocr-reviewer/SKILL.md',
     '.github/scripts/install-patched-ocr.cjs',
     '.github/open-code-review/ocr-compression.patch',
   ]) {
@@ -4889,7 +5209,7 @@ test('terminalizes over a later passive manual-review status for the same head',
       {
         context: 'final-ai-review',
         state: 'pending',
-        description: `Manual ${FINAL_REVIEW_MODEL} final review required for this head`,
+        description: 'CommandCode review available via /review-draft',
         target_url: 'https://github.com/uzh-bf/klicker-uzh/actions/runs/701',
       },
     ],
@@ -4983,10 +5303,7 @@ test('treats chore/promote-stg-* as ordinary final-review policy', async () => {
 
   assert.equal(statuses.length, 1)
   assert.equal(statuses[0].state, 'pending')
-  assert.equal(
-    statuses[0].description,
-    `Manual ${FINAL_REVIEW_MODEL} final review required for this head`
-  )
+  assert.equal(statuses[0].context, 'final-ai-review')
 
   const source = fs.readFileSync(
     path.join(__dirname, 'final-ai-review.js'),
@@ -5014,4 +5331,28 @@ test('patched executable provenance refuses an upstream binary or a changed patc
     () => verifyArchive(Buffer.from('unexpected upstream archive')),
     /checksum mismatch/
   )
+})
+
+test('provider unavailability blocks final status even with successful stage envelopes', () => {
+  for (const providerUnavailable of [
+    'provider_paused',
+    'provider_payment_required',
+  ]) {
+    const status = decideFinalStatus({
+      reviewedHead: 'a',
+      currentHead: 'a',
+      reviewedBase: 'b',
+      currentBase: 'b',
+      eligible: true,
+      reviewOutcome: 'success',
+      cleanupOutcome: 'success',
+      publishOutcome: 'success',
+      cleanReview: 'true',
+      cleanEvidenceDigest: 'a'.repeat(64),
+      providerUnavailable,
+    })
+    assert.equal(status.state, 'failure')
+    assert.equal(status.description.includes(providerUnavailable), true)
+    assert.equal(status.description.includes('evidence='), false)
+  }
 })
