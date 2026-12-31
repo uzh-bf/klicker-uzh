@@ -25,8 +25,10 @@ import {
 import {
   confidencePercent,
   type DryRun,
+  type DryRunStopSetting,
   type DryRunStudent,
   type DryRunWorkspace,
+  dryRunSettingDifferences,
   dryRunWorkspaceOf,
   percent,
   toDryRunStopReason,
@@ -48,6 +50,14 @@ export function useDryRunSettingsText() {
 }
 
 const R = 'manage.evaluation.adaptive.dryRuns.result'
+const SETTING_LABEL = {
+  totalQuestionCap: 'manage.evaluation.adaptive.dryRuns.form.totalQuestionCap',
+  classificationToleranceBands:
+    'manage.activityWizard.adaptive.stopping.certainty',
+  levelReachedFrom: 'manage.evaluation.adaptive.dryRuns.form.reachedFrom',
+  minQuestionsPerLeaf:
+    'manage.evaluation.adaptive.dryRuns.form.minQuestionsPerLeaf',
+} as const satisfies Record<DryRunStopSetting, string>
 const TABS = ['OVERVIEW', 'STUDENTS', 'QUESTIONS'] as const
 type Tab = (typeof TABS)[number]
 const TAB_LABEL = {
@@ -123,6 +133,12 @@ function AdaptiveDryRunResult({
       void loadRun({ variables: { practiceQuizId, id: run.id } })
   }, [hasStudents, loadRun, practiceQuizId, run.id])
 
+  // Comparable only while the run's publication is the current one.
+  const differences =
+    run.publicationId === workspace.publicationId && workspace.defaults
+      ? dryRunSettingDifferences(run.effectiveSettings, workspace.defaults)
+      : []
+
   const { summary } = run
   const levelLabel = (id: number) =>
     workspace.levels.find((level) => level.id === id)?.label ?? `#${id}`
@@ -166,6 +182,18 @@ function AdaptiveDryRunResult({
           {run.publicationId !== workspace.publicationId ? (
             <p className="text-xs text-amber-700">
               {t(`${R}.olderPublication`)}
+            </p>
+          ) : null}
+          {differences.length > 0 ? (
+            <p
+              className="text-xs text-amber-700"
+              data-cy="adaptive-dry-run-differs"
+            >
+              {t(`${R}.differsFromQuiz`, {
+                settings: differences
+                  .map((setting) => t(SETTING_LABEL[setting]))
+                  .join(', '),
+              })}
             </p>
           ) : null}
         </div>

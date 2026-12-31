@@ -923,7 +923,7 @@ const messages = {
             competencesHint:
               'Same level in all: each student is equally good in every competence. Independent: each competence gets its own random level, like an uneven real profile.',
             answerModelHint:
-              'Ideal pattern: right up to the true level, wrong above it; the noise flips single answers. Shows the algorithm at its best. Realistic: each answer is random, with the chance of a right answer the model expects (high on easy questions, about half near the student’s level, low on hard ones). Closer to real students.',
+              'Realistic (recommended): each answer is random, with the chance of a right answer the model expects (high on easy questions, about half near the student’s level, low on hard ones). Closest to real students. Ideal pattern: right up to the true level, wrong above it; the noise flips single answers. For checking the algorithm itself.',
             seed: 'Seed (optional)',
             seedPlaceholder: 'random',
             seedHint:
@@ -959,6 +959,10 @@ const messages = {
             reachedFrom: 'Mastered from',
             minQuestionsPerLeaf: 'Minimum per subcompetence',
             minInvalid: 'Choose a number between 0 and the maximum questions.',
+            quizValue: 'Quiz: {value}',
+            quizCertainty:
+              '{bands, select, 0 {exact level} other {within ±{bands}}}',
+            useQuizSettings: 'Use quiz settings',
             start: 'Start dry run',
           },
           result: {
@@ -984,6 +988,8 @@ const messages = {
             meta: '{students} students · true levels {levels} · {realistic, select, yes {realistic answers} other {{noise}% noise}} · {competences} · {date} · {seconds} s',
             settings:
               'max. {cap} questions · certainty {precision, select, 0 {exact} other {±{precision}}} · {confidence}% confidence · min. {minPerLeaf} per subcompetence · {reachedFrom, select, 0 {no mastery indication} other {mastered from {reachedFrom}%}}',
+            differsFromQuiz:
+              'Differs from the published quiz: {settings}. Real students may get other results.',
             olderPublication:
               'This run used an earlier publication of the quiz.',
             exact: 'Exact level',
