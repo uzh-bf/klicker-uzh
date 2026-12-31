@@ -68,7 +68,7 @@ The earlier `v3-adaptive-learning` syncs [#7174](https://github.com/uzh-bf/klick
 Local merge previews against `v3-adaptive-learning` at `efd615015a` identify two issues for a future staging integration.
 
 - Chat `a254b24b34` conflicts in `apps/chat/src/lib/server/apiGuards.ts`. Keep both the route logger and the chat options at each call site. Only notice completion may allow incomplete choices. Test registered, guest and embedded sessions, rejected tokens and protected routes.
-- The `v3-ai` base `4ac10307c1` already conflicts in 26 files. Including private points `4da0227361` adds four GraphQL service files. Preserve balances in `courses.ts`, group refresh and failure reporting in `groups.ts`, batched awards in `liveQuizzes.ts` and submission safeguards in `stacks.ts`. Repeat the classroom checks after resolving these conflicts on the release candidate.
+- The `v3-ai` base `4ac10307c1` already conflicts in 26 files. Including `af9d63e40f` adds four conflicts in GraphQL services. Preserve balances in `courses.ts`, atomic group awards, score refresh and failure reporting in `groups.ts`, batched awards in `liveQuizzes.ts` and submission safeguards in `stacks.ts`. Repeat the classroom checks after resolving these conflicts on the release candidate.
 
 Each release needs current source checks/review, named merge authority, staging candidate qualification and synthetic acceptance, then separately authorized production delivery and verification. Use repository release scripts and preserve saved choices/audit data during rollback. Optional processing activation, retained-data cleanup and extended export/use-time contracts remain separately bounded.
 
@@ -89,6 +89,8 @@ Each release needs current source checks/review, named merge authority, staging 
 **30 December.** [Greptile Plus](https://github.com/uzh-bf/klicker-uzh/pull/6257#issuecomment-7903835658) reviewed `a602ab0297` and confirmed the fix for duplicate microlearning attempts. All nine required checks passed. The [completion plan](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) records why the GraphQL services retain their relative import.
 
 **31 December.** [Private points `4da0227361`](https://github.com/uzh-bf/klicker-uzh/commit/4da0227361ca4b907d91e820785e07e05279dee2) integrates `v3-ai` at `4ac10307c1`. Account deletion expires the participant cookie in the active namespace and invalidates the affected groups. The [verification record](./2026-09-19-dpo-first-release-completion-plan.md#active-execution-checkpoint) separates the current checks from the earlier classroom trials.
+
+**31 December follow-up.** [Private points `af9d63e40f`](https://github.com/uzh-bf/klicker-uzh/commit/af9d63e40fa40e731dc0ecd906e9fd68b774c0b7) credits passing group members before their first leaderboard join. Invalid microlearning answers roll back the entire attempt. A busy submission keeps the answers on screen for manual retry. The English and German notices explain private scores and when other participants can see a username.
 
 **After this release**
 

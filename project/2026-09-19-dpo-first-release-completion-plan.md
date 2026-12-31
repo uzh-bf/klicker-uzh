@@ -13,7 +13,7 @@ This file owns execution/acceptance detail; the [DPO roadmap](./2026-09-06-dpo-i
 | R1 chat notices/settings    | [#6249](https://github.com/uzh-bf/klicker-uzh/pull/6249), `a254b24b34`, `v3-ai`                                                                                 | Verify the hosted candidate with registered, guest and assessment accounts after review.                                              |
 | R2 KB confirmations         | [#6282](https://github.com/uzh-bf/klicker-uzh/pull/6282), `c6bf18d22b`, `v3-ai`                                                                                 | Verify the migration and scoped ingestion and retrieval on the selected staging candidate.                                            |
 | R3 exports                  | [#6253](https://github.com/uzh-bf/klicker-uzh/pull/6253), `892e509868`, `v3-ai`                                                                                 | Review the release boundary and coordinate the shared migration with #6913.                                                           |
-| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `4da0227361`, `v3-ai`                                                                                 | Complete human review. Verify concurrent courses and near-deadline submissions on staging.                                            |
+| R5 private points           | [#6257](https://github.com/uzh-bf/klicker-uzh/pull/6257), `af9d63e40f`, `v3-ai`                                                                                 | Complete human review. Verify concurrent courses and near-deadline submissions on staging.                                            |
 | R4 withdrawal / eligibility | [#6258](https://github.com/uzh-bf/klicker-uzh/pull/6258), `03fd350f2c` and [#6267](https://github.com/uzh-bf/klicker-uzh/pull/6267), `a0f2888dc1`, both `v3-ai` | Keep analytics disabled. Resolve correctness for mixed histories, remaining empty scopes and legacy first refusals before activation. |
 
 Private points (#6257) and the two plans (#6227) are ready for review. The other five implementation PRs remain drafts. See the [active checkpoint](#active-execution-checkpoint) for verification by source revision and outstanding acceptance work.
@@ -247,13 +247,21 @@ Research refusal never withdraws otherwise permitted LA. LA refusal never suppre
 
 ## Progress and next action
 
-Review the private points integration against `v3-ai` before including it in any staging candidate. The 31 December checks cover account deletion, cookies and group cache invalidation. The 29 December service tests cover the microlearning correction. The 27 December classroom simulations cover the earlier browser and worker revisions. Keep real-environment evidence private.
+Review the private points integration against `v3-ai` before including it in any staging candidate. The 31 December checks cover private awards, submission retries, account deletion, cookies and group cache invalidation. The 29 December service tests cover the microlearning correction. The 27 December classroom simulations cover the earlier browser and worker revisions. Keep real-environment evidence private.
 
 LA activation, transcript and media export extensions, KB use-time renewal and retained-data cleanup remain separate milestones.
 
 [#6227](https://github.com/uzh-bf/klicker-uzh/pull/6227) changes only the two plans relative to `v3`. Its checks cover documentation. Each feature needs its own CI and staging verification.
 
 ### Active execution checkpoint
+
+**31 December — [private scoring follow-up `af9d63e40f`](https://github.com/uzh-bf/klicker-uzh/commit/af9d63e40fa40e731dc0ecd906e9fd68b774c0b7).** All 53 focused GraphQL tests and 27 local build tasks passed. Check the latest CI results and [review discussions](https://github.com/uzh-bf/klicker-uzh/pull/6257#pullrequestreview-6568016972) before merging. Earlier hosted results apply to their recorded commits.
+
+- **Group awards.** In a synthetic class of 167 groups and 501 students, two simultaneous grading requests produced one award per student. Every timeline and private balance matched, including first awards before publication. A separate test forced a write failure and verified rollback of grading status and awards.
+- **Microlearning.** A wrong answer followed by a correct one previously deadlocked with concurrent group grading. The regression test now preserves both awards. An invalid second answer leaves no saved attempt and a corrected retry succeeds. All five synthetic classroom service scenarios passed again, including the 501-student duplicate submission case.
+- **Student experience.** Chromium showed both localized busy warnings and retained the selection. Each manual retry saved a single response. The English and German leaderboard dialogs explain that both profiles must be public for a username to appear. The live quiz and microlearning notices distinguish point collection from publication. The live response API and processor still match `v3-ai`.
+
+Keep the final staging checks for concurrent courses and near-deadline submissions. Verify private group awards, deliberate retries and the leaderboard notices on that candidate.
 
 **31 December — private points integration.** [`4da0227361`](https://github.com/uzh-bf/klicker-uzh/commit/4da0227361ca4b907d91e820785e07e05279dee2) incorporates `v3-ai` at `4ac10307c1`. The new regression check covers both effects of account deletion. The server expires the participant cookie for the active namespace and invalidates both the surviving group and the group that lost its only member. All 23 cookie and authentication tests and 49 focused GraphQL tests passed. The live response API and processor match the target.
 
