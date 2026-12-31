@@ -3690,7 +3690,13 @@ test.describe.serial('Core live-quiz workflows', () => {
     const originalViewport = page.viewportSize()
     try {
       await page.setViewportSize({ width: 390, height: 844 })
-      await expect(page.getByTestId('evaluate-next-question')).toBeVisible()
+      for (const control of [
+        'evaluate-next-question',
+        'evaluate-next-block',
+        'change-chart-type',
+      ]) {
+        await expect(page.getByTestId(control)).toBeInViewport({ ratio: 1 })
+      }
       await expect
         .poll(() =>
           page.evaluate(() => {
