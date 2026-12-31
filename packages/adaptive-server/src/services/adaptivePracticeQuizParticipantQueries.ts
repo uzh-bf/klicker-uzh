@@ -1,5 +1,6 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import type { ContextWithUser } from '@klicker-uzh/graphql/adaptive-context-types'
+import { assertAdaptiveAssessmentLogin } from './adaptivePracticeQuizAssessmentMode.js'
 import {
   getOrCreateAdaptiveCohortSnapshot,
   type AdaptiveCohortResults,
@@ -55,6 +56,7 @@ export async function getAdaptivePracticeQuizState(
     publicationId: attempt.publicationId,
   })
   assertAdaptiveQuizPublished(runtime, { allowSupersededPublication: true })
+  assertAdaptiveAssessmentLogin(runtime.quiz, ctx)
   return serializeAdaptiveAttemptState(runtime, attempt)
 }
 
@@ -84,6 +86,7 @@ export async function getAdaptivePracticeQuizResult(
     { includeAlgorithmData: true, publicationId: attempt.publicationId }
   )
   assertAdaptiveCourseEnabled(runtime)
+  assertAdaptiveAssessmentLogin(runtime.quiz, ctx)
   return serializeAdaptiveStudentResult(runtime, attempt)
 }
 

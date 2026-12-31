@@ -30,6 +30,11 @@ const messages = {
           unfinishedAttemptAssessment:
             'Du hast einen unvollständigen Versuch. Setze ihn fort, um das Quiz abzuschliessen.',
         },
+        assessmentApp: {
+          message:
+            'Dieses Quiz ist eine Prüfung. Melde dich mit deiner Edu-ID in der Prüfungs-App an, um es zu bearbeiten.',
+          open: 'Prüfungs-App öffnen',
+        },
         question: {
           testingInfo: 'Testinformationen — für Studierende nicht sichtbar',
           testingInfoDescription:
@@ -1202,6 +1207,7 @@ const messages = {
           finalizeError:
             'Nicht alle abgelaufenen Versuche konnten abgeschlossen werden. Bitte versuche es erneut.',
           roughLevel: '{level} (grobe Schätzung)',
+          estimatedLevel: '{level} (Schätzung)',
           notDetermined: 'Zu wenige Antworten',
           timeRanOut: 'Abgeschlossen (Zeit abgelaufen)',
           columns: {
@@ -1212,7 +1218,7 @@ const messages = {
             matriculationNumber: 'Matrikelnummer',
             status: 'Status',
             level: 'Gesamtniveau',
-            confidence: 'Sicherheit',
+            certainty: 'Sicherheit',
             answeredQuestions: 'Beantwortete Fragen',
             duration: 'Zeit von Start bis Abschluss',
             completedAt: 'Abgeschlossen',
@@ -1223,11 +1229,10 @@ const messages = {
             EXPIRED: 'Zeit abgelaufen',
             COMPLETED: 'Abgeschlossen',
           },
-          confidence: {
+          certainty: {
             HIGH: 'Hoch',
-            MODERATE: 'Mittel',
+            MEDIUM: 'Mittel',
             LOW: 'Tief',
-            INSUFFICIENT_DATA: '-',
           },
         },
         attemptDiagnostics: {

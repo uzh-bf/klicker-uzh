@@ -5332,6 +5332,11 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Für diese Aktivität wurden noch keine anonymen Antworten gespeichert.',
       deleteAnonymousResponses:
         '{number} anonyme Antwort(en) für diese Aktivität werden gelöscht.',
+      noAdaptiveAttemptsToDelete: 'Es hat noch niemand dieses Quiz gestartet.',
+      deleteAdaptiveAttempts:
+        '{number, plural, one {# Versuch} other {# Versuche}} von Studierenden werden inklusive Ergebnissen gelöscht.',
+      unpublishAdaptivePracticeQuizMessage:
+        'Studierende können das Quiz nicht mehr öffnen, keinen Versuch fortsetzen und ihr Ergebnis nicht sehen, bis Sie es erneut veröffentlichen. Zeitlimits laufen weiter. Alle Versuche und Ergebnisse bleiben erhalten.',
       unpublishPracticeQuiz: 'Veröffentlichung aufheben',
       editGroupActivity: 'Gruppenaktivität bearbeiten',
       endGroupActivity: 'Gruppenaktivität beenden',

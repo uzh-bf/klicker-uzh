@@ -1,5 +1,11 @@
+import {
+  type AdaptiveResultEstimate,
+  getAdaptiveResultCertainty,
+  getAdaptiveResultState,
+} from '@klicker-uzh/adaptive-contract'
 import { testCleanup } from '@klicker-uzh/adaptive-test-host/helpers'
 import {
+  getPracticeQuizSummary,
   manipulatePracticeQuiz,
   publishPracticeQuiz,
   unpublishPracticeQuiz,
@@ -14,6 +20,7 @@ import {
   getAdaptivePracticeQuizCourseAssessment,
   getAdaptivePracticeQuizCourseAssessmentStudent,
   getAdaptivePracticeQuizResult,
+  getAdaptivePracticeQuizState,
   restartAdaptivePracticeQuizAttempt,
   resumeAdaptivePracticeQuizAttempt,
   startAdaptivePracticeQuizAttempt,
@@ -39,8 +46,34 @@ const SINGLE_ATTEMPT = {
 
 const lecturer = (userId: string) =>
   lecturerContextFor(userId, vi.fn(), vi.fn())
-const student = (participantId: string) =>
-  contextFor(participantId, DB.UserRole.PARTICIPANT)
+const student = (
+  participantId: string,
+  scope: DB.UserLoginScope = DB.UserLoginScope.EDUID
+) => {
+  const ctx = contextFor(participantId, DB.UserRole.PARTICIPANT)
+  return { ...ctx, user: { ...ctx.user, scope } }
+}
+
+/** What the student's result page shows for an estimate. */
+function shown(estimate: AdaptiveResultEstimate) {
+  const state = getAdaptiveResultState(estimate)
+  const estimated = state.kind === 'ESTIMATED' ? state.levelLabel : null
+  return {
+    levelLabel: state.kind === 'DETERMINED' ? state.levelLabel : null,
+    roughLevelLabel: estimate.roughLevelLabel ? estimated : null,
+    estimatedLevelLabel: estimate.roughLevelLabel ? null : estimated,
+  }
+}
+type SeenResult = Awaited<ReturnType<typeof getAdaptivePracticeQuizResult>>
+function shownOverall(seen: SeenResult) {
+  const overall = { ...seen, responseCount: seen.answeredQuestions }
+  const { levelLabel, estimatedLevelLabel } = shown(overall)
+  return {
+    levelLabel,
+    estimatedLevelLabel,
+    certainty: getAdaptiveResultCertainty(overall),
+  }
+}
 
 async function createStudent(
   courseId: string,
@@ -381,6 +414,67 @@ describe('adaptive practice quizzes in assessment mode', () => {
       })
     })
 
+    itWithAdaptiveEngine('requires an Edu-ID login throughout', async () => {
+      const { courseId, quizId } = await createAssessmentFixture()
+      const participantId = await createStudent(courseId, 'password')
+      const args = { practiceQuizId: quizId }
+      const denied = {
+        extensions: { code: 'ADAPTIVE_ASSESSMENT_LOGIN_REQUIRED' },
+      }
+      const password = student(participantId, DB.UserLoginScope.FULL_ACCESS)
+      await expect(
+        startAdaptivePracticeQuizAttempt(args, password)
+      ).rejects.toMatchObject(denied)
+      await expect(prisma.adaptivePracticeQuizAttempt.count()).resolves.toBe(0)
+
+      const { attemptId, servedItem } = await startAdaptivePracticeQuizAttempt(
+        args,
+        student(participantId)
+      )
+      const calls = [
+        () => startAdaptivePracticeQuizAttempt(args, password),
+        () => resumeAdaptivePracticeQuizAttempt({ attemptId }, password),
+        () => getAdaptivePracticeQuizState(args, password),
+        () =>
+          submitAdaptivePracticeQuizResponse(
+            {
+              attemptId,
+              servedItemId: servedItem!.poolItemId,
+              response: { numericalResponse: '0' },
+              elapsedSeconds: 1,
+            },
+            password
+          ),
+      ]
+      for (const call of calls) {
+        await expect(call()).rejects.toMatchObject(denied)
+      }
+      await expect(prisma.adaptivePracticeQuizResponse.count()).resolves.toBe(0)
+
+      await finishAttempt(quizId, participantId)
+      await expect(
+        getAdaptivePracticeQuizResult({ attemptId }, password)
+      ).rejects.toMatchObject(denied)
+    })
+
+    itWithAdaptiveEngine(
+      'counts attempts before a quiz is deleted',
+      async () => {
+        const { ownerCtx, courseId, quizId } = await createAssessmentFixture()
+        const summary = () => getPracticeQuizSummary({ id: quizId }, ownerCtx)
+        await expect(summary()).resolves.toMatchObject({
+          numOfAdaptiveAttempts: 0,
+        })
+        await startAdaptivePracticeQuizAttempt(
+          { practiceQuizId: quizId },
+          student(await createStudent(courseId, 'started'))
+        )
+        await expect(summary()).resolves.toMatchObject({
+          numOfAdaptiveAttempts: 1,
+        })
+      }
+    )
+
     itWithAdaptiveEngine('leaves normal quizzes restartable', async () => {
       const fixture = await createRuntimeFixture()
       const ctx = student(fixture.participantId)
@@ -440,14 +534,12 @@ describe('adaptive practice quizzes in assessment mode', () => {
             surname: 'finished',
             matriculationNumber: '00-finished',
             status: 'COMPLETED',
-            levelLabel: seen.levelLabel,
-            confidence: seen.confidence,
+            ...shownOverall(seen),
             answeredQuestions: seen.answeredQuestions,
             completedAt: seen.completedAt,
             competenceLevels: seen.competenceProfile.map((node) => ({
               competenceId: node.id,
-              levelLabel: node.levelLabel,
-              roughLevelLabel: node.roughLevelLabel,
+              ...shown({ ...node, levelBands: seen.levelBands }),
             })),
           },
           { surname: 'running', status: 'IN_PROGRESS', levelLabel: null },
@@ -624,8 +716,7 @@ describe('adaptive practice quizzes in assessment mode', () => {
             ...listed,
             status: 'COMPLETED',
             timeRanOut: false,
-            levelLabel: seen.levelLabel,
-            confidence: seen.confidence,
+            ...shownOverall(seen),
             completedAt: seen.completedAt,
           },
         ])

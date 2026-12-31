@@ -252,6 +252,7 @@ export const PracticeQuiz = PracticeQuizRef.implement({
 export interface IActivitySummary {
   numOfResponses: number
   numOfAnonymousResponses: number
+  numOfAdaptiveAttempts?: number | null
 }
 export const ActivitySummaryRef =
   builder.objectRef<IActivitySummary>('ActivitySummary')
@@ -259,5 +260,8 @@ export const ActivitySummary = ActivitySummaryRef.implement({
   fields: (t) => ({
     numOfResponses: t.exposeInt('numOfResponses'),
     numOfAnonymousResponses: t.exposeInt('numOfAnonymousResponses'),
+    numOfAdaptiveAttempts: t.exposeInt('numOfAdaptiveAttempts', {
+      nullable: true,
+    }),
   }),
 })

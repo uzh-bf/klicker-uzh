@@ -22,6 +22,7 @@ import {
   ActivityType,
   GetSingleCourseDocument,
   PracticeQuizMode,
+  PublicationStatus,
   UnpublishPracticeQuizDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
@@ -38,6 +39,7 @@ function usePracticeQuizActions({
   setSharingModal,
   setRemovalModal,
   setActivityLogOpen,
+  confirmUnpublish,
   refetchActivities,
 }: {
   practiceQuiz: ActivityInfo
@@ -46,6 +48,8 @@ function usePracticeQuizActions({
   setSharingModal: Dispatch<SetStateAction<boolean>>
   setRemovalModal: Dispatch<SetStateAction<boolean>>
   setActivityLogOpen: Dispatch<SetStateAction<boolean>>
+  // Asks before a published quiz is closed, then calls `unpublish`.
+  confirmUnpublish: (unpublish: () => Promise<void>) => void
   refetchActivities?: () => Promise<void>
 }): ActivityAction[] {
   const t = useTranslations()
@@ -180,40 +184,48 @@ function usePracticeQuizActions({
         label: t('manage.course.unpublishPracticeQuiz'),
         icon: faLock,
         onClick: async () => {
-          await unpublishPracticeQuiz({
-            variables: { id: practiceQuiz.id! },
-            update: (cache, { data: res }) => {
-              // if the mutation was not successful, return early
-              if (!res?.unpublishPracticeQuiz?.id) return
+          const unpublish = async () => {
+            await unpublishPracticeQuiz({
+              variables: { id: practiceQuiz.id! },
+              update: (cache, { data: res }) => {
+                // if the mutation was not successful, return early
+                if (!res?.unpublishPracticeQuiz?.id) return
 
-              // change the status of the practice quiz on the course overview back to draft
-              cache.updateQuery(
-                {
-                  query: GetSingleCourseDocument,
-                  variables: { courseId: practiceQuiz.courseId! },
-                },
-                (data) => {
-                  if (!data?.course) return data
+                // change the status of the practice quiz on the course overview back to draft
+                cache.updateQuery(
+                  {
+                    query: GetSingleCourseDocument,
+                    variables: { courseId: practiceQuiz.courseId! },
+                  },
+                  (data) => {
+                    if (!data?.course) return data
 
-                  return {
-                    course: {
-                      ...data.course,
-                      practiceQuizzesInfo: data.course.practiceQuizzesInfo?.map(
-                        (quiz) =>
-                          quiz.id === res.unpublishPracticeQuiz?.id
-                            ? {
-                                ...quiz,
-                                status: res.unpublishPracticeQuiz?.status,
-                              }
-                            : quiz
-                      ),
-                    },
+                    return {
+                      course: {
+                        ...data.course,
+                        practiceQuizzesInfo:
+                          data.course.practiceQuizzesInfo?.map((quiz) =>
+                            quiz.id === res.unpublishPracticeQuiz?.id
+                              ? {
+                                  ...quiz,
+                                  status: res.unpublishPracticeQuiz?.status,
+                                }
+                              : quiz
+                          ),
+                      },
+                    }
                   }
-                }
-              )
-            },
-          })
-          await refetchActivities?.()
+                )
+              },
+            })
+            await refetchActivities?.()
+          }
+          // Closing a published quiz stops students who are taking it.
+          if (practiceQuiz.status === PublicationStatus.Published) {
+            confirmUnpublish(unpublish)
+          } else {
+            await unpublish()
+          }
         },
         disabled: unpublishing,
         data: { cy: `unpublish-practice-quiz-${practiceQuiz.name}` },
@@ -256,6 +268,8 @@ function usePracticeQuizActions({
       setRemovalModal,
       unpublishPracticeQuiz,
       setDeletionModal,
+      confirmUnpublish,
+      practiceQuiz.status,
       setActivityLogOpen,
       onSuccessToast,
       refetchActivities,

@@ -355,7 +355,10 @@ export async function getPracticeQuizSummary(
 ) {
   const practiceQuiz = await ctx.prisma.practiceQuiz.findUnique({
     where: { id, course: { deletionRequestedAt: null } },
-    include: { stacks: { include: { elements: true } } },
+    include: {
+      stacks: { include: { elements: true } },
+      _count: { select: { adaptiveAttempts: true } },
+    },
   })
 
   if (!practiceQuiz) {
@@ -383,6 +386,11 @@ export async function getPracticeQuizSummary(
   return {
     numOfResponses: responses,
     numOfAnonymousResponses: anonymousResponses,
+    // Adaptive answers belong to attempts, not to the quiz's stacks.
+    numOfAdaptiveAttempts:
+      practiceQuiz.mode === DB.PracticeQuizMode.ADAPTIVE
+        ? practiceQuiz._count.adaptiveAttempts
+        : null,
   }
 }
 

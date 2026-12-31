@@ -64,6 +64,7 @@ function PracticeQuizDeletionModal({
   const [confirmations, setConfirmations] = useState({
     deleteResponses: false,
     deleteAnonymousResponses: false,
+    deleteAdaptiveAttempts: false,
   })
 
   useEffect(() => {
@@ -73,6 +74,8 @@ function PracticeQuizDeletionModal({
           summaryData?.getPracticeQuizSummary.numOfResponses === 0,
         deleteAnonymousResponses:
           summaryData.getPracticeQuizSummary.numOfAnonymousResponses === 0,
+        deleteAdaptiveAttempts:
+          !summaryData.getPracticeQuizSummary.numOfAdaptiveAttempts,
       })
     }
   }, [summaryData?.getPracticeQuizSummary])
@@ -80,6 +83,8 @@ function PracticeQuizDeletionModal({
   if (!summaryData?.getPracticeQuizSummary) return null
 
   const summary = summaryData.getPracticeQuizSummary
+  // Set for adaptive quizzes only, whose answers are counted as attempts.
+  const adaptiveAttempts = summary.numOfAdaptiveAttempts
 
   return (
     <ActivityConfirmationModal
@@ -96,44 +101,68 @@ function PracticeQuizDeletionModal({
       confirmationType="delete"
     >
       <div className="flex flex-col gap-2">
-        <ConfirmationItem
-          label={
-            summary.numOfResponses === 0
-              ? t('manage.course.noResponsesToDelete')
-              : t('manage.course.deleteResponses', {
-                  number: summary.numOfResponses,
-                })
-          }
-          onClick={() => {
-            setConfirmations((prev) => ({
-              ...prev,
-              deleteResponses: true,
-            }))
-          }}
-          confirmed={confirmations.deleteResponses}
-          notApplicable={summary.numOfResponses === 0}
-          confirmationType="delete"
-          data={{ cy: 'confirm-deletion-responses' }}
-        />
-        <ConfirmationItem
-          label={
-            summary.numOfAnonymousResponses === 0
-              ? t('manage.course.noAnonymousResponsesToDelete')
-              : t('manage.course.deleteAnonymousResponses', {
-                  number: summary.numOfAnonymousResponses,
-                })
-          }
-          onClick={() => {
-            setConfirmations((prev) => ({
-              ...prev,
-              deleteAnonymousResponses: true,
-            }))
-          }}
-          confirmed={confirmations.deleteAnonymousResponses}
-          notApplicable={summary.numOfAnonymousResponses === 0}
-          confirmationType="delete"
-          data={{ cy: 'confirm-deletion-anonymous-responses' }}
-        />
+        {typeof adaptiveAttempts === 'number' ? (
+          <ConfirmationItem
+            label={
+              adaptiveAttempts === 0
+                ? t('manage.course.noAdaptiveAttemptsToDelete')
+                : t('manage.course.deleteAdaptiveAttempts', {
+                    number: adaptiveAttempts,
+                  })
+            }
+            onClick={() => {
+              setConfirmations((prev) => ({
+                ...prev,
+                deleteAdaptiveAttempts: true,
+              }))
+            }}
+            confirmed={confirmations.deleteAdaptiveAttempts}
+            notApplicable={adaptiveAttempts === 0}
+            confirmationType="delete"
+            data={{ cy: 'confirm-deletion-adaptive-attempts' }}
+          />
+        ) : (
+          <>
+            <ConfirmationItem
+              label={
+                summary.numOfResponses === 0
+                  ? t('manage.course.noResponsesToDelete')
+                  : t('manage.course.deleteResponses', {
+                      number: summary.numOfResponses,
+                    })
+              }
+              onClick={() => {
+                setConfirmations((prev) => ({
+                  ...prev,
+                  deleteResponses: true,
+                }))
+              }}
+              confirmed={confirmations.deleteResponses}
+              notApplicable={summary.numOfResponses === 0}
+              confirmationType="delete"
+              data={{ cy: 'confirm-deletion-responses' }}
+            />
+            <ConfirmationItem
+              label={
+                summary.numOfAnonymousResponses === 0
+                  ? t('manage.course.noAnonymousResponsesToDelete')
+                  : t('manage.course.deleteAnonymousResponses', {
+                      number: summary.numOfAnonymousResponses,
+                    })
+              }
+              onClick={() => {
+                setConfirmations((prev) => ({
+                  ...prev,
+                  deleteAnonymousResponses: true,
+                }))
+              }}
+              confirmed={confirmations.deleteAnonymousResponses}
+              notApplicable={summary.numOfAnonymousResponses === 0}
+              confirmationType="delete"
+              data={{ cy: 'confirm-deletion-anonymous-responses' }}
+            />
+          </>
+        )}
       </div>
     </ActivityConfirmationModal>
   )
