@@ -31,7 +31,7 @@ export default {
     {
       range: '',
       dependencyTypes: ['dev'],
-      dependencies: ['recharts'],
+      dependencies: ['react-is', 'recharts'],
       packages: ['@klicker-uzh/docs', '@klicker-uzh/shared-components'],
     },
     {

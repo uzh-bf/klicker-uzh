@@ -290,7 +290,6 @@ function CSEvaluationHistogramChart({
                 // remove trailing index
                 return value.split('-')[0]
               }}
-              className={textSize.textLg}
             />
           )}
         </BarChart>
