@@ -29,10 +29,15 @@ export type FsrsResult = {
 }
 
 // check if an element has any recall information (graded answers or sample
-// solution)
+// solution); a scanned QR code is found on site, not recalled
 export function hasRecallInformation(elementData: ElementData): boolean {
   if (elementData.type === DB.ElementType.FLASHCARD) return true
-  if (elementData.type === DB.ElementType.CONTENT) return false
+  if (
+    elementData.type === DB.ElementType.CONTENT ||
+    elementData.type === DB.ElementType.QR_SCAN
+  ) {
+    return false
+  }
   return !!elementData.options.hasSampleSolution
 }
 

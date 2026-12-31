@@ -69,6 +69,7 @@ The owner lifecycle is documented in the [GraphQL API layer](./graphql-api-layer
 
 The KB resource material category is an additive enum column with a database default of `UNCLASSIFIED`, so existing rows and legacy callers remain valid. Keep this kind of model change in one reviewable migration, run `prisma:sync` for the Analytics twin, and regenerate the shared client before building GraphQL dependents. The migration named `20260831165143_kb_resource_material_type` was isolated from unrelated pre-existing local drift because the development database was not schema-clean; do not reset that database to manufacture a migration.
 
+- PostgreSQL `CREATE INDEX CONCURRENTLY` must be the only statement in its migration file and must not be wrapped in `BEGIN`/`COMMIT`. Keep the column/enum DDL in an earlier migration, replay the complete history into a disposable empty database with Prisma 7 `migrate deploy`, compare that database with the schema using `migrate diff --exit-code`, and inspect the resulting index for `indisunique` and `indisvalid`. A killed build leaves an `INVALID` index occupying its name — drop it with `DROP INDEX CONCURRENTLY` before re-running (see [Recovering a failed migration hook](#recovering-a-failed-migration-hook)).
 - Separately, the backend runs a **homegrown boot-time data-migration runner** (`apps/backend-docker/src/migration.ts:migrate`) with its own `Migration` table for one-off data fixes — currently an empty list; don't confuse it with `prisma migrate deploy`.
 
 ### Deployment migrations
