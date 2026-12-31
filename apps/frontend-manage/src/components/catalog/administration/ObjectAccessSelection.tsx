@@ -1,11 +1,13 @@
 import { ObjectAccess } from '@klicker-uzh/graphql/dist/ops'
 import { SelectField } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
+import type { Ref } from 'react'
 import { twMerge } from 'tailwind-merge'
 import ObjectAccessLabel from '../ObjectAccessLabel'
 
 function ObjectAccessSelection({
   value,
+  ref,
   onChange,
   compact,
   cyPrefix,
@@ -13,6 +15,7 @@ function ObjectAccessSelection({
   restrictedDisabled = false,
 }: {
   value: ObjectAccess
+  ref?: Ref<HTMLButtonElement>
   onChange: (value: ObjectAccess) => void
   compact?: boolean
   cyPrefix: string
@@ -24,6 +27,8 @@ function ObjectAccessSelection({
   return (
     <SelectField
       required
+      ref={ref}
+      ariaLabel={compact ? t('manage.resources.access') : undefined}
       value={value}
       onChange={(value) => onChange(value as ObjectAccess)}
       label={!compact ? t('manage.resources.access') : undefined}
