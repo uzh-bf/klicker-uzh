@@ -1,5 +1,6 @@
 'use client'
 
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { BotIcon } from 'lucide-react'
 import Image from 'next/image'
 import { type ComponentType, useEffect, useState } from 'react'
@@ -52,7 +53,7 @@ export function ChatbotAvatar({
 }
 
 function getChatbotAvatarSrc(avatar?: string | null): string | null {
-  const basePath = process.env.NEXT_PUBLIC_AVATAR_BASE_PATH
+  const basePath = publicUrls.avatars
   if (!avatar || !basePath) return null
   return `${basePath}/${avatar}.svg`
 }

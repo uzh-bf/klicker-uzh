@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { toSafeError } from '@klicker-uzh/logging/node'
-import { UserLoginScope } from '@klicker-uzh/prisma/client'
 import type {
   AssessmentResponseCommand,
   AssessmentResponseReceipt,
   HatchetLoggingContext,
 } from '@klicker-uzh/types'
-import type { JWTPayload } from '@klicker-uzh/util'
+import { COOKIE_NAMES, cookieName, type JWTPayload } from '@klicker-uzh/util'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
+import { assessmentSession } from './assessmentSession.js'
 import { beginNodeRequest, type NodeRequestLog } from './requestLogging.js'
 
 const UUID_PATTERN =
@@ -26,7 +26,7 @@ type PushEvent = (
 type VerifyToken = (
   token: string,
   secret: string,
-  options: { issuer?: string }
+  options: { issuer?: string; logFailure?: boolean }
 ) => Promise<JWTPayload>
 
 export interface ResponseServerDependencies {
@@ -76,8 +76,8 @@ function setCorsHeaders(
   res: ServerResponse,
   allowedOrigins: string[]
 ) {
-  const origin = req.headers.origin
-  if (origin && origin !== 'null' && allowedOrigins.includes(origin)) {
+  const origin = allowedOrigins.find((value) => value === req.headers.origin)
+  if (origin && origin !== 'null') {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
     res.setHeader('Access-Control-Allow-Credentials', 'true')
@@ -212,13 +212,11 @@ async function handleAddResponse(
     typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined
   )
   const forwardedCookies = [
-    parsedCookies.participant_token === undefined
-      ? undefined
-      : `participant_token=${parsedCookies.participant_token}`,
-    parsedCookies.temporary_participant_token === undefined
-      ? undefined
-      : `temporary_participant_token=${parsedCookies.temporary_participant_token}`,
-  ].filter((value): value is string => value !== undefined)
+    cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN),
+    cookieName(COOKIE_NAMES.TEMPORARY_PARTICIPANT_TOKEN),
+  ].flatMap((name) =>
+    parsedCookies[name] === undefined ? [] : [`${name}=${parsedCookies[name]}`]
+  )
   const cookie =
     forwardedCookies.length === 0 ? undefined : forwardedCookies.join('; ')
   const responseTimestamp = dependencies.now?.().getTime() ?? Date.now()
@@ -339,7 +337,7 @@ async function handleAddAssessmentResponse(
     correlationData = await dependencies.verifyToken(
       correlationKey,
       dependencies.appSecret,
-      { issuer: dependencies.assessmentApiOrigin }
+      { issuer: dependencies.assessmentApiOrigin, logFailure: false }
     )
   } catch {
     requestLog.log.info(
@@ -373,52 +371,22 @@ async function handleAddAssessmentResponse(
     )
   }
 
-  const cookies = parseCookies(
-    typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined
-  )
-  const participantToken = cookies['next-auth.participant-session-token']
-  let participant: JWTPayload | null = null
-  try {
-    participant = participantToken
-      ? await dependencies.verifyToken(
-          participantToken,
-          dependencies.appSecret,
-          { issuer: dependencies.authOrigin }
-        )
-      : null
-  } catch {
+  const session = await assessmentSession(req.headers.cookie, dependencies)
+  if ('error' in session || !UUID_PATTERN.test(session.participantId)) {
+    const error =
+      'error' in session ? session.error : 'missing_invalid_assessment_cookie'
     requestLog.log.info(
-      { event: 'response.rejected', reason: 'invalid_assessment_cookie' },
+      { event: 'response.rejected', reason: error },
       'Assessment response rejected'
     )
-    return sendJson(req, res, dependencies.allowedOrigins, 401, {
-      error: 'invalid_assessment_cookie',
-    })
-  }
-
-  if (
-    participant?.sub === undefined ||
-    participant.role !== 'PARTICIPANT' ||
-    participant.scope !== UserLoginScope.EDUID ||
-    !UUID_PATTERN.test(participant.sub)
-  ) {
-    requestLog.log.info(
-      {
-        event: 'response.rejected',
-        reason: 'missing_invalid_assessment_cookie',
-      },
-      'Assessment response rejected'
-    )
-    return sendJson(req, res, dependencies.allowedOrigins, 401, {
-      error: 'missing_invalid_assessment_cookie',
-    })
+    return sendJson(req, res, dependencies.allowedOrigins, 401, { error })
   }
 
   const transportAttemptedAt = dependencies.now?.() ?? new Date()
   const message: AssessmentResponseCommand = {
     submissionId,
     correlationId: submissionId,
-    participantId: participant.sub,
+    participantId: session.participantId,
     liveQuizId,
     instanceId: String(instanceId),
     blockExecution: correlationData.execution,

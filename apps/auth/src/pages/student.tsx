@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Footer from '@klicker-uzh/shared-components/src/Footer'
 import LanguageChanger from '@klicker-uzh/shared-components/src/LanguageChanger'
 import { Button, H1, UserNotification } from '@uzh-bf/design-system'
@@ -191,8 +192,7 @@ export async function getServerSideProps({
     props: {
       redirectTo:
         target.url ??
-        (process.env.NEXT_PUBLIC_ASSESSMENT_URL ||
-          'https://assessment.klicker.uzh.ch'),
+        (publicUrls.assessment || 'https://assessment.klicker.uzh.ch'),
       messages: (await import(`@klicker-uzh/i18n/messages/${locale}`)).default,
     },
   }

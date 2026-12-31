@@ -16,7 +16,9 @@ import {
   SetLiveQuizPinDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { QUESTION_GROUPS } from '@klicker-uzh/shared-components/src/constants'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { addApolloState, initializeApollo } from '@lib/apollo'
 import {
   Button,
@@ -135,7 +137,7 @@ Promise<{
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(
-        process.env.NEXT_PUBLIC_ADD_RESPONSE_URL as string,
+        publicUrls.addResponse as string,
         requestOptions
       )
       let body: Record<string, unknown> = {}
@@ -572,6 +574,9 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   }
 
   const apolloClient = initializeApollo()
+  const participantCookieName = cookieName(
+    COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION
+  )
 
   let liveQuiz = null
   try {
@@ -580,10 +585,8 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
       variables: { id: ctx.query?.id as string },
       context: {
         headers: {
-          authorization: ctx.req.cookies?.[
-            'next-auth.participant-session-token'
-          ]
-            ? `Bearer ${ctx.req.cookies?.['next-auth.participant-session-token'] ?? ''}`
+          authorization: ctx.req.cookies?.[participantCookieName]
+            ? `Bearer ${ctx.req.cookies?.[participantCookieName] ?? ''}`
             : undefined,
         },
       },

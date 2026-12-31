@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net'
 import { createLogger } from '@klicker-uzh/logging/node'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createResponseServer,
@@ -18,6 +19,7 @@ const servers: ReturnType<typeof createResponseServer>[] = []
 const logRecords: Record<string, unknown>[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   logRecords.length = 0
   await Promise.all(
@@ -81,12 +83,16 @@ async function startServer(deps: ResponseServerDependencies) {
   return `http://127.0.0.1:${address.port}`
 }
 
-async function submit(baseUrl: string, submissionId = SUBMISSION_ID) {
+async function submit(
+  baseUrl: string,
+  submissionId = SUBMISSION_ID,
+  cookie = `next-auth.participant-session-token=${PARTICIPANT_TOKEN}`
+) {
   return fetch(`${baseUrl}/AddResponse`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      cookie: `next-auth.participant-session-token=${PARTICIPANT_TOKEN}`,
+      cookie,
     },
     body: JSON.stringify({
       submissionId,
@@ -99,6 +105,27 @@ async function submit(baseUrl: string, submissionId = SUBMISSION_ID) {
 }
 
 describe('assessment response receipt', () => {
+  it('accepts only an unambiguous participant session from this deployment', async () => {
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'quiz-test')
+    const deps = dependencies()
+    const baseUrl = await startServer(deps)
+    const raw = COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION
+    const name = cookieName(raw)
+    const valid = `${name}=${PARTICIPANT_TOKEN}`
+    for (const header of [
+      `${raw}=${PARTICIPANT_TOKEN}`,
+      `${valid}; ${name}=other`,
+      `${name}=other; ${valid}`,
+    ]) {
+      const response = await submit(baseUrl, SUBMISSION_ID, header)
+      expect(response.status).toBe(401)
+    }
+    expect(deps.pushEvent).not.toHaveBeenCalled()
+    const accepted = await submit(baseUrl, SUBMISSION_ID, valid)
+    expect(accepted.status).toBe(200)
+    expect(deps.pushEvent).toHaveBeenCalledTimes(1)
+  })
+
   it('fails startup when required assessment configuration is missing', () => {
     expect(() =>
       validateResponseServerConfig(
@@ -267,6 +294,24 @@ describe('assessment response receipt', () => {
 })
 
 describe('regular response transport', () => {
+  it('forwards only the scoped participant cookies to the authenticated worker', async () => {
+    vi.stubEnv('KLICKER_COOKIE_NAMESPACE', 'quiz-test')
+    const deps = dependencies({ assessmentMode: false })
+    const baseUrl = await startServer(deps)
+    const participant = `${cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN)}=participant`
+    const temporary = `${cookieName(COOKIE_NAMES.TEMPORARY_PARTICIPANT_TOKEN)}=temporary`
+    const response = await submit(
+      baseUrl,
+      SUBMISSION_ID,
+      `participant_token=unscoped; ${temporary}; unrelated=value; ${participant}`
+    )
+    expect(response.status).toBe(200)
+    expect(deps.pushEvent).toHaveBeenCalledWith(
+      'response-received:authenticated',
+      expect.objectContaining({ cookie: `${participant}; ${temporary}` })
+    )
+  })
+
   it('answers 500 instead of crashing when Hatchet publication fails', async () => {
     const unhandled = vi.fn()
     process.on('unhandledRejection', unhandled)

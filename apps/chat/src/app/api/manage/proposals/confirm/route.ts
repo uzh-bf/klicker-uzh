@@ -1,14 +1,13 @@
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import type { AppLogger } from '@klicker-uzh/logging/node'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { cookies } from 'next/headers'
-import { NextRequest, NextResponse } from 'next/server'
+import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
+import { getGraphqlEndpoint } from '@/src/lib/server/graphqlEndpoint'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
-import {
-  getRouteLogger,
-  withRouteLogging,
-} from '@/src/lib/server/requestLogging'
+import { withRouteLogging } from '@/src/lib/server/requestLogging'
 import {
   confirmManageProposal,
   getRequiredManageOrigin,
@@ -27,20 +26,6 @@ const confirmRateLimiter = createRateLimiter(10, 5 * 60 * 1000)
 const confirmProposalSchema = z.object({
   proposalToken: z.string().trim().min(1),
 })
-
-function getGraphqlEndpoint() {
-  const origin = process.env.APP_ORIGIN_API?.replace(/\/$/, '')
-  if (!origin) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('APP_ORIGIN_API is required')
-    }
-    getRouteLogger().warn(
-      { event: 'chat.manage.api_origin.defaulted' },
-      'APP_ORIGIN_API is not set; falling back to http://localhost:3000 for local dev only'
-    )
-  }
-  return `${origin ?? 'http://localhost:3000'}/api/graphql`
-}
 
 async function handlePOST(req: NextRequest, log: AppLogger) {
   if (isAssessmentMode()) {
@@ -81,7 +66,9 @@ async function handlePOST(req: NextRequest, log: AppLogger) {
   }
 
   const cookieStore = await cookies()
-  const sessionToken = cookieStore.get('next-auth.session-token')?.value
+  const sessionToken = cookieStore.get(
+    cookieName(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)
+  )?.value
   if (!sessionToken) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

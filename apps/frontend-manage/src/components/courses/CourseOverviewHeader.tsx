@@ -19,6 +19,7 @@ import {
   UpdateCourseSettingsDocument,
   UserProfileDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button, Dropdown, H1, UserNotification } from '@uzh-bf/design-system'
 import dayjs from 'dayjs'
 import { useRouter } from 'next/router'
@@ -87,37 +88,37 @@ function CourseOverviewHeader({
 
   const ltiDropdownItems = [
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/course/${course.id}`,
+      href: `${publicUrls.pwa}/${course.language}/course/${course.id}`,
       t,
       name: course.name,
       label: t('manage.course.linkLTILeaderboardLabel'),
     }),
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/course/${course.id}/docs`,
+      href: `${publicUrls.pwa}/${course.language}/course/${course.id}/docs`,
       t,
       name: course.name,
       label: t('manage.course.linkLTIDocsLabel'),
     }),
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/course/${course.id}/liveQuizzes/overview`,
+      href: `${publicUrls.pwa}/${course.language}/course/${course.id}/liveQuizzes/overview`,
       t,
       name: course.name,
       label: t('manage.course.linkLTILiveQuizzesLabel'),
     }),
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/course/${course.id}/practiceQuizzes/overview`,
+      href: `${publicUrls.pwa}/${course.language}/course/${course.id}/practiceQuizzes/overview`,
       t,
       name: course.name,
       label: t('manage.course.linkLTIPracticeQuizzesLabel'),
     }),
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/course/${course.id}/microLearnings/overview`,
+      href: `${publicUrls.pwa}/${course.language}/course/${course.id}/microLearnings/overview`,
       t,
       name: course.name,
       label: t('manage.course.linkLTIMicroLearningsLabel'),
     }),
     getLTIAccessLink({
-      href: `${process.env.NEXT_PUBLIC_PWA_URL}/${course.language}/createAccount`,
+      href: `${publicUrls.pwa}/${course.language}/createAccount`,
       t,
       name: course.name,
       label: t('manage.course.linkLTIAccountManagement'),

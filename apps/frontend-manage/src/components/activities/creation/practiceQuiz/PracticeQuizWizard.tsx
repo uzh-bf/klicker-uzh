@@ -28,6 +28,7 @@ import {
   type PublicationStatus,
   QAdaptivePracticeQuizPreviewWithRuntimeLimitsDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import {
   resolveActivityWizardMode,
@@ -612,8 +613,8 @@ function PracticeQuizWizard({
     ({ value, isAssessmentEnabled }) =>
       value === selectedCourseId && isAssessmentEnabled
   )
-    ? process.env.NEXT_PUBLIC_ASSESSMENT_URL
-    : process.env.NEXT_PUBLIC_PWA_URL
+    ? publicUrls.assessment
+    : publicUrls.pwa
   const isActivityReviewer =
     creationData?.createPracticeQuiz?.isActivityReviewer ??
     editingData?.editPracticeQuiz?.isActivityReviewer

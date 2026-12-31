@@ -2,7 +2,7 @@
 type: Auth Model
 title: Auth Model
 description: Login flows for lecturers and participants, origin-based cookie selection in the backend, JWT scopes, and LTI launch rules.
-timestamp: '2026-09-19'
+timestamp: '2026-12-29'
 tags:
   - backend
   - auth
@@ -11,7 +11,7 @@ tags:
 
 # Auth Model
 
-**The non-obvious core: the backend chooses which auth cookie to read based on the request's `Origin` header.** `jwtMiddleware` (`apps/backend-docker/src/app.ts`) inspects `req.headers.origin` against the `APP_MANAGE_SUBDOMAIN`/`APP_CONTROL_SUBDOMAIN`/`APP_STUDENT_SUBDOMAIN` env vars (defaults `manage`/`control`/`pwa`):
+**The backend uses the request’s `Origin` to select a session cookie.** In `apps/backend-docker/src/app.ts:sessionTokens`, the configured subdomains identify the lecturer, controller, student and assessment apps. The table shows the default subdomains and cookie names before any deployment namespace.
 
 | Request origin                      | Cookie(s) tried, in order                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
@@ -19,7 +19,11 @@ tags:
 | pwa                                 | `participant_token` → `temporary_participant_token` → `next-auth.session-token` |
 | assessment (`ASSESSMENT_MODE=true`) | `next-auth.participant-session-token`                                           |
 
-A `Bearer` authorization header is always the final fallback (assessment live-quiz mode depends on it — marked `DO NOT TOUCH` in the source). Whatever token is found is verified with `verifyJWT(token, APP_SECRET)`; failure just yields an unauthenticated context, not an error. Consequence for local setups: apps and backend must share `APP_SECRET`, and cookie domains must match the origin the backend expects — this is why the Traefik `*.klicker.com` path mirrors production more faithfully than raw localhost.
+The live assessment quiz relies on the `Bearer` fallback when the selected cookie is absent. `jwtMiddleware` verifies the token with `APP_SECRET`. A failed verification leaves the GraphQL context anonymous. Local apps and the backend must share that secret and use matching cookie domains.
+
+Each backend process allows 100 verification requests per second for the same set of credentials. This keeps students behind a shared IP independent. A second limit counts up to 4,096 pending or failed checks per one-second window across the process. Successful checks leave that count when the response finishes. An exhausted limit returns HTTP 429 with `Retry-After: 1`. Requests without credentials skip both limits. The PWA may send up to four copies of its participant cookie, for example during a cookie-domain transition. More copies return HTTP 400.
+
+Assessment submissions to `POST /AddResponse` require a signed correlation key and a single distinct participant session value. `apps/response-api/src/assessmentSession.ts:assessmentSession` verifies the signature and configured Auth issuer, then requires a subject, the participant role and Edu-ID scope. An absent, conflicting or invalid session returns HTTP 401 before the vote lookup or response event.
 
 ## Lecturer login (`apps/auth`)
 
@@ -40,7 +44,7 @@ The NextAuth cookie domain is derived by stripping the first subdomain label fro
 - **Temporary (anonymous)** — `temporary_participant_token` cookie, role `TEMPORARY_PARTICIPANT`.
 - **LTI 1.3 only** — `apps/lti` (ltijs 7). ltijs keeps the OIDC launch state in the browser's `localStorage` instead of cookies, so a launch inside an LMS iframe works when the browser blocks third-party cookies, and a launch posted from another browser fails state validation. There is no dev mode that skips this check. The launch then continues on the same-origin `/handoff` route, which issues the 5-minute KlickerUZH LTI token as `?jwt=` and the `lti-token` cookie; each launch can use it once, within 5 minutes. Other services, such as e-learning, also sign users in through this output, so its shape is a contract. Launch targets resolve in strict precedence `custom claim (klicker_redirect_to)` → `query redirectTo`, with **no env fallback**; validation fails closed on the first present-but-invalid source and checks URL hostnames exact/subdomain against `COOKIE_DOMAIN` and `DF_DOMAIN` — never substring matching (`apps/lti/src/launchTarget.ts`).
 
-**LTI launch token contract.** After resolving the target, `apps/lti` signs a 5-minute HS256 JWT with `sub`, `email` (absent when the LMS does not release it), `scope: 'LTI1.3'`, `iss` = `APP_ORIGIN_LTI`, `aud` = the launch target's bare origin, and the launch context claims `context_id`, `context_title` and `roles` (LTI role URIs) from `apps/lti/src/launchClaims.ts`. External DF apps depend on these names: add claims, never rename them. OpenOLAT generates `context_id` per LTI course element (a course copy gets a new one) and does not show it in its UI, so it can only be learnt from a launch. The token is signed with `APP_SECRET` and also set as the `lti-token` cookie, unless the target origin has its own secret in `LTI_AUDIENCE_SECRETS` (JSON object, exact origin → secret of at least 32 characters); then it is signed with that secret and no cookie is set, so the receiving app never needs `APP_SECRET`. At startup the service refuses an audience key that is not an https origin it may redirect to, a secret equal to `APP_SECRET`, or a secret shared by two origins, because each would silently hand the app a token that Klicker accepts; a malformed value therefore stops the service, so validate it before deploying. Klicker's own verifiers do not check `aud`. Roles are capped at 20 URIs and 1024 characters in total, so the token stays well within the cookie size limit.
+**LTI launch token contract.** After resolving the target, `apps/lti` signs a 5-minute HS256 JWT with `sub`, `email` (absent when the LMS does not release it), `scope: 'LTI1.3'`, `iss` = `APP_ORIGIN_LTI`, `aud` = the launch target's bare origin, and the launch context claims `context_id`, `context_title` and `roles` (LTI role URIs) from `apps/lti/src/launchClaims.ts`. External DF apps depend on these names: add claims, never rename them. OpenOLAT generates `context_id` per LTI course element (a course copy gets a new one) and does not show it in its UI, so it can only be learnt from a launch. The token is signed with `APP_SECRET` and also set as the `lti-token` cookie, unless the target origin has its own secret in `LTI_AUDIENCE_SECRETS` (JSON object, exact origin → secret of at least 32 characters); then it is signed with that secret and no cookie is set, so the receiving app never needs `APP_SECRET`. At startup the service refuses an audience key that is not an https origin it may redirect to or whose host ends in a dot, a secret equal to `APP_SECRET`, or a secret shared by two origins, because each would silently hand the app a token that Klicker accepts; a malformed value therefore stops the service, so validate it before deploying. Klicker's own verifiers do not check `aud`. A trailing dot in the target host is removed before the secret is chosen. `context_id` and `context_title` are left out above 255 bytes each, and roles are capped at 20 URIs and 1024 bytes in total, so the token stays well within the cookie size limit.
 
 **LTI 1.1 is retired and must not be reintroduced without signature verification.** The removed path derived a login identity from an unauthenticated form POST; no OAuth 1.0a signature was ever checked. `resolveOrCreateParticipantForLti` (`packages/graphql/src/services/accounts.ts`) now rejects any launch whose `scope` is not `LTI1.3`, so the trust boundary is enforced server-side rather than by the absence of a caller.
 

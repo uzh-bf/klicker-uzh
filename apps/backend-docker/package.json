@@ -35,11 +35,12 @@
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",
     "express": "4.21.2",
+    "express-rate-limit": "7.5.0",
     "graphql": "16.11.0",
     "graphql-ws": "5.16.0",
     "graphql-yoga": "3.9.1",
     "ioredis": "5.4.1",
-    "ws": "8.21.0"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@istanbuljs/nyc-config-typescript": "~1.0.2",
@@ -85,8 +86,8 @@
     "start": "node -r dotenv/config dist/index.js",
     "start:test": "nyc --silent node -r dotenv/config --import ./scripts/playwright-feature-flags.mjs dist/index.js",
     "test": "pnpm run test:run",
-    "test:run": "tsx --test \"src/**/*.test.ts\" test/kbHttpRoutes.test.ts test/localFeatureFlags.test.ts && vitest run --dir test --exclude '**/kbHttpRoutes.test.ts' --exclude '**/localFeatureFlags.test.ts'",
-    "test:watch": "vitest --dir test --exclude '**/kbHttpRoutes.test.ts' --exclude '**/localFeatureFlags.test.ts'"
+    "test:run": "tsx --test \"src/**/*.test.ts\" test/kbHttpRoutes.test.ts test/localFeatureFlags.test.ts test/sessionLimits.test.ts && vitest run --dir test --exclude '**/kbHttpRoutes.test.ts' --exclude '**/localFeatureFlags.test.ts' --exclude '**/sessionLimits.test.ts'",
+    "test:watch": "vitest --dir test --exclude '**/kbHttpRoutes.test.ts' --exclude '**/localFeatureFlags.test.ts' --exclude '**/sessionLimits.test.ts'"
   },
   "engines": {
     "node": "=24"

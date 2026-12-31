@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { expect, type Locator, type Page } from '@playwright/test'
+import { errors, expect, type Locator, type Page } from '@playwright/test'
 import * as jose from 'jose'
 import { createHash } from 'node:crypto'
 import {
@@ -385,6 +385,27 @@ export async function loginStudentPassword(
   await expect(page.getByTestId('homepage')).toBeVisible()
 }
 
+export async function hasLiveQuizAccountPrompt(
+  page: Page,
+  dialog: Locator,
+  timeout: number
+) {
+  // The PWA mounts Home for signed-in participants even when the mobile
+  // menu is hidden on desktop. The answer form alone can precede the prompt.
+  const signedIn = page.getByTestId('mobile-menu-home')
+  try {
+    await dialog
+      .filter({ visible: true })
+      .or(signedIn)
+      .first()
+      .waitFor({ state: 'attached', timeout })
+  } catch (error) {
+    // A non-gamified quiz can also be open without an account.
+    if (!(error instanceof errors.TimeoutError)) throw error
+  }
+  return dialog.isVisible()
+}
+
 export async function acceptGamifiedLiveQuizAccountPrompt(
   page: Page,
   _activityDisplayName?: string
@@ -395,17 +416,8 @@ export async function acceptGamifiedLiveQuizAccountPrompt(
   const submitAnswer = page.getByTestId('student-submit-answer')
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const promptAppeared = await dialog
-      .waitFor({ state: 'visible', timeout: 5_000 })
-      .then(() => true)
-      .catch(() => false)
-
-    // Break rather than return: the block activation propagates to the
-    // participant client asynchronously, so the answer form can still be
-    // arriving when the prompt no longer appears. Returning here skipped the
-    // visibility wait below and left the caller asserting against a locator
-    // that did not exist yet.
-    if (!promptAppeared) break
+    // Block activation can still be in flight. Always wait for the answer form below.
+    if (!(await hasLiveQuizAccountPrompt(page, dialog, 5_000))) break
 
     await page.getByTestId('participate-anonymously').click()
     await expect(dialog).toBeHidden()

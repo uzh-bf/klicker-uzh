@@ -1,11 +1,13 @@
 import { useQuery } from '@apollo/client'
 import { GetCoursePracticeQuizDocument } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { addApolloState, initializeApollo } from '@lib/apollo'
 import getParticipantToken from '@lib/getParticipantToken'
 import useParticipantToken from '@lib/useParticipantToken'
 import { UserNotification } from '@uzh-bf/design-system'
-import { GetServerSidePropsContext } from 'next'
+import type { GetServerSidePropsContext } from 'next'
 import { useTranslations } from 'next-intl'
 import nookies from 'nookies'
 import { useState } from 'react'
@@ -117,9 +119,7 @@ function PracticePool({ courseId, participantToken, cookiesAvailable }: Props) {
           onAllStacksCompletion={handleAllStacksCompletion}
         />
       )}
-      <Footer
-        browserLink={`${process.env.NEXT_PUBLIC_PWA_URL}/course/${courseId}/practice`}
-      />
+      <Footer browserLink={`${publicUrls.pwa}/course/${courseId}/practice`} />
     </Layout>
   )
 }
@@ -172,7 +172,7 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
 
     // remove the lti-token, if it is defined
     try {
-      nookies.destroy(ctx, 'lti-token', {
+      nookies.destroy(ctx, cookieName(COOKIE_NAMES.LTI_TOKEN), {
         domain: process.env.COOKIE_DOMAIN,
         path: '/',
       })

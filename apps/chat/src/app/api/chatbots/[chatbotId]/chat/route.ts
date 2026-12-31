@@ -3182,9 +3182,11 @@ async function handlePOST(
           },
           'Error while streaming chat response'
         )
+        // This races with streamText's onError, and only the first of the two
+        // writes is stored, so both must carry the streamed text.
         void failAssistantClaim(
           'response.stream.error',
-          undefined,
+          partialContent,
           servedModelId
         )
         finishLangfuseTrace('error', {

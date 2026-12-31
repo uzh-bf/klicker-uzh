@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
+import { firstVerifiedSession, readCookieValues } from './cookieTokens.js'
 
 const verifyOnly = (valid: string) => async (token: string) => {
   if (token !== valid) throw new Error('invalid token')
+  return { sub: 'student' }
 }
 
 describe('readCookieValues', () => {
@@ -29,18 +30,18 @@ describe('readCookieValues', () => {
   })
 })
 
-describe('pickVerifiedToken', () => {
+describe('firstVerifiedSession', () => {
   it('skips an expired duplicate that comes first', async () => {
-    assert.equal(
-      await pickVerifiedToken(['old', 'new'], verifyOnly('new')),
-      'new'
+    assert.deepEqual(
+      await firstVerifiedSession(['old', 'new'], verifyOnly('new')),
+      { sub: 'student' }
     )
   })
 
-  it('keeps the first value when none verifies', async () => {
+  it('keeps the user anonymous when none verifies', async () => {
     assert.equal(
-      await pickVerifiedToken(['old', 'older'], verifyOnly('new')),
-      'old'
+      await firstVerifiedSession(['old', 'older'], verifyOnly('new')),
+      null
     )
   })
 })

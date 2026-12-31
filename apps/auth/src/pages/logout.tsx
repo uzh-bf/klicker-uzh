@@ -1,3 +1,4 @@
+import { isolated } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { signOut } from 'next-auth/react'
 import { useRouter } from 'next/router'
 import { useEffect } from 'react'
@@ -11,12 +12,12 @@ export default function Logout() {
         // Sign out from NextAuth first
         await signOut({ redirect: false })
 
-        // Redirect to main website
-        router.push('https://www.klicker.uzh.ch')
+        // Return to the local sign-in page in an isolated deployment
+        router.push(isolated ? '/' : 'https://www.klicker.uzh.ch')
       } catch (error) {
         console.error('Error during logout:', error)
         // Still redirect even if there's an error
-        router.push('https://www.klicker.uzh.ch')
+        router.push(isolated ? '/' : 'https://www.klicker.uzh.ch')
       }
     }
     exec()

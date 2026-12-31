@@ -13,6 +13,7 @@ import {
   UserLoginScope,
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import {
   Navigation,
   type NavigationDropdownItemProps,
@@ -320,8 +321,7 @@ function Header({
           key: 'logout',
           type: 'link',
           label: t('shared.generic.logout'),
-          onClick: () =>
-            router.push(`${process.env.NEXT_PUBLIC_AUTH_URL}/logout`),
+          onClick: () => router.push(`${publicUrls.auth}/logout`),
           data: { cy: 'logout' },
         },
       ],

@@ -1,4 +1,5 @@
 import hashes from '@klicker-uzh/graphql/dist/client.json'
+import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { z } from 'zod'
 
 const captureResultSchema = z.object({
@@ -67,11 +68,13 @@ export async function captureResponseExampleThroughManage({
   sessionToken: string
 }) {
   const response = await fetchImpl(graphqlEndpoint, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
     body: JSON.stringify(buildResponseExampleCaptureGraphqlRequest(input)),
     headers: {
       authorization: `Bearer ${sessionToken}`,
       'content-type': 'application/json',
-      cookie: `next-auth.session-token=${sessionToken}`,
+      cookie: `${cookieName(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)}=${sessionToken}`,
       origin: manageOrigin,
       'x-graphql-yoga-csrf': 'true',
     },

@@ -20,7 +20,10 @@ const {
   runFingerprintCli,
   trackedBlob,
 } = require('./image-input-fingerprint.cjs')
-const { STAGING_IMAGE_TARGETS } = require('./staging-image-targets.cjs')
+const {
+  PREVIEW_IMAGE_TARGETS,
+  STAGING_IMAGE_TARGETS,
+} = require('./staging-image-targets.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
 const DIGEST = `sha256:${'a'.repeat(64)}`
@@ -62,6 +65,77 @@ test('a FROM line resolves to a registry reference and stage references are skip
     'docker.io/library/node:24.21.0-alpine',
     'node:24',
   ])
+})
+
+test('the preview PWA uses its local stage when the previous image is absent or empty', () => {
+  const target = PREVIEW_IMAGE_TARGETS.find((entry) => entry.id === 'pwa')
+  for (const buildArguments of [[], ['PREVIOUS_IMAGE=']]) {
+    const result = fingerprintTarget({
+      buildArguments,
+      inspect: (reference) => {
+        assert.match(reference, /^(?:docker\.io\/library\/)?node[:@]/)
+        return JSON.stringify({ Digest: DIGEST })
+      },
+      rootDirectory: ROOT,
+      target,
+    })
+    assert.ok(result.baseImages.length > 0)
+  }
+})
+
+test('an external previous release needs its own digest and a moved tag changes the fingerprint', () => {
+  const previous = 'registry.example.test:5000/team/pwa:previous'
+  function fingerprint(previousDigest) {
+    return fingerprintTarget({
+      buildArguments: [`PREVIOUS_IMAGE=${previous}`],
+      inspect: (reference) =>
+        JSON.stringify({
+          Digest: reference === previous ? previousDigest : DIGEST,
+        }),
+      rootDirectory: ROOT,
+      target: targetById('frontend-pwa-arm'),
+    }).fingerprint
+  }
+  assert.throws(() => fingerprint(), /no canonical digest/)
+  assert.notEqual(fingerprint(DIGEST), fingerprint(OTHER_DIGEST))
+})
+
+test('an explicit empty build argument overrides a global default and uses the earlier stage', () => {
+  const dockerfile = [
+    'ARG PRIOR="example.test/app:stable"',
+    'FROM scratch AS empty',
+    'FROM ${PRIOR:-empty} AS assets',
+    'FROM assets',
+  ].join('\n')
+  assert.deepEqual(baseImageReferences(dockerfile), ['example.test/app:stable'])
+  assert.deepEqual(baseImageReferences(dockerfile, ['PRIOR=']), [])
+  assert.deepEqual(baseImageReferences(dockerfile, ['PRIOR=empty']), [])
+  assert.deepEqual(
+    baseImageReferences(dockerfile, ['PRIOR=example.test/app:new']),
+    ['example.test/app:new']
+  )
+})
+
+test('ambiguous or unresolved dynamic bases fail before registry inspection', () => {
+  const from = 'FROM ${PRIOR:-empty}'
+  const dockerfile = `ARG PRIOR\nFROM scratch AS empty\n${from}`
+  for (const invalid of [
+    'ARG PRIOR\nFROM ${PRIOR:-scratch} AS assets',
+    `FROM scratch AS empty\nARG PRIOR\n${from}`,
+    `ARG PRIOR\n${from}\nFROM scratch AS empty`,
+    `ARG PRIOR\nFROM example.test/empty:tag\n${from}`,
+    `ARG PRIOR=one\n${dockerfile}`,
+    `ARG PRIOR=$OTHER\nFROM scratch AS empty\n${from}`,
+    'ARG PRIOR\nFROM ${PRIOR:-${OTHER}}',
+  ]) {
+    assert.throws(() => baseImageReferences(invalid), /ARG|FROM/)
+  }
+  for (const value of ['$OTHER', '--help', 'a b', 'two\nlines']) {
+    assert.throws(
+      () => baseImageReferences(dockerfile, [`PRIOR=${value}`]),
+      /FROM/
+    )
+  }
 })
 
 test('build arguments are normalized to a sorted, duplicate-free shape', () => {
