@@ -66,7 +66,7 @@ import { toLowerCase } from 'remeda'
 import type { Context } from '../lib/context.js'
 import { computeFsrsResult, type FsrsResult } from '../lib/spacedRepetition.js'
 import type { CaseStudyElementOptions, ResponseInput } from '../ops.js'
-import { upsertDailyTimelineEntry } from './participants.js'
+import { recordCourseAward } from './participants.js'
 
 type ExistingInstanceType = DB.ElementInstance & {
   elementStack?: {
@@ -2227,27 +2227,6 @@ async function incrementParticipantXp({
   })
 }
 
-async function updateLeaderboardOnQuestionResponse({
-  prisma,
-  participantId,
-  courseId,
-  pointsAwarded,
-}: {
-  prisma: PrismaTransactionClient
-  participantId: string
-  courseId: string
-  pointsAwarded: number
-}) {
-  return prisma.leaderboardEntry.upsert({
-    where: {
-      type_participantId_courseId: { type: 'COURSE', courseId, participantId },
-    },
-    create: { type: 'COURSE', courseId, participantId, score: pointsAwarded },
-    update: { score: { increment: pointsAwarded } },
-    select: { id: true },
-  })
-}
-
 export async function respondToQuestion(
   {
     id,
@@ -2386,31 +2365,14 @@ export async function respondToQuestion(
         })
       }
 
-      const balance =
-        pointsAwarded === null
-          ? null
-          : await updateLeaderboardOnQuestionResponse({
-              prisma,
-              participantId,
-              courseId,
-              pointsAwarded,
-            })
       if (xpAwarded > 0 || pointsAwarded !== null) {
-        await upsertDailyTimelineEntry({
+        await recordCourseAward({
           prisma,
+          participationId: participation.id,
           participantId,
           courseId,
           xpAwarded,
           pointsAwarded: pointsAwarded ?? undefined,
-        })
-      }
-
-      // Linking a first balance upgrades the participation lock. Do this
-      // after the timeline so concurrent group awards can check its foreign key.
-      if (balance) {
-        await prisma.participation.updateMany({
-          where: { id: participation.id, courseLeaderboardId: null },
-          data: { courseLeaderboardId: balance.id },
         })
       }
     }
@@ -2869,6 +2831,10 @@ export async function respondToElementStack(
   }
 }
 
+// The mutation returns null for an invalid stack. Exit the transaction by
+// throwing first, so an earlier answer cannot consume the student's attempt.
+class InvalidMicroLearningAnswer extends Error {}
+
 async function submitElementStack(
   input: RespondToElementStackInput,
   ctx: Context,
@@ -2922,26 +2888,41 @@ async function submitElementStack(
     return recordStackResponses(input, participation, ctx)
   }
 
-  return ctx.prisma.$transaction(async (prisma) => {
-    const lockedId = await lockParticipation(prisma, courseId, participantId)
-    if (lockedId !== participation.id) return null
+  return ctx.prisma
+    .$transaction(async (prisma) => {
+      const lockedId = await lockParticipation(prisma, courseId, participantId)
+      if (lockedId !== participation.id) return null
 
-    // A request waiting for the lock must see the previous commit, including
-    // when the two submissions contain different subsets of this stack.
-    const answered = await prisma.questionResponse.findFirst({
-      where: {
-        participantId,
-        elementInstanceId: { in: stack.elements.map(({ id }) => id) },
-      },
-      select: { id: true },
-    })
-    if (answered) return null
+      // A request waiting for the lock must see the previous commit, including
+      // when the two submissions contain different subsets of this stack.
+      const answered = await prisma.questionResponse.findFirst({
+        where: {
+          participantId,
+          elementInstanceId: { in: stack.elements.map(({ id }) => id) },
+        },
+        select: { id: true },
+      })
+      if (answered) return null
 
-    return recordStackResponses(input, participation, {
-      user: ctx.user,
-      microLearningTx: prisma,
+      // Group grading updates XP before the balance and daily timeline. A
+      // zero-XP answer can touch both before a later answer awards XP, so
+      // take the participant lock once for a multi-question attempt.
+      if (responses.length > 1) {
+        await prisma.$queryRaw`
+          SELECT 1 FROM "Participant"
+          WHERE "id" = ${participantId}::uuid FOR NO KEY UPDATE
+        `
+      }
+
+      return recordStackResponses(input, participation, {
+        user: ctx.user,
+        microLearningTx: prisma,
+      })
     })
-  })
+    .catch((error: unknown) => {
+      if (error instanceof InvalidMicroLearningAnswer) return null
+      throw error
+    })
 }
 
 async function recordStackResponses(
@@ -2988,6 +2969,10 @@ async function recordStackResponses(
       answerTime: elementAnswerTime,
       skipTracking: isOwner,
     })
+
+    if ('microLearningTx' in ctx && grading === null) {
+      throw new InvalidMicroLearningAnswer()
+    }
 
     // update stack status
     if (grading) {

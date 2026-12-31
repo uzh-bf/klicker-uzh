@@ -3,7 +3,7 @@
  * Playwright translation of Q-practice-quiz.
  * Mirrors the original Cypress workflow with native Playwright actions.
  */
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Route } from '@playwright/test'
 import fs from 'node:fs'
 import { test } from '../util/fixtures.js'
 import { getDatetimeValidationString } from '../util/helpers.js'
@@ -77,7 +77,41 @@ test.describe.serial('Different practice quiz workflows', () => {
       'not.be.disabled'
     )
     await page.getByTestId('sc-0-answer-option-0').click()
-    await page.getByTestId('student-stack-submit').click()
+    // Reject only this submission. Retry against the real service without
+    // selecting an answer again, then check the usual grading and points.
+    const submit = page.getByTestId('student-stack-submit')
+    const graphql = /\/graphql(?:-proxy)?(?:[/?]|$)/
+    const rejectBusy = async (route: Route) => {
+      const request = route.request()
+      if (
+        request.method() !== 'POST' ||
+        request.postDataJSON()?.operationName !== 'RespondToElementStack'
+      ) {
+        return route.fallback()
+      }
+      await route.fulfill({
+        json: {
+          data: null,
+          errors: [
+            {
+              message: 'Submission queue full',
+              extensions: { code: 'STACK_SUBMISSION_BUSY' },
+            },
+          ],
+        },
+      })
+    }
+    await page.route(graphql, rejectBusy)
+    try {
+      await submit.click()
+      await expect(
+        page.locator('[data-sonner-toast][data-type="error"]')
+      ).toBeVisible()
+      await expect(submit).toBeEnabled()
+    } finally {
+      await page.unroute(graphql, rejectBusy)
+    }
+    await submit.click()
     await expectByAssertion(
       page.getByTestId('sc-0-answer-option-0'),
       'be.disabled'

@@ -1332,7 +1332,7 @@ export default {
       liveQuizGamifiedCourseNoParticipation:
         'This live quiz is part of a gamified course. Since you have not joined this course, you will only collect points within this quiz. Your points will appear on the quiz leaderboard. If you do not want this, please <logout>log out</logout> and rejoin the quiz via the link.',
       liveQuizCourseParticipationInactive:
-        'This live quiz is part of a gamified course, but you are currently not participating in the gamification. To join the leaderboard and collect points in this quiz, join the <link>leaderboard on the course overview</link> and rejoin the quiz.',
+        'You can earn points without appearing on the leaderboard. To show your rank and points, <link>join the course leaderboard</link>.',
       liveQuizGamifiedAssessment:
         'Diese Live Quiz ist gamifiziert und gleichzeitig Teil eines Assessment-Kurses. Um nicht mit Ihrem Pseudonym auf dem Leaderboard zu erscheinen, gehen Sie bitte in die Profileinstellungen und stellen Sie die Anzeigeoption Ihres Profils entsprechend um.',
       rank: 'Rank',
@@ -1433,7 +1433,7 @@ export default {
       joinLeaderboardNotice: `
 🎊 A warm welcome, {username}, to the course "{courseName}" 🎊
 
-Leaderboard participation is voluntary. You can use all course activities, collect points and view your personal statistics without joining. Joining makes your username, rank, points and achievements visible to other participants. You can leave and rejoin at any time; your points and personal statistics remain available.
+Leaderboard participation is voluntary. You can use all course activities, collect points and view your personal statistics without joining. If you join, other participants can see your rank, points and achievements. They see your username only if your profile and theirs are both public. You can leave and rejoin at any time. You keep your points and personal statistics.
 `,
       activityPreview:
         'You are seeing an activity preview for the {activity} "{name}" (display name "{displayName}"). Please note that this preview is meant for the lecturer to test the activity from a student perspective. While most interaction functionalities are supported, no submitted responses are stored or will appear in the evaluation view.',
@@ -1726,7 +1726,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       open: 'open',
       joinLeaderboardTitle: 'Join the leaderboard for {name}',
       joinLeaderboardDescription:
-        'Participation is voluntary. You can use all course activities, collect points and view your personal statistics without joining the leaderboard. If you join, other participants see your username {username}, your rank, points and achievements in the leaderboard. You can leave and rejoin at any time. Your retained points count immediately; historical rank-dependent awards are not awarded retroactively. Your research and Learning Analytics choices are unaffected.',
+        'Participation is voluntary. You can use all course activities, collect points and view your personal statistics without joining the leaderboard. If you join, other participants can see your rank, points and achievements. They see your username {username} only if your profile and theirs are both public. You can leave and rejoin at any time. Your points count immediately. Rank awards are not granted retroactively. Your research and Learning Analytics choices are unaffected.',
       joinLeaderboardConfirm: 'Join leaderboard',
       joinLeaderboardError: 'Could not join the leaderboard. Please try again.',
       leaveLeaderboardError:
@@ -1770,6 +1770,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       flashcardYesResponse: 'Yes',
       resetAnswers: 'Reset answers',
       markAllAsRead: 'Mark all as read',
+      submissionBusy:
+        'KlickerUZH is busy. Your answers are still here but have not been submitted. Please try again.',
       read: 'Read',
       feedbackTransmitted: 'Your feedback has been transmitted successfully.',
       feedbackRequired: 'Please add a text to your feedback.',
@@ -1811,7 +1813,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       scheduledAvailableFrom:
         'The practice quiz {name} will be available from {date}.',
       inactiveParticipation:
-        'You have successfully completed the practice quiz <it>{name}</it>. Since you are not part of the leaderboards in this course, your points will not be saved. To collect points in the future, join the leaderboard through the course overview.',
+        'Your points from <it>{name}</it> are saved even if you stay off the leaderboard. You can join it from the course overview.',
       missingParticipation:
         'You have successfully completed the practice quiz <it>{name}</it>. Since you are not a member of this course, your points and experience points will not be saved. To collect points and XP in the future, join the course now.',
       correctAnswerOptions: 'Correct answer options',
@@ -1824,7 +1826,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       solvedMicrolearning:
         'You have successfully completed the microlearning <it>{name}</it>.',
       inactiveParticipation:
-        'You have successfully completed the microlearning <it>{name}</it>. Since you are not part of the leaderboards in this course, your points will not be saved. To collect points in the future, join the leaderboard through the course overview.',
+        'Your points from <it>{name}</it> are saved even if you stay off the leaderboard. You can join it from the course overview.',
       missingParticipation:
         'You have successfully completed the microlearning <it>{name}</it>. Since you are not a member of this course, your points and experience points will not be saved. To collect points and XP in the future, join the course now.',
       availableFrom: 'Available from {date}',

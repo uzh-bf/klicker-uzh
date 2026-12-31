@@ -893,23 +893,24 @@ describe('leaderboard publication retains private balances', () => {
       return { ownerId, courseId, participantId, stackId, instances, student }
     }
 
-    it.each([
-      { type: 'PRACTICE_QUIZ', correct: true },
-      { type: 'MICROLEARNING', correct: true },
-      { type: 'PRACTICE_QUIZ', correct: false },
-      { type: 'MICROLEARNING', correct: false },
-    ] as const)('lets group grading create the first daily timeline during a $type answer (correct=$correct)', async ({
-      type,
-      correct,
-    }) => {
-      const size = 500
-      const { ownerId, courseId, participantId, stackId, instances, student } =
-        await seedScoringStack(type, { anonymousAnswers: size })
-      const instance = instances[0]!
+    async function seedGradingActivity({
+      passed = false,
+      ownerId,
+      courseId,
+      participantId,
+    }: {
+      passed?: boolean
+      ownerId: string
+      courseId: string
+      participantId: string
+    }) {
       const ids = [randomUUID(), randomUUID()].sort().reverse()
       const now = new Date()
       await prisma.achievement.createMany({
-        data: [{ id: 9, icon: ownerId, type: 'PARTICIPANT' }],
+        data: [
+          { id: 8, icon: ownerId, type: 'PARTICIPANT' },
+          { id: 9, icon: ownerId, type: 'PARTICIPANT' },
+        ],
         skipDuplicates: true,
       })
       const activity = await prisma.groupActivity.create({
@@ -933,10 +934,31 @@ describe('leaderboard publication retains private balances', () => {
                 },
               },
               decisions: [],
-              results: { passed: false, points: 1, grading: [] },
+              results: { passed, points: 1, grading: [] },
             })),
           },
         },
+      })
+      return { ids, activity }
+    }
+
+    it.each([
+      { type: 'PRACTICE_QUIZ', correct: true },
+      { type: 'MICROLEARNING', correct: true },
+      { type: 'PRACTICE_QUIZ', correct: false },
+      { type: 'MICROLEARNING', correct: false },
+    ] as const)('lets group grading create the first daily timeline during a $type answer (correct=$correct)', async ({
+      type,
+      correct,
+    }) => {
+      const size = 500
+      const { ownerId, courseId, participantId, stackId, instances, student } =
+        await seedScoringStack(type, { anonymousAnswers: size })
+      const instance = instances[0]!
+      const { ids, activity } = await seedGradingActivity({
+        ownerId,
+        courseId,
+        participantId,
       })
       const grading = prisma.$extends({
         query: {
@@ -1049,6 +1071,156 @@ describe('leaderboard publication retains private balances', () => {
       ).toBe(2)
     }, 15000)
 
+    it.each([
+      null,
+      75,
+    ])('retains a passing group award with an initial private balance of %s', async (initialScore) => {
+      const fixture = await seedScoringStack('PRACTICE_QUIZ')
+      const { courseId, participantId, student } = fixture
+      const { activity } = await seedGradingActivity({
+        ...fixture,
+        passed: true,
+      })
+      if (initialScore !== null) {
+        await prisma.leaderboardEntry.create({
+          data: {
+            type: 'COURSE',
+            participantId,
+            courseId,
+            score: initialScore,
+          },
+        })
+      }
+
+      const failing = prisma.$extends({
+        query: {
+          timelineEntry: {
+            async upsert() {
+              throw new Error('Synthetic group award failure')
+            },
+          },
+        },
+      })
+      await expect(
+        finalizeGroupActivityGrading(
+          { id: activity.id },
+          { ...ctx, prisma: failing as typeof prisma }
+        )
+      ).rejects.toThrow('Synthetic group award failure')
+      expect(
+        await prisma.groupActivity.findUniqueOrThrow({
+          where: { id: activity.id },
+          select: { status: true },
+        })
+      ).toEqual({ status: activity.status })
+
+      const results = await Promise.all([
+        finalizeGroupActivityGrading({ id: activity.id }, ctx),
+        finalizeGroupActivityGrading({ id: activity.id }, ctx),
+      ])
+      expect(results.map((result) => result?.status)).toEqual([
+        'GRADED',
+        'GRADED',
+      ])
+      const score = (initialScore ?? 0) + 500
+      expect(
+        await prisma.participation.findUniqueOrThrow({
+          where: { courseId_participantId: { courseId, participantId } },
+          select: {
+            isActive: true,
+            courseLeaderboard: { select: { score: true } },
+            participant: { select: { xp: true } },
+          },
+        })
+      ).toEqual({
+        isActive: false,
+        courseLeaderboard: { score },
+        participant: { xp: 1250 },
+      })
+      expect(
+        await prisma.timelineEntry.findMany({
+          where: { courseId },
+          select: { collectedPoints: true, collectedXp: true },
+        })
+      ).toEqual([{ collectedPoints: 500, collectedXp: 1250 }])
+      const published = await joinCourseLeaderboard({ courseId }, student)
+      expect(published?.lbEntry.score).toBe(score)
+    })
+
+    it('preserves both awards when group grading overlaps a wrong then correct microlearning answer', async () => {
+      const fixture = await seedScoringStack('MICROLEARNING', {
+        elements: ['FREE_TEXT', 'FREE_TEXT'],
+      })
+      const { courseId, participantId, stackId, instances, student } = fixture
+      const { activity } = await seedGradingActivity(fixture)
+
+      // Start grading after the first answer has written its zero-point
+      // timeline. Continue the stack as grading starts to update the same XP.
+      let startGrading!: () => void
+      let resumeStack!: () => void
+      const timelineWritten = new Promise<void>((resolve) => {
+        startGrading = resolve
+      })
+      const gradingStarted = new Promise<void>((resolve) => {
+        resumeStack = resolve
+      })
+      const submission = prisma.$extends({
+        query: {
+          timelineEntry: {
+            async upsert({ args, query }) {
+              const row = await query(args)
+              startGrading()
+              await gradingStarted
+              return row
+            },
+          },
+        },
+      })
+      const grading = prisma.$extends({
+        query: {
+          participant: {
+            async update({ args, query }) {
+              resumeStack()
+              return query(args)
+            },
+          },
+        },
+      })
+      const responses = instances
+        .sort((a, b) => a.id - b.id)
+        .map(({ id }, index) => ({
+          instanceId: id,
+          type: 'FREE_TEXT' as const,
+          freeTextResponse: index === 0 ? 'other' : 'correct',
+        }))
+      const [answer, graded] = await Promise.all([
+        respondToElementStack(
+          { courseId, stackId, stackAnswerTime: 1000, responses },
+          { ...student, prisma: submission as typeof prisma }
+        ),
+        timelineWritten.then(() =>
+          finalizeGroupActivityGrading(
+            { id: activity.id },
+            { ...ctx, prisma: grading as typeof prisma }
+          )
+        ),
+      ])
+      expect(answer?.score).toBe(20)
+      expect(graded?.status).toBe('GRADED')
+      expect(
+        await prisma.participant.findUniqueOrThrow({
+          where: { id: participantId },
+          select: { xp: true },
+        })
+      ).toEqual({ xp: 260 })
+      expect(
+        await prisma.timelineEntry.findMany({
+          where: { courseId },
+          select: { collectedPoints: true, collectedXp: true },
+        })
+      ).toEqual([{ collectedPoints: 20, collectedXp: 260 }])
+    }, 15000)
+
     async function microLearningAttempt() {
       const { student, instances, courseId, participantId, stackId } =
         await seedScoringStack('MICROLEARNING', {
@@ -1113,6 +1285,31 @@ describe('leaderboard publication retains private balances', () => {
       expect(retry?.evaluations.map(({ instanceId }) => instanceId)).toEqual(
         responses.map(({ instanceId }) => instanceId)
       )
+    })
+
+    it('rolls back an invalid second microlearning answer before a corrected retry', async () => {
+      const { input, student, participantId } = await microLearningAttempt()
+      const responses = [...input.responses].sort(
+        (a, b) => a.instanceId - b.instanceId
+      )
+      const rejected = await respondToElementStack(
+        {
+          ...input,
+          responses: [
+            responses[0]!,
+            { ...responses[1]!, freeTextResponse: 'x'.repeat(21) },
+          ],
+        },
+        student
+      )
+      expect(
+        await prisma.questionResponse.count({ where: { participantId } })
+      ).toBe(0)
+      expect(rejected).toBeNull()
+      expect(
+        await prisma.leaderboardEntry.count({ where: { participantId } })
+      ).toBe(0)
+      expect((await respondToElementStack(input, student))?.score).toBe(40)
     })
 
     it('accepts only one concurrent microlearning submission per student and stack', async () => {

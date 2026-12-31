@@ -1358,7 +1358,7 @@ export default {
       liveQuizGamifiedCourseNoParticipation:
         'Dieses Live Quiz ist Teil eines gamifizierten Kurses. Da Sie diesem Kurs nicht beigetreten sind, werden Sie nur im Rahmen dieses Quizzes Punkte sammeln. Ihre Punkte erscheinen auf dem Quiz-Leaderboard. Sollten Sie dies nicht wünschen, <logout>melden Sie sich bitte ab</logout> und treten Sie dem Quiz erneut über den Link bei.',
       liveQuizCourseParticipationInactive:
-        'Dieses Live Quiz ist Teil eines gamifizierten Kurses, aber Sie nehmen derzeit nicht an der Gamifizierung teil. Um dem Leaderboard beizutreten und Punkte in diesem Quiz zu sammeln, treten Sie dem <link>Leaderboard auf der Kursübersicht</link> bei und kehren Sie zum Quiz zurück.',
+        'Auch ohne Eintrag in der Rangliste sammeln Sie Punkte. Wenn Sie Ihre Platzierung und Punkte zeigen möchten, treten Sie der <link>Kursrangliste</link> bei.',
       liveQuizGamifiedAssessment:
         'Diese Live Quiz ist gamifiziert und gleichzeitig Teil eines Assessment-Kurses. Um nicht mit Ihrem Pseudonym auf dem Leaderboard zu erscheinen, gehen Sie bitte in die Profileinstellungen und stellen Sie die Anzeigeoption Ihres Profils entsprechend um.',
       rank: 'Rang',
@@ -1459,7 +1459,7 @@ export default {
       joinLeaderboardNotice: `
 🎊 Herzlich willkommen, {username}, zum Kurs "{courseName}" 🎊
 
-Die Teilnahme an der Rangliste ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deinen Benutzernamen, deine Platzierung, Punkte und Erfolge. Du kannst jederzeit austreten und wieder beitreten; deine Punkte und persönlichen Statistiken bleiben erhalten.
+Die Teilnahme an der Rangliste ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deine Platzierung, Punkte und Erfolge. Deinen Benutzernamen sehen sie nur, wenn beide Profile öffentlich sind. Du kannst jederzeit austreten und wieder beitreten. Deine Punkte und persönlichen Statistiken bleiben erhalten.
 `,
       activityPreview:
         'Sie sehen eine Vorschau der Aktivität {activity} "{name}" (Anzeigename "{displayName}"). Bitte beachten Sie, dass diese Vorschau als Test-Ansicht für Dozierende konzipiert wurde. Während die meisten Interaktionsfunktionalitäten unterstützt werden, werden keine eingereichten Antworten gespeichert oder in der Auswertungsansicht angezeigt.',
@@ -1754,7 +1754,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       open: 'offen',
       joinLeaderboardTitle: 'Der Rangliste für {name} beitreten',
       joinLeaderboardDescription:
-        'Die Teilnahme ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deinen Benutzernamen {username}, deine Platzierung, Punkte und Erfolge in der Rangliste. Du kannst jederzeit austreten und wieder beitreten. Deine bisherigen Punkte zählen sofort; rangabhängige Auszeichnungen werden nicht rückwirkend vergeben. Deine Auswahl für Forschung und Learning Analytics bleibt davon unberührt.',
+        'Die Teilnahme ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deine Platzierung, Punkte und Erfolge. Deinen Benutzernamen {username} sehen sie nur, wenn beide Profile öffentlich sind. Du kannst jederzeit austreten und wieder beitreten. Deine bisherigen Punkte zählen sofort. Rangabhängige Auszeichnungen werden nicht rückwirkend vergeben. Deine Auswahl für Forschung und Learning Analytics bleibt davon unberührt.',
       joinLeaderboardConfirm: 'Der Rangliste beitreten',
       joinLeaderboardError:
         'Der Beitritt zur Rangliste ist fehlgeschlagen. Bitte versuche es erneut.',
@@ -1798,6 +1798,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       flashcardYesResponse: 'Ja',
       resetAnswers: 'Antworten zurücksetzen',
       markAllAsRead: 'Alle als gelesen markieren',
+      submissionBusy:
+        'KlickerUZH ist ausgelastet. Deine Antworten sind noch da, wurden aber nicht übermittelt. Bitte versuche es erneut.',
       read: 'Gelesen',
       feedbackTransmitted: 'Ihr Feedback wurde erfolgreich übermittelt.',
       feedbackRequired: 'Bitte fügen Sie einen Inhalt zu Ihrem Feedback hinzu',
@@ -1838,7 +1840,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       infoStack: 'Informationselement',
       scheduledAvailableFrom: 'Das Übungs-Quiz {name} ist ab {date} verfügbar.',
       inactiveParticipation:
-        'Du hast das Übungs-Quiz <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Teil der Leaderboards in diesem Kurs bist, werden deine Punkte nicht gespeichert. Um in Zukunft Punkte zu sammeln, tritt dem Leaderboard auf der Kursübersicht bei.',
+        'Deine Punkte aus <it>{name}</it> bleiben auch ohne Eintrag in der Rangliste erhalten. Du kannst der Rangliste in der Kursübersicht beitreten.',
       missingParticipation:
         'Du hast das Übungs-Quiz <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Mitglied dieses Kurses bist, werden deine Punkte und Erfahrungspunkte nicht gespeichert. Um in Zukunft sowohl Punkte als auch XP zu sammeln, tritt jetzt dem Kurs bei.',
       correctAnswerOptions: 'Richtige Antwortoptionen',
@@ -1851,7 +1853,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       solvedMicrolearning:
         'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert.',
       inactiveParticipation:
-        'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Teil der Leaderboards in diesem Kurs bist, werden deine Punkte nicht gespeichert. Um in Zukunft Punkte zu sammeln, tritt dem Leaderboard auf der Kursübersicht bei.',
+        'Deine Punkte aus <it>{name}</it> bleiben auch ohne Eintrag in der Rangliste erhalten. Du kannst der Rangliste in der Kursübersicht beitreten.',
       missingParticipation:
         'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Mitglied dieses Kurses bist, werden deine Punkte und Erfahrungspunkte nicht gespeichert. Um in Zukunft sowohl Punkte als auch XP zu sammeln, tritt jetzt dem Kurs bei.',
       availableFrom: 'Verfügbar ab {date}',

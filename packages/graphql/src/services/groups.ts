@@ -42,7 +42,7 @@ import {
 } from './activities.js'
 import { splitActivityInstances } from './liveQuizzes.js'
 import { sendTeamsNotification } from './notifications.js'
-import { upsertDailyTimelineEntry } from './participants.js'
+import { recordCourseAward } from './participants.js'
 import {
   type RespondToElementStackInput,
   updateCaseStudyResults,
@@ -2308,78 +2308,70 @@ export async function finalizeGroupActivityGrading(
     return null
   }
 
-  // update the status of the group activity and set resultsComputedAt on group activity instances
-  const updatedGroupActivity = await ctx.prisma.groupActivity.update({
-    where: { id },
-    data: {
-      status: DB.PublicationStatus.GRADED,
-      activityInstances: {
-        updateMany: {
-          where: {
-            id: {
-              in: solvedInstances.map((instance) => instance.id),
+  // The graded status and the awards must commit together. Only the
+  // transaction that marks the activity graded may distribute its rewards.
+  return ctx.prisma.$transaction(async (prisma) => {
+    const claimed = await prisma.groupActivity.updateMany({
+      where: { id, status: { not: DB.PublicationStatus.GRADED } },
+      data: { status: DB.PublicationStatus.GRADED },
+    })
+    if (!claimed.count)
+      return prisma.groupActivity.findUnique({ where: { id } })
+
+    const updatedGroupActivity = await prisma.groupActivity.update({
+      where: { id },
+      data: {
+        activityInstances: {
+          updateMany: {
+            where: {
+              id: { in: solvedInstances.map((instance) => instance.id) },
             },
-          },
-          data: {
-            resultsComputedAt: new Date(),
+            data: { resultsComputedAt: new Date() },
           },
         },
       },
-    },
-    include: {
-      activityInstances: {
-        include: {
-          group: {
-            include: {
-              participants: {
-                include: {
-                  leaderboards: {
-                    where: {
-                      type: DB.LeaderboardType.COURSE,
-                      courseId: groupActivity.courseId,
-                    },
-                  },
-                },
-              },
-            },
+      include: {
+        activityInstances: {
+          include: {
+            group: { include: { participants: { select: { id: true } } } },
           },
         },
       },
-    },
-  })
-
-  if (
-    updatedGroupActivity.activityInstances.length === 0 ||
-    updatedGroupActivity.activityInstances.some(
-      (instance) => instance.decisions && !instance.results
-    )
-  ) {
-    return updatedGroupActivity
-  }
-
-  // distribute points and achievements to the participants
-  const gradedInstances = updatedGroupActivity.activityInstances.filter(
-    (instance) => instance.results
-  )
-
-  // create a map between participants and achievements
-  const participantAchievementMap = gradedInstances.reduce<
-    Record<string, { leaderboard: boolean; achievements: number[] }>
-  >((acc, instance) => {
-    instance.group.participants.forEach((participant) => {
-      acc[participant.id] = {
-        achievements: [9],
-        leaderboard: participant.leaderboards.length > 0,
-      }
-      if (instance.results!.passed) {
-        acc[participant.id]!.achievements.push(8)
-      }
     })
 
-    return acc
-  }, {})
+    if (
+      updatedGroupActivity.activityInstances.some(
+        (instance) => instance.decisions && !instance.results
+      )
+    ) {
+      // Results changed after the initial check. Do not publish partial grading.
+      throw new GraphQLError('Group activity grading is incomplete')
+    }
 
-  await ctx.prisma.$transaction(async (prisma) => {
+    const gradedInstances = updatedGroupActivity.activityInstances.filter(
+      (instance) => instance.results
+    )
+    const passedByParticipant = new Map<string, boolean>()
+    for (const instance of gradedInstances) {
+      for (const { id } of instance.group.participants) {
+        passedByParticipant.set(id, instance.results!.passed)
+      }
+    }
+
+    // A first balance needs a link on Participation. Match the enrollment
+    // then group lock order used by leaderboard joins and account deletion.
+    const hasPoints = [...passedByParticipant.values()].some(Boolean)
+    const enrolled = await prisma.$queryRaw<
+      Pick<DB.Participation, 'id' | 'participantId'>[]
+    >`
+      SELECT "id", "participantId" FROM "Participation"
+      WHERE "courseId" = ${groupActivity.courseId}::uuid
+        AND "participantId" = ANY(${[...passedByParticipant.keys()]}::uuid[])
+      ORDER BY "id" ${hasPoints ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.empty}
+    `
+    const participationIds = new Map(
+      enrolled.map(({ id, participantId }) => [participantId, id])
+    )
     await lockParticipantGroups(
       prisma,
       gradedInstances.map(({ groupId }) => groupId)
@@ -2392,16 +2384,9 @@ export async function finalizeGroupActivityGrading(
       })
     }
 
-    // award the achievements to the participants
-    for (const [participantId, results] of Object.entries(
-      participantAchievementMap
-    )) {
-      // keep track of the total number of points and XP awarded (for student timeline update)
-      let pointsAwarded: number | undefined = undefined
-      let xpAwarded: number | undefined = undefined
-
-      for (const id of results.achievements) {
-        // create the participant achievement instance
+    for (const [participantId, passed] of passedByParticipant) {
+      // Everyone earns participation (9). Passing also earns achievement 8.
+      for (const id of passed ? [9, 8] : [9]) {
         await prisma.participantAchievementInstance.upsert({
           where: {
             participantId_achievementId: {
@@ -2421,62 +2406,28 @@ export async function finalizeGroupActivityGrading(
             },
           },
         })
-
-        // participants with achievement id 9 should get 250 xp
-        if (id === 9) {
-          await prisma.participant.update({
-            where: { id: participantId },
-            data: { xp: { increment: 250 } },
-          })
-
-          xpAwarded = (xpAwarded ?? 0) + 250
-        }
-
-        // participants with achievement id 8 should get 1000 xp and 500 points in the leaderboard
-        if (id === 8) {
-          await prisma.participant.update({
-            where: { id: participantId },
-            data: { xp: { increment: 1000 } },
-          })
-
-          // update total number of XP awarded
-          xpAwarded = (xpAwarded ?? 0) + 1000
-
-          // if the student is part of the leaderboard, increment the score by 500
-          if (results.leaderboard) {
-            await prisma.leaderboardEntry.update({
-              where: {
-                type_participantId_courseId: {
-                  type: 'COURSE',
-                  participantId,
-                  courseId: updatedGroupActivity.courseId,
-                },
-              },
-              data: {
-                score: {
-                  increment: 500,
-                },
-              },
-            })
-
-            // update total number of points awarded
-            pointsAwarded = (pointsAwarded ?? 0) + 500
-          }
-        }
       }
 
-      // update the student timeline entry with the awarded points and / or XP
-      await upsertDailyTimelineEntry({
-        prisma,
-        participantId,
-        courseId: updatedGroupActivity.courseId,
-        pointsAwarded,
-        xpAwarded,
+      const xpAwarded = passed ? 1250 : 250
+      await prisma.participant.update({
+        where: { id: participantId },
+        data: { xp: { increment: xpAwarded } },
       })
-    }
-  })
 
-  return updatedGroupActivity
+      const participationId = participationIds.get(participantId)
+      if (participationId !== undefined) {
+        await recordCourseAward({
+          prisma,
+          participationId,
+          participantId,
+          courseId: updatedGroupActivity.courseId,
+          pointsAwarded: passed ? 500 : undefined,
+          xpAwarded,
+        })
+      }
+    }
+    return updatedGroupActivity
+  })
 }
 
 export async function getCourseGroups(
