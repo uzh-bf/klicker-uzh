@@ -345,7 +345,16 @@ seed makes a run reproducible on the same engine revision.
 - **Snapshot.** A run uses the quiz's current sealed IRT_V1 publication, with
   four stop settings overridable per run: question cap, minimum per
   subcompetence, classification z and tolerance bands. Unpublished and IRT v2
-  quizzes cannot start a run.
+  quizzes cannot start a run. The form starts from the published stop
+  settings and `REALISTIC` students (the API default stays `IDEAL`). It marks
+  each stop setting that differs from the quiz, and so does the result while
+  the run's publication is current.
+- **Competence caps and weights.** Runs use the published competence caps,
+  which the form does not show. A competence's `questionCap` is hard: questions
+  it leaves unused beyond the other competences' caps are never asked, and the
+  attempt ends with `NODE_QUESTION_CAP`. Without caps, the weights divide the
+  question cap. Removing caps under unequal weights can therefore leave the
+  low-weight competences with fewer questions than before.
 - **Storage.** `AdaptivePracticeQuizDryRun` keeps the spec (including the
   seed), the effective settings, a host-computed summary (exact and ±1 share,
   bias, questions, determined share, stop reasons, true × reported levels,

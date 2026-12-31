@@ -1,13 +1,15 @@
-import { faPlay } from '@fortawesome/free-solid-svg-icons'
+import { faPlay, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { Button, Label, Select } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { type ReactNode, useState } from 'react'
 import LevelReachedFromInput from '../../../activities/creation/practiceQuiz/LevelReachedFromInput'
 import RequiredCertaintySelect from '../../../activities/creation/practiceQuiz/RequiredCertaintySelect'
-import type {
-  DryRunAnswerModel,
-  DryRunSettings,
-  DryRunWorkspace,
+import {
+  type DryRunAnswerModel,
+  type DryRunSettings,
+  type DryRunStopSetting,
+  type DryRunWorkspace,
+  dryRunSettingDifferences,
 } from './adaptiveDryRunTypes'
 
 export type DryRunFormValues = {
@@ -40,12 +42,15 @@ function Field({
   htmlFor,
   tooltip,
   error,
+  quizValue,
   children,
 }: {
   label: string
   htmlFor?: string
   tooltip?: string
   error?: string | null
+  /** The quiz's own value, shown while the run uses another one. */
+  quizValue?: string | null
   children: ReactNode
 }) {
   return (
@@ -63,6 +68,14 @@ function Field({
       />
       {children}
       {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : null}
+      {quizValue ? (
+        <p
+          className="mt-1 text-xs text-amber-700"
+          data-cy="adaptive-dry-run-quiz-value"
+        >
+          {quizValue}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -71,6 +84,9 @@ export const DRY_RUN_SEED_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
 // New dry run: simulated students and stop settings for this run only. The
 // stop settings start from the published quiz; the quiz is never changed.
+// Settings that differ from the quiz are marked, because such a run does not
+// show what real students get. Students answer realistically by default for the
+// same reason.
 // The seed is held by the parent, so a run's seed can be put back in here:
 // the same seed with the same student settings gives the same students.
 function AdaptiveDryRunForm({
@@ -97,7 +113,7 @@ function AdaptiveDryRunForm({
   const [competences, setCompetences] = useState<'SAME_LEVEL' | 'INDEPENDENT'>(
     'INDEPENDENT'
   )
-  const [answerModel, setAnswerModel] = useState<DryRunAnswerModel>('IDEAL')
+  const [answerModel, setAnswerModel] = useState<DryRunAnswerModel>('REALISTIC')
   const [cap, setCap] = useState(String(defaults.totalQuestionCap))
   const [minPerLeaf, setMinPerLeaf] = useState(
     String(defaults.minQuestionsPerLeaf)
@@ -138,6 +154,24 @@ function AdaptiveDryRunForm({
     rangeInvalid ||
     seedInvalid ||
     reachedFrom === null
+
+  const differences = dryRunSettingDifferences(
+    {
+      totalQuestionCap: capValue,
+      classificationToleranceBands: Number(tolerance),
+      levelReachedFrom: reachedFrom === null ? null : Number(reachedFrom),
+      minQuestionsPerLeaf: minValue,
+    },
+    defaults
+  )
+  const quizValue = (setting: DryRunStopSetting, value: string | number) =>
+    differences.includes(setting) ? t(`${F}.quizValue`, { value }) : null
+  const resetToQuizSettings = () => {
+    setCap(String(defaults.totalQuestionCap))
+    setTolerance(String(defaults.classificationToleranceBands))
+    setReachedFrom(initialReachedFrom)
+    setMinPerLeaf(String(defaults.minQuestionsPerLeaf))
+  }
 
   const levelItems = levels.map((level) => ({
     value: String(level.id),
@@ -324,6 +358,7 @@ function AdaptiveDryRunForm({
                   ? t(`${F}.tooLarge`, { max: workspace.maxDecisions })
                   : null
             }
+            quizValue={quizValue('totalQuestionCap', defaults.totalQuestionCap)}
           >
             <input
               id="adaptive-dry-run-cap"
@@ -339,6 +374,12 @@ function AdaptiveDryRunForm({
           <Field
             label={t('manage.activityWizard.adaptive.stopping.certainty')}
             tooltip={t('manage.activityWizard.adaptive.stopping.certaintyHint')}
+            quizValue={quizValue(
+              'classificationToleranceBands',
+              t(`${F}.quizCertainty`, {
+                bands: String(defaults.classificationToleranceBands),
+              })
+            )}
           >
             <RequiredCertaintySelect
               value={tolerance}
@@ -350,10 +391,14 @@ function AdaptiveDryRunForm({
             label={t(`${F}.reachedFrom`)}
             htmlFor="adaptive-dry-run-reached-from"
             tooltip={t(`${F}.reachedFromHint`)}
+            quizValue={quizValue(
+              'levelReachedFrom',
+              `${Math.round((defaults.levelReachedFrom ?? 0) * 100)}%`
+            )}
           >
             <LevelReachedFromInput
               id="adaptive-dry-run-reached-from"
-              value={initialReachedFrom}
+              value={reachedFrom ?? 'invalid'}
               onChange={setReachedFrom}
               cy="adaptive-dry-run-reached-from"
             />
@@ -363,6 +408,10 @@ function AdaptiveDryRunForm({
             htmlFor="adaptive-dry-run-min-per-leaf"
             tooltip={t(`${F}.minQuestionsPerLeafHint`)}
             error={minInvalid ? t(`${F}.minInvalid`) : null}
+            quizValue={quizValue(
+              'minQuestionsPerLeaf',
+              defaults.minQuestionsPerLeaf
+            )}
           >
             <input
               id="adaptive-dry-run-min-per-leaf"
@@ -377,7 +426,17 @@ function AdaptiveDryRunForm({
         </div>
       </fieldset>
 
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {differences.length > 0 ? (
+          <Button
+            type="button"
+            onClick={resetToQuizSettings}
+            data={{ cy: 'adaptive-dry-run-use-quiz-settings' }}
+          >
+            <Button.Icon icon={faRotateLeft} />
+            <Button.Label>{t(`${F}.useQuizSettings`)}</Button.Label>
+          </Button>
+        ) : null}
         <Button
           type="submit"
           primary

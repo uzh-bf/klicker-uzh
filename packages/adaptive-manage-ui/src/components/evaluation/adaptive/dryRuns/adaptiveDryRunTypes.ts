@@ -48,6 +48,34 @@ export function dryRunMasteryFrom(settings: DryRunSettings) {
   return settings.masteryMark ? (settings.levelReachedFrom ?? 0) : 0
 }
 
+/** Stop settings of a run; null while a form field holds something invalid. */
+export type DryRunStopSettings = {
+  [K in
+    | 'totalQuestionCap'
+    | 'classificationToleranceBands'
+    | 'minQuestionsPerLeaf']: DryRunSettings[K] | null
+} & { levelReachedFrom?: number | null }
+
+export type DryRunStopSetting = keyof DryRunStopSettings
+
+/** The stop settings that differ from the published quiz, in form order. */
+export function dryRunSettingDifferences(
+  settings: DryRunStopSettings,
+  quiz: DryRunStopSettings
+): DryRunStopSetting[] {
+  // Absent means 0 (runs and publications from before the setting).
+  const value = (from: DryRunStopSettings, key: DryRunStopSetting) =>
+    from[key] === undefined ? 0 : from[key]
+  return (
+    [
+      'totalQuestionCap',
+      'classificationToleranceBands',
+      'levelReachedFrom',
+      'minQuestionsPerLeaf',
+    ] as const
+  ).filter((key) => value(settings, key) !== value(quiz, key))
+}
+
 export type DryRunMetrics = {
   count: number
   exactShare: number

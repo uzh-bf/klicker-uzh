@@ -32,7 +32,11 @@ function RequiredCertaintySelect({
     <Select
       id={id}
       value={value}
-      onChange={onChange}
+      // The select reports '' when its value is set to one that was not on
+      // offer before (reset to a stored exact level); that is no choice.
+      onChange={(next) => {
+        if (next !== '') onChange(next)
+      }}
       items={[
         ...offered.map((option) => ({
           value: option,

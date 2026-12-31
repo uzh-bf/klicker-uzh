@@ -940,7 +940,7 @@ const messages = {
             competencesHint:
               'Überall gleiches Niveau: Jede Person ist in allen Kompetenzen gleich gut. Unabhängig: Jede Kompetenz erhält ein eigenes zufälliges Niveau, wie ein ungleiches echtes Profil.',
             answerModelHint:
-              'Ideales Muster: richtig bis zum wahren Niveau, falsch darüber; das Rauschen kehrt einzelne Antworten um. Zeigt den Algorithmus im besten Fall. Realistisch: Jede Antwort ist zufällig, mit der Chance auf eine richtige Antwort, die das Modell erwartet (hoch bei leichten Fragen, etwa die Hälfte nahe am eigenen Niveau, tief bei schweren). Näher an echten Studierenden.',
+              'Realistisch (empfohlen): Jede Antwort ist zufällig, mit der Chance auf eine richtige Antwort, die das Modell erwartet (hoch bei leichten Fragen, etwa die Hälfte nahe am eigenen Niveau, tief bei schweren). Am nächsten an echten Studierenden. Ideales Muster: richtig bis zum wahren Niveau, falsch darüber; das Rauschen kehrt einzelne Antworten um. Zum Prüfen des Algorithmus selbst.',
             seed: 'Seed (optional)',
             seedPlaceholder: 'zufällig',
             seedHint:
@@ -979,6 +979,10 @@ const messages = {
             reachedFrom: 'Gemeistert ab',
             minQuestionsPerLeaf: 'Minimum pro Teilkompetenz',
             minInvalid: 'Wähle eine Zahl zwischen 0 und den maximalen Fragen.',
+            quizValue: 'Quiz: {value}',
+            quizCertainty:
+              '{bands, select, 0 {exakte Stufe} other {innerhalb ±{bands}}}',
+            useQuizSettings: 'Einstellungen des Quiz verwenden',
             start: 'Testlauf starten',
           },
           result: {
@@ -1004,6 +1008,8 @@ const messages = {
             meta: '{students} Studierende · wahre Niveaus {levels} · {realistic, select, yes {realistische Antworten} other {{noise}% Rauschen}} · {competences} · {date} · {seconds} s',
             settings:
               'max. {cap} Fragen · Sicherheit {precision, select, 0 {exakt} other {±{precision}}} · {confidence}% Konfidenz · min. {minPerLeaf} pro Teilkompetenz · {reachedFrom, select, 0 {kein Meisterungshinweis} other {gemeistert ab {reachedFrom} %}}',
+            differsFromQuiz:
+              'Weicht vom veröffentlichten Quiz ab: {settings}. Echte Studierende erhalten möglicherweise andere Ergebnisse.',
             olderPublication:
               'Dieser Testlauf verwendete eine frühere Veröffentlichung des Quiz.',
             exact: 'Exaktes Niveau',
