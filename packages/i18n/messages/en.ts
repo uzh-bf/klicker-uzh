@@ -3032,16 +3032,16 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     firstLogin: {
       welcome: 'Welcome to KlickerUZH!',
       makeFirstSettings:
-        'Since this is your first time with us, we would like to help you make some important settings right away to get you started as efficiently as possible. For now, this includes your preferred language as well as the shortname associated with this account. Both can still be changed at any time in the user settings.',
-      relevantLinks:
-        'Make sure you have seen and/or bookmarked the following relevant links:',
+        'Choose your language and the shortname of your account. You can change both at any time in the user settings.',
+      relevantLinks: 'These links are useful to bookmark:',
       watchVideo:
-        'Please consider taking the time to watch the following introductory video, covering all core concepts of KlickerUZH v3.0 and its main features. In case you are in a hurry, directly submit your initial settings with the button below the video.',
+        'This introductory video covers the core concepts and main features of KlickerUZH v3.0.',
       seedDemoElements: 'Generate Demo Elements',
       seedDemoElementsExplanation:
-        'Please choose whether demo elements should be generated in your library for demonstration purposes. They can be deleted at any time.',
-      seedDemoElementsDecisionRequired:
-        'Please choose whether demo elements should be generated or not.',
+        'Your library starts with one example per element type and a demo live quiz that you can run right away. You can delete the demo elements at any time.',
+      optionalTitle: 'Optional next steps',
+      demoQuizReady: 'Your demo live quiz is ready.',
+      showDemoQuiz: 'Show demo quiz',
     },
     settings: {
       advancedModelUsage: 'Advanced model usage',

@@ -747,39 +747,8 @@ test.describe('Login / Logout workflows for lecturer and students', () => {
   })
 
   // -------------------------------------------------------------------------
-  // Lecturer: explicit first-login demo-content decision
+  // Lecturer: first-login settings
   // -------------------------------------------------------------------------
-  test('First login requires an explicit demo-content choice before save', async ({
-    page,
-    loginLecturer,
-  }) => {
-    let mutationFired = false
-
-    await interceptInitialSettings(page, () => {
-      mutationFired = true
-    })
-
-    await withSyntheticFirstLogin(async () => {
-      await loginLecturer()
-
-      const saveButton = page.getByTestId('first-login-save-settings')
-      await expect(
-        page.getByTestId('first-login-seed-demo-elements-yes')
-      ).toBeVisible()
-      await expect(
-        page.getByTestId('first-login-seed-demo-elements-no')
-      ).toBeVisible()
-      await expect(saveButton).toBeDisabled()
-
-      // Keyboard submission (Enter) must not send the mutation while unset.
-      await page.getByTestId('first-login-shortname').press('Enter')
-      await page.keyboard.press('Enter')
-      await page.waitForTimeout(500)
-      expect(mutationFired).toBe(false)
-      await expect(saveButton).toBeDisabled()
-    })
-  })
-
   test('The intro player cannot navigate the first-login page', async ({
     page,
     loginLecturer,
@@ -839,20 +808,18 @@ test.describe('Login / Logout workflows for lecturer and students', () => {
         page.getByTestId('first-login-beta-enrollment')
       ).toBeVisible()
       await expect(page.getByTestId('beta-enrollment-switch')).not.toBeChecked()
-      await expect(page.getByTestId('first-login-save-settings')).toBeDisabled()
+      await expect(page.getByTestId('first-login-save-settings')).toBeEnabled()
     })
   })
 
   for (const choice of [
     {
-      label: 'true',
+      label: 'preselected true',
       value: true,
-      testId: 'first-login-seed-demo-elements-yes',
     },
     {
-      label: 'false',
+      label: 'changed false',
       value: false,
-      testId: 'first-login-seed-demo-elements-no',
     },
   ] as const) {
     test(`First login submits an exact ${choice.label} demo-content choice`, async ({
@@ -867,7 +834,12 @@ test.describe('Login / Logout workflows for lecturer and students', () => {
 
       await withSyntheticFirstLogin(async () => {
         await loginLecturer()
-        await page.getByTestId(choice.testId).click()
+        await expect(
+          page.getByTestId('first-login-seed-demo-elements-yes')
+        ).toBeChecked()
+        if (!choice.value) {
+          await page.getByTestId('first-login-seed-demo-elements-no').click()
+        }
         await expect(
           page.getByTestId('first-login-save-settings')
         ).toBeEnabled()

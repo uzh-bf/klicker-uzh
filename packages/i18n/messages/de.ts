@@ -3086,16 +3086,16 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     firstLogin: {
       welcome: 'Willkommen bei KlickerUZH!',
       makeFirstSettings:
-        'Da Sie KlickerUZH v3.0 zum ersten Mal nutzen, möchten wir Ihnen gerne helfen, einige wichtige Einstellungen gleich zu Beginn vorzunehmen, damit Sie so effizient wie möglich starten können. Dazu gehören Ihre bevorzugte Sprache sowie der Kurzname, der mit diesem Konto verknüpft ist. Beides kann jederzeit in den Benutzereinstellungen erneut geändert werden.',
-      relevantLinks:
-        'Stellen Sie sicher, dass Sie die folgenden relevanten Links gesehen/gespeichert haben:',
+        'Wählen Sie Ihre Sprache und den Kurznamen Ihres Kontos. Beides können Sie jederzeit in den Benutzereinstellungen ändern.',
+      relevantLinks: 'Diese Links sind nützlich als Lesezeichen:',
       watchVideo:
-        'Bitte nehmen Sie sich die Zeit, sich das folgende Einführungsvideo anzusehen, welches alle Kernkonzepte von KlickerUZH v3.0 und seine wichtigsten Funktionen abdeckt. Möchten Sie diesen Schritt überspringen, speichern Sie Ihre Einstellungen einfach mit dem Button unterhalb des Videos.',
+        'Dieses Einführungsvideo behandelt die Kernkonzepte und wichtigsten Funktionen von KlickerUZH v3.0.',
       seedDemoElements: 'Demo-Elemente generieren',
       seedDemoElementsExplanation:
-        'Bitte wählen Sie, ob Demo-Elemente zur Demonstration der verfügbaren Element-Typen in Ihrer Bibliothek generiert werden sollen. Diese können jederzeit gelöscht werden.',
-      seedDemoElementsDecisionRequired:
-        'Bitte wählen Sie, ob Demo-Elemente generiert werden sollen oder nicht.',
+        'Ihre Bibliothek enthält dann ein Beispiel pro Elementtyp und ein Demo-Live-Quiz, das Sie sofort durchführen können. Sie können die Demo-Elemente jederzeit löschen.',
+      optionalTitle: 'Optionale nächste Schritte',
+      demoQuizReady: 'Ihr Demo-Live-Quiz ist bereit.',
+      showDemoQuiz: 'Demo-Quiz anzeigen',
     },
     settings: {
       advancedModelUsage: 'Nutzung des fortgeschrittenen Modells',
