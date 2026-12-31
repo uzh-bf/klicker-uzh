@@ -21,9 +21,14 @@ import {
   COURSE_PROFILE_TOPIC_MAX_LENGTH,
   COURSE_PROFILE_TOPIC_PERIOD_MAX_LENGTH,
 } from '@klicker-uzh/types'
+import {
+  buildUzhCatalogueLink,
+  parseUzhCatalogueLink,
+} from '@klicker-uzh/util/uzh-catalogue'
 import { Button, H2, UserNotification } from '@uzh-bf/design-system'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type ReactNode, useState } from 'react'
+import CourseCatalogueLink from './CourseCatalogueLink'
 import CourseProfileTable, { CELL_INPUT_STYLE } from './CourseProfileTable'
 import CourseProfileUpload from './CourseProfileUpload'
 import {
@@ -43,6 +48,7 @@ const EMPTY_CONTENT: CourseProfileContentInput = {
   examFormat: null,
   gradedWorkRule: CourseProfileGradedWorkRule.Standard,
   gradedWorkSource: null,
+  catalogueUrl: null,
 }
 
 const INPUT_STYLE =
@@ -94,6 +100,7 @@ function toInput(
       : null,
     gradedWorkRule: content.gradedWorkRule,
     gradedWorkSource: toSourceInput(content.gradedWorkSource),
+    catalogueUrl: content.catalogueUrl,
   }
 }
 
@@ -136,7 +143,9 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
   const [dirty, setDirty] = useState(false)
   const [extracting, setExtracting] = useState(false)
   const [extracted, setExtracted] = useState(false)
-  const [saveError, setSaveError] = useState<'conflict' | 'failed' | null>(null)
+  const [saveError, setSaveError] = useState<
+    'conflict' | 'failed' | 'catalogueLink' | null
+  >(null)
   const [saveProfile, { loading: saving }] = useMutation(
     SaveCourseProfileDocument
   )
@@ -188,8 +197,16 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
 
   const save = async (publish: boolean) => {
     setSaveError(null)
+    const link = parseUzhCatalogueLink(content.catalogueUrl ?? '')
+    if (content.catalogueUrl?.trim() && !link?.semester) {
+      setSaveError('catalogueLink')
+      return
+    }
     const cleaned = {
       ...content,
+      catalogueUrl: link?.semester
+        ? buildUzhCatalogueLink(link.moduleId, link.semester)
+        : null,
       goals: content.goals.filter((goal) => goal.text.trim()),
       topics: content.topics.filter((topic) => topic.title.trim()),
     }
@@ -581,12 +598,28 @@ function CourseProfileEditor({ courseId, profile }: CourseProfileEditorProps) {
         <div>{sourceLabel(content.gradedWorkSource)}</div>
       </Section>
 
+      <Section
+        title={t('catalogueTitle')}
+        description={t('catalogueDescription')}
+      >
+        <CourseCatalogueLink
+          value={content.catalogueUrl ?? ''}
+          onChange={(catalogueUrl) => change({ catalogueUrl })}
+          disabled={busy}
+          inputClassName={INPUT_STYLE}
+        />
+      </Section>
+
       {saveError ? (
         <div role="alert">
           <UserNotification
             type="error"
             message={t(
-              saveError === 'conflict' ? 'saveConflict' : 'saveFailed'
+              saveError === 'conflict'
+                ? 'saveConflict'
+                : saveError === 'catalogueLink'
+                  ? 'saveCatalogueLink'
+                  : 'saveFailed'
             )}
             data={{ cy: 'course-profile-save-error' }}
           />

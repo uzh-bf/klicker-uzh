@@ -161,8 +161,8 @@ export async function extractCourseProfile(
 
 /**
  * Copies the profile to a duplicated course as a draft, so that nothing steers
- * the new course before its lecturer has reviewed it. The week plan stays
- * behind because it belongs to the old semester.
+ * the new course before its lecturer has reviewed it. The week plan and the
+ * catalogue link stay behind because they belong to the old semester.
  */
 export async function copyCourseProfileAsDraft(
   {
@@ -178,6 +178,9 @@ export async function copyCourseProfileAsDraft(
   if (!content) return
 
   await prisma.courseProfile.create({
-    data: { courseId: targetCourseId, draft: { ...content, topics: [] } },
+    data: {
+      courseId: targetCourseId,
+      draft: { ...content, topics: [], catalogueUrl: null },
+    },
   })
 }

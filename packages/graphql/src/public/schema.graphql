@@ -1364,6 +1364,7 @@ type CourseProfile {
 
 type CourseProfileContent {
   audience: CourseProfileNote
+  catalogueUrl: String
   examFormat: CourseProfileNote
   goals: [CourseProfileGoal!]!
   gradedWorkRule: CourseProfileGradedWorkRule!
@@ -1373,6 +1374,7 @@ type CourseProfileContent {
 
 input CourseProfileContentInput {
   audience: CourseProfileNoteInput
+  catalogueUrl: String
   examFormat: CourseProfileNoteInput
   goals: [CourseProfileGoalInput!]!
   gradedWorkRule: CourseProfileGradedWorkRule!

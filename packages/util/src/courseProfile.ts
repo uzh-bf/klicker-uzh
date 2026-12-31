@@ -14,6 +14,7 @@ import {
   type CourseProfileNote,
   type CourseProfileSource,
 } from '@klicker-uzh/types'
+import { buildUzhCatalogueLink, parseUzhCatalogueLink } from './uzhCatalogue.js'
 
 const ID_MAX_LENGTH = 64
 
@@ -112,6 +113,17 @@ function parseNote(value: unknown, field: string): CourseProfileNote | null {
   }
 }
 
+function parseCatalogueUrl(value: unknown) {
+  if (value === undefined || value === null || value === '') return null
+  const link = typeof value === 'string' ? parseUzhCatalogueLink(value) : null
+  if (!link?.semester) {
+    throw new Error(
+      'catalogueUrl must link to a module and semester in the UZH course catalogue'
+    )
+  }
+  return buildUzhCatalogueLink(link.moduleId, link.semester)
+}
+
 /** Strictly validates and canonicalizes a complete course profile. */
 export function parseCourseProfileContent(
   value: unknown
@@ -175,5 +187,6 @@ export function parseCourseProfileContent(
       gradedWorkRule === 'STANDARD'
         ? null
         : parseSource(value.gradedWorkSource, 'gradedWorkSource'),
+    catalogueUrl: parseCatalogueUrl(value.catalogueUrl),
   }
 }

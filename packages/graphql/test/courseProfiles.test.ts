@@ -52,6 +52,8 @@ function content(goal: string): CourseProfileContent {
     examFormat: null,
     gradedWorkRule: 'STANDARD',
     gradedWorkSource: null,
+    catalogueUrl:
+      'https://studentservices.uzh.ch/uzh/anonym/vvz/index.html#/details/2026/003/SM/51144540',
   }
 }
 
@@ -230,7 +232,7 @@ describe('Course profile', () => {
     expect(await resolve(null, { courseId }, reader)).toBeNull()
   })
 
-  it('duplicates the profile as a draft without the week plan', async () => {
+  it('duplicates the profile as a draft without the parts of the old semester', async () => {
     await save('First', 0, true)
     await recomputeDerivedPermissions({ courseId }, prisma)
 
@@ -251,5 +253,6 @@ describe('Course profile', () => {
     expect(profile?.published).toBeNull()
     expect(profile?.draft?.goals[0]?.text).toBe('First')
     expect(profile?.draft?.topics).toEqual([])
+    expect(profile?.draft?.catalogueUrl).toBeNull()
   })
 })
