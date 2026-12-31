@@ -158,7 +158,9 @@ overrides:
   # so every importer resolves one copy; this also covers the lift above.
   'postcss@>=8.0.0 <8.5.26': 8.5.26
   # prisma 7.8.0 pins mysql2 3.15.3.
-  'mysql2@<3.22.0': 3.22.0
+  'mysql2@<3.25.0': 3.25.0
+  # ExcelJS uses unzipper's streaming parser and still requests ^0.10.11.
+  'exceljs@4.4.0>unzipper': 0.12.5
   # express 4.21.2 pins path-to-regexp 0.1.12.
   'path-to-regexp@>=0.1.0 <0.1.13': 0.1.13
   # @graphql-codegen/plugin-helpers asks for lodash ~4.17.0, below 4.18.1.
