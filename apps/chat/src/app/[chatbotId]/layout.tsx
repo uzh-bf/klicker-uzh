@@ -16,6 +16,10 @@ import {
   resolveParticipantIdentity,
 } from '../../lib/server/apiGuards'
 import { resolveEffectiveChatModeOptions } from '../../lib/server/effectiveChatModes'
+import {
+  loadExamWindow,
+  withholdModeDetailsBeforeExam,
+} from '../../lib/server/examWindowGuard'
 import { getPwaBaseUrl } from '../../lib/server/publicUrls'
 
 interface ChatLayoutProps {
@@ -114,11 +118,14 @@ export default async function ChatLayout({
   if ('response' in chatbotResult) notFound()
   const { chatbot } = chatbotResult
 
-  const initialModeOptions = resolveEffectiveChatModeOptions(
-    chatbot.systemPrompts,
-    chatbot.mcpConfigurations,
-    chatbot.standardModeConfig,
-    { customModeConfig: chatbot.customModeConfig }
+  const initialModeOptions = withholdModeDetailsBeforeExam(
+    resolveEffectiveChatModeOptions(
+      chatbot.systemPrompts,
+      chatbot.mcpConfigurations,
+      chatbot.standardModeConfig,
+      { customModeConfig: chatbot.customModeConfig }
+    ),
+    await loadExamWindow(chatbotId, authorizationResult.participantId)
   )
 
   return (

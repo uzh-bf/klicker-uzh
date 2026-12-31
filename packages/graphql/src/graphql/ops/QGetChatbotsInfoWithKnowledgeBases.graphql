@@ -11,6 +11,12 @@ query QGetChatbotsInfoWithKnowledgeBases {
     expectedStudentCount
     reviewComment
     publishedAt
+    examSchedule {
+      id
+      opensAt
+      closesAt
+      durationMinutes
+    }
     standardModeConfig {
       tutorEnabled
       explainerEnabled

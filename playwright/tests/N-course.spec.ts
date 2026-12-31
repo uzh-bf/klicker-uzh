@@ -2709,7 +2709,7 @@ test.describe('Part 4b: Assessment participant invitations', () => {
       const downloadPath = await download.path()
       if (!downloadPath) throw new Error('CSV template download has no path')
       expect(await readFile(downloadPath, 'utf8')).toBe(
-        'email,matriculationNumber\r\n'
+        'email,matriculationNumber,extraTimeMinutes\r\n'
       )
 
       const acceptedRow = page.getByRole('row').filter({
@@ -2767,7 +2767,7 @@ test.describe('Part 4b: Assessment participant invitations', () => {
         name: 'assessment-invitations.csv',
         mimeType: 'text/csv',
         buffer: Buffer.from(
-          `\uFEFFemail;matriculationNumber;note\n"${pendingEmail}";12-345-678;"quoted ""note"""\nnot-an-email;98-765-432;invalid`
+          `\uFEFFemail;matriculationNumber;note;extraTimeMinutes\n"${pendingEmail}";12-345-678;"quoted ""note""";10\nnot-an-email;98-765-432;invalid;`
         ),
       })
       await expect(page.getByText('2 rows ready to import')).toBeVisible()

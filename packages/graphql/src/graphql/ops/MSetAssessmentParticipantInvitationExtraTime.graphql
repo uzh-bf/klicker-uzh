@@ -1,0 +1,14 @@
+mutation MSetAssessmentParticipantInvitationExtraTime(
+  $courseId: String!
+  $invitationId: Int!
+  $extraTimeMinutes: Int
+) {
+  setAssessmentParticipantInvitationExtraTime(
+    courseId: $courseId
+    invitationId: $invitationId
+    extraTimeMinutes: $extraTimeMinutes
+  ) {
+    id
+    extraTimeMinutes
+  }
+}

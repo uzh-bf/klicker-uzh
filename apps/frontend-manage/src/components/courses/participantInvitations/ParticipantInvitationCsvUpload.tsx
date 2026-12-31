@@ -16,6 +16,11 @@ import {
 import { Button, H2, toast, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { type ChangeEvent, useRef, useState } from 'react'
+import {
+  isExtraTimeHeader,
+  MAX_EXTRA_TIME_MINUTES,
+  parseExtraTimeCell,
+} from './extraTime'
 
 type ImportResult = NonNullable<
   CreateAssessmentParticipantInvitationsMutation['createAssessmentParticipantInvitations']
@@ -30,7 +35,7 @@ const MATRICULATION_NUMBER_HEADERS = new Set([
   'studiid',
 ])
 const CSV_TEMPLATE_FILENAME = 'assessment-participant-invitations-template.csv'
-const CSV_TEMPLATE_CONTENT = 'email,matriculationNumber\r\n'
+const CSV_TEMPLATE_CONTENT = 'email,matriculationNumber,extraTimeMinutes\r\n'
 const MAX_INVITATION_ROWS = 200
 const MAX_CSV_FILE_SIZE_BYTES = 1024 * 1024
 
@@ -195,6 +200,9 @@ function ParticipantInvitationCsvUpload({
       const matriculationNumberIndices = headers.flatMap((header, index) =>
         MATRICULATION_NUMBER_HEADERS.has(header) ? [index] : []
       )
+      const extraTimeIndices = headers.flatMap((header, index) =>
+        isExtraTimeHeader(header) ? [index] : []
+      )
       if (
         emailIndices.length === 0 ||
         matriculationNumberIndices.length === 0
@@ -203,7 +211,11 @@ function ParticipantInvitationCsvUpload({
         return
       }
 
-      if (emailIndices.length > 1 || matriculationNumberIndices.length > 1) {
+      if (
+        emailIndices.length > 1 ||
+        matriculationNumberIndices.length > 1 ||
+        extraTimeIndices.length > 1
+      ) {
         setParseError(t('manage.assessment.invitationCsvInvalidHeaders'))
         return
       }
@@ -220,12 +232,29 @@ function ParticipantInvitationCsvUpload({
 
       const emailIndex = emailIndices[0]
       const matriculationNumberIndex = matriculationNumberIndices[0]
-      setInvitations(
-        recordRows.map((record) => ({
-          email: record[emailIndex] ?? '',
+      const extraTimeIndex = extraTimeIndices[0]
+      const parsedInvitations: AssessmentParticipantInvitationInput[] = []
+      for (const record of recordRows) {
+        const email = record[emailIndex] ?? ''
+        const extraTime = parseExtraTimeCell(
+          extraTimeIndex === undefined ? '' : (record[extraTimeIndex] ?? '')
+        )
+        if (!extraTime.ok) {
+          setParseError(
+            t('manage.assessment.invitationCsvInvalidExtraTime', {
+              email,
+              max: MAX_EXTRA_TIME_MINUTES,
+            })
+          )
+          return
+        }
+        parsedInvitations.push({
+          email,
           matriculationNumber: record[matriculationNumberIndex]?.trim() || null,
-        }))
-      )
+          extraTimeMinutes: extraTime.minutes,
+        })
+      }
+      setInvitations(parsedInvitations)
     } catch (error) {
       console.error(error)
       setParseError(t('manage.assessment.invitationCsvParseError'))

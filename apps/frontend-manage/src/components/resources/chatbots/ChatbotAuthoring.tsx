@@ -298,7 +298,7 @@ function StandardModeCard({
   )
 }
 
-function NavigationStateReporter({
+export function NavigationStateReporter({
   dirty,
   pending,
   onChange,

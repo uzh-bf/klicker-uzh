@@ -1,6 +1,7 @@
 'use client'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { authedFetch } from '../lib/client/authedFetch'
 import {
   ANSWER_STYLES,
   ANSWER_TONES,
@@ -9,15 +10,18 @@ import {
   DEFAULT_ANSWER_STYLE,
   DEFAULT_ANSWER_TONE,
 } from '../lib/config/answerStyles'
-import { authedFetch } from '../lib/client/authedFetch'
 import { DEFAULT_MODE_DESCRIPTIONS } from '../lib/config/mode-descriptions'
-import { type ModelID, type ModelOption } from '../lib/config/models'
+import type { ModelID, ModelOption } from '../lib/config/models'
 import {
   type ChatModeOptions,
   parseModeOptions,
   resolveSelectedMode,
 } from '../lib/config/modes'
-import { type ReasoningEffort } from '../lib/config/reasoning'
+import type { ReasoningEffort } from '../lib/config/reasoning'
+import {
+  type ExamWindowPayload,
+  parseExamWindowPayload,
+} from '../lib/examWindow'
 
 export interface ModeOption {
   name: string
@@ -88,6 +92,10 @@ interface SettingsState {
   // until the chatbot's settings have loaded, so the controls never flash.
   answerPreferencesEnabled: boolean
   authMode: AuthMode
+  // Exam chat only: the participant's exam window as the server last sent
+  // it, and the server clock's offset from this browser when it arrived.
+  examWindow: ExamWindowPayload | null
+  examWindowSkewMs: number
 
   // Available options
   modelOptions: ModelOption[]
@@ -105,6 +113,8 @@ interface SettingsState {
     initialModeOptions?: ChatModeOptions
   ) => Promise<void>
   loadCredits: (chatbotId: string) => Promise<void>
+  setExamWindow: (chatbotId: string, examWindow: ExamWindowPayload) => void
+  loadExamWindow: (chatbotId: string) => Promise<void>
   decrementCredits: (amount: number) => void
   resetCredits: () => void
 }
@@ -122,6 +132,32 @@ export function selectModelReadsDocumentPages(
   const option = state.modelOptions.find((model) => model.id === modelId)
   if (!option || option.supportsImageAttachments == null) return null
   return option.supportsImageAttachments
+}
+
+function examWindowState(examWindow: ExamWindowPayload | null) {
+  return {
+    examWindow,
+    examWindowSkewMs: examWindow
+      ? Date.parse(examWindow.serverNow) - Date.now()
+      : 0,
+  }
+}
+
+/**
+ * Whether a window response still applies: it is for the shown chatbot, and
+ * no response the server sent later has arrived before it.
+ */
+function acceptsExamWindow(
+  state: SettingsState,
+  chatbotId: string,
+  examWindow: ExamWindowPayload | null
+): boolean {
+  if (state.modeOptionsChatbotId !== chatbotId) return false
+  return (
+    !examWindow ||
+    !state.examWindow ||
+    Date.parse(examWindow.serverNow) >= Date.parse(state.examWindow.serverNow)
+  )
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -142,6 +178,8 @@ export const useSettingsStore = create<SettingsState>()(
       modelSelectionEnabled: false,
       answerPreferencesEnabled: false,
       authMode: 'account' as AuthMode,
+      examWindow: null,
+      examWindowSkewMs: 0,
       modeOptions: {},
       modeOptionsChatbotId: null,
 
@@ -204,6 +242,8 @@ export const useSettingsStore = create<SettingsState>()(
           modeOptionsChatbotId: null,
           modelSelectionEnabled: false,
           answerPreferencesEnabled: false,
+          examWindow: null,
+          examWindowSkewMs: 0,
         })
 
         try {
@@ -228,8 +268,10 @@ export const useSettingsStore = create<SettingsState>()(
             throw new Error('Invalid mode options response')
           }
 
+          const examWindow = parseExamWindowPayload(responseData.examWindow)
           set((state) => {
             return {
+              ...examWindowState(examWindow),
               modeOptions: resolvedModeOptions,
               modeOptionsChatbotId: chatbotId,
               modelSelectionEnabled,
@@ -245,6 +287,36 @@ export const useSettingsStore = create<SettingsState>()(
           if (requestGeneration !== modeOptionsRequestGeneration) return
 
           applyFallbackModeOptions()
+        }
+      },
+
+      setExamWindow: (chatbotId, examWindow) =>
+        set((state) =>
+          acceptsExamWindow(state, chatbotId, examWindow)
+            ? examWindowState(examWindow)
+            : {}
+        ),
+
+      // Refreshes the exam window without touching the other settings. The
+      // server withholds the mode details before the opening, so they are taken
+      // over when the phase changes. A failed refresh keeps the last window.
+      loadExamWindow: async (chatbotId: string) => {
+        try {
+          const response = await authedFetch(`/api/chatbots/${chatbotId}`)
+          if (!response.ok) return
+          const responseData = await response.json()
+          const examWindow = parseExamWindowPayload(responseData.examWindow)
+          const modeOptions = parseModeOptions(responseData.modeOptions)
+          set((state) => {
+            if (!acceptsExamWindow(state, chatbotId, examWindow)) return {}
+            const phaseChanged = state.examWindow?.phase !== examWindow?.phase
+            return {
+              ...examWindowState(examWindow),
+              ...(phaseChanged && modeOptions ? { modeOptions } : {}),
+            }
+          })
+        } catch (error) {
+          console.error('Error refreshing the exam window:', error)
         }
       },
 

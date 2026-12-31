@@ -692,6 +692,19 @@ export default {
       meetingClockNotStarted: 'The clock starts with your first message',
       meetingClockElapsed: '{minutes} min since your first message',
       meetingClockTime: '{time} (Zurich time)',
+      examOpensAt: 'The exam opens at {time} (Zurich time).',
+      examOpensOn: 'The exam opens on {date} at {time} (Zurich time).',
+      examOpensIn: 'The exam opens at {time} (Zurich time), in {minutes} min.',
+      examDuration: 'You have {minutes} min from your first question.',
+      examTimeLeft: '{minutes} min left',
+      examTimeLeftUntil: '{minutes} min left, until {time}',
+      examEndingSoon:
+        'Less than {minutes} min left. Finish your last question.',
+      examResend:
+        'The exam has ended, but your last answer failed. You can send that question once more until {time}.',
+      examResendAction: 'Send question again',
+      examEnded:
+        'The exam ended at {time}. You can still read your conversation.',
       modeUnavailable:
         'No chat mode is currently available. Please contact your lecturer.',
       send: 'Send message',
@@ -826,6 +839,8 @@ export default {
         "I'm sorry, I couldn't reach the server. Please check your connection and try again.",
       genericError:
         "I'm sorry, something went wrong while processing your request. Please try again.",
+      examNotOpen: 'The exam has not started yet. Your message was not sent.',
+      examClosed: 'The exam has ended. Your message was not sent.',
       turnInProgress:
         'The previous answer is still being finished. Wait a moment, then send your message again.',
       connectionInterrupted:
@@ -2862,7 +2877,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationDownloadTemplate: 'Download CSV template',
       invitationCsvPrompt: 'Select a participant CSV file',
       invitationCsvHeaders:
-        'Required headers: email and matriculationNumber (comma or semicolon separated).',
+        'Required headers: email and matriculationNumber (comma or semicolon separated). Optional: extraTimeMinutes for extra exam time; an empty cell keeps the current value, 0 removes it.',
       invitationCsvReady:
         '{count, plural, one {# row ready to import} other {# rows ready to import}}',
       invitationSelectCsv: 'Select CSV file',
@@ -2871,7 +2886,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationCsvMissingHeaders:
         'The CSV must contain email and matriculationNumber columns.',
       invitationCsvInvalidHeaders:
-        'The CSV must contain exactly one email column and one matriculationNumber column.',
+        'The CSV must contain exactly one email column and one matriculationNumber column, and at most one extraTimeMinutes column.',
+      invitationCsvInvalidExtraTime:
+        'The extra time for {email} must be a whole number of minutes from 0 to {max}.',
       invitationCsvInvalidRows:
         'Every CSV row must contain the same number of columns as the header.',
       invitationCsvEmpty: 'The CSV does not contain any participant rows.',
@@ -2896,6 +2913,11 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       invitationMatriculationNumber: 'Matriculation number',
       invitationStatus: 'Status',
       invitationInvitedAt: 'Invited',
+      invitationExtraTime: 'Extra time (min)',
+      invitationExtraTimeLabel: 'Extra exam time in minutes for {email}',
+      invitationExtraTimeInvalid:
+        'Enter whole minutes between 0 and {max}, or leave the field empty.',
+      invitationExtraTimeFailed: 'The extra time could not be saved.',
       invitationActions: 'Actions',
       invitationStatusPending: 'Pending',
       invitationStatusAccepted: 'Accepted',
@@ -5457,6 +5479,25 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotUnsubmittedSections:
         'Saved changes not yet submitted: {sections}.',
       chatbotUsageNoneYet: 'None yet',
+      chatbotExamScheduleTitle: 'Exam window',
+      chatbotExamScheduleDescription:
+        'Students can write only while the exam is open. Each student has the duration from their first message, but never past the closing time. Extra time from the invitations is added to both. These settings take effect immediately and need no new revision.',
+      chatbotExamOpensAt: 'Opens at ({timeZone})',
+      chatbotExamClosesAt: 'Closes at ({timeZone})',
+      chatbotExamDuration: 'Duration (min)',
+      chatbotExamDurationTooltip:
+        'Writing time per student, counted from their first message.',
+      chatbotExamScheduleCloseAfterOpen:
+        'The closing time must be after the opening time.',
+      chatbotExamOpenNow: 'Open now',
+      chatbotExamCloseNow: 'Close now',
+      chatbotExamExtendMinutes: 'Minutes',
+      chatbotExamExtend: 'Extend for everyone',
+      chatbotExamNoEndWarning:
+        'Without a closing time or duration, the exam does not end on its own, and extra time for individual students has no effect until you select "Close now".',
+      chatbotExamControlsHint:
+        "Close now keeps each student's extra time. Extend adds the minutes to the closing time and to the duration.",
+      chatbotExamScheduleError: 'The exam window could not be changed.',
       chatbotUsageCreditsValue: 'USD {current} of USD {total}',
       chatbotUsageStudentInformationValue:
         '{accepted} accepted, {declined} declined, {pending} not answered yet',

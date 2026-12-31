@@ -51,6 +51,7 @@ import ChatbotAuthoring, {
 import { getSuggestedDisclaimer } from './ChatbotCreateModal'
 import ChatbotCreditPolicy from './ChatbotCreditPolicy'
 import ChatbotDisclaimerPreview from './ChatbotDisclaimerPreview'
+import ChatbotExamSchedule from './ChatbotExamSchedule'
 import ChatbotKnowledgeBaseSetup from './ChatbotKnowledgeBaseSetup'
 import ChatbotResponseExampleReview from './ChatbotResponseExampleReview'
 import ChatbotSetupSection from './ChatbotSetupSection'
@@ -343,6 +344,8 @@ function ChatbotDetails({
     useState<ChatbotNavigationState>({ dirty: false, pending: false })
   const [creditNavigationState, setCreditNavigationState] =
     useState<ChatbotNavigationState>({ dirty: false, pending: false })
+  const [examScheduleNavigationState, setExamScheduleNavigationState] =
+    useState<ChatbotNavigationState>({ dirty: false, pending: false })
   // Staged through the chatbot revision and promoted on approval.
   const [knowledgeGraphPolicy, setKnowledgeGraphPolicy] = useState<{
     visible: boolean
@@ -603,6 +606,7 @@ function ChatbotDetails({
       disclaimerNavigationState,
       behaviorNavigationState,
       creditNavigationState,
+      examScheduleNavigationState,
     ]
     return {
       dirty:
@@ -621,6 +625,7 @@ function ChatbotDetails({
     behaviorNavigationState,
     creditNavigationState,
     disclaimerNavigationState,
+    examScheduleNavigationState,
     isSaving,
     knowledgeGraphDirty,
     modelSettingsDirty,
@@ -1947,6 +1952,14 @@ function ChatbotDetails({
               </div>
             ))}
           </dl>
+        ) : null}
+
+        {chatbot.examSchedule ? (
+          <ChatbotExamSchedule
+            chatbotId={chatbot.id}
+            schedule={chatbot.examSchedule}
+            onNavigationStateChange={setExamScheduleNavigationState}
+          />
         ) : null}
 
         <div

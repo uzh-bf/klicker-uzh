@@ -1,6 +1,6 @@
+import type { EventEmitter } from 'node:events'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
 import type { PrismaClient } from '@klicker-uzh/prisma/client'
-import type { EventEmitter } from 'node:events'
 import type { ContextWithUser } from '../src/lib/context.js'
 import {
   adjustChatbotExamSchedule,
@@ -109,6 +109,21 @@ describe('Integration tests for the chatbot exam window', () => {
     ).rejects.toMatchObject({
       extensions: { code: 'EXAM_SCHEDULE_INVALID' },
     })
+  })
+
+  it('keeps the settings a change leaves out and clears null ones', async () => {
+    const { chatbot } = await seedExamChatbot()
+    await updateChatbotExamSchedule(
+      { chatbotId: chatbot.id, opensAt, closesAt, durationMinutes: 30 },
+      userOneCtx
+    )
+
+    expect(
+      await updateChatbotExamSchedule(
+        { chatbotId: chatbot.id, durationMinutes: null },
+        userOneCtx
+      )
+    ).toMatchObject({ opensAt, closesAt, durationMinutes: null })
   })
 
   it('serves only the owner and only assessment courses', async () => {
