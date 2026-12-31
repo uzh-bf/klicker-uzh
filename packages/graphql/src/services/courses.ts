@@ -29,6 +29,7 @@ import {
   calculateAssessmentCourseScores,
   getInstanceAvailablePoints,
 } from './assessmentScores.js'
+import { STACKS_OUTSIDE_ESCAPE_ROOMS } from './escapeRooms.js'
 import { hardDeleteLiveQuiz } from './liveQuizzes.js'
 import { checkAccess } from './sharing.js'
 
@@ -4224,6 +4225,7 @@ export async function getCoursePracticeQuiz(
     where: { id: courseId, deletionRequestedAt: null },
     include: {
       elementStacks: {
+        where: STACKS_OUTSIDE_ESCAPE_ROOMS,
         include: {
           elements: {
             include:
@@ -4262,6 +4264,8 @@ export async function getCoursePracticeQuiz(
     resetTimeDays: 6,
     orderType: DB.ElementOrderType.SPACED_REPETITION,
     status: DB.PublicationStatus.PUBLISHED,
+    escapeRoomConfig: null,
+    escapeRoomAttempts: [],
     stacks: orderedStacks.slice(0, 25),
     numOfStacks: 25,
     availableFrom: null,

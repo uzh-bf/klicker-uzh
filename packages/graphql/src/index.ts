@@ -29,6 +29,7 @@ import './schema/course.js'
 import './schema/element.js'
 import './schema/elementData.js'
 import './schema/elementGeneration.js'
+import './schema/escapeRoomConfig.js'
 import './schema/evaluation.js'
 import './schema/groupActivity.js'
 import './schema/kbKnowledgeGraph.js'
@@ -88,6 +89,7 @@ import {
 } from './services/notifications.js'
 import { handleUpdateWeeklyTimelineEntries } from './services/participants.js'
 import { handlePublishScheduledPracticeQuiz } from './services/practiceQuizzes.js'
+import { handlePruneEscapeRooms } from './services/pruneEscapeRooms.js'
 
 export const schema = builder.toSchema({
   schemaDirectives: {
@@ -113,4 +115,5 @@ export const handlers: HatchetHandlers = {
   handleProcessCourseDuplication,
   handleSweepStaleCourseDuplications,
   handleProcessCourseDeletion,
+  handlePruneEscapeRooms,
 }
