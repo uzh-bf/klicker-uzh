@@ -1072,6 +1072,139 @@ describe('leaderboard publication retains private balances', () => {
     }, 15000)
 
     it.each([
+      'roster',
+      'result',
+    ])('rolls back stale grading after a %s change', async (change) => {
+      const fixture = await seedScoringStack('PRACTICE_QUIZ')
+      const { activity, ids } = await seedGradingActivity({
+        ...fixture,
+        passed: true,
+      })
+      const groupId = ids[0]!
+      const competing = prisma.$extends({
+        query: {
+          groupActivity: {
+            async findUnique({ args, query }) {
+              const snapshot = await query(args)
+              if (change === 'roster') {
+                await prisma.participantGroup.update({
+                  where: { id: groupId },
+                  data: {
+                    participants: { disconnect: { id: fixture.participantId } },
+                  },
+                })
+              } else {
+                await prisma.groupActivityInstance.update({
+                  where: {
+                    groupActivityId_groupId: {
+                      groupActivityId: activity.id,
+                      groupId,
+                    },
+                  },
+                  data: { results: { passed: false, points: 0, grading: [] } },
+                })
+              }
+              return snapshot
+            },
+          },
+        },
+      })
+      await expect(
+        finalizeGroupActivityGrading(
+          { id: activity.id },
+          {
+            ...ctx,
+            prisma: competing as typeof prisma,
+          }
+        )
+      ).resolves.toBeNull()
+      expect(
+        await prisma.groupActivityInstance.count({
+          where: {
+            groupActivityId: activity.id,
+            resultsComputedAt: { not: null },
+          },
+        })
+      ).toBe(0)
+      expect(
+        await prisma.participant.findUniqueOrThrow({
+          where: { id: fixture.participantId },
+          select: { xp: true },
+        })
+      ).toEqual({ xp: 0 })
+    })
+
+    it('lets the last member leave while grading and rejects the stale awards', async () => {
+      const fixture = await seedScoringStack('PRACTICE_QUIZ')
+      const { activity, ids } = await seedGradingActivity({
+        ...fixture,
+        passed: true,
+      })
+      const groupId = ids[0]!
+      let beginGrading!: () => void
+      let continueLeaving!: () => void
+      const leaving = new Promise<void>((resolve) => {
+        beginGrading = resolve
+      })
+      const grading = new Promise<void>((resolve) => {
+        continueLeaving = resolve
+      })
+
+      // Pause the real leave immediately before deleting the locked group.
+      // Grading reads the original membership, then reaches its first lock.
+      const removing = prisma.$extends({
+        query: {
+          participantGroup: {
+            async delete({ args, query }) {
+              beginGrading()
+              await grading
+              return query(args)
+            },
+          },
+        },
+      })
+      const awarding = prisma.$extends({
+        query: {
+          async $queryRaw({ args, query }) {
+            continueLeaving()
+            return query(args)
+          },
+        },
+      })
+      const [left, finalized] = await Promise.all([
+        leaveParticipantGroup(
+          { courseId: fixture.courseId, groupId },
+          {
+            ...fixture.student,
+            prisma: removing as typeof prisma,
+          }
+        ),
+        leaving.then(() =>
+          finalizeGroupActivityGrading(
+            { id: activity.id },
+            { ...ctx, prisma: awarding as typeof prisma }
+          )
+        ),
+      ])
+      expect(left?.id).toBe(groupId)
+      expect(finalized).toBeNull()
+      expect(
+        await prisma.groupActivity.findUniqueOrThrow({
+          where: { id: activity.id },
+          select: { status: true },
+        })
+      ).toEqual({ status: activity.status })
+      expect(
+        await prisma.timelineEntry.count({
+          where: { courseId: fixture.courseId },
+        })
+      ).toBe(0)
+      await expect(
+        finalizeGroupActivityGrading({ id: activity.id }, ctx)
+      ).resolves.toMatchObject({ status: 'GRADED' })
+    }, 15000)
+
+    it.each([
       null,
       75,
     ])('retains a passing group award with an initial private balance of %s', async (initialScore) => {

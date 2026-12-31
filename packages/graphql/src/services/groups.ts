@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { ElementInstanceOptions, ResponseInput } from '@/ops.js'
 import * as DB from '@klicker-uzh/prisma/client'
 import { Prisma } from '@klicker-uzh/prisma/client'
@@ -2287,21 +2288,32 @@ export async function gradeGroupActivitySubmission(
   return updatedInstance
 }
 
+class StaleGroupGrading extends Error {}
+
 export async function finalizeGroupActivityGrading(
   { id }: { id: string },
   ctx: ContextWithUser
 ) {
-  // find the group activity and all instances
+  const activityInstances = {
+    orderBy: { id: 'asc' },
+    include: {
+      group: {
+        select: {
+          participants: { select: { id: true }, orderBy: { id: 'asc' } },
+        },
+      },
+    },
+  } as const
   const groupActivity = await ctx.prisma.groupActivity.findUnique({
     where: { id },
-    include: { activityInstances: true },
+    include: { activityInstances },
   })
 
   if (!groupActivity) return null
 
-  const solvedInstances =
-    groupActivity.activityInstances.filter((instance) => instance.decisions) ??
-    []
+  const solvedInstances = groupActivity.activityInstances.filter(
+    (instance) => instance.decisions
+  )
 
   // check that all instances with decisions have results
   if (!solvedInstances.every((instance) => instance.results)) {
@@ -2310,7 +2322,7 @@ export async function finalizeGroupActivityGrading(
 
   // The graded status and the awards must commit together. Only the
   // transaction that marks the activity graded may distribute its rewards.
-  return ctx.prisma.$transaction(async (prisma) => {
+  const grading = ctx.prisma.$transaction(async (prisma) => {
     const claimed = await prisma.groupActivity.updateMany({
       where: { id, status: { not: DB.PublicationStatus.GRADED } },
       data: { status: DB.PublicationStatus.GRADED },
@@ -2318,37 +2330,7 @@ export async function finalizeGroupActivityGrading(
     if (!claimed.count)
       return prisma.groupActivity.findUnique({ where: { id } })
 
-    const updatedGroupActivity = await prisma.groupActivity.update({
-      where: { id },
-      data: {
-        activityInstances: {
-          updateMany: {
-            where: {
-              id: { in: solvedInstances.map((instance) => instance.id) },
-            },
-            data: { resultsComputedAt: new Date() },
-          },
-        },
-      },
-      include: {
-        activityInstances: {
-          include: {
-            group: { include: { participants: { select: { id: true } } } },
-          },
-        },
-      },
-    })
-
-    if (
-      updatedGroupActivity.activityInstances.some(
-        (instance) => instance.decisions && !instance.results
-      )
-    ) {
-      // Results changed after the initial check. Do not publish partial grading.
-      throw new GraphQLError('Group activity grading is incomplete')
-    }
-
-    const gradedInstances = updatedGroupActivity.activityInstances.filter(
+    const gradedInstances = groupActivity.activityInstances.filter(
       (instance) => instance.results
     )
     const passedByParticipant = new Map<string, boolean>()
@@ -2358,8 +2340,8 @@ export async function finalizeGroupActivityGrading(
       }
     }
 
-    // A first balance needs a link on Participation. Match the enrollment
-    // then group lock order used by leaderboard joins and account deletion.
+    // Lock enrollments before groups, then write instance rows. Removing
+    // the last member locks the group and cascades to its instances.
     const hasPoints = [...passedByParticipant.values()].some(Boolean)
     const enrolled = await prisma.$queryRaw<
       Pick<DB.Participation, 'id' | 'participantId'>[]
@@ -2374,8 +2356,38 @@ export async function finalizeGroupActivityGrading(
     )
     await lockParticipantGroups(
       prisma,
-      gradedInstances.map(({ groupId }) => groupId)
+      groupActivity.activityInstances.map(({ groupId }) => groupId)
     )
+
+    const updatedGroupActivity = await prisma.groupActivity.update({
+      where: { id },
+      data: {
+        activityInstances: {
+          updateMany: {
+            where: {
+              id: { in: solvedInstances.map((instance) => instance.id) },
+            },
+            data: { resultsComputedAt: new Date() },
+          },
+        },
+      },
+      include: { activityInstances },
+    })
+
+    // The first read only identified the locks. Never pay out against a
+    // changed roster or result. The status and timestamps roll back too.
+    const gradingInput = (
+      instance: (typeof groupActivity.activityInstances)[number]
+    ) => pick(instance, ['id', 'groupId', 'group', 'decisions', 'results'])
+    if (
+      !isDeepStrictEqual(
+        groupActivity.activityInstances.map(gradingInput),
+        updatedGroupActivity.activityInstances.map(gradingInput)
+      )
+    ) {
+      throw new StaleGroupGrading()
+    }
+
     // increment groupActivityScore on participantGroup
     for (const instance of gradedInstances) {
       await prisma.participantGroup.update({
@@ -2427,6 +2439,13 @@ export async function finalizeGroupActivityGrading(
       }
     }
     return updatedGroupActivity
+  })
+
+  // The lecturer UI handles a non-finalized activity as a nullable result.
+  // Catch only after rollback, and propagate unexpected database errors.
+  return grading.catch((error: unknown) => {
+    if (error instanceof StaleGroupGrading) return null
+    throw error
   })
 }
 
