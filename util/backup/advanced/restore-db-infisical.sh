@@ -413,36 +413,23 @@ restore_database() {
     local restore_exit_code=0
     echo "  🔄 Executing pg_restore with enhanced logging..."
 
+    local connection_args=()
     if [[ -n "${DATABASE_URL:-}" ]]; then
-        # Use DATABASE_URL connection with real-time streaming
-        echo "  📡 Using DATABASE_URL connection"
-        if pg_restore --dbname="$DB_CONN" --no-owner --format="t" --clean --verbose "$DUMP_FILE" 2>&1 | tee "$log_file"; then
-            restore_exit_code=0
-        else
-            restore_exit_code=${PIPESTATUS[0]}
-        fi
+        connection_args=(--dbname="$DB_CONN")
     else
-        # Use individual parameters with real-time streaming
-        echo "  📡 Using individual connection parameters"
-        if pg_restore --host="${DATABASE_HOST}" --port="${DATABASE_PORT:-5432}" --user="${DATABASE_USER}" --dbname="${DATABASE_NAME}" --no-owner --format="t" --clean  --verbose "$DUMP_FILE" 2>&1 | tee "$log_file"; then
-            restore_exit_code=0
-        else
-            restore_exit_code=${PIPESTATUS[0]}
-        fi
+        connection_args=(--host="$DATABASE_HOST" --port="${DATABASE_PORT:-5432}" --user="$DATABASE_USER" --dbname="$DATABASE_NAME")
     fi
+    # An empty target has nothing to drop. Tolerate only that case during cleanup.
+    pg_restore "${connection_args[@]}" --no-owner --format=t --clean --if-exists --verbose "$DUMP_FILE" 2>&1 | tee "$log_file" || restore_exit_code=$?
 
     # Stop progress indicator
     if [[ -n "${PROGRESS_PID:-}" ]]; then
         kill $PROGRESS_PID 2>/dev/null || true
         echo ""
     fi
-    echo "  ⚠️  pg_restore completed with exit code $restore_exit_code (some errors may be expected)"
-    restore_exit_code=0
 
     # Check restore result and provide detailed feedback
     if [[ $restore_exit_code -eq 0 ]]; then
-        log_success "Database restore completed successfully"
-
         # Perform post-restore verification
         log_step "Verifying Database Restore"
         echo "  🔍 Running post-restore verification checks..."
@@ -461,9 +448,7 @@ restore_database() {
             echo "  ✅ All critical tables present and populated"
             echo "  ✅ Database structure appears intact"
         else
-            log_warning "Database restore verification failed"
-            echo "  ⚠️  Some verification checks failed, but restore completed"
-            echo "  📋 You may need to check the database manually"
+            error_exit "Database restore verification failed"
         fi
 
         # Show summary information
@@ -498,7 +483,8 @@ restore_database() {
             echo "  📋 Full log available at: $log_file"
         fi
 
-        error_exit "Database restore failed with exit code $restore_exit_code"
+        log "ERROR: Database restore pipeline failed with exit code $restore_exit_code"
+        return "$restore_exit_code"
     fi
 
     # Store log file path for potential cleanup
