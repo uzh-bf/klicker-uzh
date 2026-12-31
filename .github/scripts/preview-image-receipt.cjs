@@ -443,7 +443,8 @@ function evaluateAdmission({
         fail('approved occurrence limit exceeded')
       accepted.set(rule.id, count)
     } else if (blocking) blocked.push(item)
-    else if (finding.severity === 'HIGH') warnings.push(item)
+    else if (knownExploited || ['HIGH', 'CRITICAL'].includes(finding.severity))
+      warnings.push(item)
   }
   let expiry = checked.expiresAt
   if (policy.installation)
@@ -648,9 +649,13 @@ function parseEvidenceRequest(value) {
         metadata.image !== request.comparison?.baseline)
     )
       fail('operation image is outside the target/source/platform inventory')
-    const key = metadata.image
-    if (keys.has(key)) fail('duplicate operation image')
-    keys.add(key)
+    // Two selective publications can adopt the same digest for different
+    // aliases. Bind each to its own verified build and reject repeated aliases.
+    for (const alias of metadata.logicalTargets) {
+      const key = `${metadata.image}:${alias}`
+      if (keys.has(key)) fail('duplicate operation image alias')
+      keys.add(key)
+    }
     exactFields(
       entry.build,
       ['runId', 'attempt', 'controlRevision', 'sourceRevision'],
@@ -966,9 +971,10 @@ async function collectPreviewEvidence({
   metadata,
   build,
   directory,
-  cacheDirectory,
+  databases,
   scan,
   catalogueRetrievedAt,
+  scannedAt,
 }) {
   const files = Object.fromEntries(
     ['findings', 'sbom', 'catalogue'].map((name) => [
@@ -981,8 +987,9 @@ async function collectPreviewEvidence({
     build,
     scan,
     files,
-    databases: databaseSnapshots(cacheDirectory),
+    databases,
     retrievedAt: catalogueRetrievedAt,
+    scannedAt,
   })
   writeJson(
     path.join(directory, `image-scan-${metadata.id}-receipt.json`),
@@ -1005,11 +1012,11 @@ function decideEvidenceDirectory(directory, identity) {
   if (process.env.GITHUB_STEP_SUMMARY)
     fs.appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      `\n### Image admission: ${evidence.metadata.id}\n\n${decision.result}; ${decision.warnings.length} HIGH warnings; ${decision.blocked.length} blocking findings.\n\n` +
+      `\n### Image admission: ${evidence.metadata.id}\n\n${decision.result} (${decision.warnings.length} warnings, ${decision.blocked.length} blocking findings).\n\n` +
         decision.warnings
           .map(
             (finding) =>
-              `- ${finding.vulnerabilityId}: ${finding.packageName} ${finding.installedVersion} (${finding.remediationId})\n`
+              `- ${finding.severity}${finding.knownExploited ? ' (known exploited)' : ''} ${finding.vulnerabilityId} in ${finding.packageName} ${finding.installedVersion} (${finding.owner}, ${finding.remediationId})\n`
           )
           .join('')
     )
@@ -1040,6 +1047,7 @@ async function scanEvidenceEntries(entries, root, producer) {
     await trivy(['image', '--cache-dir', cache, db])
   const snapshot = databaseSnapshots(cache)
   const retrievedAt = await acquireCatalogue(root)
+  const scanned = new Map()
   for (let index = 0; index < entries.length; index++) {
     const entry = entries[index]
     const directory = path.join(root, String(index))
@@ -1093,26 +1101,38 @@ async function scanEvidenceEntries(entries, root, producer) {
       '--exit-code',
       '0',
     ]
-    for (const [format, name] of [
-      ['json', 'findings'],
-      ['cyclonedx', 'sbom'],
-    ])
-      await trivy([
-        ...common,
-        '--format',
-        format,
-        '--output',
-        path.join(directory, `${name}.json`),
-        entry.metadata.image,
+    const image = entry.metadata.image
+    const existing = scanned.get(image)
+    if (existing) {
+      for (const file of ['findings.json', 'sbom.json'])
+        fs.copyFileSync(
+          path.join(existing.directory, file),
+          path.join(directory, file)
+        )
+    } else {
+      for (const [format, name] of [
+        ['json', 'findings'],
+        ['cyclonedx', 'sbom'],
       ])
-    if (!isDeepStrictEqual(databaseSnapshots(cache), snapshot))
-      fail('scanner database changed during the scan set')
+        await trivy([
+          ...common,
+          '--format',
+          format,
+          '--output',
+          path.join(directory, `${name}.json`),
+          image,
+        ])
+      if (!isDeepStrictEqual(databaseSnapshots(cache), snapshot))
+        fail('scanner database changed during the scan set')
+      scanned.set(image, { directory, scannedAt: new Date().toISOString() })
+    }
     await collectPreviewEvidence({
       metadata: entry.metadata,
       build: entry.build,
       scan: { ...producer, sourceRevision: entry.metadata.sourceRevision },
       directory,
-      cacheDirectory: cache,
+      databases: snapshot,
+      scannedAt: scanned.get(image).scannedAt,
       catalogueRetrievedAt: retrievedAt,
     })
   }
@@ -2025,13 +2045,14 @@ async function findReusablePreviewImage({
       `repos/${repositoryValue}/actions/workflows/` +
       `${encodeURIComponent(path.basename(workflowValue))}/runs` +
       `?event=workflow_dispatch&head_sha=${control}` +
-      '&status=success&per_page=5'
+      '&status=success&per_page=100'
     const listed = await requestJson(gh, ['api', runsPath])
     if (!Array.isArray(listed?.workflow_runs)) return null
     const runs = listed.workflow_runs
       .filter(
         (run) =>
           run.event === 'workflow_dispatch' &&
+          /^[a-f0-9]{64}$/.test(run.display_title) &&
           run.status === 'completed' &&
           run.conclusion === 'success' &&
           run.head_sha === control &&

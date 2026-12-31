@@ -373,6 +373,7 @@ test('scan annotation is required, recomputed at finalization and expires', (t) 
 function workflowRun(overrides = {}) {
   return {
     id: 101,
+    display_title: '4'.repeat(64),
     run_attempt: 2,
     event: 'workflow_dispatch',
     status: 'completed',
@@ -506,6 +507,24 @@ test('qualified current-attempt receipt returns its immutable image', async () =
     producerRunId: 101,
     producerAttempt: 2,
   })
+})
+
+test('successful evidence operations do not displace reusable builds', async () => {
+  const builds = transport()
+  const recent = Array.from({ length: 6 }, (_, i) =>
+    workflowRun({
+      id: 102 + i,
+      display_title: `${String(i).repeat(64)}:scan:${'a'.repeat(64)}`,
+    })
+  )
+  const gh = async (args) => {
+    if (!args[1].includes('/runs?')) return builds(args)
+    const limit = Number(
+      new URL('https://example.invalid/' + args[1]).searchParams.get('per_page')
+    )
+    return { workflow_runs: [...recent, workflowRun()].slice(0, limit) }
+  }
+  assert.equal((await find({ functionOptions: { gh } }))?.producerRunId, 101)
 })
 
 test('fingerprint, configuration, and platform mismatches are not adopted', async () => {
@@ -690,6 +709,22 @@ test('qualified previews warn for HIGH and block CRITICAL or known-exploited at 
       policyFixture([{ ...FINDING, Severity: 'CRITICAL', FixedVersion: '' }])
     ).result,
     'block'
+  )
+  const strict = policyFixture([
+    { ...FINDING, Severity: 'CRITICAL', FixedVersion: '' },
+    { ...FINDING, Severity: 'LOW', VulnerabilityID: 'CVE-2026-999999' },
+  ])
+  const reported = evaluateAdmission({ ...strict, selection: undefined })
+  assert.equal(reported.result, 'allow-with-warnings')
+  assert.deepEqual(
+    reported.warnings.map(({ severity, knownExploited }) => [
+      severity,
+      knownExploited,
+    ]),
+    [
+      ['CRITICAL', false],
+      ['LOW', true],
+    ]
   )
 })
 
@@ -1082,7 +1117,13 @@ test('the scan command produces full evidence with one frozen database set and n
   })
   const producer = require('./preview-image-receipt.cjs')
   await producer.scanEvidenceEntries(
-    [{ metadata: input.evidence.metadata, build: input.evidence.build }],
+    [
+      { metadata: input.evidence.metadata, build: input.evidence.build },
+      {
+        metadata: { ...input.evidence.metadata, logicalTargets: ['local-mcp'] },
+        build: { ...input.evidence.build, runId: '202' },
+      },
+    ],
     path.join(directory, 'new-evidence'),
     input.evidence.scan
   )
@@ -1105,6 +1146,19 @@ test('the scan command produces full evidence with one frozen database set and n
     ])
   )
   assert.equal(validatePreviewEvidence(evidence, files).metadata.image, IMAGE)
+  const alias = JSON.parse(
+    fs.readFileSync(
+      path.join(
+        directory,
+        'new-evidence',
+        '1',
+        'image-scan-fixtures-receipt.json'
+      )
+    )
+  )
+  assert.equal(alias.build.runId, '202')
+  assert.equal(alias.scannedAt, evidence.scannedAt)
+  assert.deepEqual(alias.reports, evidence.reports)
   assert.ok(commands.every(({ command }) => command === 'trivy'))
   const scans = commands.filter(({ args }) => args.includes('--output'))
   assert.equal(scans.length, 2)

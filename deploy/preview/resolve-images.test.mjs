@@ -1045,6 +1045,8 @@ function evidenceScenario({
   stale = false,
   admission = true,
   blocked = false,
+  id = 'api',
+  logicalTargets = [id],
 } = {}) {
   const {
     buildMetadata,
@@ -1054,10 +1056,10 @@ function evidenceScenario({
   } = requirePolicy()
   const now = Date.parse('2026-10-29T12:00:00Z')
   const time = stale ? '2026-10-27T12:00:00Z' : '2026-10-29T11:00:00Z'
-  const image = `ghcr.io/uzh-bf/klicker-uzh/preview-api@${digest}`
+  const image = `ghcr.io/uzh-bf/klicker-uzh/preview-${id}@${digest}`
   const metadata = buildMetadata({
-    id: 'api',
-    logicalTargets: ['api'],
+    id,
+    logicalTargets,
     image,
     imageDigest: digest,
     platform: 'linux/arm64',
@@ -1126,7 +1128,7 @@ function evidenceScenario({
     now: Date.parse(time),
   })
   const artifactMembers = {
-    'image-scan-api-receipt.json': evidence,
+    [`image-scan-${id}-receipt.json`]: evidence,
     ...Object.fromEntries(
       Object.entries(files).map(([name, bytes]) => [`${name}.json`, bytes])
     ),
@@ -1134,12 +1136,12 @@ function evidenceScenario({
   const args = {
     runs: [run()],
     jobs: [
-      job('preview-api-arm64', controlRevision, '2026-10-27T10:00:00Z'),
-      job('preview-scan-api', controlRevision, '2026-10-27T10:01:00Z'),
+      job(`preview-${id}-arm64`, controlRevision, '2026-10-27T10:00:00Z'),
+      job(`preview-scan-${id}`, controlRevision, '2026-10-27T10:01:00Z'),
       ...(admission
         ? [
             job(
-              'preview-admission-api',
+              `preview-admission-${id}`,
               controlRevision,
               '2026-10-27T10:02:00Z'
             ),
@@ -1148,10 +1150,10 @@ function evidenceScenario({
         : []),
     ],
     artifacts: [
-      artifact('preview-build-api', 501, '2026-10-27T10:00:30Z'),
-      artifact('preview-scan-api', 502, '2026-10-27T10:01:30Z'),
+      artifact(`preview-build-${id}`, 501, '2026-10-27T10:00:30Z'),
+      artifact(`preview-scan-${id}`, 502, '2026-10-27T10:01:30Z'),
       ...(admission
-        ? [artifact('preview-admission-api', 503, '2026-10-27T10:02:30Z')]
+        ? [artifact(`preview-admission-${id}`, 503, '2026-10-27T10:02:30Z')]
         : []),
     ],
     members: {
@@ -1202,6 +1204,137 @@ test('fresh evidence is verified through separate build, scan and admission jobs
     }).execute(JSON.stringify(request())),
     /hash mismatch/
   )
+})
+
+test('recent operations and unrelated failures cannot hide a reusable build', async () => {
+  const scenario = evidenceScenario()
+  const options = { now: () => scenario.now }
+  scenario.args.runData = {}
+  for (let id = 102; id < 122; id++) {
+    const key = String(id).padStart(64, '0')
+    const operation = id % 2 === 0
+    scenario.args.runs.push({
+      ...run(),
+      id,
+      display_title: operation ? `${key}:evaluate:${'a'.repeat(64)}` : key,
+      conclusion: operation ? 'success' : 'failure',
+    })
+    scenario.args.runData[id] = { jobs: [], artifacts: [] }
+  }
+  for (const id of [correlation, '7'.repeat(64)]) {
+    const response = await adapterFor(
+      transportFor(scenario.args),
+      options
+    ).execute(JSON.stringify(request({ correlation: id })))
+    assert.equal(response.receipts[0].image, scenario.metadata.image)
+  }
+})
+
+test('a selective build leaves only the uncovered image aliases for publication', async () => {
+  const scenario = evidenceScenario({ id: 'fixtures' })
+  scenario.args.runs[0].display_title = '8'.repeat(64)
+  const selected = ['fixtures', 'local-mcp']
+  const input = request({
+    request: {
+      revision,
+      platform: 'linux/arm64',
+      targets: selected.map((target) => ({ target, configuration: {} })),
+    },
+    missing: selected,
+  })
+  const fixture = transportFor(scenario.args)
+  const adapter = () => adapterFor(fixture, { now: () => scenario.now })
+  const response = await adapter().execute(JSON.stringify(input))
+  assert.deepEqual(
+    response.receipts.map((item) => item.target),
+    ['fixtures']
+  )
+  await adapter().execute(JSON.stringify({ ...input, action: 'dispatch' }))
+  assert.ok(
+    fixture.calls
+      .find(({ args }) => args[0] === 'workflow')
+      .args.includes('targets=local-mcp')
+  )
+
+  // A second publication may have adopted the same digest. Keep both build
+  // origins when evidence expires and each run proved only one alias.
+  const second = evidenceScenario({
+    id: 'fixtures',
+    logicalTargets: ['local-mcp'],
+  })
+  second.producer.runId = '102'
+  second.args.members[503]['admission.json'] =
+    requirePolicy().evaluateAdmission({
+      evidence: second.evidence,
+      files: second.files,
+      controlRevision,
+      now: second.now,
+    })
+  scenario.args.runs.push({ ...run(), id: 102 })
+  scenario.args.runData = {
+    102: {
+      jobs: second.args.jobs.map((job) => ({ ...job, run_id: 102 })),
+      artifacts: second.args.artifacts.map((artifact) => ({
+        ...artifact,
+        id: artifact.id + 10,
+      })),
+    },
+  }
+  for (const [id, members] of Object.entries(second.args.members))
+    scenario.args.members[Number(id) + 10] = members
+  const combined = await adapterFor(transportFor(scenario.args), {
+    now: () => scenario.now,
+  }).execute(JSON.stringify(input))
+  assert.deepEqual(
+    combined.receipts.map(({ target, runId }) => [target, runId]),
+    [
+      ['fixtures', '101'],
+      ['local-mcp', '102'],
+    ]
+  )
+  scenario.now += 24 * 60 * 60 * 1000
+  const refresh = await dispatchedManifest(scenario, {
+    ...input,
+    action: 'dispatch',
+  })
+  assert.equal(refresh.operation, 'scan')
+  assert.deepEqual(refresh.entries.map(({ build }) => build.runId).sort(), [
+    '101',
+    '102',
+  ])
+})
+
+test('reevaluation validates every produced alias and returns only the requested ones', async () => {
+  const scenario = evidenceScenario({
+    id: 'fixtures',
+    logicalTargets: ['fixtures', 'local-mcp'],
+    admission: false,
+  })
+  const input = request({
+    request: {
+      revision,
+      platform: 'linux/arm64',
+      targets: [{ target: 'local-mcp', configuration: {} }],
+    },
+    missing: ['local-mcp'],
+  })
+  const manifest = await dispatchedManifest(scenario, {
+    ...input,
+    action: 'dispatch',
+  })
+  assert.equal(manifest.operation, 'evaluate')
+  completedEvidenceOperation(scenario, manifest)
+  const resolve = () =>
+    adapterFor(transportFor(scenario.args), {
+      now: () => scenario.now,
+    }).execute(JSON.stringify(input))
+  assert.deepEqual(
+    (await resolve()).receipts.map((item) => item.target),
+    ['local-mcp']
+  )
+  const receipts = scenario.args.members[1021]['result.json'].receipts
+  receipts[0].image = 'other'
+  await assert.rejects(resolve(), (error) => error.code === 'receipt_mismatch')
 })
 
 test('stale evidence dispatches the same bounded scan-only child and never rebuilds', async () => {
@@ -1462,7 +1595,7 @@ function completedEvidenceOperation(
   }
   scenario.args.members[id * 10] = {
     'request.json': manifest,
-    '0/image-scan-api-receipt.json': evidence,
+    [`0/image-scan-${scenario.metadata.id}-receipt.json`]: evidence,
     ...Object.fromEntries(
       Object.entries(scenario.files).map(([name, bytes]) => [
         `0/${name}.json`,
@@ -1477,13 +1610,14 @@ function completedEvidenceOperation(
       request: manifest,
       receipts: refused
         ? []
-        : [
+        : scenario.metadata.logicalTargets.map((target) =>
             previewReceipt({
+              target,
               runId: String(id),
               image: scenario.metadata.image,
               inputFingerprint: scenario.metadata.inputFingerprint,
-            }),
-          ],
+            })
+          ),
     },
   }
   return evidence

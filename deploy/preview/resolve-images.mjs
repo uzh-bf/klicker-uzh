@@ -18,6 +18,7 @@ const {
   scanJobName,
 } = require('../../.github/scripts/staging-image-targets.cjs')
 const {
+  compareCodeUnits,
   configurationDigest,
 } = require('../../.github/scripts/preview-image-plan.cjs')
 const {
@@ -50,6 +51,7 @@ const WORKFLOW_PATH = '.github/workflows/v3_images-stg.yml'
 const WORKFLOW_FILE = basename(WORKFLOW_PATH)
 const GIT_SHA = /^[0-9a-f]{40}$/
 const CORRELATION = /^[0-9a-f]{64}$/
+const CHILD_TITLE = /^[a-f0-9]{64}:(scan|evaluate):[a-f0-9]{64}$/
 const DIGEST = /^sha256:[0-9a-f]{64}$/
 const TARGET = /^[a-z0-9][a-z0-9-]*$/
 const MAX_INPUT_BYTES = 32 * 1024
@@ -870,9 +872,7 @@ function createAdapter(options = {}) {
     const matches = runs.filter(
       (run) =>
         (run?.display_title === request.correlation ||
-          (/^[a-f0-9]{64}:(scan|evaluate):[a-f0-9]{64}$/.test(
-            run?.display_title
-          ) &&
+          (CHILD_TITLE.test(run?.display_title) &&
             run.display_title.startsWith(`${request.correlation}:`))) &&
         run?.repository?.full_name === REPOSITORY &&
         run?.path === WORKFLOW_PATH &&
@@ -897,6 +897,9 @@ function createAdapter(options = {}) {
   async function previewReceipts(request, run, physical, discovery = false) {
     validateCompletedRun(run, 'correlated preview run')
     const jobs = await listJobs(run)
+    // Only the build/operation path can validate versioned evidence. Never
+    // interpret a report reference from a newer producer as a legacy filename.
+    if (jobs.some((job) => job.name.startsWith('preview-admission-'))) return []
     const finalize = requireJob(jobs, run, 'preview-finalize', {
       headSha: run.head_sha,
       requireStarted: true,
@@ -1291,9 +1294,13 @@ function createAdapter(options = {}) {
     )
   }
 
+  function buildKey({ metadata, build }) {
+    return `${metadata.id}:${build.runId}:${build.attempt}`
+  }
+
   async function buildEvidenceCandidates(request, runs, physical) {
     const candidates = new Map()
-    const trustedRuns = runs
+    const completed = runs
       .filter(
         (run) =>
           run.event === 'workflow_dispatch' &&
@@ -1304,8 +1311,29 @@ function createAdapter(options = {}) {
           run.status === 'completed'
       )
       .sort((a, b) => b.id - a.id)
+    // Keep successful builds, recoverable failed builds and rescans in
+    // separate bounded windows. Always include the exact parent if present.
+    const builds = completed.filter((run) =>
+      CORRELATION.test(run.display_title)
+    )
+    const successful = builds
+      .filter((run) => run.conclusion === 'success')
       .slice(0, MAX_PREVIEW_REUSE_RUNS)
-    for (const run of trustedRuns) {
+    const recoverable = builds
+      .filter((run) => run.conclusion !== 'success')
+      .slice(0, MAX_PREVIEW_REUSE_RUNS)
+    const buildRuns = builds.filter(
+      (run) =>
+        run.display_title === request.correlation ||
+        successful.includes(run) ||
+        recoverable.includes(run)
+    )
+    const operationRuns = completed
+      .filter((run) => CHILD_TITLE.exec(run.display_title)?.[1] === 'scan')
+      .slice(0, MAX_PREVIEW_REUSE_RUNS)
+    const covered = new Set()
+    for (const run of buildRuns) {
+      if (covered.size === request.missing.length) break
       validateRunIdentity(run, {
         event: 'workflow_dispatch',
         label: 'build evidence',
@@ -1314,7 +1342,8 @@ function createAdapter(options = {}) {
       const jobs = await listJobs(run)
       const artifacts = await listArtifacts(run)
       for (const entry of physical.values()) {
-        if (candidates.has(entry.target.id)) continue
+        if (entry.logicalTargets.every((target) => covered.has(target)))
+          continue
         const jobName = `preview-${entry.target.id}-${PLATFORMS[request.platform]}`
         if (
           !jobs.some(
@@ -1354,11 +1383,16 @@ function createAdapter(options = {}) {
           metadata.id !== entry.target.id ||
           metadata.image !==
             `ghcr.io/${REPOSITORY}/${entry.target.image}@${metadata.digest}` ||
-          !entry.logicalTargets.every((target) =>
-            metadata.logicalTargets.includes(target)
+          !metadata.logicalTargets.every((target) =>
+            entry.target.logicalTargets.includes(target)
           )
         )
           fail('artifact_mismatch', 'invalid build evidence metadata')
+        const logicalTargets = entry.logicalTargets.filter(
+          (target) =>
+            !covered.has(target) && metadata.logicalTargets.includes(target)
+        )
+        if (!logicalTargets.length) continue
         const candidate = {
           metadata,
           build: {
@@ -1371,7 +1405,7 @@ function createAdapter(options = {}) {
           run,
           jobs,
           artifacts,
-          entry,
+          entry: { ...entry, logicalTargets },
         }
         const scanName = `preview-scan-${entry.target.id}`
         if (
@@ -1410,14 +1444,20 @@ function createAdapter(options = {}) {
             }
           }
         }
-        candidates.set(entry.target.id, candidate)
+        candidates.set(buildKey(candidate), candidate)
+        for (const target of logicalTargets) covered.add(target)
       }
     }
-    return { candidates, trustedRuns }
+    return { candidates, operationRuns }
   }
 
-  async function attachOperationEvidence(request, candidates, trustedRuns) {
-    for (const run of trustedRuns) {
+  async function attachOperationEvidence(request, candidates, operationRuns) {
+    for (const run of operationRuns) {
+      validateRunIdentity(run, {
+        event: 'workflow_dispatch',
+        label: 'scan evidence',
+        sha: run.head_sha,
+      })
       const jobs = await listJobs(run)
       if (
         !jobs.some(
@@ -1461,7 +1501,8 @@ function createAdapter(options = {}) {
         continue
       for (let index = 0; index < manifest.entries.length; index++) {
         const entry = manifest.entries[index]
-        const candidate = candidates.get(entry.metadata.id)
+        if (entry.metadata.image === manifest.comparison?.baseline) continue
+        const candidate = candidates.get(buildKey(entry))
         if (
           !candidate ||
           !isDeepStrictEqual(candidate.metadata, entry.metadata) ||
@@ -1515,7 +1556,7 @@ function createAdapter(options = {}) {
       selection: selected ? JSON.parse(selected) : '',
       comparison: null,
       entries: [...candidates.values()]
-        .sort((a, b) => a.metadata.id.localeCompare(b.metadata.id))
+        .sort((a, b) => compareCodeUnits(buildKey(a), buildKey(b)))
         .map(({ metadata, build, evidence }) => ({
           metadata,
           build,
@@ -1528,19 +1569,59 @@ function createAdapter(options = {}) {
     })
   }
 
+  function checkedOperationReceipts(run, manifest, envelope) {
+    if (
+      !isDeepStrictEqual(envelope.request, manifest) ||
+      !Array.isArray(envelope.receipts)
+    )
+      fail('artifact_mismatch', 'operation result linkage differs')
+    const checked = new Map()
+    let count = 0
+    for (const entry of manifest.entries) {
+      const { metadata } = entry
+      if (metadata.image === manifest.comparison?.baseline) continue
+      const receipts = metadata.logicalTargets.map((target) => {
+        const matches = envelope.receipts.filter(
+          (receipt) =>
+            receipt.target === target && receipt.image === metadata.image
+        )
+        if (
+          matches.length !== 1 ||
+          matches[0].inputFingerprint !== metadata.inputFingerprint
+        )
+          fail(
+            'receipt_mismatch',
+            'operation receipt does not match the admitted image'
+          )
+        return validatePublicReceipt(matches[0], {
+          attempt: run.run_attempt,
+          runId: run.id,
+          controlRevision: run.head_sha,
+          revision: manifest.sourceRevision,
+          target,
+          platform: manifest.platform,
+          configurationDigest: metadata.configurationDigest,
+          imageRepository: metadata.image.split('@')[0],
+        })
+      })
+      count += receipts.length
+      checked.set(buildKey(entry), receipts)
+    }
+    if (count !== envelope.receipts.length)
+      fail('receipt_mismatch', 'operation carries extra receipts')
+    return checked
+  }
+
   async function resolveEvidenceOperation(request, candidates, runs) {
     const receipts = []
     const admitted = []
     function finish(result, additional = []) {
       const images = new Set(result.receipts.map((receipt) => receipt.image))
-      const proofs = new Map(
-        [...admitted, ...additional].map((proof) => [
-          proof.evidence.metadata.image,
-          proof,
-        ])
-      )
+      // One digest may have more than one original build. Revalidate all
+      // contributing decisions, including a different expiry for each one.
+      const proofs = [...admitted, ...additional]
       currentControl()
-      for (const { evidence, files, decision } of proofs.values()) {
+      for (const { evidence, files, decision } of proofs) {
         if (!images.has(evidence.metadata.image)) continue
         verifyAdmission(decision, {
           evidence,
@@ -1550,7 +1631,7 @@ function createAdapter(options = {}) {
           now: now(),
         })
       }
-      for (const { evidence, decision } of proofs.values()) {
+      for (const { evidence, decision } of proofs) {
         if (
           !images.has(evidence.metadata.image) ||
           (!decision.warnings.length && !decision.accepted.length)
@@ -1572,9 +1653,9 @@ function createAdapter(options = {}) {
     }
     const scan = new Map()
     const evaluate = new Map()
-    for (const candidate of candidates.values()) {
+    for (const [key, candidate] of candidates) {
       if (!candidate.raw) {
-        scan.set(candidate.metadata.id, candidate)
+        scan.set(key, candidate)
         continue
       }
       let decision
@@ -1588,7 +1669,7 @@ function createAdapter(options = {}) {
         })
       } catch (error) {
         if (error.code !== 'scan_stale') throw error
-        scan.set(candidate.metadata.id, candidate)
+        scan.set(key, candidate)
         continue
       }
       if (decision.result === 'block')
@@ -1603,7 +1684,7 @@ function createAdapter(options = {}) {
         admissionJobs.length !== 1 ||
         candidate.run.conclusion !== 'success'
       ) {
-        evaluate.set(candidate.metadata.id, candidate)
+        evaluate.set(key, candidate)
         continue
       }
       const artifact = selectArtifact(
@@ -1627,37 +1708,14 @@ function createAdapter(options = {}) {
       )
         fail('artifact_mismatch', 'admission decision origin differs')
       if (candidate.operation) {
-        const envelope = artifactMember(artifact, 'result.json')
-        if (
-          !isDeepStrictEqual(envelope.request, candidate.operation.manifest) ||
-          !Array.isArray(envelope.receipts)
+        checkedOperationReceipts(
+          candidate.run,
+          candidate.operation.manifest,
+          artifactMember(artifact, 'result.json')
         )
-          fail('artifact_mismatch', 'operation result linkage differs')
-        for (const target of candidate.entry.logicalTargets) {
-          const matches = envelope.receipts.filter(
-            (receipt) => receipt.target === target
-          )
-          if (matches.length !== 1)
-            fail('receipt_mismatch', 'operation receipt is missing or repeated')
-          validatePublicReceipt(matches[0], {
-            attempt: candidate.run.run_attempt,
-            runId: candidate.run.id,
-            controlRevision: candidate.run.head_sha,
-            revision: request.revision,
-            target,
-            platform: request.platform,
-            configurationDigest: candidate.metadata.configurationDigest,
-            imageRepository: candidate.metadata.image.split('@')[0],
-          })
-          if (
-            matches[0].image !== candidate.metadata.image ||
-            matches[0].inputFingerprint !== candidate.metadata.inputFingerprint
-          )
-            fail('receipt_mismatch', 'operation receipt image differs')
-        }
       }
       if (recorded.controlRevision !== request.controlRevision) {
-        evaluate.set(candidate.metadata.id, candidate)
+        evaluate.set(key, candidate)
         continue
       }
       if (
@@ -1680,7 +1738,7 @@ function createAdapter(options = {}) {
                 },
           now: Math.min(now(), Date.parse(recorded.decidedAt)),
         })
-        evaluate.set(candidate.metadata.id, candidate)
+        evaluate.set(key, candidate)
         continue
       }
       verifyAdmission(recorded, {
@@ -1740,7 +1798,7 @@ function createAdapter(options = {}) {
         run.repository?.full_name === REPOSITORY &&
         run.path === WORKFLOW_PATH &&
         run.event === 'workflow_dispatch' &&
-        /^[a-f0-9]{64}:(scan|evaluate):[a-f0-9]{64}$/.test(run.display_title) &&
+        CHILD_TITLE.test(run.display_title) &&
         run.display_title.endsWith(
           `:${manifest.operation}:${request.correlation}`
         )
@@ -1787,7 +1845,7 @@ function createAdapter(options = {}) {
       recordedManifest.comparison !== null ||
       recordedManifest.correlation !== run.display_title.split(':')[0] ||
       recordedManifest.entries.some((entry) => {
-        const candidate = candidates.get(entry.metadata.id)
+        const candidate = candidates.get(buildKey(entry))
         return (
           !candidate ||
           !isDeepStrictEqual(entry.metadata, candidate.metadata) ||
@@ -1804,16 +1862,18 @@ function createAdapter(options = {}) {
       `preview-operation-result-${manifest.correlation}`,
       admissionJob
     )
-    const envelope = artifactMember(decisionArtifact, 'result.json')
     if (
-      !isDeepStrictEqual(envelope.request, manifest) ||
       !isDeepStrictEqual(
         artifactMember(evidenceArtifact, 'request.json'),
         manifest
-      ) ||
-      !Array.isArray(envelope.receipts)
+      )
     )
       fail('artifact_mismatch', 'operation request linkage differs')
+    const checked = checkedOperationReceipts(
+      run,
+      manifest,
+      artifactMember(decisionArtifact, 'result.json')
+    )
     const resolved = []
     const proofs = []
     for (let index = 0; index < manifest.entries.length; index++) {
@@ -1863,36 +1923,14 @@ function createAdapter(options = {}) {
       })
       proofs.push({ evidence, files, decision })
       await inspectRegistryImage(entry.metadata.image, request.platform)
-      for (const target of entry.metadata.logicalTargets) {
-        if (!request.targets.some((entry) => entry.target === target)) continue
-        const matches = envelope.receipts.filter(
-          (receipt) => receipt.target === target
-        )
-        if (
-          matches.length !== 1 ||
-          matches[0].image !== entry.metadata.image ||
-          matches[0].inputFingerprint !== entry.metadata.inputFingerprint
-        )
-          fail(
-            'receipt_mismatch',
-            'operation receipt does not match the admitted image'
-          )
-        resolved.push(
-          validatePublicReceipt(matches[0], {
-            attempt: run.run_attempt,
-            runId: run.id,
-            controlRevision: request.controlRevision,
-            revision: request.revision,
-            target,
-            platform: request.platform,
-            configurationDigest: entry.metadata.configurationDigest,
-            imageRepository: entry.metadata.image.split('@')[0],
-          })
-        )
-      }
+      const key = buildKey(entry)
+      const selected = candidates.get(key).entry.logicalTargets
+      resolved.push(
+        ...checked
+          .get(key)
+          .filter((receipt) => selected.includes(receipt.target))
+      )
     }
-    if (resolved.length !== envelope.receipts.length)
-      fail('receipt_mismatch', 'operation carries extra receipts')
     return { receipts: resolved, proofs }
   }
 
@@ -2018,7 +2056,7 @@ function createAdapter(options = {}) {
         )
         validatePreviewDispatcher()
         const dispatchedRuns = await listDispatchedRuns()
-        const { candidates, trustedRuns } = await buildEvidenceCandidates(
+        const { candidates, operationRuns } = await buildEvidenceCandidates(
           request,
           dispatchedRuns,
           physical
@@ -2044,22 +2082,27 @@ function createAdapter(options = {}) {
         for (const candidate of candidates.values())
           for (const target of candidate.entry.logicalTargets)
             available.add(target)
+        const uncovered = request.missing.filter(
+          (target) => !available.has(target)
+        )
         const staging = await stagingOrigins(
           request,
-          request.missing.filter((target) => !available.has(target)),
-          physical
+          uncovered,
+          expectedPhysicalTargets(
+            request.targets.filter(({ target }) => uncovered.includes(target))
+          )
         )
         await sourceCi(
           request.revision,
           staging.size ? STAGING_CONTEXTS : REQUIRED_CONTEXTS
         )
-        for (const [id, origin] of staging) {
-          candidates.set(id, origin)
+        for (const origin of staging.values()) {
+          candidates.set(buildKey(origin), origin)
           for (const target of origin.entry.logicalTargets)
             available.add(target)
         }
         if (candidates.size) {
-          await attachOperationEvidence(request, candidates, trustedRuns)
+          await attachOperationEvidence(request, candidates, operationRuns)
           const result = await resolveEvidenceOperation(
             request,
             candidates,

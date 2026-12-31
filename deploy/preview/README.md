@@ -493,8 +493,9 @@ The evidence binds their hashes to the immutable image, native platform, build
 provenance, scan run, scanner configuration and database snapshots. A new scan
 has its own provenance and never replaces the original build identity.
 
-The trusted controller's default policy remains strict: fixable HIGH and
-CRITICAL findings block. Restricted-preview policy is available only through a
+The trusted controller's default policy blocks fixable HIGH and CRITICAL
+findings. It warns on unfixed HIGH and CRITICAL findings and on any other
+known-exploited matches. Restricted-preview policy is available only through a
 reviewed installation entry in `ADMISSION_REGISTRY` in
 `.github/scripts/preview-image-receipt.cjs`. The registry ships empty; deploying
 this source does not qualify an installation or approve a finding. A qualified
