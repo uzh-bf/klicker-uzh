@@ -1,0 +1,17 @@
+#import "./FCourseProfileData.graphql"
+
+mutation SaveCourseProfile(
+  $courseId: String!
+  $expectedVersion: Int!
+  $content: CourseProfileContentInput!
+  $publish: Boolean!
+) {
+  saveCourseProfile(
+    courseId: $courseId
+    expectedVersion: $expectedVersion
+    content: $content
+    publish: $publish
+  ) {
+    ...CourseProfileData
+  }
+}

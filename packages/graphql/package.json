@@ -8,6 +8,7 @@
     "dist"
   ],
   "dependencies": {
+    "@ai-sdk/openai": "4.0.30",
     "@azure/service-bus": "7.9.5",
     "@azure/storage-blob": "12.25.0",
     "@graphql-yoga/redis-event-target": "1.0.0",
@@ -24,6 +25,7 @@
     "@pothos/plugin-prisma": "4.10.0",
     "@pothos/plugin-scope-auth": "4.1.6",
     "@pothos/plugin-zod": "4.3.2",
+    "ai": "7.0.52",
     "axios": "1.20.0",
     "bcryptjs": "2.4.3",
     "dayjs": "1.11.20",
@@ -45,6 +47,7 @@
     "ts-fsrs": "6.0.0",
     "unified": "11.0.5",
     "unique-names-generator": "4.7.1",
+    "unpdf": "1.8.1",
     "uuid": "10.0.0",
     "validator": "13.15.22",
     "zod": "4.6.6"

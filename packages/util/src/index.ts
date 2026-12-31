@@ -50,6 +50,9 @@ export * from './chatbotMCPConfiguration.js'
 // export custom chatbot mode limits, validation, and key generation
 export * from './chatbotCustomModeConfig.js'
 
+// export course profile validation
+export * from './courseProfile.js'
+
 // export everything from the eLearning chat handoff module
 export * from './elearningChatHandoff.js'
 export * from './participantAccountDataUse.js'

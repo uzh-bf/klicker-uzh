@@ -48,6 +48,23 @@ Redis has three roles, one client each (`apps/backend-docker/src/index.ts`): **e
 
 ## Where logic lives
 
+**Domain logic belongs in the backend: the services in `packages/graphql`, called through GraphQL or by a Hatchet worker.** This covers every operation on courses, activities, elements, users, participants and knowledge bases, including its rules, prompts, model calls and document parsing. Next.js apps render, collect input and call that API. `apps/chat` is no exception, although it runs server code and has database access.
+
+One operation has its own host: the **chat turn**. That is streaming an answer, the threads, messages and attachments around it, and the usage accounting that must commit with it. Today `apps/chat` hosts it. [#5126](https://github.com/uzh-bf/klicker-uzh/pull/5126) and the two PRs stacked on it propose moving participant turns to a separate `chat-api` service, which calls an exchangeable **chat engine** for generation.
+
+That split moves the chat turn, not the boundary around it. The proposed engine receives a prepared request and returns model output; it has no database access and decides no course permissions. Course data therefore stays with the GraphQL services, and a chat host only reads what it needs from it, such as a published setting. If the backend and the chat ever share a model gateway, only the model call inside a service changes.
+
+To place a new operation, ask who it serves, not which app could run it today:
+
+1. Is it part of answering a message in a chat? Then it belongs to the chat host, today `apps/chat`.
+2. Everything else belongs in a backend service. Work that a request should not wait for runs as a Hatchet task that calls the same service ([Async & Workers](./async-and-workers.md)).
+
+A missing capability is never a reason to put logic elsewhere. If only another app has the model key, library or network access that an operation needs, give that access to the backend. Two signs of a wrong placement: a frontend calls another frontend's API route, or a route needs CORS for a sibling app. Course profile extraction first landed in the chat app because only that app had a model key, and had to be moved.
+
+Some older chat code crosses this line. Do not use it as a precedent.
+
+### Inside the GraphQL package
+
 `packages/graphql/src/` is strictly layered:
 
 - `builder.ts` — Pothos `SchemaBuilder` with `ScopeAuthPlugin`, `PrismaPlugin`, `ZodPlugin`; auth scopes defined once here (details in the API-layer page).

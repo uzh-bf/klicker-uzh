@@ -12,6 +12,7 @@ import utc from 'dayjs/plugin/utc.js'
 import { GraphQLError } from 'graphql'
 import type { Redis } from 'ioredis'
 import type { ContextWithUser } from '../lib/context.js'
+import { copyCourseProfileAsDraft } from './courseProfiles.js'
 import { type CourseCreationArgs, createCourse } from './courses.js'
 import { manipulateGroupActivity } from './groups.js'
 import { manipulateLiveQuiz } from './liveQuizzes.js'
@@ -1779,6 +1780,11 @@ export async function duplicateCourse(
             oldCourse.authType === DB.CourseAuthType.SSO ? null : undefined,
         },
       })
+
+      await copyCourseProfileAsDraft(
+        { sourceCourseId: oldCourse.id, targetCourseId: newCourse.id },
+        prisma
+      )
 
       await copyCourseDuplicationDirectPermissions({
         sourcePermissions: oldCourse.directPermissions,

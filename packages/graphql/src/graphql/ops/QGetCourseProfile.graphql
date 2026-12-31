@@ -1,0 +1,7 @@
+#import "./FCourseProfileData.graphql"
+
+query GetCourseProfile($courseId: String!) {
+  courseProfile(courseId: $courseId) {
+    ...CourseProfileData
+  }
+}

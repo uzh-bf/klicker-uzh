@@ -893,6 +893,9 @@ backendGraphql:
     className: haproxy
     annotations:
       cert-manager.io/cluster-issuer: k8s-crt-mgr-iss-prd-apps-default
+      # Reading a course document with a model takes up to 110 s; keep HAProxy's
+      # 50 s default inactivity timeout from cutting the request.
+      haproxy.org/timeout-server: 150s
     hosts:
       - host: backend-sls.klicker.uzh.ch
         paths:
