@@ -485,14 +485,14 @@ function outgoingCommits(root, environment, oldSha, localSha) {
   } catch {
     return null
   }
-  const commits = splitZ(
-    git(root, environment, [
-      'rev-list',
-      '--reverse',
-      '-z',
-      oldSha + '..' + localSha,
-    ])
-  ).filter(Boolean)
+  // Git before 2.50 ignores `rev-list -z`, so read one object name per line.
+  const commits = git(root, environment, [
+    'rev-list',
+    '--reverse',
+    oldSha + '..' + localSha,
+  ])
+    .split('\n')
+    .filter(Boolean)
   if (commits.length === 0) return null
 
   const transitions = []

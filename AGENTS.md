@@ -182,6 +182,10 @@ See [Domain Model](docs/domain-model.md) for the canonical explanation.
 
 ## Local Dev Setup
 
+### Cloud sessions
+
+In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`), start the apps with `bash util/cloud-dev.sh start [profile]` instead of devrouter, and stop them before a full build or push. See [Cloud Sessions](docs/getting-started.md#path-c-cloud-sessions).
+
 ### Self-contained devcontainer (recommended)
 
 Clone-and-run via a self-contained devcontainer — no Infisical/Doppler, no EduID, no `/etc/hosts` edits. The container owns the whole stack (Node 24 + pnpm toolchain, Postgres, 3× Redis, MailHog, Hatchet) and runs **all core apps in ONE container** via `turbo dev`. Run pnpm, Prisma, and unit tests **inside the container**. Playwright is the exception: always run `node util/run-playwright-host.mjs <args>` from the host against the routed container stack. Never invoke Playwright or install its browsers through `devrouter exec`, a DevPod shell, or another local container; CI keeps its existing official Playwright container path.

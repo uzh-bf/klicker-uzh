@@ -42,7 +42,7 @@ The workspace does not use TypeScript project references or `tsc -b`, so `compos
 
 ## Onboarding Paths
 
-You can set up the environment in two ways:
+You can set up the environment in three ways:
 
 ### Path A: Self-contained Devcontainer (Recommended)
 
@@ -197,6 +197,39 @@ pnpm run check        # typecheck — only passes AFTER build (generated artifac
 ```
 
 Order matters: on a fresh clone, `pnpm run check` fails in ~19 packages until `pnpm run build` has produced the Prisma client, GraphQL codegen output, and package dists. The root build script forces `NODE_ENV=production`, even when the devcontainer exports `NODE_ENV=development` for live apps. Direct checks for the five Next apps are self-contained with respect to Next-generated route types: each app runs `next typegen` before `tsc --noEmit`, so those ignored types do not require a prior app build. Workspace dependency builds are still required; CI builds changed packages before checking them. Git hooks normally run the full pre-commit `check:all` and pre-push `build` paths, which fail hard without `node_modules` and the required workspace-generated artifacts. Regular, non-executable Markdown additions and modifications under `docs/`, `project/` and `.agents/skills/` can use host formatting, parsing and document-policy checks against exact Git content. A push qualifies only for one linear fast-forward of an existing non-integration branch from its checked-out HEAD. New branches, integration branches, multiple refs, mode changes and uncertain validation policy retain the full build. Secret and identity scans remain in place.
+
+### Path C: Cloud Sessions
+
+A Claude Code cloud session has no devrouter runtime. The apps run directly on
+the machine, and `util/cloud-dev.sh` starts them:
+
+```bash
+bash util/cloud-dev.sh start                  # lecturer UI, API and auth
+bash util/cloud-dev.sh start manage,live-quiz # also student app, controller, response API, workers
+bash util/cloud-dev.sh exec -- <command>      # run a command with the apps' environment
+bash util/cloud-dev.sh stop                   # stop the apps, keep the services and data
+```
+
+The script starts the services from the devcontainer's Compose file, installs
+and builds the packages, seeds the database if it is empty, and waits until each
+app with an HTTP endpoint answers. The apps are at
+`http://<app>.klicker.localhost:<port>`. Use these names instead of
+`localhost`, because the login cookie belongs to `klicker.localhost`. The
+script needs the Node and pnpm versions pinned in `package.json`, and network
+access to `pkg-containers.githubusercontent.com` for the Hatchet image.
+
+- **Memory:** a session has 16 GB. A full build needs up to 11 GB and runs out
+  of memory next to several dev servers. Stop the apps before `pnpm run build`
+  and before a push, because the pre-push hook runs the same build.
+- **Proxy:** cloud sessions send HTTPS through a proxy. The script adds the
+  service names to `NO_PROXY` and `no_proxy`. Without them the Hatchet workers
+  fail with a gRPC "Protocol error". Start workers by hand only through
+  `util/cloud-dev.sh exec`.
+- **Git hooks:** set `KLICKER_GIT_HOOK_RUNTIME=host`.
+- **Generated files:** `next dev` writes an untracked `AGENTS.md` into each app.
+  Do not commit these files.
+- **Limits:** Edu-ID login and model access for chat are not set up. The
+  Playwright suite needs devrouter, so it runs in CI.
 
 ### Git hooks with isolated container dependencies
 
