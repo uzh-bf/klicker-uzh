@@ -131,7 +131,7 @@ only allowed pending job after apply starts and is reconciled by exact read-back
 
 Partial recovery: private receipt records immutable bindings, original action IDs,
 and intent/completion around each effect. Fresh preview checks remaining roots.
-Absent hard-deleted roots count as complete only for prior intended actions;
+A distinct pre-send lease error clears only the new intent checkpoint because no request was sent; unknown network outcomes retain intent. Absent hard-deleted roots count as complete only for prior intended actions;
 Element tombstones require normal-deletion evidence and unused checks before
 purge. Pending course marker means observe, not resubmit. Unknown GraphQL outcome
 is read back before any further action; null/false stops. Already-absent exact
@@ -195,19 +195,16 @@ outstanding source blockers constitute terminal source delivery.
 
 ## Progress
 
-Full path, standard execution. Source implementation is in progress under the
-existing user approval and no-freezing correction. Existing native two-layer
-stack retained. Bottom layer owns inventory and guarded DB cleanup with focused
-service tests. Top layer owns CLI, command integration tests, script typecheck and
-operator documentation. No production data queried or changed in this phase.
+The [inventory layer](https://github.com/uzh-bf/klicker-uzh/pull/6736) and the
+[operator command](https://github.com/uzh-bf/klicker-uzh/pull/6737) are ready for
+review. Both received Greptile Plus reviews. Inventory revision `ab1952c1f6`
+passed 19 synthetic service tests. The command at `41ff4ca053` passed all 34
+service and command tests, including persisted operations and interrupted deletion
+recovery. Hosted CI passed on both revisions. The cumulative review ran, but the
+topology step failed on an upstream request before publishing a final verdict.
 
-Opus 5.5 high plan consultation completed REVISE. Accepted hostname-independent
-media matching, target-as-grantee sharing blockers, bounded course recovery,
-background-task classification and removal of dead group-delete wording. Retained
-the complete capped media scan after inspecting unstructured copy paths; a fixed
-list could silently miss foreign content. Focused correction Opus pass completed REVISE. Accepted delegated-login blocker, media-ID drift checks, and an audit assertion. Rejected its proposed locked per-mutation global concurrency guarantee because it reintroduces the superseded freeze contract; fresh checks cannot promise atomicity across service commits. Production-scale scan feasibility remains an explicit operational limitation; no production copy is available or authorized for this source task. Earlier freezing plan/source is archived only in ignored local reviews.
-
-Inventory revision `ab1952c1f6` passed 19 synthetic service tests. The command
-layer at `41ff4ca053` passed the 34 combined service and command tests, including
-offline help, persisted operations and interrupted deletion recovery. Command
-verification belongs to the upper layer. Hosted CI passed on both revisions.
+Inventory revision `6ec56c7cc1` checks the schema, referenced keys, private
+grant dependencies, media references and lecturer identity. It enforces the
+delegated-login guard and scan timeout during finalization. All 20 inventory
+tests and all 35 combined tests passed locally. The remaining gates are hosted
+checks and final stack review on the updated heads.
