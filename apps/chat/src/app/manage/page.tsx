@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { notFound } from 'next/navigation'
 import { isAssessmentMode } from '../../lib/assessmentMode'
 import Link from 'next/link'
@@ -47,8 +48,8 @@ function isEmbeddedParam(embedParam?: string | string[]) {
 }
 
 function ManageLoginRequired({ embedded }: { embedded: boolean }) {
-  const manageBaseUrl = process.env.NEXT_PUBLIC_MANAGE_URL
-    ? process.env.NEXT_PUBLIC_MANAGE_URL.replace(/\/$/, '')
+  const manageBaseUrl = publicUrls.manage
+    ? publicUrls.manage.replace(/\/$/, '')
     : 'https://manage.klicker.uzh.ch'
 
   return (

@@ -4,6 +4,7 @@ import {
   SelfDocument,
   SendMagicLinkDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { toast } from '@uzh-bf/design-system'
 import { Formik } from 'formik'
 import { GetServerSidePropsContext } from 'next'
@@ -192,21 +193,18 @@ export async function getServerSideProps(ctx: GetServerSidePropsContext) {
   // The assessment build is served from its own origin, so both the redirect
   // validation and the post-login target must be anchored there. Anchoring them
   // on the regular PWA origin sends students to an app that has no Edu-ID login.
-  const configuredAppUrl = isAssessment
-    ? process.env.NEXT_PUBLIC_ASSESSMENT_URL
-    : process.env.NEXT_PUBLIC_PWA_URL
+  const configuredAppUrl = isAssessment ? publicUrls.assessment : publicUrls.pwa
   const appUrl = configuredAppUrl || requestBase
   const redirectPath = getSafeRedirectPath(
     ctx.query.redirect_to,
     appUrl,
-    process.env.NEXT_PUBLIC_CHAT_URL
+    publicUrls.chat
   )
 
   // In assessment mode, SSR-redirect to Auth /student to avoid client-side flash
   if (isAssessment) {
     const targetUrl = new URL(redirectPath, appUrl).toString()
-    const authBase =
-      process.env.NEXT_PUBLIC_AUTH_URL || 'https://auth.klicker.uzh.ch'
+    const authBase = publicUrls.auth || 'https://auth.klicker.uzh.ch'
 
     return {
       redirect: {

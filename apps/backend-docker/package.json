@@ -1,6 +1,6 @@
 {
   "name": "@klicker-uzh/backend-docker",
-  "version": "3.4.0-alpha.102",
+  "version": "3.4.0-alpha.104",
   "license": "AGPL-3.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -35,11 +35,12 @@
     "cookie-parser": "1.4.7",
     "cors": "2.8.6",
     "express": "4.21.2",
+    "express-rate-limit": "7.5.0",
     "graphql": "16.11.0",
     "graphql-ws": "5.16.0",
     "graphql-yoga": "3.9.1",
     "ioredis": "5.4.1",
-    "ws": "8.21.0"
+    "ws": "8.23.0"
   },
   "devDependencies": {
     "@istanbuljs/nyc-config-typescript": "~1.0.2",

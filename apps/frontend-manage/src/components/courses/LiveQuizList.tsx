@@ -5,6 +5,7 @@ import {
   ActivityType,
   type LocaleType,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button, toast, UserNotification } from '@uzh-bf/design-system'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
@@ -51,7 +52,7 @@ function LiveQuizList({
             basic
             onClick={async () => {
               try {
-                const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${process.env.NEXT_PUBLIC_PWA_URL}/${courseLanguage}/course/${courseId}/liveQuizzes/overview`
+                const link = `${publicUrls.lti}?redirectTo=${publicUrls.pwa}/${courseLanguage}/course/${courseId}/liveQuizzes/overview`
                 await navigator.clipboard.writeText(link)
                 toast({
                   type: 'success',

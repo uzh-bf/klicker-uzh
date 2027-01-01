@@ -130,6 +130,8 @@ import {
   AnswerCollectionEntry,
   ChatAccountUsageOverviewRef,
   Chatbot,
+  ChatbotExamSchedule,
+  ChatbotExamScheduleAction,
   ChatbotRevisionSaveInputRef,
 } from './resource.js'
 import {
@@ -1641,6 +1643,31 @@ export const Mutation = builder.mutationType({
           ChatbotsService.saveChatbotRevision(args, ctx),
       }),
 
+      updateChatbotExamSchedule: t.withAuth(asChatbotAuthor).field({
+        nullable: true,
+        type: ChatbotExamSchedule,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          opensAt: t.arg({ type: 'Date', required: false }),
+          closesAt: t.arg({ type: 'Date', required: false }),
+          durationMinutes: t.arg.int({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.updateChatbotExamSchedule(args, ctx),
+      }),
+
+      adjustChatbotExamSchedule: t.withAuth(asChatbotAuthor).field({
+        nullable: true,
+        type: ChatbotExamSchedule,
+        args: {
+          chatbotId: t.arg.string({ required: true }),
+          action: t.arg({ type: ChatbotExamScheduleAction, required: true }),
+          minutes: t.arg.int({ required: false }),
+        },
+        resolve: async (_, args, ctx) =>
+          ChatbotsService.adjustChatbotExamSchedule(args, ctx),
+      }),
+
       submitChatbotRevision: t.withAuth(asChatbotAuthor).field({
         nullable: true,
         type: Chatbot,
@@ -1896,6 +1923,34 @@ export const Mutation = builder.mutationType({
               )
             },
             { actionType: 'ASSESSMENT_PARTICIPANT_INVITATION_CREATE' }
+          ),
+        }),
+
+      setAssessmentParticipantInvitationExtraTime: t
+        .withAuth(asUserFullAccess)
+        .field({
+          nullable: true,
+          type: AssessmentParticipantInvitation,
+          args: {
+            courseId: t.arg.string({ required: true }),
+            invitationId: t.arg.int({ required: true }),
+            extraTimeMinutes: t.arg.int({
+              required: false,
+              validate: {
+                min: 1,
+                max: ParticipantInvitationService.MAX_EXTRA_TIME_MINUTES,
+              },
+            }),
+          },
+          resolve: withPermission(
+            (args) => ({ courseId: args.courseId }),
+            DB.PermissionLevel.ADMIN,
+            async (_, args, ctx) => {
+              return await ParticipantInvitationService.setAssessmentParticipantInvitationExtraTime(
+                args,
+                ctx
+              )
+            }
           ),
         }),
 
@@ -2329,6 +2384,21 @@ export const Mutation = builder.mutationType({
         },
         resolve: async (_, args, ctx) => {
           return await KnowledgeService.setKbKnowledgeGraphEnabled(args, ctx)
+        },
+      }),
+
+      setKbKnowledgeGraphImportedContent: t.withAuth(asUserFullAccess).field({
+        nullable: false,
+        type: KBKnowledgeGraphConfigType,
+        args: {
+          kbId: t.arg.id({ required: true }),
+          included: t.arg.boolean({ required: true }),
+        },
+        resolve: async (_, args, ctx) => {
+          return await KnowledgeService.setKbKnowledgeGraphImportedContent(
+            args,
+            ctx
+          )
         },
       }),
 

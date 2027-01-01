@@ -11,6 +11,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { LocaleType } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { Button, H1, H4, Tooltip } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
@@ -174,7 +175,7 @@ function LiveQuizTimeline({
             {!assessmentMode && (
               <a
                 className="flex-1"
-                href={`${assessmentMode ? process.env.NEXT_PUBLIC_ASSESSMENT_URL : process.env.NEXT_PUBLIC_PWA_URL}/${locale}/session/${quizId}`}
+                href={`${assessmentMode ? publicUrls.assessment : publicUrls.pwa}/${locale}/session/${quizId}`}
                 rel="noopener noreferrer"
                 target="_blank"
               >

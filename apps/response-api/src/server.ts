@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { toSafeError } from '@klicker-uzh/logging/node'
-import { UserLoginScope } from '@klicker-uzh/prisma/client'
 import type {
   AssessmentResponseCommand,
   AssessmentResponseReceipt,
   HatchetLoggingContext,
 } from '@klicker-uzh/types'
-import type { JWTPayload } from '@klicker-uzh/util'
+import { COOKIE_NAMES, cookieName, type JWTPayload } from '@klicker-uzh/util'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
+import { assessmentSession } from './assessmentSession.js'
 import { beginNodeRequest, type NodeRequestLog } from './requestLogging.js'
 
 const UUID_PATTERN =
@@ -26,7 +26,7 @@ type PushEvent = (
 type VerifyToken = (
   token: string,
   secret: string,
-  options: { issuer?: string }
+  options: { issuer?: string; logFailure?: boolean }
 ) => Promise<JWTPayload>
 
 export interface ResponseServerDependencies {
@@ -217,13 +217,17 @@ async function handleAddResponse(
   const parsedCookies = parseCookies(
     typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined
   )
+  const participantCookieName = cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN)
+  const temporaryParticipantCookieName = cookieName(
+    COOKIE_NAMES.TEMPORARY_PARTICIPANT_TOKEN
+  )
   const forwardedCookies = [
-    parsedCookies.participant_token === undefined
+    parsedCookies[participantCookieName] === undefined
       ? undefined
-      : `participant_token=${parsedCookies.participant_token}`,
-    parsedCookies.temporary_participant_token === undefined
+      : `${participantCookieName}=${parsedCookies[participantCookieName]}`,
+    parsedCookies[temporaryParticipantCookieName] === undefined
       ? undefined
-      : `temporary_participant_token=${parsedCookies.temporary_participant_token}`,
+      : `${temporaryParticipantCookieName}=${parsedCookies[temporaryParticipantCookieName]}`,
   ].filter((value): value is string => value !== undefined)
   const cookie =
     forwardedCookies.length === 0 ? undefined : forwardedCookies.join('; ')
@@ -378,35 +382,25 @@ async function handleAddAssessmentResponse(
     )
   }
 
-  const cookies = parseCookies(
-    typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined
+  const session = await assessmentSession(
+    typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
+    {
+      secret: dependencies.appSecret,
+      issuer: dependencies.authOrigin,
+      verify: dependencies.verifyToken,
+    }
   )
-  const participantToken = cookies['next-auth.participant-session-token']
-  let participant: JWTPayload | null = null
-  try {
-    participant = participantToken
-      ? await dependencies.verifyToken(
-          participantToken,
-          dependencies.appSecret,
-          { issuer: dependencies.authOrigin }
-        )
-      : null
-  } catch {
+  if ('error' in session) {
     requestLog.log.info(
-      { event: 'response.rejected', reason: 'invalid_assessment_cookie' },
+      { event: 'response.rejected', reason: session.error },
       'Assessment response rejected'
     )
     return sendJson(req, res, dependencies.allowedOrigins, 401, {
-      error: 'invalid_assessment_cookie',
+      error: session.error,
     })
   }
-
-  if (
-    participant?.sub === undefined ||
-    participant.role !== 'PARTICIPANT' ||
-    participant.scope !== UserLoginScope.EDUID ||
-    !UUID_PATTERN.test(participant.sub)
-  ) {
+  const participant = { sub: session.participantId }
+  if (!UUID_PATTERN.test(participant.sub)) {
     requestLog.log.info(
       {
         event: 'response.rejected',

@@ -2,7 +2,7 @@
 type: Architecture Overview
 title: Architecture Overview
 description: System map of apps and packages, the request path from browser to resolver, the async response pipeline, and where business logic lives.
-timestamp: '2026-08-24'
+timestamp: '2026-12-29'
 tags:
   - architecture
 ---
@@ -42,7 +42,7 @@ The `feature-flags` package provides typed GrowthBook contracts and browser/Node
 
 Client side (`apps/frontend-manage/src/lib/apollo.ts`, pwa variant adds an `authLink` injecting `Bearer <participant token>` from sessionStorage): `retryLink → errorLink → createPersistedQueryLink(client.json hashes) → split(ws | http)`. URI is `NEXT_PUBLIC_API_URL` in the browser, `API_URL_SSR` during SSR; a custom `x-graphql-yoga-csrf` header satisfies Yoga's CSRF prevention.
 
-Server side (`apps/backend-docker/src/app.ts:prepareApp`): `cors → cookieParser → jwtMiddleware (verifies cookie/bearer JWT via @klicker-uzh/util:verifyJWT, puts payload on the request) → Yoga at /api/graphql`. Yoga runs `EnvelopArmor`, CSRF prevention, and the persisted-operations gate from the lead paragraph. Context is built by `packages/graphql/src/lib/context.ts:enhanceContext` and carries `prisma`, `redisExec`, `redisAssessmentExec`, `pubSub`, `emitter`, `hatchet`, `tasks`, and the optional `user`. Health: `GET /healthz`.
+In `apps/backend-docker/src/app.ts:prepareApp`, CORS and cookie parsing run before [session selection and rate limiting](./auth-model.md). `jwtMiddleware` verifies the cookie or bearer token with `@klicker-uzh/util:verifyJWT` and attaches the resulting user to the request. Yoga serves `/api/graphql` with `EnvelopArmor`, CSRF prevention and the persisted-operations gate described above. `packages/graphql/src/lib/context.ts:enhanceContext` supplies `prisma`, `redisExec`, `redisAssessmentExec`, `pubSub`, `emitter`, `hatchet`, `tasks` and the optional `user`. The health endpoint is `GET /healthz`.
 
 Redis has three roles, one client each (`apps/backend-docker/src/index.ts`): **exec** (6379, live-quiz execution state), **assessment exec** (6381), **cache + pub/sub** (6380).
 

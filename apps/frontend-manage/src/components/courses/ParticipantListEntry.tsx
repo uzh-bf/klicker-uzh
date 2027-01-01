@@ -1,5 +1,6 @@
 import { Participant } from '@klicker-uzh/graphql/dist/ops'
 import { Ellipsis } from '@klicker-uzh/markdown'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Image from 'next/image'
 
 function ParticipantListEntry({
@@ -14,7 +15,7 @@ function ParticipantListEntry({
           key={participant.avatar}
           src={
             participant.avatar
-              ? `${process.env.NEXT_PUBLIC_AVATAR_BASE_PATH}/${participant.avatar}.svg`
+              ? `${publicUrls.avatars}/${participant.avatar}.svg`
               : '/user-solid.svg'
           }
           alt=""

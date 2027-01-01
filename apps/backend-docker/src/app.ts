@@ -1,5 +1,6 @@
 // import { useSentry } from '@envelop/sentry'
 
+import { hash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { EnvelopArmor } from '@escape.tech/graphql-armor'
 import { useCSRFPrevention } from '@graphql-yoga/plugin-csrf-prevention'
@@ -10,13 +11,14 @@ import {
   normalizeFeatureFlagEnvironment,
 } from '@klicker-uzh/feature-flags'
 import { enhanceContext, schema } from '@klicker-uzh/graphql'
-import { verifyJWT } from '@klicker-uzh/util'
+import { COOKIE_NAMES, cookieName, verifyJWT } from '@klicker-uzh/util'
 import cookieParser from 'cookie-parser'
 import cors from 'cors'
-import express from 'express'
+import express, { type Request, type Response } from 'express'
+import { rateLimit } from 'express-rate-limit'
 import { GraphQLError } from 'graphql'
 import { createYoga, type Plugin as YogaPlugin } from 'graphql-yoga'
-import { pickVerifiedToken, readCookieValues } from './cookieTokens.js'
+import { firstVerifiedSession, readCookieValues } from './cookieTokens.js'
 import { registerKBHttpRoutes } from './kbHttpRoutes.js'
 import { toSafeError } from '@klicker-uzh/logging/node'
 import { logger } from './logger.js'
@@ -27,6 +29,37 @@ import {
 
 const require = createRequire(import.meta.url)
 const persistedOperations = require('@klicker-uzh/graphql/dist/server.json')
+
+function sessionTokens(req: Request): string[] {
+  const { origin, cookie, authorization } = req.headers
+  const read = (name: string) => req.cookies?.[cookieName(name)] as unknown
+  let token: unknown
+  if (
+    origin?.includes(process.env.APP_MANAGE_SUBDOMAIN ?? 'manage') ||
+    origin?.includes(process.env.APP_CONTROL_SUBDOMAIN ?? 'control')
+  ) {
+    token = read(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)
+  } else if (process.env.ASSESSMENT_MODE === 'true') {
+    if (
+      origin?.includes(process.env.APP_ASSESSMENT_SUBDOMAIN ?? 'assessment')
+    ) {
+      token = read(COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION)
+    }
+  } else if (origin?.includes(process.env.APP_STUDENT_SUBDOMAIN ?? 'pwa')) {
+    const values = readCookieValues(
+      cookie,
+      cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN)
+    )
+    if (values.length) return values
+    token =
+      read(COOKIE_NAMES.TEMPORARY_PARTICIPANT_TOKEN) ??
+      read(COOKIE_NAMES.NEXT_AUTH_MANAGER_SESSION)
+  }
+
+  // The live assessment quiz relies on this bearer fallback.
+  token ??= authorization?.replace('Bearer ', '')
+  return typeof token === 'string' && token ? [token] : []
+}
 
 function prepareApp({
   prisma,
@@ -78,84 +111,68 @@ function prepareApp({
     })
   )
 
-  // Custom JWT middleware to replace passport-jwt
-  async function jwtMiddleware(req: any, res: any, next: any) {
-    // Checks one duplicate participant cookie with the same secret as the
-    // authentication below. A skipped expired copy is expected, so a failure
-    // is not logged here.
-    const verifyCandidate = (value: string) =>
-      verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
-    let token = null
-
-    // Assessment mode: only check for student NextAuth cookie
-    if (process.env.ASSESSMENT_MODE === 'true') {
-      if (
-        req.headers.origin?.includes(
-          process.env.APP_MANAGE_SUBDOMAIN ?? 'manage'
-        ) ||
-        req.headers.origin?.includes(
-          process.env.APP_CONTROL_SUBDOMAIN ?? 'control'
-        )
-      ) {
-        token = req.cookies?.['next-auth.session-token']
-      } else if (
-        req.headers.origin?.includes(
-          process.env.APP_ASSESSMENT_SUBDOMAIN ?? 'assessment'
-        )
-      ) {
-        token = req.cookies?.['next-auth.participant-session-token']
-      }
-    } else {
-      if (
-        req.headers.origin?.includes(
-          process.env.APP_MANAGE_SUBDOMAIN ?? 'manage'
-        ) ||
-        req.headers.origin?.includes(
-          process.env.APP_CONTROL_SUBDOMAIN ?? 'control'
-        )
-      ) {
-        token = req.cookies?.['next-auth.session-token']
-      } else if (
-        req.headers.origin?.includes(process.env.APP_STUDENT_SUBDOMAIN ?? 'pwa')
-      ) {
-        token =
-          (await pickVerifiedToken(
-            readCookieValues(req.headers.cookie, 'participant_token'),
-            verifyCandidate
-          )) ??
-          req.cookies?.['temporary_participant_token'] ??
-          req.cookies?.['next-auth.session-token']
-      }
-    }
-
-    // ! DO NOT TOUCH - assessment live quiz mode relies on it
-    token =
-      token ?? req.headers['authorization']?.replace('Bearer ', '') ?? null
-
-    let user = null
-    if (token) {
-      try {
-        user = await verifyJWT(token, process.env.APP_SECRET as string)
-      } catch {
-        // JWT verification failed, continue with user = null
-        req.locals.log.info(
-          { event: 'auth.jwt.rejected' },
-          'JWT authentication rejected'
-        )
-      }
-    }
-
-    req.locals = { ...req.locals, user }
-    next()
-  }
-
   // The ingestion bridge authenticates with its own gateway key and webhook
   // signature. Register these routes before the end-user JWT middleware so a
   // system bearer key is never interpreted as a Klicker session token.
   registerKBHttpRoutes(app, { prisma })
 
   app.use(cookieParser())
-  app.use(jwtMiddleware)
+  const sessions = new WeakMap<Request, string[]>()
+  app.use((req, res, next) => {
+    const tokens = sessionTokens(req)
+    // Browsers can legitimately have host-only and domain copies. Bound the
+    // work within one request before checking any duplicate signatures.
+    if (tokens.length > 4) {
+      res.sendStatus(400)
+      return
+    }
+    if (tokens.length) sessions.set(req, tokens)
+    next()
+  })
+
+  const sessionLimit = {
+    windowMs: 1000,
+    legacyHeaders: false,
+    skip: (req: Request) => !sessions.has(req),
+    handler: (_req: Request, res: Response) => {
+      res.set('Retry-After', '1').sendStatus(429)
+    },
+  }
+  // Bound outstanding and failed checks even when credentials keep changing.
+  // Invalid JWTs continue anonymously, so HTTP status alone is insufficient.
+  app.use(
+    rateLimit({
+      ...sessionLimit,
+      limit: 4096,
+      keyGenerator: () => 'jwt',
+      requestPropertyName: 'jwtBudget',
+      skipSuccessfulRequests: true,
+      requestWasSuccessful: (_req, res) => !res.locals.invalidSession,
+    })
+  )
+  // Classrooms can share an IP, so isolate each presented set of credentials.
+  // Rate-limit state holds only digests, never JWTs or forwarded addresses.
+  app.use(
+    rateLimit({
+      ...sessionLimit,
+      limit: 100,
+      keyGenerator: (req) => hash('sha256', JSON.stringify(sessions.get(req))),
+    })
+  )
+
+  app.use(function jwtMiddleware(req, res, next) {
+    const tokens = sessions.get(req) ?? []
+    sessions.delete(req)
+    void firstVerifiedSession(tokens, (value) =>
+      verifyJWT(value, process.env.APP_SECRET as string, { logFailure: false })
+    )
+      .then((user) => {
+        res.locals.invalidSession = tokens.length > 0 && !user
+        Object.assign(req, { locals: { ...(req as any).locals, user } })
+        next()
+      })
+      .catch(next)
+  })
 
   const yogaApp = createYoga({
     schema,
@@ -246,7 +263,7 @@ function prepareApp({
     graphqlEndpoint: '/api/graphql',
   })
 
-  app.use('/healthz', function (req, res) {
+  app.use('/healthz', (req, res) => {
     res.send('OK')
   })
 

@@ -5,7 +5,6 @@ export const PWA_CHAT_EMBED_SESSION_SCOPE = 'PWA_CHAT_EMBED_SESSION'
 // token carries the frame's identity to `/auth/handoff`, which turns it into a
 // first-party session for the new tab.
 export const CHAT_TAB_HANDOFF_SCOPE = 'CHAT_TAB_HANDOFF'
-export const PWA_CHAT_EMBED_SESSION_COOKIE = 'chat_pwa_embed_token'
 export const PWA_CHAT_EMBED_SESSION_STORAGE_KEY = 'chat_pwa_embed_token'
 export const PWA_CHAT_EMBED_QUERY_KEY = '_pe'
 

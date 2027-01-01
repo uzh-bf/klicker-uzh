@@ -49,7 +49,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-general-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.102
+        tag: v3.4.0-alpha.104
       resources:
         # Near the per-pod CPU of a busy lecture, so a crowded node does not
         # throttle this tier first. Usage above the request is still allowed.
@@ -92,7 +92,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.102
+        tag: v3.4.0-alpha.104
       resources:
         requests:
           cpu: 25m
@@ -133,7 +133,7 @@ hatchet:
       image:
         repository: ghcr.io/uzh-bf/klicker-uzh/hatchet-worker-response-processor-arm
         pullPolicy: IfNotPresent
-        tag: v3.4.0-alpha.102
+        tag: v3.4.0-alpha.104
       resources:
         requests:
           cpu: 50m
@@ -211,7 +211,7 @@ auth:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/auth-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   ingress:
     annotations:
@@ -265,6 +265,10 @@ chat:
   explainer:
     enabled: true
     serviceUrl: 'http://explainer-service.prd-explainer.svc.cluster.local:3018'
+
+  # Structured feedback cards in Tutor, Quizzer and Writing Coach.
+  feedback:
+    enabled: true
 
   # Account usage stays inert in production: the base-budget backfill has not
   # run there, so turning enforcement on would refuse every unbudgeted account.
@@ -430,7 +434,7 @@ chat:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/chat-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   ingress:
     annotations:
@@ -567,7 +571,7 @@ mcpStudent:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-student-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   strategy:
     type: RollingUpdate
@@ -617,7 +621,7 @@ mcpLecturer:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/mcp-lecturer-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   strategy:
     type: RollingUpdate
@@ -683,7 +687,7 @@ frontendPWA:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-pwa-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   ingress:
     className: haproxy
@@ -743,7 +747,7 @@ frontendManage:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-manage-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   ingress:
     className: haproxy
@@ -781,7 +785,7 @@ frontendControl:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/frontend-control-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   affinity:
     podAntiAffinity:
@@ -883,7 +887,7 @@ backendGraphql:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   appManageSubdomain: manage
   appStudentSubdomain: pwa
@@ -925,7 +929,7 @@ backendGraphql:
     # Near the per-pod CPU of a busy lecture, so a crowded node does not
     # throttle this tier first. Usage above the request is still allowed.
     requests:
-      cpu: 150m
+      cpu: 100m
       memory: 448Mi
     limits:
       memory: 1Gi
@@ -938,7 +942,7 @@ olatApi:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/olat-api-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   affinity:
     podAntiAffinity:
@@ -1008,7 +1012,7 @@ lti:
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/lti-arm
     pullPolicy: IfNotPresent
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
 
   ingress:
     className: haproxy
@@ -1040,7 +1044,7 @@ responseApi:
 
   image:
     repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
-    tag: v3.4.0-alpha.102
+    tag: v3.4.0-alpha.104
     pullPolicy: IfNotPresent
 
   affinity:
@@ -1130,7 +1134,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/frontend-assessment-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.102
+      tag: v3.4.0-alpha.104
 
     ingress:
       className: haproxy
@@ -1225,7 +1229,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/backend-docker-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.102
+      tag: v3.4.0-alpha.104
 
     appManageSubdomain: manage
     appStudentSubdomain: assessment
@@ -1301,7 +1305,7 @@ assessment:
     image:
       repository: ghcr.io/uzh-bf/klicker-uzh/response-api-arm
       pullPolicy: IfNotPresent
-      tag: v3.4.0-alpha.102
+      tag: v3.4.0-alpha.104
 
     ingress:
       className: haproxy

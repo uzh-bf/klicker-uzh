@@ -3,6 +3,7 @@ FROM docker.io/library/node:24.21.0-alpine AS base
 # See apps/backend-docker/Dockerfile: patched Alpine packages and npm for every
 # stage, including any scanned runtime image.
 RUN apk upgrade --no-cache \
+ && apk info --installed 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
  && npm i -g --ignore-scripts npm@11.19.1
 
 
@@ -58,15 +59,26 @@ ENV NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY=${NEXT_PUBLIC_GROWTHBOOK_CLIENT_KEY}
 ENV NEXT_TELEMETRY_DISABLED 1
 
 COPY --from=builder /app/out/full/ .
+COPY --from=builder /app/apps/frontend-manage/.env.production /app/apps/frontend-manage/.env.production
 # Next.js inlines the assistant target during this build. Both deployment
 # workflows replace .env.production first, so fail instead of silently hiding
 # the launcher when either environment loses the mapping.
 RUN grep -qx 'NEXT_PUBLIC_CHAT_URL=$APP_ORIGIN_CHAT' apps/frontend-manage/.env.production
-RUN pnpm run build --filter=@klicker-uzh/frontend-manage
+COPY --from=builder /app/util/deployment-build-env.mjs /app/util/deployment-build-env.mjs
+ARG KLICKER_PREVIEW_BUILD_ENV_JSON
+ARG KLICKER_DEPLOYMENT_BUILD_ENV_JSON
+RUN node util/deployment-build-env.mjs --app frontend-manage -- pnpm run build --filter=@klicker-uzh/frontend-manage
+
+# Next traces its webpack serializer into the standalone tree although the
+# generated server consumes the already serialized build configuration.
+RUN node -e 'const fs = require("fs"); const root = "apps/frontend-manage/.next/standalone/node_modules/.pnpm"; for (const name of fs.readdirSync(root)) if (name.startsWith("serialize-javascript@")) fs.rmSync(root + "/" + name, { recursive: true });'
 
 
 FROM base AS runner
 WORKDIR /app
+
+# Standalone servers run Node directly; package managers are build tools.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs

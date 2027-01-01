@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { GetServerSideProps } from 'next'
 
 function Login() {
@@ -5,8 +6,8 @@ function Login() {
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ query }) => {
-  const manageUrl = process.env.NEXT_PUBLIC_MANAGE_URL as string
-  const authUrl = process.env.NEXT_PUBLIC_AUTH_URL as string
+  const manageUrl = publicUrls.manage as string
+  const authUrl = publicUrls.auth as string
   const manageOrigin = new URL(manageUrl)
   const redirectTo = Array.isArray(query.redirect_to)
     ? query.redirect_to[0]

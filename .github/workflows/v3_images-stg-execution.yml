@@ -15,7 +15,7 @@ permissions:
 jobs:
   priority-route:
     if: vars.PRIORITY_CI_ENABLED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.state == 'open' && github.event.pull_request.draft == false && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' && contains(github.event.pull_request.labels.*.name, 'ci:priority')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.PRIORITY_CI_HELPER_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: read
       contents: read
@@ -546,6 +546,7 @@ jobs:
       packages: read
     env:
       TRIVY_PLATFORM: linux/arm64
+      SCAN_PREFIX: image-scan-${{ matrix.jobBase }}-arm
     strategy:
       fail-fast: false
       matrix:
@@ -596,10 +597,12 @@ jobs:
           output: image-scan-${{ matrix.jobBase }}-arm-sbom.cdx.json
           timeout: 10m
       - name: Write the scan receipt
+        env:
+          SCAN_IMAGE: ${{ format('{0}/{1}/{2}-arm@{3}', 'ghcr.io', github.repository, matrix.image, env.DIGEST) }}
         run: |
           node .github/scripts/image-scan-receipt.cjs receipt \
-            --output image-scan-${{ matrix.jobBase }}-arm-receipt.json \
-            --image "${{ format('{0}/{1}/{2}-arm@{3}', 'ghcr.io', github.repository, matrix.image, env.DIGEST) }}" \
+            --output "${SCAN_PREFIX}-receipt.json" \
+            --image "$SCAN_IMAGE" \
             --digest "$DIGEST" \
             --architecture linux/arm64 \
             --run-id "$GITHUB_RUN_ID" \
@@ -607,8 +610,8 @@ jobs:
             --git-sha "$GITHUB_SHA" \
             --engine-version v0.74.0 \
             --action-ref aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 \
-            --findings image-scan-${{ matrix.jobBase }}-arm-findings.json \
-            --sbom image-scan-${{ matrix.jobBase }}-arm-sbom.cdx.json
+            --findings "${SCAN_PREFIX}-findings.json" \
+            --sbom "${SCAN_PREFIX}-sbom.cdx.json"
       - name: Upload the scan artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -622,7 +625,7 @@ jobs:
       - name: Enforce the fixable HIGH/CRITICAL policy
         run: |
           node .github/scripts/image-scan-receipt.cjs check \
-            --report image-scan-${{ matrix.jobBase }}-arm-findings.json
+            --report "${SCAN_PREFIX}-findings.json"
   build-images-status:
     name: ${{ (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true') && 'build-images-status' || 'build-images-status (priority not admitted)' }}
     needs:

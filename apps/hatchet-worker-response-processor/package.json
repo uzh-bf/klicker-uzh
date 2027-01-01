@@ -1,6 +1,6 @@
 {
   "name": "@klicker-uzh/hatchet-worker-response-processor",
-  "version": "3.4.0-alpha.102",
+  "version": "3.4.0-alpha.104",
   "license": "AGPL-3.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -45,8 +45,8 @@
     "dev:ts": "cross-env NODE_ENV=development tsx --watch --env-file .env src/index.ts",
     "dev:watch": "run-p --npm-path pnpm dev:build dev:run",
     "start:test": "node --env-file .env dist/index.js",
-    "test": "vitest run",
-    "test:run": "tsx --test test/mode.test.ts"
+    "test": "vitest run && tsx --test --experimental-test-module-mocks test/mode.test.ts test/processor.test.ts",
+    "test:run": "tsx --test --experimental-test-module-mocks test/mode.test.ts test/processor.test.ts"
   },
   "engines": {
     "node": "=24"

@@ -1,3 +1,4 @@
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import DynamicMarkdown from '@klicker-uzh/shared-components/src/evaluation/DynamicMarkdown'
 import { H3, TabContent, Tabs, UserNotification } from '@uzh-bf/design-system'
 import { GetStaticPropsContext } from 'next'
@@ -77,7 +78,7 @@ function StudentDocs() {
               withProse
               className={{ root: 'prose-headings:mt-0 prose-p:mt-0' }}
               content={t('pwa.studentDocs.appSetup', {
-                pwa_url: process.env.NEXT_PUBLIC_PWA_URL!,
+                pwa_url: publicUrls.pwa!,
               })}
             />
           </TabContent>

@@ -23,6 +23,7 @@ import {
   GetSingleCourseDocument,
   UnpublishPracticeQuizDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { toast } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
@@ -52,7 +53,7 @@ function usePracticeQuizActions({
   const [unpublishPracticeQuiz, { loading: unpublishing }] = useMutation(
     UnpublishPracticeQuizDocument
   )
-  const href = `${process.env.NEXT_PUBLIC_PWA_URL}${practiceQuiz.courseLanguage ? `/${practiceQuiz.courseLanguage}` : ''}/course/${practiceQuiz.courseId}/practiceQuizzes/${practiceQuiz.id}/`
+  const href = `${publicUrls.pwa}${practiceQuiz.courseLanguage ? `/${practiceQuiz.courseLanguage}` : ''}/course/${practiceQuiz.courseId}/practiceQuizzes/${practiceQuiz.id}/`
 
   const onSuccessToast = useCallback(
     () =>
@@ -91,7 +92,7 @@ function usePracticeQuizActions({
         icon: faLink,
         onClick: async () => {
           try {
-            const link = `${process.env.NEXT_PUBLIC_LTI_URL}?redirectTo=${href}`
+            const link = `${publicUrls.lti}?redirectTo=${href}`
             await navigator.clipboard.writeText(link)
             onSuccessToast()
           } catch {}

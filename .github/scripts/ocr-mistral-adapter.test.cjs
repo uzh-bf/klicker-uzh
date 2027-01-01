@@ -2317,6 +2317,8 @@ async function loadLoopbackTransport(t, handler) {
     Buffer,
     URL,
     AbortController,
+    AbortSignal,
+    Date,
     performance,
     setTimeout,
     clearTimeout,
@@ -3419,29 +3421,26 @@ test('conversation diagnostics have a fixed bound without losing aggregate usage
 })
 
 test('close drains accounting and attempts diagnostics once before its closure receipt', async () => {
-  let started
-  const upstreamStarted = new Promise((resolve) => {
-    started = resolve
-  })
+  const started = Promise.withResolvers()
+  const upstream = Promise.withResolvers()
+  let clock = 0
   const snapshots = []
-  const fetchImpl = async (_url, init) => {
-    started()
-    await new Promise((_resolve, reject) => {
-      init.signal.addEventListener('abort', () =>
-        setTimeout(() => reject(new Error('private-upstream-error')), 25)
-      )
-    })
+  const fetchImpl = (_url, init) => {
+    started.resolve(init.signal)
+    return upstream.promise
   }
   const adapter = await startAdapter({
     apiKey: 'private-key',
     fetchImpl,
+    now: () => clock,
     onClose: (snapshot) => snapshots.push(snapshot),
   })
   const request = postJson(adapter, {
     messages: [{ role: 'user', content: 'private-prompt' }],
   }).catch(() => undefined)
-  await upstreamStarted
+  const signal = await started.promise
   const closing = adapter.close()
+  assert.equal(signal.aborted, true)
   assert.equal(
     (
       await postJson(adapter, {
@@ -3450,6 +3449,9 @@ test('close drains accounting and attempts diagnostics once before its closure r
     ).status,
     503
   )
+  assert.equal(snapshots.length, 0)
+  clock += 25
+  upstream.reject(new Error('private-upstream-error'))
   await Promise.all([closing, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
@@ -3458,17 +3460,371 @@ test('close drains accounting and attempts diagnostics once before its closure r
   assert.doesNotMatch(JSON.stringify(snapshots), /private-/)
 })
 
-test('lifetime expiry uses the same single diagnostics callback', async () => {
+test('default lifetime drains an active request once at 50 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const snapshots = []
+  const started = Promise.withResolvers()
   const adapter = await startAdapter({
     apiKey: 'synthetic-key',
-    maxLifetimeMs: 20,
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
     onClose: (snapshot) => snapshots.push(snapshot),
   })
-  await adapter.closed
-  await adapter.close()
+  t.after(() => adapter.close())
+  t.mock.timers.tick(50 * 60 * 1000 - 1)
+  const request = postJson(adapter, {
+    messages: [{ role: 'user', content: 'synthetic' }],
+  }).catch(() => undefined)
+  const signal = await started.promise
+  assert.equal(signal.aborted, false)
+  t.mock.timers.tick(1)
+  assert.equal(signal.aborted, true)
+  await Promise.all([adapter.closed, adapter.close(), request])
   assert.equal(snapshots.length, 1)
   assert.equal(snapshots[0].unfinished_requests, 0)
+})
+
+// Use a fresh socket so pooled fetch timers cannot cross mock clocks.
+function manualRequest(adapter, signal) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      adapter.url + CHAT_PATH,
+      {
+        method: 'POST',
+        agent: false,
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + adapter.token,
+        },
+      },
+      (response) => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      }
+    )
+    request.on('error', reject)
+    request.end(
+      JSON.stringify({ messages: [{ role: 'user', content: 'synthetic' }] })
+    )
+  })
+}
+
+// Wait for a loopback request to reach the adapter without advancing mock time.
+async function received(adapter, count) {
+  const limit = performance.now() + 5000
+  while (adapter.diagnostics().requests < count) {
+    assert.ok(performance.now() < limit, 'request did not reach the adapter')
+    await new Promise(setImmediate)
+  }
+}
+
+test('manual workers share Retry-After and send one recovery request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const initial = Promise.withResolvers()
+  const probe = Promise.withResolvers()
+  const ok = completion({ role: 'assistant', content: 'synthetic' })
+  let calls = 0
+  const transport = await loadLoopbackTransport(t, async (req, res) => {
+    req.resume()
+    const attempt = ++calls
+    if (attempt <= 2) {
+      if (attempt === 2) initial.resolve()
+      await initial.promise
+      res.writeHead(429, { 'retry-after': attempt === 1 ? '45' : '5' })
+      return res.end('{}')
+    }
+    if (attempt === 3) await probe.promise
+    res.end(JSON.stringify(ok))
+  })
+  const adapter = await transport.startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  const first = await Promise.all([send(), send()])
+  assert.deepEqual(first, [502, 502])
+  const pending = Promise.all([send(), send()])
+  await received(adapter, 4)
+  t.mock.timers.tick(44_999)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+  probe.resolve()
+  assert.deepEqual(await pending, [200, 200])
+  const receipt = adapter.diagnostics()
+  assert.equal(receipt.upstream_attempts, 4)
+  assert.equal(receipt.failures.upstream_throttled, 2)
+  assert.equal(receipt.max_request_duration_ms, 0)
+  assert.equal(receipt.provider_availability.status, 'available')
+})
+
+for (const status of [200, 429]) {
+  test(`manual workers can proceed on probe headers while a ${status} body stalls`, {
+    timeout: 5000,
+  }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+    const ok = completion({ role: 'assistant', content: 'synthetic' })
+    const body = Promise.withResolvers()
+    const adapter = await startAdapter({
+      apiKey: 'synthetic',
+      now: Date.now,
+      onReviewDeadline() {},
+      fetchImpl: upstream((_record, n) => {
+        if (n === 1) return jsonResponse(429, {})
+        if (n !== 2) return jsonResponse(200, ok)
+        const stream = new ReadableStream({
+          async start(controller) {
+            await body.promise
+            controller.enqueue(Buffer.from(JSON.stringify(ok)))
+            controller.close()
+          },
+        })
+        return new Response(stream, { status })
+      }),
+    })
+    t.after(() => adapter.close())
+    assert.equal(await manualRequest(adapter), 502)
+    const workers = Promise.all([
+      manualRequest(adapter),
+      manualRequest(adapter),
+    ])
+    await received(adapter, 3)
+    t.mock.timers.tick(30_000)
+    await new Promise(setImmediate)
+    const atHeaders = adapter.diagnostics().upstream_attempts
+    if (status === 429) {
+      t.mock.timers.tick(59_999)
+      await new Promise(setImmediate)
+      assert.equal(adapter.diagnostics().upstream_attempts, 2)
+      t.mock.timers.tick(1)
+      await new Promise(setImmediate)
+    }
+    const beforeBody = adapter.diagnostics().upstream_attempts
+    body.resolve()
+    assert.deepEqual(
+      (await workers).sort(),
+      status === 429 ? [200, 502] : [200, 200]
+    )
+    assert.equal(atHeaders, status === 429 ? 2 : 3)
+    assert.equal(beforeBody, 3)
+  })
+}
+
+test('manual throttling reads all HTTP dates in UTC and rejects invalid dates', {
+  timeout: 5000,
+}, async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: Date.UTC(2050, 0, 5, 12),
+  })
+  const headers = [
+    'Wednesday, 05-Jan-50 12:01:00 GMT',
+    'Wed Jan  5 12:02:00 2050',
+    'Wed, 05 Jan 2050 12:03:00 GMT',
+    'Wed, 31 Feb 2050 12:03:00 GMT',
+    'Tuesday, 05-Jan-00 12:18:00 GMT', // More than 50 years ahead means 2000.
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  for (const [index, seconds] of [60, 60, 60, 120, 120].entries()) {
+    const worker = manualRequest(adapter)
+    await received(adapter, index + 2)
+    t.mock.timers.tick(seconds * 1000 - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await worker, 502)
+  }
+})
+
+test('persistent throttling backs off within the manual deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const headers = [
+    undefined,
+    'invalid',
+    undefined,
+    undefined,
+    new Date(500_000).toUTCString(),
+    '9999999999999',
+  ]
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 600_000,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream((_record, n) => {
+      const response = jsonResponse(429, {})
+      response.retryAfter = headers[n - 1]
+      return response
+    }),
+  })
+  t.after(() => adapter.close())
+  const send = () => manualRequest(adapter)
+  assert.equal(await send(), 502)
+  for (const [index, end] of [30, 90, 210, 330, 500, 600].entries()) {
+    const request = send()
+    await received(adapter, index + 2)
+    t.mock.timers.tick(end * 1000 - Date.now() - 1)
+    await new Promise(setImmediate)
+    assert.equal(adapter.diagnostics().upstream_attempts, index + 1)
+    t.mock.timers.tick(1)
+    assert.equal(await request, end === 600 ? 410 : 502)
+  }
+  assert.equal(adapter.diagnostics().upstream_attempts, 6)
+  assert.equal(adapter.diagnostics().failures.upstream_throttled, 6)
+})
+
+test('a disconnected probe lets another waiting worker test recovery', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const probe = Promise.withResolvers()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: upstream(({ init }, n) => {
+      if (n === 1) return jsonResponse(429, {})
+      if (n === 2) {
+        probe.resolve()
+        return new Promise((_, reject) => {
+          init.signal.addEventListener('abort', () =>
+            reject(init.signal.reason)
+          )
+        })
+      }
+      return jsonResponse(
+        200,
+        completion({ role: 'assistant', content: 'synthetic' })
+      )
+    }),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const controller = new AbortController()
+  const cancelled = assert.rejects(manualRequest(adapter, controller.signal), {
+    name: 'AbortError',
+  })
+  await received(adapter, 2)
+  t.mock.timers.tick(30_000)
+  await probe.promise
+  const next = manualRequest(adapter)
+  await received(adapter, 3)
+  assert.equal(adapter.diagnostics().upstream_attempts, 2)
+  controller.abort()
+  await cancelled
+  assert.equal(await next, 200)
+  assert.equal(adapter.diagnostics().upstream_attempts, 3)
+})
+
+test('payment refusal interrupts a manual rate-limit wait before dispatch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const availability = createProviderAvailability()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    availability,
+    now: Date.now,
+    onReviewDeadline() {},
+    fetchImpl: async () => jsonResponse(429, {}),
+  })
+  t.after(() => adapter.close())
+  assert.equal(await manualRequest(adapter), 502)
+  const queued = manualRequest(adapter)
+  await received(adapter, 2)
+  availability.markPaymentRequired()
+  assert.equal(await queued, 402)
+  assert.equal(adapter.diagnostics().upstream_attempts, 1)
+})
+
+test('manual expiry fails active and queued groups without provider retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const started = Promise.withResolvers()
+  let dispatches = 0
+  const advisor = new AbortController()
+  const adapter = await startAdapter({
+    apiKey: 'synthetic',
+    maxLifetimeMs: 4000,
+    onReviewDeadline: () => advisor.abort(),
+    fetchImpl: (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        dispatches++
+        started.resolve(signal)
+        signal.addEventListener('abort', () => reject(new Error('cancelled')))
+      }),
+  })
+  t.after(() => adapter.close())
+  const send = () =>
+    postJson(adapter, {
+      messages: [{ role: 'user', content: 'synthetic' }],
+    })
+  const active = send()
+  const signal = await started.promise
+  t.mock.timers.tick(4000)
+  assert.equal(signal.aborted, true)
+  assert.equal(advisor.signal.aborted, true)
+  assert.equal((await active).status, 410)
+  const queued = await Promise.all(Array.from({ length: 8 }, send))
+  for (const response of queued) assert.equal(response.status, 410)
+  assert.equal(dispatches, 1)
+  t.mock.timers.tick(40_000)
+  await adapter.closed
+  assert.equal(adapter.diagnostics().unfinished_requests, 0)
+})
+
+test('only a configured manual review accepts a bounded adapter lifetime', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ocr-window-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const config = path.join(directory, 'config.json')
+  const original = JSON.stringify({ llm: { model: MOAT_FLASH_MODEL } })
+  fs.writeFileSync(config, original, { mode: 0o600 })
+  fs.writeFileSync(
+    path.join(directory, 'ocr'),
+    '#!/usr/bin/env node\nsetTimeout(() => {}, 1300)\n',
+    { mode: 0o700 }
+  )
+  const env = {
+    PATH: directory + path.delimiter + process.env.PATH,
+    CMD_API_KEY: 'synthetic',
+    OCR_ADAPTER_PROVIDER: 'moat-flash',
+    OCR_ADAPTER_PROGRESS_FD: '3',
+  }
+  const command = ['--ocr-config', config, '--', 'ocr', 'review']
+  const run = (seconds, args = command) =>
+    runCli(['run', '--final-lifetime-seconds', seconds, ...args], env, {
+      liveProgress: true,
+    })
+  for (const invalid of ['0', '-1', '1.5', '4801', '1e3']) {
+    const result = await run(invalid)
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /invalid_final_lifetime/)
+  }
+  assert.equal((await run('1', ['--', 'ocr', 'review'])).code, 1)
+  assert.equal((await run('1', [...command.slice(0, -1), 'scan'])).code, 1)
+  for (const seconds of ['1', '4800']) {
+    const result = await run(seconds)
+    assert.equal(result.code, 0, result.stderr)
+    assert.equal(
+      result.live.includes('event=adapter_lifetime_expired'),
+      seconds === '1'
+    )
+    assert.equal(fs.readFileSync(config, 'utf8'), original)
+  }
 })
 
 test('close bounds an uncooperative request and marks its accounting incomplete', async () => {

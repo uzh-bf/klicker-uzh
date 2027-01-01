@@ -2032,10 +2032,14 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
         select: {
           id: true,
           name: true,
+          isAssessmentEnabled: true,
           // Prefills the expected student count of a publication request.
           _count: { select: { participations: true } },
         },
       },
+      examOpensAt: true,
+      examClosesAt: true,
+      examDurationMinutes: true,
       disclaimer: {
         select: { id: true, name: true, title: true, introText: true },
       },
@@ -2182,6 +2186,9 @@ export async function getChatbotsInfo(ctx: ContextWithUser) {
         : [],
       usageSummary,
       disclaimerSummary,
+      examSchedule: chatbot.course?.isAssessmentEnabled
+        ? toExamSchedule(chatbot.id, chatbot)
+        : null,
       enabledKnowledgeBases,
       enabledKnowledgeBase:
         enabledKnowledgeBases.length === 1
@@ -2378,4 +2385,209 @@ export async function createChatbot(
   })
 
   return shapeChatbotResponse(created)
+}
+
+// ----- Exam window of assessment chatbots -----
+
+export type ChatbotExamScheduleShape = {
+  id: string
+  opensAt: Date | null
+  closesAt: Date | null
+  durationMinutes: number | null
+}
+
+type ExamScheduleColumns = {
+  examOpensAt: Date | null
+  examClosesAt: Date | null
+  examDurationMinutes: number | null
+}
+
+export const EXAM_DURATION_MAX_MINUTES = 24 * 60
+export const EXAM_EXTEND_MAX_MINUTES = 4 * 60
+
+function toExamSchedule(
+  chatbotId: string,
+  columns: ExamScheduleColumns
+): ChatbotExamScheduleShape {
+  return {
+    id: chatbotId,
+    opensAt: columns.examOpensAt,
+    closesAt: columns.examClosesAt,
+    durationMinutes: columns.examDurationMinutes,
+  }
+}
+
+function toExamScheduleRecord(columns: ExamScheduleColumns) {
+  return {
+    opensAt: columns.examOpensAt?.toISOString() ?? null,
+    closesAt: columns.examClosesAt?.toISOString() ?? null,
+    durationMinutes: columns.examDurationMinutes,
+  }
+}
+
+function validateExamSchedule(columns: ExamScheduleColumns) {
+  if (
+    columns.examDurationMinutes !== null &&
+    (!Number.isInteger(columns.examDurationMinutes) ||
+      columns.examDurationMinutes < 1 ||
+      columns.examDurationMinutes > EXAM_DURATION_MAX_MINUTES)
+  ) {
+    throw chatbotError(
+      `Exam duration must be between 1 and ${EXAM_DURATION_MAX_MINUTES} minutes`,
+      'BAD_USER_INPUT'
+    )
+  }
+  if (
+    columns.examOpensAt &&
+    columns.examClosesAt &&
+    columns.examClosesAt.getTime() <= columns.examOpensAt.getTime()
+  ) {
+    throw chatbotError(
+      'The exam must close after it opens',
+      'EXAM_SCHEDULE_INVALID'
+    )
+  }
+}
+
+/**
+ * Locks the owner's assessment chatbot, applies `change` to its exam window,
+ * validates the result and records the change. Only chatbots of
+ * assessment-enabled courses have a window; the revision and approval flow
+ * does not cover it, so it can change while the bot is published.
+ */
+async function changeExamSchedule(
+  chatbotId: string,
+  ctx: ContextWithUser,
+  change: (current: ExamScheduleColumns, now: Date) => ExamScheduleColumns
+): Promise<ChatbotExamScheduleShape> {
+  return await ctx.prisma.$transaction(async (tx) => {
+    await lockChatbotRevision(tx, chatbotId)
+    const chatbot = await tx.chatbot.findFirst({
+      where: { id: chatbotId, ownerId: ctx.user.sub },
+      select: {
+        examOpensAt: true,
+        examClosesAt: true,
+        examDurationMinutes: true,
+        course: { select: { isAssessmentEnabled: true } },
+      },
+    })
+    if (!chatbot) {
+      throw chatbotError('Chatbot not found', 'CHATBOT_NOT_FOUND')
+    }
+    if (!chatbot.course.isAssessmentEnabled) {
+      throw chatbotError(
+        'Only chatbots of assessment courses have an exam window',
+        'COURSE_NOT_ASSESSMENT'
+      )
+    }
+
+    const current: ExamScheduleColumns = {
+      examOpensAt: chatbot.examOpensAt,
+      examClosesAt: chatbot.examClosesAt,
+      examDurationMinutes: chatbot.examDurationMinutes,
+    }
+    const next = change(current, new Date())
+    validateExamSchedule(next)
+
+    await tx.chatbot.update({
+      where: { id: chatbotId },
+      data: next,
+    })
+    await tx.chatbotExamScheduleChange.create({
+      data: {
+        chatbotId,
+        userId: ctx.user.sub,
+        previous: toExamScheduleRecord(current),
+        next: toExamScheduleRecord(next),
+      },
+    })
+
+    return toExamSchedule(chatbotId, next)
+  })
+}
+
+/** Replaces the whole exam window; null clears a setting. */
+export async function updateChatbotExamSchedule(
+  args: {
+    chatbotId: string
+    opensAt?: Date | null
+    closesAt?: Date | null
+    durationMinutes?: number | null
+  },
+  ctx: ContextWithUser
+) {
+  return await changeExamSchedule(args.chatbotId, ctx, () => ({
+    examOpensAt: args.opensAt ?? null,
+    examClosesAt: args.closesAt ?? null,
+    examDurationMinutes: args.durationMinutes ?? null,
+  }))
+}
+
+export type ExamScheduleAction = 'OPEN_NOW' | 'CLOSE_NOW' | 'EXTEND'
+
+/**
+ * Exam-day controls, computed with the server clock. Open now and close now
+ * set the opening or closing time; close now leaves each student's extra time
+ * in place. Extend adds minutes to the closing time and to the duration, so
+ * every student, started or not, gets the same extra time.
+ */
+export async function adjustChatbotExamSchedule(
+  args: {
+    chatbotId: string
+    action: ExamScheduleAction
+    minutes?: number | null
+  },
+  ctx: ContextWithUser
+) {
+  return await changeExamSchedule(args.chatbotId, ctx, (current, now) => {
+    switch (args.action) {
+      case 'OPEN_NOW':
+        return {
+          ...current,
+          examOpensAt: now,
+          examClosesAt:
+            current.examClosesAt && current.examClosesAt <= now
+              ? null
+              : current.examClosesAt,
+        }
+      case 'CLOSE_NOW':
+        return {
+          ...current,
+          examOpensAt:
+            current.examOpensAt && current.examOpensAt >= now
+              ? null
+              : current.examOpensAt,
+          examClosesAt: now,
+        }
+      case 'EXTEND': {
+        const minutes = args.minutes ?? 0
+        if (
+          !Number.isInteger(minutes) ||
+          minutes < 1 ||
+          minutes > EXAM_EXTEND_MAX_MINUTES
+        ) {
+          throw chatbotError(
+            `Extensions must be between 1 and ${EXAM_EXTEND_MAX_MINUTES} minutes`,
+            'BAD_USER_INPUT'
+          )
+        }
+        if (!current.examClosesAt && current.examDurationMinutes === null) {
+          throw chatbotError(
+            'The exam has no closing time or duration to extend',
+            'EXAM_SCHEDULE_INVALID'
+          )
+        }
+        return {
+          ...current,
+          examClosesAt: current.examClosesAt
+            ? new Date(current.examClosesAt.getTime() + minutes * 60_000)
+            : null,
+          examDurationMinutes:
+            current.examDurationMinutes === null
+              ? null
+              : current.examDurationMinutes + minutes,
+        }
+      }
+    }
+  })
 }

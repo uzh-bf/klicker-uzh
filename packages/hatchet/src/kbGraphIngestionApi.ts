@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import {
   BlobSASPermissions,
   BlobServiceClient,
@@ -6,12 +7,11 @@ import {
   StorageSharedKeyCredential,
 } from '@azure/storage-blob'
 import { HatchetClient } from '@hatchet-dev/typescript-sdk'
-import { isIP } from 'node:net'
 import { getKnowledgeGraphConfig } from '@klicker-uzh/knowledge-graph'
 import {
+  type KBGraphBuildSource,
   KBGraphQualityTier,
   KBResourceType,
-  type KBGraphBuildSource,
 } from '@klicker-uzh/prisma/client'
 import { getBlobStorageAccountUrl } from '@klicker-uzh/util'
 import { parsePositiveIntegerEnv } from './env.js'
@@ -110,7 +110,7 @@ export type ExternalKBGraphClient = {
       runId: string,
       options?: ExternalKBGraphRequestOptions
     ) => Promise<{
-      run: { output: unknown }
+      run: { output: unknown; startedAt?: string }
       tasks?: Array<{ displayName: string; actionId?: string; output: unknown }>
     }>
     get_status: (

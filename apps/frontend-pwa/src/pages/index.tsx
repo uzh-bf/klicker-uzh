@@ -15,6 +15,7 @@ import {
   SubscribeToPushDocument,
   UnsubscribeFromPushDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import Loader from '@klicker-uzh/shared-components/src/Loader'
 import usePushNotifications from '@klicker-uzh/shared-components/src/hooks/usePushNotifications'
 import useStickyState from '@klicker-uzh/shared-components/src/hooks/useStickyState'
@@ -203,10 +204,10 @@ function Index() {
           }}
         >
           {t.rich('pwa.assessment.homepageHint', {
-            pwa_url: process.env.NEXT_PUBLIC_PWA_URL!,
+            pwa_url: publicUrls.pwa!,
             link: (children) => (
               <a
-                href={process.env.NEXT_PUBLIC_PWA_URL!}
+                href={publicUrls.pwa!}
                 target="_blank"
                 rel="noreferrer"
                 className="font-bold"

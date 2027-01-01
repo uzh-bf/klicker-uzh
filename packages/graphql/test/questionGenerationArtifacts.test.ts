@@ -2522,6 +2522,86 @@ describe('question-generation artifact normalization', () => {
     ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
   })
 
+  it('accepts a question that needs review because of its review flags', () => {
+    const result = parseQuestionGenerationResult(
+      bytes(
+        completedResult({
+          status: 'completed_with_review',
+          review_required_questions: 1,
+          review_required_question_ids: ['q01'],
+        })
+      ),
+      { buildId: BUILD_ID, questionCount: 1 }
+    )
+
+    const questions = parseQuestionGenerationFinalBank(
+      bytes({
+        ...finalBank(),
+        review_flags: [
+          {
+            question_id: 'q01',
+            code: 'key_contradicted',
+            detail: 'private judge detail',
+          },
+          { question_id: null, code: 'entailment_not_run', detail: 'private' },
+        ],
+      }),
+      {
+        questionCount: 1,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01'],
+        result,
+      }
+    )
+
+    expect(questions[0]?.qualityFlags).toContain('key_contradicted')
+    expect(questions[0]?.qualityFlags).not.toContain('entailment_not_run')
+    expect(JSON.stringify(questions)).not.toContain('private')
+  })
+
+  it('leaves a question unflagged when the worker only recorded an advisory note', () => {
+    const result = parseQuestionGenerationResult(bytes(completedResult()), {
+      buildId: BUILD_ID,
+      questionCount: 1,
+    })
+
+    const questions = parseQuestionGenerationFinalBank(
+      bytes({
+        ...finalBank({ difficulty_quality_flags: [] }),
+        review_flags: [
+          { question_id: 'q01', code: 'bloom_mismatch', detail: 'private' },
+        ],
+      }),
+      {
+        questionCount: 1,
+        sourceSnapshot,
+        expectedQuestionIds: ['q01'],
+        result,
+      }
+    )
+
+    expect(questions[0]?.qualityFlags).toEqual([])
+  })
+
+  it('rejects a result that omits a question whose difficulty needs review', () => {
+    const result = parseQuestionGenerationResult(bytes(completedResult()), {
+      buildId: BUILD_ID,
+      questionCount: 1,
+    })
+
+    expect(() =>
+      parseQuestionGenerationFinalBank(
+        bytes(finalBank({ difficulty_status: 'review_required' })),
+        {
+          questionCount: 1,
+          sourceSnapshot,
+          expectedQuestionIds: ['q01'],
+          result,
+        }
+      )
+    ).toThrowError(expect.objectContaining({ code: 'ARTIFACT_INVALID' }))
+  })
+
   it('preserves a validation failure as a bounded quality flag', () => {
     const result = parseQuestionGenerationResult(
       bytes(

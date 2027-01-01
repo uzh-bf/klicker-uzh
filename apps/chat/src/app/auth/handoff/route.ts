@@ -1,9 +1,12 @@
 import type { AppLogger } from '@klicker-uzh/logging/node'
 import { toSafeError } from '@klicker-uzh/logging/node'
-import { cookieSecurityOptions } from '@klicker-uzh/util/auth'
+import {
+  COOKIE_NAMES,
+  cookieName,
+  cookieSecurityOptions,
+} from '@klicker-uzh/util/auth'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { PWA_CHAT_EMBED_SESSION_COOKIE } from '@/src/lib/pwaEmbedAuth'
 import { authorizeIdentityForChatbot } from '@/src/lib/server/apiGuards'
 import { signChatGuestToken } from '@/src/lib/server/ltiGuest'
 import {
@@ -57,6 +60,12 @@ function navigateResponse(path: string) {
  * first-party chat session for a new top-level tab, then open the chatbot.
  */
 async function handleGET(req: NextRequest, _context: unknown, log: AppLogger) {
+  const chatParticipantTokenCookieName = cookieName(
+    COOKIE_NAMES.CHAT_PARTICIPANT_TOKEN
+  )
+  const pwaEmbedSessionCookieName = cookieName(
+    COOKIE_NAMES.PWA_CHAT_EMBED_SESSION
+  )
   const query = querySchema.safeParse({
     token: req.nextUrl.searchParams.get('token'),
     threadId: req.nextUrl.searchParams.get('threadId') ?? undefined,
@@ -119,17 +128,17 @@ async function handleGET(req: NextRequest, _context: unknown, log: AppLogger) {
   try {
     if (kind === 'guest') {
       response.cookies.set(
-        'chat_participant_token',
+        chatParticipantTokenCookieName,
         await signChatGuestToken(participantId, learnerBinding),
         { ...cookieOptions, maxAge: GUEST_SESSION_MAX_AGE_SECONDS }
       )
-      response.cookies.set(PWA_CHAT_EMBED_SESSION_COOKIE, '', {
+      response.cookies.set(pwaEmbedSessionCookieName, '', {
         ...cookieOptions,
         maxAge: 0,
       })
     } else {
       response.cookies.set(
-        PWA_CHAT_EMBED_SESSION_COOKIE,
+        pwaEmbedSessionCookieName,
         await signPwaEmbedSessionToken({
           chatbotId,
           courseId,
@@ -140,7 +149,7 @@ async function handleGET(req: NextRequest, _context: unknown, log: AppLogger) {
       )
       // The guest cookie takes precedence in identity resolution, so a stale
       // one would replace the account identity being handed over.
-      response.cookies.set('chat_participant_token', '', {
+      response.cookies.set(chatParticipantTokenCookieName, '', {
         ...cookieOptions,
         maxAge: 0,
       })

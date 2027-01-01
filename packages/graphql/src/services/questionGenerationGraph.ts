@@ -347,7 +347,14 @@ export function resolveQuestionGenerationSource({
   const readiness = deriveKBQuestionPreparation({
     buildAdmitted: admission.buildAdmitted,
     automaticPreparationAdmitted:
-      admission.automaticPreparationAdmitted && storedDomain !== null,
+      admission.automaticPreparationAdmitted &&
+      storedDomain !== null &&
+      // The sweep skips a KB whose graph holds only imported content.
+      !(
+        candidate.servingResources.length > 0 &&
+        candidate.servingResources.every((resource) => resource.isImported) &&
+        courseContent.processing === 0
+      ),
     courseContent: {
       serving: candidate.servingResources.length,
       ...courseContent,

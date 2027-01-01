@@ -8,6 +8,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import FloatingPanelResizeHandles from '@klicker-uzh/shared-components/src/FloatingPanelResizeHandles'
+import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
 import { GetUserElementsDocument } from '@klicker-uzh/graphql/dist/ops'
 import {
   MANAGE_CLOSE_REQUEST_MESSAGE_TYPE,
@@ -155,7 +156,7 @@ export function ManageAssistantWidget() {
   const assistantUrl = useMemo(
     () =>
       buildManageAssistantUrl({
-        chatUrl: process.env.NEXT_PUBLIC_CHAT_URL,
+        chatUrl: publicUrls.chat,
         locale: router.locale,
         parentOrigin:
           typeof window !== 'undefined' ? window.location.origin : undefined,
@@ -200,7 +201,7 @@ export function ManageAssistantWidget() {
   const assistantNewTabUrl = useMemo(
     () =>
       buildManageAssistantUrl({
-        chatUrl: process.env.NEXT_PUBLIC_CHAT_URL,
+        chatUrl: publicUrls.chat,
         locale: router.locale,
         embed: false,
       }),
