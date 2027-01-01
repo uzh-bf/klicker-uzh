@@ -1962,6 +1962,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Um eine Aktivität unwiderruflich zu löschen, benötigen Sie Administratorzugriff.',
       batchMultiplierRequiresGamificationOrAssessment:
         'Eine Veränderung des Multiplikators ist nur für gamifizierte Aktivitäten oder Aktivitäten mit Assessment-Kurs Zuweisung möglich.',
+      batchAssessmentOnlyLiveQuiz:
+        'Assessment-Kursen können nur Live Quizzes zugewiesen werden.',
       batchGroupActivityRequiresGroupsEnabled:
         'Gruppenaktivitäten können nur Kursen zugewiesen werden, in welchen die Gruppenbildung aktiviert ist.',
       batchAssessmentRemovalAdminOnly:

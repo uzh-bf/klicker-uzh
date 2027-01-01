@@ -721,7 +721,7 @@ describe('Integration tests for batch operations on activities', () => {
     expect(updatedGroupActivity?.isGamificationEnabled).toBe(true)
     expect(updatedGroupActivity?.isAssessmentEnabled).toBe(false)
 
-    // use batch operation to re-assign to assessment course
+    // use batch operation to re-assign to assessment course (only live quizzes are supported there)
     const updates2 = await applyActivityBatchOperations(
       {
         activityIds: [
@@ -734,7 +734,7 @@ describe('Integration tests for batch operations on activities', () => {
       },
       userOneCtx
     )
-    expect(updates2).toEqual(4)
+    expect(updates2).toEqual(1)
 
     // verify that the booleans on the activity are set correctly
     const updatedLiveQuiz2 = await prisma.liveQuiz.findUnique({
@@ -755,14 +755,17 @@ describe('Integration tests for batch operations on activities', () => {
     expect(updatedLiveQuiz2?.pinCode).not.toBeNull()
     expect(updatedLiveQuiz2?.pinCode).toMatch(/^[A-Z0-9]{6}$/) // pin should be set automatically for assessment live quizzes
 
-    expect(updatedPracticeQuiz2?.isGamificationEnabled).toBe(false)
-    expect(updatedPracticeQuiz2?.isAssessmentEnabled).toBe(true)
+    expect(updatedPracticeQuiz2?.courseId).toBe(gamifiedCourse.id)
+    expect(updatedPracticeQuiz2?.isGamificationEnabled).toBe(true)
+    expect(updatedPracticeQuiz2?.isAssessmentEnabled).toBe(false)
 
-    expect(updatedMicrolearning2?.isGamificationEnabled).toBe(false)
-    expect(updatedMicrolearning2?.isAssessmentEnabled).toBe(true)
+    expect(updatedMicrolearning2?.courseId).toBe(gamifiedCourse.id)
+    expect(updatedMicrolearning2?.isGamificationEnabled).toBe(true)
+    expect(updatedMicrolearning2?.isAssessmentEnabled).toBe(false)
 
-    expect(updatedGroupActivity2?.isGamificationEnabled).toBe(false)
-    expect(updatedGroupActivity2?.isAssessmentEnabled).toBe(true)
+    expect(updatedGroupActivity2?.courseId).toBe(gamifiedCourse.id)
+    expect(updatedGroupActivity2?.isGamificationEnabled).toBe(true)
+    expect(updatedGroupActivity2?.isAssessmentEnabled).toBe(false)
 
     // use batch operation to re-assign to non-gamified non-assessment course
     const updates3 = await applyActivityBatchOperations(
@@ -1952,7 +1955,7 @@ describe('Integration tests for batch operations on activities', () => {
           },
           userCtx
         )
-        expect(res2).toBe(4)
+        expect(res2).toBe(1) // only the live quiz can be moved into an assessment course
 
         const verification5 = await prisma.liveQuiz.findUnique({
           where: { id: lq.id },
@@ -1961,26 +1964,25 @@ describe('Integration tests for batch operations on activities', () => {
         expect(verification5!.isAssessmentEnabled).toBe(true)
         expect(verification5!.courseId).toBe(assessment.id)
 
-        const verification6 = await prisma.practiceQuiz.findUnique({
+        // the other activity types can only be in an assessment course if they were assigned earlier
+        const assignment = {
+          data: { courseId: assessment.id, isAssessmentEnabled: true },
+        }
+        await prisma.practiceQuiz.update({
           where: { id: pq.id },
+          ...assignment,
         })
-        expect(verification6).not.toBeNull()
-        expect(verification6!.isAssessmentEnabled).toBe(true)
-        expect(verification6!.courseId).toBe(assessment.id)
-
-        const verification7 = await prisma.microLearning.findUnique({
+        await prisma.microLearning.update({
           where: { id: ml.id },
+          ...assignment,
         })
-        expect(verification7).not.toBeNull()
-        expect(verification7!.isAssessmentEnabled).toBe(true)
-        expect(verification7!.courseId).toBe(assessment.id)
-
-        const verification8 = await prisma.groupActivity.findUnique({
+        await prisma.groupActivity.update({
           where: { id: ga.id },
+          ...assignment,
         })
-        expect(verification8).not.toBeNull()
-        expect(verification8!.isAssessmentEnabled).toBe(true)
-        expect(verification8!.courseId).toBe(assessment.id)
+        await recomputeDerivedPermissions({ practiceQuizId: pq.id }, prisma)
+        await recomputeDerivedPermissions({ microLearningId: ml.id }, prisma)
+        await recomputeDerivedPermissions({ groupActivityId: ga.id }, prisma)
       }
     }
   })

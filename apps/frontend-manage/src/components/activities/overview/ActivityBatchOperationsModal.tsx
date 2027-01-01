@@ -167,6 +167,15 @@ function ActivityBatchOperationsModal({
             reasons.push(t('manage.activities.batchAssessmentRemovalAdminOnly'))
           }
 
+          // assessment courses only support live quizzes
+          if (
+            activity.type !== ActivityType.LiveQuiz &&
+            selectedActions.course.isAssessmentEnabled
+          ) {
+            actionsApplied = false
+            reasons.push(t('manage.activities.batchAssessmentOnlyLiveQuiz'))
+          }
+
           // group activities can only be assigned to courses with groups enabled
           if (
             activity.type === ActivityType.GroupActivity &&
