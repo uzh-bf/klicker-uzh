@@ -116,7 +116,7 @@ function advice(overrides = {}) {
   )
 }
 
-function providerAdvice(overrides = {}) {
+function providerAdvice(finishReason = 'tool_calls') {
   return new Response(
     JSON.stringify({
       id: 'synthetic-provider-completion',
@@ -124,7 +124,7 @@ function providerAdvice(overrides = {}) {
       choices: [
         {
           index: 0,
-          finish_reason: 'tool_calls',
+          finish_reason: finishReason,
           message: {
             role: 'assistant',
             content: '',
@@ -153,7 +153,6 @@ function providerAdvice(overrides = {}) {
         },
       ],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-      ...overrides,
     })
   )
 }
@@ -996,9 +995,10 @@ test('focused advisor persists two lifetimes, expects receipts, and sends only s
     deadlineMs: Date.now() + 30000,
     fetchImpl: async (_url, init) => {
       providerCalls.push(JSON.parse(init.body))
-      return providerAdvice()
+      return providerAdvice('stop')
     },
   })
+  t.after(() => first.close())
   assert.deepEqual(first.mcpConfig, {
     type: 'remote',
     url: first.url,
@@ -1054,6 +1054,7 @@ test('focused advisor persists two lifetimes, expects receipts, and sends only s
       return providerAdvice()
     },
   })
+  t.after(() => second.close())
   const secondResult = await second.consult(call('focused-call-3'))
   assert.notEqual(secondResult.isError, true)
   await second.close()
@@ -1433,11 +1434,49 @@ test('advisor validation diagnostics preserve rejection precedence and exact bou
         }),
     },
     {
-      label: 'finish reason precedes malformed calls',
+      label: 'stop without a tool call is not advice',
       reason: 'invalid_finish_reason',
       response: () =>
         response({
           choices: [{ finish_reason: 'stop', message: { tool_calls: null } }],
+        }),
+    },
+    {
+      label: 'stop cannot select among multiple calls',
+      reason: 'invalid_tool_call_count',
+      response: () =>
+        parsedResponse(({ choices: [choice] }) => {
+          choice.finish_reason = 'stop'
+          choice.message.tool_calls.push(choice.message.tool_calls[0])
+        }),
+    },
+    {
+      label: 'stop requires the advice function',
+      reason: 'invalid_tool_name',
+      response: () =>
+        parsedResponse(({ choices: [choice] }) => {
+          choice.finish_reason = 'stop'
+          choice.message.tool_calls[0].function.name = 'unexpected'
+        }),
+    },
+    {
+      label: 'stop still requires evidence inside the supplied range',
+      reason: 'invalid_evidence',
+      response: () =>
+        parsedResponse(({ choices: [choice] }) => {
+          choice.finish_reason = 'stop'
+          const fn = choice.message.tool_calls[0].function
+          const value = JSON.parse(fn.arguments)
+          value.evidence[0].line = 2
+          fn.arguments = JSON.stringify(value)
+        }),
+    },
+    {
+      label: 'unknown finish cannot carry otherwise valid advice',
+      reason: 'invalid_finish_reason',
+      response: () =>
+        parsedResponse(({ choices: [choice] }) => {
+          choice.finish_reason = 'unknown'
         }),
     },
     {

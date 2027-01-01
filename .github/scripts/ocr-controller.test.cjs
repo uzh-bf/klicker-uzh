@@ -91,7 +91,7 @@ test('the OCR runtime pin is fetched and qualified before contract tests', () =>
   const workflow = YAML.parse(
     fs.readFileSync(path.join(ROOT, '.github/workflows/check.yml'), 'utf8')
   )
-  const steps = workflow.jobs['check-suite'].steps
+  const steps = workflow.jobs.check.steps
   const pinIndex = steps.findIndex((step) => step.id === 'ocr_runtime_pin')
   const contractIndex = steps.findIndex(
     (step) =>

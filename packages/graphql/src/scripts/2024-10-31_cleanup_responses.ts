@@ -1,3 +1,7 @@
+// Historical one-off repair from October 2024, kept for reference. It no longer
+// runs: the SM-2 update it imports was removed when FSRS-7 replaced SM-2
+// (docs/adr/0059-fsrs-7-orders-spaced-repetition-practice.md).
+
 import {
   computeAwardedXp,
   computeSimpleAwardedPoints,
