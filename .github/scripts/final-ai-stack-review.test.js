@@ -358,11 +358,10 @@ function completeOCRResult(comments = []) {
   }
 }
 
-function codeFinding() {
+function codeFinding(quotedLine = '`return value`') {
   return {
     path: 'src/one.ts',
-    content:
-      'Confidence: 90/100\nAutofix: manual\nMotivating line: `return value`\nThe cumulative change can fail after merge.',
+    content: `Confidence: 90/100\nAutofix: manual\nMotivating line: ${quotedLine}\nThe cumulative change can fail after merge.`,
     start_line: 4,
     end_line: 4,
     category: 'bug',
@@ -3354,7 +3353,7 @@ test('does not overwrite a newer status after stack revalidation failure', async
   assert.equal(state.createdStatuses.length, 0)
 })
 
-test('rejects duplicate code and topology finding IDs before publication', async () => {
+async function stackReportFixture() {
   const { github } = stackFixture()
   const membership = await resolveStackMembership({
     github,
@@ -3371,7 +3370,7 @@ test('rejects duplicate code and topology finding IDs before publication', async
     context: context(),
     membership,
   })
-  const common = {
+  return {
     headSha: membership.top.head.sha,
     manifestBundle,
     policyDigest: plan.policyDigest,
@@ -3382,6 +3381,35 @@ test('rejects duplicate code and topology finding IDs before publication', async
     workflowSha: 'a'.repeat(40),
     workflowRunId: 700,
   }
+}
+
+test('stack code and topology render the same finding IDs after repairing a source delimiter', async () => {
+  const common = await stackReportFixture()
+  const raw = codeFinding('`const marker = "`"`')
+  const canonical = codeFinding('``const marker = "`"``')
+  const combined = combineOCRResults([completeOCRResult([raw])], [1])
+  assert.equal(combined.comments[0].content, canonical.content)
+  assert.deepEqual(combined.comments[0].stack_layer_numbers, [1])
+
+  for (const topology of [false, true]) {
+    const render = (finding) =>
+      renderStackReview({
+        ...common,
+        codeResult: completeOCRResult(topology ? [] : [finding]),
+        topologyResult: topologyResult(
+          topology ? [{ ...finding, layer_numbers: [1] }] : []
+        ),
+      })
+    const report = render(raw)
+    assert.ok(report.includes(canonical.content))
+    assert.equal(report, render(canonical))
+    assert.equal(parseStackReviewMetadata(report).findings.length, 1)
+    assert.throws(() => render(codeFinding('`one` `two`')), /motivating line/)
+  }
+})
+
+test('rejects duplicate code and topology finding IDs before publication', async () => {
+  const common = await stackReportFixture()
 
   assert.throws(
     () =>
@@ -3431,9 +3459,10 @@ test('suppresses topology findings that restate an overlapping code finding', as
     membership,
   })
   const duplicateContent =
-    'Confidence: 90/100\nAutofix: manual\nMotivating line: `stack contract`\nThe topology pass repeated the same failure on the same changed line.'
+    'Confidence: 90/100\nAutofix: manual\nMotivating line: ``return `value` + suffix``\nThe topology pass repeated the same failure on the same changed line.'
+  const finding = codeFinding('``return `value` + suffix``')
   const report = renderStackReview({
-    codeResult: completeOCRResult([codeFinding()]),
+    codeResult: completeOCRResult([finding]),
     headSha: membership.top.head.sha,
     manifestBundle,
     topologyResult: topologyResult([
@@ -3456,7 +3485,8 @@ test('suppresses topology findings that restate an overlapping code finding', as
   })
 
   assert.match(report, /The cumulative change can fail after merge\./)
-  assert.doesNotMatch(report, new RegExp(duplicateContent))
+  assert.ok(report.includes(finding.content))
+  assert.ok(!report.includes(duplicateContent))
   const metadata = parseStackReviewMetadata(report)
   assert.equal(metadata.findings.length, 1)
   assert.equal(metadata.findings[0].kind, 'code')

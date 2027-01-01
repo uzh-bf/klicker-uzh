@@ -2446,9 +2446,15 @@ function validateStackOCRResult(result, knownPaths = null) {
   ) {
     throw new Error('Cumulative OCR result has incomplete summary counters')
   }
-  const findings = result.comments.map((comment, index) =>
-    validateFinding(comment, index)
-  )
+  const comments = result.comments.map((comment, index) => {
+    const { filePath, content } = validateFinding(comment, index)
+    if (knownPaths && !knownPaths.has(filePath)) {
+      throw new Error(
+        `Cumulative OCR finding ${index + 1} is outside the stack`
+      )
+    }
+    return { ...comment, content }
+  })
   const usage = validateUsage(
     {
       total_tokens: summary.total_tokens,
@@ -2457,16 +2463,7 @@ function validateStackOCRResult(result, knownPaths = null) {
     },
     'Cumulative OCR result'
   )
-  if (knownPaths) {
-    findings.forEach((finding, index) => {
-      if (!knownPaths.has(finding.filePath)) {
-        throw new Error(
-          `Cumulative OCR finding ${index + 1} is outside the stack`
-        )
-      }
-    })
-  }
-  return { comments: result.comments, summary, usage }
+  return { comments, summary, usage }
 }
 
 function validateProducerOCRResultForStack(result, knownPaths = null) {
@@ -2561,38 +2558,6 @@ function rangeAttestsFinding(range, filePath, startLine, endLine) {
         changedStart <= endLine && changedEnd >= startLine
     )
   )
-}
-
-function validateFindingComment(comment, index, knownPaths) {
-  const filePath = String(comment?.path ?? '')
-  const startLine = Number(comment?.start_line)
-  const endLine = Number(comment?.end_line)
-  const category = String(comment?.category ?? '')
-  const severity = String(comment?.severity ?? '')
-  const content = String(comment?.content ?? '')
-  if (
-    !safeRepositoryPath(filePath) ||
-    !knownPaths.has(filePath) ||
-    !Number.isSafeInteger(startLine) ||
-    !Number.isSafeInteger(endLine) ||
-    startLine < 1 ||
-    endLine < startLine ||
-    !FINDING_CATEGORIES.has(category) ||
-    !FINDING_SEVERITIES.has(severity) ||
-    !/^Confidence: \d{1,3}\/100\nAutofix: (mechanical|manual|not-applicable)\nMotivating line: `[^`\r\n]*`/u.test(
-      content
-    )
-  ) {
-    throw new Error(`Cumulative OCR finding ${index + 1} is invalid`)
-  }
-  return {
-    category,
-    content,
-    endLine,
-    path: filePath,
-    severity,
-    startLine,
-  }
 }
 
 function validateTopologyResult(
@@ -2739,10 +2704,6 @@ function renderStackReview({
   workflowSha,
   workflowRunId,
 }) {
-  const code =
-    mode === 'incremental'
-      ? validateCombinedOCRResult(codeResult)
-      : validateProducerOCRResultForStack(codeResult)
   const manifest = manifestBundle.manifest
   const manifestDigest =
     manifestBundle.manifest_digest ?? manifestBundle.manifestDigest
@@ -2750,6 +2711,10 @@ function renderStackReview({
     manifest.path_index.map((entry) => [entry.filename, entry])
   )
   const knownPaths = new Set(pathEntries.keys())
+  const code =
+    mode === 'incremental'
+      ? validateCombinedOCRResult(codeResult, knownPaths)
+      : validateProducerOCRResultForStack(codeResult, knownPaths)
   const effectiveReviewRanges = reviewRanges
   if (
     mode === 'incremental' &&
@@ -2772,13 +2737,20 @@ function renderStackReview({
     effectiveReviewRanges.map((range) => range.layer_number)
   )
   const codeComments = code.comments.map((comment, index) => {
-    const validated = validateFindingComment(comment, index, knownPaths)
-    const entry = pathEntries.get(validated.path)
+    const {
+      path,
+      start_line: startLine,
+      end_line: endLine,
+      category,
+      severity,
+      content,
+    } = comment
+    const entry = pathEntries.get(path)
     const owners = entry?.layers ?? []
     const layerNumbers =
       mode === 'incremental'
         ? comment.stack_layer_numbers
-        : findingLayerNumbers(entry, validated.startLine, validated.endLine)
+        : findingLayerNumbers(entry, startLine, endLine)
     if (
       mode === 'incremental' &&
       (!Array.isArray(layerNumbers) ||
@@ -2802,16 +2774,24 @@ function renderStackReview({
         effectiveReviewRanges.find(
           (range) => range.layer_number === layerNumbers[0]
         ),
-        validated.path,
-        validated.startLine,
-        validated.endLine
+        path,
+        startLine,
+        endLine
       )
     ) {
       throw new Error(
         `Incremental OCR finding ${index + 1} is outside its repair range`
       )
     }
-    return { ...validated, layerNumbers }
+    return {
+      path,
+      startLine,
+      endLine,
+      category,
+      severity,
+      content,
+      layerNumbers,
+    }
   })
   const topology = validateTopologyResult(
     topologyResult,
@@ -3036,10 +3016,11 @@ function topologyPrompt({ manifest, codeSummary, mode, reviewRanges }) {
     'Review the supplied commit diffs for every layer, layer boundaries, dependency order, cross-layer integration, deployment and rollback behavior, and whether the cumulative code pass covered the changed paths.',
     'Complete coverage means every supplied layer diff was considered. It does not claim unchanged source or executed tests were reviewed.',
     'The evidence scope mode and repair ranges define finding admission. Full and incremental reviews both receive all layer diffs.',
+    'When a consequential interaction is unclear, ask the available advisor to test one concrete failure scenario against the smallest source ranges that show both sides of the layer boundary. Verify the answer against the diffs.',
     `The entire review job shares at most ${MAX_TOPOLOGY_ADVISOR_CALLS} consultations through ${ADVISOR_TOOL_NAME}, including consultations already used by the code pass. Make one tool call in a turn. If advice is unavailable, retain the evidence gap and continue your own review. When the tool is absent, return only the requested JSON object. Advice is evidence that you must verify against the supplied source.`,
     'A topology finding must depend on an interaction between stack layers. Omit single-layer concerns and any failure mode already reported by the code pass.',
     'Return only the requested JSON object. Report only verified merge-blocking correctness, security, data, contract, or operational failures supported by supplied diffs, a changed path, and valid owning layer numbers. Omit claims that require unavailable source or execution context. Do not report style preferences, speculative verification requests, or non-blocking follow-up suggestions.',
-    'Every finding content must begin with three consecutive lines in this format:\nConfidence: <n>/100\nAutofix: mechanical|manual|not-applicable\nMotivating line: `<text>`\nUse confidence 50-100 for critical findings and 75-100 otherwise.',
+    'Every finding content must begin with three consecutive lines in this format:\nConfidence: <n>/100\nAutofix: mechanical|manual|not-applicable\nMotivating line: `<text>`\nUse confidence 50-100 for critical findings and 75-100 otherwise. Use one code span with a backtick delimiter longer than any backtick run in the source. Add a space inside each delimiter if the source starts or ends with a backtick.',
     `Stack manifest and code coverage: ${evidence}`,
   ].join('\n\n')
 }

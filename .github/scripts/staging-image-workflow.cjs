@@ -509,6 +509,8 @@ function validateStatusJob(block, path, jobId) {
   if (
     ![
       'always()',
+      "always() && github.event_name != 'workflow_dispatch'",
+      "always() && github.event_name != 'workflow_dispatch' && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')",
       "always() && (github.event.action != 'labeled' || needs.priority-route.outputs.run_label_event == 'true')",
     ].includes(condition)
   ) {

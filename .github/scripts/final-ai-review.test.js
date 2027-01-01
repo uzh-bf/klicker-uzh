@@ -117,21 +117,6 @@ function extractWorkflowJobEnv(workflow, jobName) {
   return env
 }
 
-function extractShellFunction(script, functionName) {
-  const lines = script.split('\n')
-  const startIndex = lines.findIndex(
-    (line) => line.trim() === `${functionName}() {`
-  )
-  assert.ok(startIndex >= 0, `missing shell function: ${functionName}`)
-
-  for (let index = startIndex + 1; index < lines.length; index += 1) {
-    if (lines[index].trim() === '}') {
-      return lines.slice(startIndex, index + 1).join('\n')
-    }
-  }
-  assert.fail(`unterminated shell function: ${functionName}`)
-}
-
 const SYNTHETIC_BACKGROUND = buildReviewBackground(
   'Synthetic change',
   'Requirements with "quoted" $(true) ; echo injected *\n\nKeep the declared boundary.'
@@ -167,10 +152,8 @@ function expectedOCRArgs({ from, to, timeout, budget, sessionId }) {
 
 function ocrInvocation({ kind, budget, sessionId }) {
   const resume = sessionId ? ` "\${SESSION_ID}"` : ''
-  if (kind === 'individual') {
-    return `run_ocr_attempt "\${OUTPUT_PATH}" ${budget}${resume}`
-  }
-  return `run_ocr_attempt "\${REVIEW_FROM}" "\${HEAD_SHA}" ${budget} "\${OUTPUT_PATH}"${resume}`
+  return `begin_ocr_range ${kind}
+run_ocr_attempt "\${REVIEW_FROM}" "\${HEAD_SHA}" ${budget} "\${OUTPUT_PATH}"${resume}`
 }
 
 function assertNoOCRSentinels(result) {
@@ -187,7 +170,7 @@ function assertOCRSummary(result, stage, expectedExit) {
   const match =
     stage === 'review'
       ? result.summary.match(
-          /^OCR stage=review exit=(\d+) stdout_bytes=[ \t]*(\d+) stderr_total_bytes=[ \t]*(\d+)\n$/
+          /^OCR stage=review exit=(\d+) stdout_bytes=[ \t]*(\d+) stderr_total_bytes=[ \t]*(\d+)$/m
         )
       : result.summary.match(/^OCR stage=version exit=(\d+)\n$/)
   assert.ok(match, 'missing structured OCR summary')
@@ -266,6 +249,12 @@ function executeExtractedOCRAttempt({
   reviewStatus = 0,
   previewStatus = 0,
   previewMode = 'ok',
+  startedAt = '1700000000',
+  elapsed = 0,
+  previewSeconds = 0,
+  results = [],
+  ranges,
+  hardTimeout = false,
 }) {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'final-review-ocr-shell-')
@@ -279,10 +268,19 @@ function executeExtractedOCRAttempt({
   const stdoutSentinel = 'OCR_STDOUT_SENTINEL'
   const stderrSentinel = 'OCR_STDERR_SENTINEL'
   const versionSentinel = 'OCR_VERSION_SENTINEL'
-  const functionText = extractShellFunction(
-    extractWorkflowStepScript(workflow, stepName),
-    'run_ocr_attempt'
-  )
+  const step = extractWorkflowStepScript(workflow, stepName)
+  assert.match(step, /source \.github\/scripts\/run-final-ocr\.sh/)
+  fs.writeFileSync(path.join(directory, 'now'), String(1700000000 + elapsed))
+  for (const [index, { result, end }] of results.entries()) {
+    fs.writeFileSync(
+      path.join(directory, `attempt-${index + 1}`),
+      JSON.stringify(result)
+    )
+    fs.writeFileSync(
+      path.join(directory, `end-${index + 1}`),
+      String(1700000000 + end)
+    )
+  }
   const jobEnv = extractWorkflowJobEnv(workflow, jobName)
   assert.equal(jobEnv.OCR_NO_UPDATE, '1', `missing OCR_NO_UPDATE: ${jobName}`)
 
@@ -296,7 +294,8 @@ function executeExtractedOCRAttempt({
     HOME: directory,
     LC_ALL: 'C',
     OCR_NO_UPDATE: jobEnv.OCR_NO_UPDATE,
-    OCR_LLM_TIMEOUT: jobEnv.OCR_LLM_TIMEOUT,
+    PREVIEW_SECONDS: String(previewSeconds),
+    HARD_TIMEOUT: String(hardTimeout),
     CMD_API_KEY: 'synthetic-upstream-key',
     OCR_CALLS_PATH: callsPath,
     OCR_ARGS_PATH: argsPath,
@@ -319,37 +318,56 @@ function executeExtractedOCRAttempt({
     REVIEW_FROM: environment.reviewFrom,
     HEAD_SHA: environment.reviewTo,
     BACKGROUND: SYNTHETIC_BACKGROUND,
-    REVIEW_JOB_STARTED_AT: String(Math.floor(Date.now() / 1000)),
+    REVIEW_JOB_STARTED_AT: startedAt,
+    PLAN_FROM: environment.reviewFrom,
+    RESULT_PATH: outputPath,
+    RANGE_DIR: path.join(directory, 'ranges'),
+    REJECTED_DIR: path.join(directory, 'rejected'),
+    REVIEW_MODE: ranges ? 'incremental' : 'full',
+    REVIEW_RANGES: JSON.stringify(ranges ?? []),
     SESSION_ID: environment.sessionId ?? '',
   }
 
   const script = [
     'set -euo pipefail',
-    functionText,
-    '',
+    'date() { cat "$HOME/now"; }',
     'timeout() {',
-    '  [[ "$1" == --kill-after=10 && "$2" == 120 ]] || return 99',
-    '  (( OCR_PREVIEW_STATUS == 0 )) || return "$OCR_PREVIEW_STATUS"',
+    '  case "$1" in',
+    '    --kill-after=5) [[ "$2" == 10 && "$4" == version ]] || return 99 ;;',
+    '    --kill-after=10)',
+    '      [[ "$2" == 120 && "$5" == --preview ]] || return 99',
+    '      (( OCR_PREVIEW_STATUS == 0 )) || return "$OCR_PREVIEW_STATUS"',
+    '      echo "$(( $(date) + PREVIEW_SECONDS ))" >"$HOME/now"',
+    '      ;;',
+    '    --kill-after=15)',
+    '      [[ "$3" == node && "$6" == --final-lifetime-seconds && "$2" == "$(( $7 + 40 ))" ]] || return 99',
+    '      if [[ "$HARD_TIMEOUT" == true ]]; then return 124; fi',
+    '      ;;',
+    '    *) return 99 ;;',
+    '  esac',
     '  shift 2',
     '  "$@"',
     '}',
     'node() {',
+    '  if [[ "$1" == -e ]]; then command node "$@"; return; fi',
     '  if [[ "$1" == .github/scripts/install-patched-ocr.cjs && "$2" == verify-version ]]; then command node "$@"; return; fi',
     '  if [[ "$1" == .github/scripts/final-ai-review.js && "$2" == validate-ocr-preview ]]; then',
     '    command node "$@" || return',
     '    printf "coverage checked\\n" >>"${OCR_CALLS_PATH}"',
     '    return 0',
     '  fi',
-    '  if [[ "$1" == .github/scripts/final-ai-review.js && "$2" == diagnose-ocr-failure ]]; then',
+    '  if [[ "$2" == plan-context ]]; then return 0; fi',
+    '  if [[ "$1" == .github/scripts/final-ai-review.js || "$1" == .github/scripts/final-ai-stack-review.js ]]; then',
     '    command node "$@"',
     '    return',
     '  fi',
-    '  [[ "$1" == .github/scripts/ocr-mistral-adapter.cjs && "$2" == run && "$3" == --ocr-config && "$4" == "${HOME}/.opencodereview/config.json" && "$5" == -- && "$6" == ocr ]] || return 99',
+    '  [[ "$1" == .github/scripts/ocr-mistral-adapter.cjs && "$2" == run && "$5" == --ocr-config && "$6" == "${HOME}/.opencodereview/config.json" && "$7" == -- && "$8" == ocr ]] || return 99',
     '  [[ "${CMD_API_KEY-}" == synthetic-upstream-key ]] || return 98',
     '  [[ "${OCR_ADAPTER_PROGRESS_FD-}" == 3 ]] || return 96',
     '  [[ "$(tail -n 1 "$GITHUB_OUTPUT")" == "adapter_lifetimes=${OCR_ADAPTER_LIFETIMES}" ]] || return 95',
     "  printf 'OCR progress event=tool_started tool=file_read\\n' >&3",
-    '  shift 6',
+    '  [[ "$4" -ge "$OCR_LLM_TIMEOUT" ]] || return 94',
+    '  shift 8',
     '  ocr "$@"',
     '}',
     'ocr() {',
@@ -385,6 +403,11 @@ function executeExtractedOCRAttempt({
     '      printf \'review no_update=%s request_timeout=%s\\n\' "${OCR_NO_UPDATE-}" "${OCR_LLM_TIMEOUT-}" >>"${OCR_CALLS_PATH}"',
     '      shift',
     '      printf \'%s\\0\' "$@" >"${OCR_ARGS_PATH}"',
+    '      if [[ -f "$HOME/attempt-$OCR_ADAPTER_LIFETIMES" ]]; then',
+    '        cat "$HOME/end-$OCR_ADAPTER_LIFETIMES" >"$HOME/now"',
+    '        cat "$HOME/attempt-$OCR_ADAPTER_LIFETIMES"',
+    '        return 0',
+    '      fi',
     '      printf \'%s\' "${OCR_STDOUT_SENTINEL}"',
     '      printf \'%s\' "${OCR_STDERR_SENTINEL}" >&2',
     '      return "${OCR_REVIEW_STATUS}"',
@@ -395,12 +418,14 @@ function executeExtractedOCRAttempt({
     '  esac',
     '}',
     '',
-    'OCR_ADAPTER_LIFETIMES=0',
-    invocation,
+    invocation
+      ? `source .github/scripts/run-final-ocr.sh\n${invocation}`
+      : step,
   ].join('\n')
 
   const run = spawnSync('bash', ['-c', script], {
     encoding: 'utf8',
+    cwd: path.join(__dirname, '../..'),
     env: childEnv,
   })
   assert.equal(run.error, undefined)
@@ -587,6 +612,33 @@ test('executes both workflow OCR command boundaries with pinned version diagnost
     const result = runCase(form)
     assertReviewAttempt(result, form, 0)
   }
+
+  for (const [form, elapsed, timeout] of [
+    [forms[0], 66 * 60, 6],
+    [forms[1], 51 * 60, 28],
+    [forms[4], 51 * 60, 18],
+    [forms[4], 67 * 60, 2],
+  ]) {
+    const result = runCase(form, { elapsed })
+    assertReviewAttempt(result, { ...form, timeout }, 0)
+  }
+  for (const options of [
+    { startedAt: 'bad-clock' },
+    { startedAt: '1700000001' },
+    { elapsed: 77 * 60 + 1 },
+    { elapsed: 77 * 60, previewSeconds: 1 },
+  ]) {
+    const result = runCase(forms[1], options)
+    assert.equal(result.process.status, 1)
+    assert.equal(result.githubOutput, '')
+    assert.equal(result.output, null)
+    assertNoOCRSentinels(result)
+  }
+  const stopped = runCase(forms[1], { hardTimeout: true })
+  assert.equal(stopped.process.status, 124)
+  assert.match(stopped.summary, /stop=process_timeout/)
+  assert.equal(stopped.output, '')
+  assertNoOCRSentinels(stopped)
 
   for (const form of [forms[0], forms[2]]) {
     const previewFailure = runCase(form, { previewStatus: 124 })
@@ -825,11 +877,9 @@ test('bounds individual and stack review retries, tokens, and runtime', () => {
     'utf8'
   )
 
-  assert.equal(source.match(/--timeout 45/g)?.length, 1)
-  assert.equal(source.match(/--timeout 30/g)?.length, 1)
   assert.equal(source.match(/plan-ocr-resume/g)?.length, 2)
   assert.equal(source.match(/merge-ocr-resume/g)?.length, 2)
-  assert.match(source, /run_ocr_attempt "\$\{RESULT_PATH\}" 10000000/)
+  assert.match(source, /run_ocr_attempt .* 10000000 "\$\{RESULT_PATH\}"/)
   assert.match(source, /"\$\{REVIEW_FROM\}" "\$\{HEAD_SHA\}" 20000000/)
   assert.match(source, /resume_partial_result[\s\S]*750000 "\$\{RANGE_PATH\}"/)
   assert.equal(
@@ -842,14 +892,7 @@ test('bounds individual and stack review retries, tokens, and runtime', () => {
     )?.length,
     2
   )
-  assert.match(source, /now \+ 2760 > REVIEW_JOB_STARTED_AT \+ 4800/)
-  assert.match(source, /now \+ 1860 > REVIEW_JOB_STARTED_AT \+ 4200/)
   assert.equal(source.match(/timeout-minutes: 90/g)?.length, 2)
-  assert.equal(source.match(/RESUME_USED=true/g)?.length, 1)
-  assert.match(
-    source,
-    /Only one partial OCR result may be resumed per stack job/
-  )
 })
 
 test('validates one OCR preview selection and refuses oversized exclusions', () => {
@@ -1558,12 +1601,17 @@ test('uses one qualified canary and OCR release in both manual jobs', () => {
   )
   assert.doesNotMatch(source, /OCR_ADAPTER_PROVIDER: moat-advisor/)
   assert.doesNotMatch(source, /MISTRAL_API_KEY/)
-  assert.equal(source.match(/--effort low/g)?.length, 2)
   assert.doesNotMatch(source, /@alibaba-group\/open-code-review@1\.9\.10/)
   assert.doesNotMatch(source, /ocr llm test/)
   assert.doesNotMatch(source, /OCR_CONFIG_PATH/)
   assert.deepEqual(
-    [...new Set(source.match(/OCR_LLM_\w+/g))],
+    [
+      ...new Set(
+        fs
+          .readFileSync(path.join(__dirname, 'run-final-ocr.sh'), 'utf8')
+          .match(/OCR_LLM_\w+/g)
+      ),
+    ],
     ['OCR_LLM_TIMEOUT']
   )
 
@@ -1577,7 +1625,8 @@ test('uses one qualified canary and OCR release in both manual jobs', () => {
     assert.match(block, /runs-on: ubuntu-latest/)
     assert.ok(
       block.indexOf('configure-ocr') < block.indexOf('verify-moat-tools') &&
-        block.indexOf('verify-moat-tools') < block.indexOf('ocr review')
+        block.indexOf('verify-moat-tools') <
+          block.indexOf('source .github/scripts/run-final-ocr.sh')
     )
     assert.match(
       block,
@@ -1779,6 +1828,213 @@ function completedResumeResult(parent = partialResumeResult(), overrides = {}) {
     ...overrides,
   }
 }
+
+function exerciseReviewStep({ stack = false, results, ranges }) {
+  return executeExtractedOCRAttempt({
+    workflow: fs.readFileSync(
+      path.join(__dirname, '../workflows/check-ocr-final-review.yml'),
+      'utf8'
+    ),
+    jobName: stack ? 'review_stack' : 'review',
+    stepName: stack ? 'Run cumulative code review' : 'Run final review',
+    environment: { reviewFrom: 'd'.repeat(40), reviewTo: 'e'.repeat(40) },
+    elapsed: 120,
+    results,
+    ranges,
+  })
+}
+
+test('a late checkpoint reuses completed work and accounts for both attempts', () => {
+  const initial = partialResumeResult()
+  const resumed = completedResumeResult(initial)
+  const selected = Array.from({ length: 84 }, (_, i) => ({
+    item_id: i.toString(16).padStart(64, '0'),
+    path: `src/file-${i}.ts`,
+    fingerprint: (100 + i).toString(16).padStart(64, '0'),
+  }))
+  const finding = {
+    path: selected[0].path,
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'medium',
+    content: [
+      'Confidence: 75/100',
+      'Autofix: manual',
+      'Motivating line: ``    const label = `item-${id}` + suffix``',
+      'Synthetic finding.',
+    ].join('\n'),
+  }
+  for (const result of [initial, resumed]) {
+    result.comments = [finding]
+    result.summary.comments = 1
+  }
+  assert.throws(() => validateOCRResult(initial), /terminal status/)
+  const reused = selected.slice(0, 80)
+  const completed = selected.slice(80)
+  initial.summary.files_reviewed = selected.length
+  resumed.summary.files_reviewed = selected.length
+  Object.assign(initial.manifest.coverage, {
+    selected,
+    completed: reused,
+    failed: completed.map((item) => ({
+      ...item,
+      classification: 'provider',
+      reason: 'interrupted',
+    })),
+  })
+  Object.assign(resumed.manifest.coverage, { selected, completed, reused })
+  Object.assign(resumed.resume, {
+    reused_files: reused.length,
+    rerun_files: completed.length,
+  })
+
+  for (const stack of [false, true]) {
+    const run = exerciseReviewStep({
+      stack,
+      results: [
+        { result: initial, end: 52 * 60 + 13 },
+        { result: resumed, end: 57 * 60 },
+      ],
+    })
+    assert.equal(run.process.status, 0, run.process.stderr)
+    const merged = JSON.parse(run.output)
+    validateOCRResult(merged)
+    assert.deepEqual(merged.comments, [finding])
+    assert.equal(merged.resume.reused_files, reused.length)
+    assert.equal(merged.resume.rerun_files, completed.length)
+    assert.equal(merged.summary.total_tokens, 500)
+    assert.deepEqual(
+      run.args,
+      expectedOCRArgs({
+        from: 'd'.repeat(40),
+        to: 'e'.repeat(40),
+        budget: (stack ? 20_000_000 : 10_000_000) - 300,
+        timeout: stack ? 16 : 26,
+        sessionId: initial.session_id,
+      })
+    )
+    assert.equal(run.githubOutput, 'adapter_lifetimes=1\nadapter_lifetimes=2\n')
+    assert.match(
+      run.summary,
+      stack ? /adapter_seconds=3420 / : /adapter_seconds=4020 /
+    )
+    assertNoOCRSentinels(run)
+  }
+})
+
+test('incremental stack ranges reclaim time but cannot reset the resume allowance', () => {
+  const first = partialResumeResult()
+  const ranges = [1, 2].map((layer_number) => ({
+    layer_number,
+    base_sha: 'd'.repeat(40),
+    head_sha: 'e'.repeat(40),
+  }))
+  const run = (last) =>
+    exerciseReviewStep({
+      stack: true,
+      ranges,
+      results: [
+        { result: first, end: 23 * 60 },
+        { result: completedResumeResult(first), end: 27 * 60 },
+        { result: last, end: 33 * 60 },
+      ],
+    })
+  for (const invalid of [[], [ranges[0], ranges[0]]]) {
+    const refused = exerciseReviewStep({ stack: true, ranges: invalid })
+    assert.equal(refused.process.status, 1)
+    assert.equal(refused.calls, '')
+  }
+  const success = run(completeReviewResult())
+  assert.equal(success.process.status, 0, success.process.stderr)
+  assert.equal(JSON.parse(success.output).summary.total_tokens, 600)
+  assert.deepEqual(
+    [...success.summary.matchAll(/adapter_seconds=(\d+)/g)].map((m) =>
+      Number(m[1])
+    ),
+    [23 * 60, 12 * 60, 42 * 60]
+  )
+  const blocked = run(partialResumeResult())
+  assert.equal(blocked.process.status, 1)
+  assert.equal(blocked.output, null)
+  assert.equal(blocked.calls.match(/^review /gm).length, 3)
+  assert.match(blocked.githubOutput, /validation_failure=true/)
+})
+
+test('motivating lines require one nonempty code span and the original confidence floor', () => {
+  function validate(span, confidence = 75) {
+    const result = completeReviewResult([
+      {
+        path: 'src/example.ts',
+        start_line: 1,
+        end_line: 1,
+        category: 'bug',
+        severity: 'high',
+        content: `Confidence: ${confidence}/100\nAutofix: manual\nMotivating line: ${span}\nSynthetic finding.`,
+      },
+    ])
+    validateOCRResult(result)
+  }
+  validate('``` const value = "``" ```')
+  validate('`` `example` ``')
+  assert.throws(() => validate('`` `example` ``', 74), /confidence score/)
+  for (const span of [
+    'no delimiters',
+    '``',
+    '` `',
+    '``missing`',
+    '`extra``',
+    '`one` `two`',
+    '``one`` ``two``',
+    '`prefix`first`second`',
+    '``prefix``suffix`',
+    '`left`right\rend`',
+    '`value` trailing text',
+    '`split\nline`',
+    '`split\rline`',
+  ]) {
+    assert.throws(() => validate(span), /motivating line/)
+  }
+})
+
+test('a single conflicting backtick run preserves source and finding identity through resume', () => {
+  const source = '  return ch === "`" && label === "$&"'
+  const finding = (span) => ({
+    path: 'src/complete.ts',
+    start_line: 1,
+    end_line: 1,
+    category: 'bug',
+    severity: 'high',
+    content: `Confidence: 75/100\nAutofix: manual\nMotivating line: ${span}\nCheck the caller.`,
+  })
+  const original = finding('`' + source + '`')
+  const canonical = finding('``' + source + '``')
+  const parent = partialResumeResult()
+  const resumed = completedResumeResult(parent)
+  for (const result of [parent, resumed]) {
+    result.comments = [Object.freeze(original)]
+    result.summary.comments = 1
+  }
+  const merged = mergeOCRResumeResults(parent, resumed, 750_000)
+  const render = (result) =>
+    renderFinalReviewChunks(result, 'a'.repeat(40), completeReviewMetadata())[0]
+  const report = render(merged)
+  assert.ok(report.includes(canonical.content))
+  assert.equal(report, render({ ...merged, comments: [canonical] }))
+  assert.equal(parseReviewMetadata(report).findings.length, 1)
+
+  const wide = finding('`const separator = "```"`')
+  assert.ok(
+    render(completeReviewResult([wide])).includes(
+      '````const separator = "```"````'
+    )
+  )
+  const atLimit = { ...original, content: original.content.padEnd(12_000, 'x') }
+  assert.throws(
+    () => validateOCRResult(completeReviewResult([atLimit])),
+    /too long/
+  )
+})
 
 test('plans one resume from a valid partial OCR session', () => {
   assert.equal(planOCRResume(completeReviewResult(), 750_000), null)
@@ -4459,6 +4715,7 @@ test('selects incremental attestation only for bounded repaired changes', async 
   for (const policyPath of [
     '.github/workflows/check-ocr-final-review.yml',
     '.github/scripts/final-ai-review-shared.js',
+    '.github/scripts/run-final-ocr.sh',
     '.github/scripts/ocr-review-tools.cjs',
     '.github/scripts/ocr-runtime-config.cjs',
     '.github/open-code-review/repository.json',
