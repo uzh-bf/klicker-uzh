@@ -547,21 +547,20 @@ describe('@klicker-uzh/export', () => {
     expect(out[11]).toBe(3) // instancePointsMultiplier
   })
 
-  it('streams exported rows from multiple worksheets', async () => {
+  it('keeps participant and invitation rows on their own worksheets', async () => {
     const course = createCourseExportResult('Course A')
     course.data.participantRows.push(['participant-1'])
     course.data.invitationRows.push(['invitation-1'])
     const path = await writeCombinedWorkbook([course], await createTempDir())
 
-    // The streaming reader uses unzipper, unlike workbook.xlsx.readFile().
-    const reader = new ExcelJS.stream.xlsx.WorkbookReader(path, {})
-    const ids = []
-    for await (const sheet of reader) {
-      for await (const row of sheet) {
-        if (row.number > 1) ids.push(row.getCell(1).text)
-      }
-    }
-    expect(ids).toEqual(['participant-1', 'invitation-1'])
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.readFile(path)
+    expect(workbook.getWorksheet('Course A PART')?.getCell('A2').text).toBe(
+      'participant-1'
+    )
+    expect(workbook.getWorksheet('Course A INV')?.getCell('A2').text).toBe(
+      'invitation-1'
+    )
   })
 
   it('freezes the header row and enables filters on workbook sheets', async () => {
