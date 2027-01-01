@@ -796,6 +796,7 @@ describe('KB graph build admission', () => {
       })
       const ctx = {
         ...deps,
+        log: { error: vi.fn() },
         user: { sub: ownerId, role: 'USER', scope: 'ACCOUNT' },
       } as unknown as ContextWithUser
       const startAsLecturer = () =>

@@ -154,3 +154,13 @@ containers:
     resources:
       {{- toYaml (.podResources | default .Values.frontendPWA.resources) | nindent 6 }}
 {{- end }}
+
+{{/*
+Assessment audit rollout selection. Every process that can activate audit
+coverage needs it: the backend (new and reopened quizzes) and the general
+Hatchet worker (course copies, scheduled readiness). Render it from one place
+so the two cannot drift; outside an enabled audit the code defaults to disabled.
+*/}}
+{{- define "chart.assessmentAuditRolloutEnv" -}}
+ASSESSMENT_AUDIT_ROLLOUT: {{ .Values.assessmentAudit.rollout | quote }}
+{{- end }}

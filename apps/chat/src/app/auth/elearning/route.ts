@@ -1,4 +1,6 @@
 import hashes from '@klicker-uzh/graphql/dist/client.json'
+import type { AppLogger } from '@klicker-uzh/logging/node'
+import { toSafeError } from '@klicker-uzh/logging/node'
 import {
   deriveElearningLearnerBinding,
   getElearningChatHandoffSecret,
@@ -19,8 +21,7 @@ import {
   signChatGuestToken,
 } from '@/src/lib/server/ltiGuest'
 import { signPwaEmbedSessionToken } from '@/src/lib/server/pwaEmbed'
-
-const LOG_PREFIX = '[chat:auth/elearning]'
+import { createLoggedRoute } from '@/src/lib/server/requestLogging'
 
 const querySchema = z.object({
   grant: z.string().min(1),
@@ -116,7 +117,7 @@ export function parseElearningAuthQuery(searchParams: URLSearchParams) {
   })
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest, _context: unknown, log: AppLogger) {
   const { searchParams } = req.nextUrl
   const ltiTokenCookieName = cookieName(COOKIE_NAMES.LTI_TOKEN)
   const participantTokenCookieName = cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN)
@@ -130,10 +131,9 @@ export async function GET(req: NextRequest) {
   const queryResult = parseElearningAuthQuery(searchParams)
 
   if (!queryResult.success) {
-    console.error(
-      LOG_PREFIX,
-      'Invalid query params:',
-      queryResult.error.flatten()
+    log.warn(
+      { event: 'auth.elearning.query.rejected' },
+      'Invalid eLearning auth query parameters'
     )
     return NextResponse.json(
       {
@@ -154,7 +154,13 @@ export async function GET(req: NextRequest) {
       getElearningChatHandoffSecret()
     )
   } catch (error) {
-    console.error(LOG_PREFIX, 'eLearning grant verification failed:', error)
+    log.warn(
+      {
+        event: 'auth.elearning.grant.rejected',
+        err: toSafeError('eLearning grant verification failed', error),
+      },
+      'eLearning grant verification failed'
+    )
     return noLoginRedirect(chatbotId)
   }
 
@@ -266,7 +272,13 @@ export async function GET(req: NextRequest) {
       verified.learnerId
     )
   } catch (error) {
-    console.error(LOG_PREFIX, 'Failed to derive learner binding:', error)
+    log.error(
+      {
+        event: 'auth.elearning.binding.failed',
+        err: toSafeError('Failed to derive learner binding', error),
+      },
+      'Failed to derive learner binding'
+    )
     return NextResponse.json(
       { error: 'Failed to create handoff session' },
       { status: 500 }
@@ -324,7 +336,13 @@ export async function GET(req: NextRequest) {
       learnerBinding
     )
   } catch (error) {
-    console.error(LOG_PREFIX, 'Failed to sign chat guest token:', error)
+    log.error(
+      {
+        event: 'auth.elearning.token.sign_failed',
+        err: toSafeError('Failed to sign chat guest token', error),
+      },
+      'Failed to sign chat guest token'
+    )
     return NextResponse.json(
       { error: 'Failed to create guest session' },
       { status: 500 }
@@ -359,3 +377,5 @@ export async function GET(req: NextRequest) {
 
   return response
 }
+
+export const GET = createLoggedRoute('/auth/elearning', handleGET)

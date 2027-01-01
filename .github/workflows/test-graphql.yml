@@ -201,6 +201,11 @@ jobs:
         ports:
           - 6381:6379
 
+      azurite:
+        image: mcr.microsoft.com/azure-storage/azurite:3.36.0
+        ports:
+          - 10002:10002
+
     steps:
       - name: Reject a stale paid preparation
         if: needs.priority-route.outputs.admitted == 'true' && needs.priority-route.outputs.run_attempt != format('{0}', github.run_attempt)
@@ -213,7 +218,7 @@ jobs:
         id: check
         uses: ./.github/actions/changed-paths
         with:
-          pattern: '^(packages/graphql/|packages/feature-flags/|packages/prisma/|packages/grading/|packages/types/|packages/util/|packages/hatchet/|apps/(backend-docker|hatchet-worker-general)/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|tsconfig\.json|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-graphql\.yml|\.github/actions/changed-paths/|\.github/actions/setup-node-pnpm/|\.github/scripts/provision-disposable-postgres\.sh)'
+          pattern: '^(packages/audit/|packages/graphql/|packages/feature-flags/|packages/prisma/|packages/grading/|packages/types/|packages/util/|packages/hatchet/|packages/logging/|apps/(backend-docker|hatchet-worker-general|hatchet-worker-response-processor|response-api)/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|tsconfig\.json|\.devcontainer/disposable-test-init\.sql$|\.github/workflows/test-graphql\.yml|\.github/actions/changed-paths/|\.github/actions/setup-node-pnpm/|\.github/scripts/provision-disposable-postgres\.sh)'
           prior-check-name: test-graphql-status
 
       - name: Record the suite selection
@@ -275,7 +280,7 @@ jobs:
 
       - name: Build dependency packages
         if: steps.select.outputs.should_run == 'true'
-        run: pnpm exec turbo run build --filter=@klicker-uzh/graphql --filter=@klicker-uzh/hatchet-worker-general --filter=@klicker-uzh/backend-docker --concurrency=4
+        run: pnpm exec turbo run build --filter=@klicker-uzh/audit --filter=@klicker-uzh/graphql --filter=@klicker-uzh/hatchet-worker-general --filter=@klicker-uzh/backend-docker --filter=@klicker-uzh/hatchet-worker-response-processor --filter=@klicker-uzh/response-api --concurrency=4
 
       - name: Provision disposable PostgreSQL
         if: steps.select.outputs.should_run == 'true'
@@ -291,6 +296,25 @@ jobs:
         env:
           DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
           SHADOW_DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test_shadow
+
+      - name: Run assessment audit tests
+        if: ${{ !cancelled() && steps.setup_db.outcome == 'success' }}
+        run: pnpm --filter @klicker-uzh/audit test
+        env:
+          AZURITE_TABLE_ENDPOINT: http://127.0.0.1:10002/devstoreaccount1
+          DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
+          NODE_ENV: test
+
+      - name: Run assessment submission tests
+        if: ${{ !cancelled() && steps.setup_db.outcome == 'success' }}
+        run: |
+          pnpm --filter @klicker-uzh/response-api test
+          pnpm --filter @klicker-uzh/hatchet-worker-response-processor test
+        env:
+          DATABASE_URL: postgresql://klicker_test:klicker@localhost:5432/klicker_test
+          NODE_ENV: test
+          REDIS_ASSESSMENT_HOST: localhost
+          REDIS_ASSESSMENT_PORT: 6380
 
       - name: Run tests
         id: suite

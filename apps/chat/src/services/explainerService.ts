@@ -1,3 +1,4 @@
+import { toSafeError } from '@klicker-uzh/logging/node'
 import {
   generateText,
   isStepCount,
@@ -12,6 +13,7 @@ import {
   MAX_EXPLANATION_ATTEMPTS,
   SHOW_EXPLANATION_TOOL_NAME,
 } from '@/src/lib/explanations'
+import { logger } from '@/src/lib/server/logger'
 import { renderPromptTemplate } from '@/src/lib/server/promptTemplates'
 
 /*
@@ -409,11 +411,15 @@ export async function writeExplanation({
         }),
     })
   } catch (error) {
-    console.warn('Explanation writer failed', {
-      modelId: writer.modelId,
-      drafts,
-      error: error instanceof Error ? error.message : String(error),
-    })
+    logger.warn(
+      {
+        event: 'chat.explainer.writer.failed',
+        modelId: writer.modelId,
+        drafts,
+        err: toSafeError('Explanation writer failed', error),
+      },
+      'Explanation writer failed'
+    )
     const kept = heldBack as Record<string, unknown> | null
     return {
       result: kept
@@ -502,21 +508,25 @@ export async function createShowExplanationTool({
           result.kind === 'explanation'
             ? (result.content.diagram as { type?: unknown } | undefined)?.type
             : undefined
-        console.info('Explanation written', {
-          modelId: writer.modelId,
-          locale: brief.locale,
-          diagram: typeof diagram === 'string' ? diagram : null,
-          drafts,
-          outcome: result.kind,
-          heldBackShown,
-          // One flat string per draft (outcome:errors/hints:areas), so log
-          // collectors do not collapse the nested lists.
-          reports: reports.map(
-            (r) => `${r.outcome}:${r.errors}/${r.hints}:${r.areas.join('+')}`
-          ),
-          ...tokens,
-          durationMs: Date.now() - startedAt,
-        })
+        logger.info(
+          {
+            event: 'chat.explainer.written',
+            modelId: writer.modelId,
+            locale: brief.locale,
+            diagram: typeof diagram === 'string' ? diagram : null,
+            drafts,
+            outcome: result.kind,
+            heldBackShown,
+            // One flat string per draft (outcome:errors/hints:areas), so log
+            // collectors do not collapse the nested lists.
+            reports: reports.map(
+              (r) => `${r.outcome}:${r.errors}/${r.hints}:${r.areas.join('+')}`
+            ),
+            ...tokens,
+            durationMs: Date.now() - startedAt,
+          },
+          'Explanation written'
+        )
         return result
       })
       for (;;) {

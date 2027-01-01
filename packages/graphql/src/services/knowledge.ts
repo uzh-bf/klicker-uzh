@@ -24,6 +24,7 @@ import {
   resolveKBGraphDomainSelection,
   searchKnowledgeGraph,
 } from '@klicker-uzh/knowledge-graph'
+import { type AppLogger, toSafeError } from '@klicker-uzh/logging/node'
 import * as DB from '@klicker-uzh/prisma/client'
 import type {
   DeleteKBResourceInput,
@@ -1207,11 +1208,11 @@ export async function getKbImportedSourcesConnection(
       incomplete: inventory.incomplete,
       unidentifiedChunks: inventory.unidentifiedChunks,
     }
-  } catch (error) {
-    console.error('Failed to load imported KB sources', {
-      kbId,
-      error,
-    })
+  } catch {
+    ctx.log.error(
+      { event: 'kb.imported_sources.load_failed', kbId },
+      'Failed to load imported KB sources'
+    )
     throw new GraphQLError('Imported sources could not be loaded')
   }
 }
@@ -3974,7 +3975,8 @@ export type KBGraphBuildStart = {
 async function prepareKBGraphImportedSnapshots(
   prisma: KBGraphBuildServiceContext['prisma'],
   kbId: string,
-  ownerId: string
+  ownerId: string,
+  log: AppLogger
 ): Promise<KBGraphImportedSnapshot[] | null> {
   const kb = await prisma.kB.findFirst({
     where: { id: kbId, ownerId, deletedAt: null },
@@ -4005,7 +4007,14 @@ async function prepareKBGraphImportedSnapshots(
     return await exportKBGraphImportedSources(prisma, { server, kbId })
   } catch (error) {
     if (error instanceof GraphQLError) throw error
-    console.error('Failed to export imported KB graph sources', { kbId, error })
+    log.error(
+      {
+        event: 'kb.graph.imported_sources.export_failed',
+        kbId,
+        err: toSafeError('Failed to export imported KB graph sources', error),
+      },
+      'Failed to export imported KB graph sources'
+    )
     throw new GraphQLError('Imported content could not be read', {
       extensions: { code: 'KB_GRAPH_IMPORTED_CONTENT_UNAVAILABLE' },
     })
@@ -4052,7 +4061,12 @@ export async function startKbKnowledgeGraphBuild(
   // can neither start a build nor spend quota.
   const importedSnapshots =
     trigger.kind === 'user'
-      ? await prepareKBGraphImportedSnapshots(deps.prisma, kbId, ownerId)
+      ? await prepareKBGraphImportedSnapshots(
+          deps.prisma,
+          kbId,
+          ownerId,
+          trigger.ctx.log
+        )
       : null
   const result = await deps.prisma.$transaction(async (prisma) => {
     await lockOwnedKbOrThrow(prisma, kbId, ownerId)

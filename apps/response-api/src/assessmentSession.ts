@@ -5,8 +5,25 @@ type AssessmentSession =
   | { participantId: string }
   | { error: 'missing_invalid_assessment_cookie' | 'invalid_assessment_cookie' }
 
+type VerifyOptions = { issuer: string; logFailure: false }
+
+export type AssessmentSessionVerifier = {
+  secret?: string
+  issuer?: string
+  verify?: (
+    token: string,
+    secret: string,
+    options: VerifyOptions
+  ) => Promise<{ sub?: unknown; role?: unknown; scope?: unknown }>
+}
+
 export async function assessmentSession(
-  header: string | undefined
+  header: string | undefined,
+  {
+    secret = process.env.APP_SECRET,
+    issuer = process.env.APP_ORIGIN_AUTH,
+    verify = verifyJWT,
+  }: AssessmentSessionVerifier = {}
 ): Promise<AssessmentSession> {
   const prefix = `${cookieName(COOKIE_NAMES.NEXT_AUTH_PARTICIPANT_SESSION)}=`
   const tokens = new Set<string>()
@@ -21,10 +38,9 @@ export async function assessmentSession(
     return { error: 'missing_invalid_assessment_cookie' }
   }
 
-  const { APP_SECRET: secret, APP_ORIGIN_AUTH: issuer } = process.env
   if (!secret || !issuer) return { error: 'invalid_assessment_cookie' }
   try {
-    const user = await verifyJWT(token, secret, { issuer, logFailure: false })
+    const user = await verify(token, secret, { issuer, logFailure: false })
     if (
       typeof user.sub !== 'string' ||
       !user.sub ||

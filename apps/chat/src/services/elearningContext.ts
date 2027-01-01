@@ -1,3 +1,4 @@
+import { toSafeError } from '@klicker-uzh/logging/node'
 import type {
   ELearningCompletionState,
   ELearningMaterialAvailability,
@@ -10,6 +11,7 @@ import {
 } from '@klicker-uzh/util'
 import { z } from 'zod'
 import { historyTextFromParts } from '@/src/lib/feedback'
+import { logger } from '@/src/lib/server/logger'
 
 const availabilitySchema = z.enum([
   'full-text',
@@ -136,9 +138,13 @@ export async function verifyAndNormalizeElearningChatContext(
     const snapshot = snapshotSchema.parse(parsed.snapshot)
     return { snapshot: snapshot as ELearningSnapshotContent }
   } catch (error) {
-    console.warn('eLearning chat context verification failed:', {
-      errorType: error instanceof Error ? error.name : typeof error,
-    })
+    logger.warn(
+      {
+        event: 'chat.elearning.context.rejected',
+        err: toSafeError('eLearning chat context verification failed', error),
+      },
+      'eLearning chat context verification failed'
+    )
     return null
   }
 }

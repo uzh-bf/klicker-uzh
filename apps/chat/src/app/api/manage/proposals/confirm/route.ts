@@ -1,3 +1,4 @@
+import type { AppLogger } from '@klicker-uzh/logging/node'
 import { COOKIE_NAMES, cookieName } from '@klicker-uzh/util'
 import { cookies } from 'next/headers'
 import { type NextRequest, NextResponse } from 'next/server'
@@ -6,6 +7,7 @@ import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { getManageAssistantCapability } from '@/src/lib/server/featureFlags'
 import { getGraphqlEndpoint } from '@/src/lib/server/graphqlEndpoint'
 import { getAuthenticatedManageUser } from '@/src/lib/server/manageAuth'
+import { withRouteLogging } from '@/src/lib/server/requestLogging'
 import {
   confirmManageProposal,
   getRequiredManageOrigin,
@@ -25,7 +27,7 @@ const confirmProposalSchema = z.object({
   proposalToken: z.string().trim().min(1),
 })
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest, log: AppLogger) {
   if (isAssessmentMode()) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
@@ -85,7 +87,10 @@ export async function POST(req: NextRequest) {
     manageOrigin = getRequiredManageOrigin()
     graphqlEndpoint = getGraphqlEndpoint()
   } catch (error) {
-    console.error('Manage proposal confirmation misconfigured:', error)
+    log.error(
+      { event: 'chat.manage.proposal.misconfigured' },
+      'Manage proposal confirmation misconfigured'
+    )
     return NextResponse.json(
       { error: 'Proposal confirmation is not configured' },
       { status: 500 }
@@ -93,7 +98,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (!secret || !issuer) {
-    console.error(
+    log.error(
+      { event: 'chat.manage.proposal.misconfigured' },
       'Manage proposal confirmation misconfigured: missing MCP_LECTURER_JWT_SECRET/APP_SECRET or APP_ORIGIN_AUTH'
     )
     return NextResponse.json(
@@ -145,10 +151,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid proposal' }, { status: 403 })
     }
 
-    console.error('Manage proposal confirmation failed:', error)
+    log.error(
+      { event: 'chat.manage.proposal.failed' },
+      'Manage proposal confirmation failed'
+    )
     return NextResponse.json(
       { error: 'Proposal confirmation failed' },
       { status: 502 }
     )
   }
+}
+
+export function POST(req: NextRequest) {
+  return withRouteLogging(req, '/api/manage/proposals/confirm', (log) =>
+    handlePOST(req, log)
+  )
 }
