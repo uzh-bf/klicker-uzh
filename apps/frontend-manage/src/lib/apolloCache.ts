@@ -10,6 +10,11 @@ export function createManageApolloCache() {
   return new InMemoryCache({
     typePolicies: {
       GeneratedElementChoice: { keyFields: false },
+      // Per-link knowledge-base entries expose the knowledge base's id, which
+      // repeats when one knowledge base is linked to several chatbots. Merging
+      // them would show one chatbot's default state and link on every row.
+      KBChatbotKnowledgeBaseLink: { keyFields: false },
+      ChatbotKnowledgeBaseSummary: { keyFields: false },
     },
   })
 }
