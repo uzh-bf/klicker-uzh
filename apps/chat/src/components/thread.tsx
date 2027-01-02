@@ -122,6 +122,7 @@ import {
 import { DocumentNoticeGate } from './document-notice-modal'
 import { DocumentPreviewModal } from './document-preview-modal'
 import { HistoryRail } from './history-rail'
+import { AnswerConcepts } from './knowledge-graph/ChatGraphConcepts'
 import { MessageAttachments } from './message-attachments'
 import { AssistantMessageParts } from './message-parts'
 import { hasChatError, isStoppedWithoutText } from './message-parts-state'
@@ -2462,6 +2463,21 @@ const AssistantMessageError: FC = () => (
   </MessagePrimitive.Error>
 )
 
+const TEXT_PART_SEPARATOR = '\u0000'
+
+/** The confident concepts of a finished answer, from its text parts. */
+const AssistantMessageConcepts: FC = () => {
+  // A joined string compares by value, so streaming other state does not
+  // hand the strip a new array on every store update.
+  const joined = useAuiState((s) =>
+    s.message.content
+      .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+      .join(TEXT_PART_SEPARATOR)
+  )
+  const texts = useMemo(() => joined.split(TEXT_PART_SEPARATOR), [joined])
+  return <AnswerConcepts texts={texts} complete />
+}
+
 const AssistantMessage: FC<{
   chatbotAvatar: string
   chatbotFallbackIcon?: ComponentType<{ className?: string }>
@@ -2544,6 +2560,7 @@ const AssistantMessage: FC<{
           value={messageSources}
         >
           <AssistantMessageParts />
+          {showSources && <AssistantMessageConcepts />}
           {showSources && <SourcesSection />}
           {showSources && <CourseImagesSection />}
         </MessageSourcesProvider>

@@ -250,10 +250,17 @@ function labelHead(label: string): string | undefined {
   return head.length > 0 ? head : undefined
 }
 
+/**
+ * How a phrase matched its concept: its full label, the head of a label with a
+ * parenthetical alias, or a singular or plural form of either.
+ */
+export type KnowledgeGraphMentionMatch = 'label' | 'alias' | 'form'
+
 export type KnowledgeGraphMention = {
   node: KnowledgeGraphNode
   /** The phrase as it appears in the text, for locating it in rendered output. */
   text: string
+  match: KnowledgeGraphMentionMatch
 }
 
 function mentionKey(value: string): string {
@@ -361,7 +368,11 @@ export function selectGraphMentions(
         .map((token) => token.value)
         .join(' ')
       let node = index.exact.get(phrase)
-      if (!node && phrase.length >= 3 && !STOP_WORDS.has(phrase)) {
+      let match: KnowledgeGraphMentionMatch = 'form'
+      if (node) {
+        match =
+          mentionKey(node.displayLabel.trim()) === phrase ? 'label' : 'alias'
+      } else if (phrase.length >= 3 && !STOP_WORDS.has(phrase)) {
         const candidate = index.folded.get(foldPhrase(phrase))
         if (candidate?.keys.some((key) => isPhraseFormOf(phrase, key))) {
           node = candidate.node
@@ -377,6 +388,7 @@ export function selectGraphMentions(
             tokens[position]!.start,
             tokens[position + length - 1]!.end
           ),
+          match,
         })
       }
       break

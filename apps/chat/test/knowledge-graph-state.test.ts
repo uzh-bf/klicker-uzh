@@ -22,6 +22,7 @@ import {
   nodeAskSelection,
   readableDescription,
   relationshipLabels,
+  selectGuidedStart,
 } from '../../../packages/shared-components/src/knowledgeGraph/knowledgeGraphView.js'
 
 function node(id: string, overrides: Partial<KnowledgeGraphNode> = {}) {
@@ -685,5 +686,121 @@ describe('knowledge graph merged descriptions', () => {
         'Short.<SEP>First.<SEP> Second. <SEP>First.<SEP>Second.'
       )
     ).toBe('Short.\n\nFirst.\n\nSecond.')
+  })
+})
+
+describe('knowledge graph guided start', () => {
+  function cited(resourceId: string, pages: number[]) {
+    return { resourceId, title: resourceId, pages }
+  }
+
+  it('shows an overview of eight or fewer concepts whole', () => {
+    const nodes = Array.from({ length: 8 }, (_, index) => node(`${index}`))
+    expect(selectGuidedStart(response(1, nodes))).toBeUndefined()
+  })
+
+  it('ranks by connections, source passages and teaching order together', () => {
+    // Ten filler concepts with one connection and one late cited page each.
+    const filler = Array.from({ length: 10 }, (_, index) =>
+      node(`f${index}`, {
+        degree: 1,
+        sourceReferences: [cited('slides', [50 + index])],
+      })
+    )
+    const early = node('early', {
+      degree: 6,
+      sourceReferences: [cited('slides', [1, 2, 3])],
+    })
+    const late = node('late', {
+      degree: 6,
+      sourceReferences: [cited('slides', [90, 91, 92])],
+    })
+    const wellCited = node('well-cited', {
+      degree: 3,
+      sourceReferences: [cited('slides', [4, 5, 6, 7, 8, 9])],
+    })
+    const start = selectGuidedStart(
+      response(1, [late, ...filler, early, wellCited])
+    )
+
+    // 13 concepts open on four core concepts.
+    expect(start?.coreNodeIds).toHaveLength(4)
+    expect(start?.coreNodeIds.slice(0, 3)).toEqual([
+      'early',
+      'well-cited',
+      'late',
+    ])
+  })
+
+  it('ignores teaching order when no concept has cited pages', () => {
+    const nodes = Array.from({ length: 12 }, (_, index) =>
+      node(`${index}`, {
+        degree: index,
+        sourceReferences: [{ resourceId: 'notes', title: 'Notes' }],
+      })
+    )
+    expect(selectGuidedStart(response(1, nodes))?.coreNodeIds).toEqual([
+      '11',
+      '10',
+      '9',
+      '8',
+    ])
+  })
+
+  it('groups each core with its best-connected neighbours only', () => {
+    const hub = node('hub', { degree: 20 })
+    const spokes = Array.from({ length: 6 }, (_, index) =>
+      node(`s${index}`, { degree: index + 1 })
+    )
+    const others = Array.from({ length: 6 }, (_, index) =>
+      node(`o${index}`, { degree: 0 })
+    )
+    const edges = [
+      ...spokes.map((spoke, index) => edge(`e${index}`, 'hub', spoke.id)),
+      edge('between-spokes', 's0', 's1'),
+    ]
+    const start = selectGuidedStart(
+      response(1, [hub, ...spokes, ...others], edges)
+    )
+
+    const shownIds = start?.response.nodes.map((shown) => shown.id) ?? []
+    expect(start?.coreNodeIds[0]).toBe('hub')
+    expect(shownIds).toEqual(
+      expect.arrayContaining(['hub', 's5', 's4', 's3', 's2'])
+    )
+    // No edge joins two neighbours, so each core stays its own group.
+    expect(
+      start?.response.edges.every(
+        (shown) =>
+          start.coreNodeIds.includes(shown.source) ||
+          start.coreNodeIds.includes(shown.target)
+      )
+    ).toBe(true)
+  })
+
+  it('switches between start and full overview without another read', () => {
+    const full = response(
+      1,
+      Array.from({ length: 12 }, (_, index) => node(`${index}`))
+    )
+    const start = response(1, full.nodes.slice(0, 4))
+    const overview = {
+      ...mergeKnowledgeGraphResponse(initialKnowledgeGraphState, start),
+      view: 'overview' as const,
+      selectedNodeId: '1',
+    }
+
+    const shown = knowledgeGraphReducer(overview, {
+      type: 'show-overview',
+      response: full,
+    })
+    expect(shown.nodes).toHaveLength(12)
+    expect(shown.selectedNodeId).toBeNull()
+    expect(
+      knowledgeGraphReducer(
+        { ...overview, view: 'focused' },
+        { type: 'show-overview', response: full }
+      ).nodes
+    ).toHaveLength(4)
   })
 })

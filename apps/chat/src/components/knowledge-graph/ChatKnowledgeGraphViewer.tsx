@@ -63,6 +63,10 @@ export function ChatKnowledgeGraphViewer({
         noSuggestions: tv('noSuggestions'),
         suggestionsUnavailable: tv('suggestionsUnavailable'),
         backToOverview: tv('backToOverview'),
+        guidedStartLabel: tv('guidedStartLabel'),
+        showFullMap: tv('showFullMap'),
+        showGuidedStart: tv('showGuidedStart'),
+        fullMapAnnouncement: tv('fullMapAnnouncement'),
         retry: tv('retry'),
         canvasAriaLabel: tv('canvasAriaLabel'),
         zoomInAriaLabel: tv('zoomInAriaLabel'),
@@ -164,6 +168,7 @@ export function ChatKnowledgeGraphViewer({
       showEdgeProperties={false}
       preserveViewportOnResize
       initialView="overview"
+      guidedStart
       searchSuggestions
       overviewNavigation
       unavailableMessage={tv('notAvailableYet')}

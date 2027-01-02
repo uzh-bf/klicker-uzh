@@ -786,10 +786,12 @@ test.describe('Knowledge graph suggestion request lifecycle', () => {
     page,
   }) => {
     const concept = { ...syntheticNode('Synthetic linked concept'), id: '101' }
+    const operations: Array<string | null> = []
     await page.route('**/api/chatbots/*/knowledge-graph**', async (route) => {
       const operation = new URL(route.request().url()).searchParams.get(
         'operation'
       )
+      operations.push(operation)
       if (operation === 'mentions') {
         await route.fulfill({
           status: 200,
@@ -843,6 +845,10 @@ test.describe('Knowledge graph suggestion request lifecycle', () => {
     await expect(
       page.getByTestId('knowledge-graph-back-to-overview')
     ).toBeVisible()
+    // The opened map goes straight to the concept: an overview read would
+    // compete with the concept's own read for the participant's one slot.
+    expect(operations).toContain('neighbors')
+    expect(operations).not.toContain('overview')
   })
 
   test('selecting a suggestion with the pointer replaces the view with its node', async ({

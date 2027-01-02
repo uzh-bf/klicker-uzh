@@ -1,3 +1,4 @@
+import type { KnowledgeGraphNode } from '@klicker-uzh/types'
 import type { MarkdownAstNode } from './remarkCitationMarkers'
 
 // Turns the first occurrence of each knowledge-graph concept named in an
@@ -7,7 +8,47 @@ import type { MarkdownAstNode } from './remarkCitationMarkers'
 // code, and math are left untouched because only plain `text` nodes outside
 // links are rewritten (see `remarkCitationMarkers` for the same rule).
 
-export type ConceptLinkTerm = { nodeId: string; text: string }
+export type ConceptLinkTerm = {
+  nodeId: string
+  text: string
+  /** How the phrase matched: the full label, an alias head, or a word form. */
+  match?: 'label' | 'alias' | 'form'
+}
+
+export const ANSWER_CONCEPT_LIMIT = 5
+
+/**
+ * The concepts worth offering under an answer: only confident matches, so a
+ * weak one shows nothing instead. A concept needs a cited source passage, and
+ * a singular or plural form of a one-word label is left out because such a
+ * word is often used in its everyday sense. Verbatim matches come first, then
+ * text order. `lookups` are an answer's text parts in order.
+ */
+export function selectAnswerConcepts(
+  lookups: { nodes: KnowledgeGraphNode[]; terms: ConceptLinkTerm[] }[],
+  limit = ANSWER_CONCEPT_LIMIT
+): KnowledgeGraphNode[] {
+  const seen = new Set<string>()
+  const candidates: { node: KnowledgeGraphNode; verbatim: boolean }[] = []
+  for (const { nodes, terms } of lookups) {
+    for (const term of terms) {
+      if (seen.has(term.nodeId)) continue
+      const node = nodes.find((candidate) => candidate.id === term.nodeId)
+      if (node === undefined || node.sourceReferences.length === 0) continue
+      const verbatim = term.match === 'label' || term.match === 'alias'
+      // A later part may still name the concept verbatim.
+      if (!verbatim && !/\s/.test(node.displayLabel.trim())) continue
+      seen.add(term.nodeId)
+      candidates.push({ node, verbatim })
+    }
+  }
+  return [
+    ...candidates.filter((candidate) => candidate.verbatim),
+    ...candidates.filter((candidate) => !candidate.verbatim),
+  ]
+    .slice(0, limit)
+    .map((candidate) => candidate.node)
+}
 
 const CONCEPT_HREF_PREFIX = '#concept-'
 const SKIPPED_PARENT_TYPES = new Set(['link', 'linkReference'])

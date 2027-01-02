@@ -117,11 +117,30 @@ async function isKnowledgeGraphDisabled(response: Response): Promise<boolean> {
   }
 }
 
+// The route admits one graph read per participant at a time. A read that
+// meets another one still in flight, such as an answer's concept lookup, waits
+// once for the slot instead of failing.
+const BUSY_RETRY_MAX_WAIT_MS = 2000
+
+async function fetchWhenAdmitted(
+  url: string,
+  fetcher: KnowledgeGraphFetch
+): Promise<Response> {
+  const response = await fetcher(url)
+  if (response.status !== 429) return response
+  const seconds = Number(response.headers.get('Retry-After'))
+  const waitMs = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 500
+  // A longer wait means a rate limit, which a retry would not lift.
+  if (waitMs > BUSY_RETRY_MAX_WAIT_MS) return response
+  await new Promise((resolve) => setTimeout(resolve, waitMs))
+  return fetcher(url)
+}
+
 async function readKnowledgeGraphResponse(
   url: string,
   fetcher: KnowledgeGraphFetch
 ): Promise<KnowledgeGraphResponse> {
-  const response = await fetcher(url)
+  const response = await fetchWhenAdmitted(url, fetcher)
   if (response.status === 409) {
     const body: unknown = await response.json().catch(() => null)
     if (isRecord(body) && body.code === 'KNOWLEDGE_GRAPH_BUILD_CHANGED') {
@@ -309,6 +328,7 @@ export function ChatKnowledgeGraphWorkspace({
   focusRequest?: KnowledgeGraphFocusRequest
 }) {
   const t = useTranslations('pwa.chatbot')
+  const tg = useTranslations('chat.graphPanel')
   const [selection, setSelection] = useState<{
     chatbotId: string
     kbId?: string
@@ -353,7 +373,7 @@ export function ChatKnowledgeGraphWorkspace({
 
   return (
     <section
-      aria-label="Knowledge graph workspace"
+      aria-label={tg('workspaceAriaLabel')}
       className="flex min-h-0 flex-1 flex-col gap-2 bg-[#FAFAFA] p-2"
       data-cy="chat-knowledge-graph-workspace"
     >

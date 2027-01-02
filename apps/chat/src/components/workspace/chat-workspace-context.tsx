@@ -213,7 +213,13 @@ export function ChatWorkspaceProvider({
   const focusConcept = useCallback(
     (response: KnowledgeGraphResponse, nodeId: string) => {
       setFocusRequest((current) => ({
-        response,
+        // An answer's lookup holds every concept it names. The map shows the
+        // clicked one with its own connections, not the others unconnected.
+        response: {
+          ...response,
+          nodes: response.nodes.filter((node) => node.id === nodeId),
+          edges: [],
+        },
         nodeId,
         nonce: (current?.nonce ?? 0) + 1,
       }))

@@ -104,6 +104,18 @@ export const CYTOSCAPE_STYLE: cytoscape.StylesheetJson = [
     },
   },
   {
+    // A core concept of a guided start: larger, with a bolder label.
+    selector: 'node.guided-core',
+    style: {
+      width: 60,
+      height: 60,
+      'border-width': 3,
+      'border-color': '#0028A5',
+      'font-size': 15,
+      'font-weight': 700,
+    },
+  },
+  {
     selector: 'node:selected',
     style: {
       'background-color': '#0028A5',
