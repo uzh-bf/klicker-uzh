@@ -1,7 +1,9 @@
-import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import { randomUUID } from 'node:crypto'
 import { prisma } from '@klicker-uzh/prisma'
-import { isChatUsageClassEntitled } from '@klicker-uzh/util'
+import {
+  isChatbotStandardModeKey,
+  isChatUsageClassEntitled,
+} from '@klicker-uzh/util'
 import {
   consumeStream,
   convertToModelMessages,
@@ -14,6 +16,7 @@ import {
 } from 'ai'
 import { type NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { isAssessmentMode } from '@/src/lib/assessmentMode'
 import {
   DEFAULT_ANSWER_STYLE,
   DEFAULT_ANSWER_TONE,
@@ -32,6 +35,7 @@ import {
 import { withModelCitationIndices } from '@/src/lib/server/citationInstructions'
 import {
   getCustomModeTurnSettings,
+  isStandardModeEnabled,
   resolveEffectiveChatModeOptions,
   resolveEffectiveMCPConfigurations,
   resolveRequestedChatMode,
@@ -416,14 +420,17 @@ export async function POST(
       selectedMode,
       modeConfigurations
     )
-    // Review accepts standard modes and legacy prompt keys, but not newly
-    // authored custom modes that exist only in the preview configuration.
-    const captureModeSupported =
-      ['tutor', 'explainer', 'quizzer'].includes(selectedMode) ||
-      (chatbot.systemPrompts !== null &&
+    // Capture is validated against live settings, even when preview uses a draft.
+    const captureModeSupported = isChatbotStandardModeKey(selectedMode)
+      ? isStandardModeEnabled(
+          chatbot.standardModeConfig,
+          chatbot.systemPrompts,
+          selectedMode
+        )
+      : chatbot.systemPrompts !== null &&
         typeof chatbot.systemPrompts === 'object' &&
         !Array.isArray(chatbot.systemPrompts) &&
-        Object.hasOwn(chatbot.systemPrompts, selectedMode))
+        Object.hasOwn(chatbot.systemPrompts, selectedMode)
     captureKbId =
       captureModeSupported &&
       kbIds?.length === 1 &&

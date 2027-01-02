@@ -422,15 +422,19 @@ describe('response-example foundation', () => {
     expect(refreshedSet.digest).not.toBe(beforeDigest)
   })
 
-  it('captures and approves an enabled standard mode without legacy prompts', async () => {
-    const capture = await buildCaptureInput({ chatMode: 'explainer' })
+  it.each([
+    'explainer',
+    'writing-coach',
+  ])('captures and approves enabled %s without legacy prompts', async (chatMode) => {
+    const capture = await buildCaptureInput({ chatMode })
     await prisma.chatbot.update({
       where: { id: capture.chatbot.id },
       data: {
         systemPrompts: Prisma.DbNull,
         standardModeConfig: {
           tutorEnabled: false,
-          explainerEnabled: true,
+          explainerEnabled: chatMode === 'explainer',
+          writingCoachEnabled: chatMode === 'writing-coach',
           quizzerEnabled: false,
           courseName: null,
           subjectDomain: null,
@@ -450,17 +454,21 @@ describe('response-example foundation', () => {
       { id: result!.exampleId },
       userOneCtx
     )
-    expect(approved?.chatModes).toEqual(['explainer'])
+    expect(approved?.chatModes).toEqual([chatMode])
     expect(
       approved?.examples.find(({ id }) => id === result!.exampleId)
     ).toMatchObject({ status: ResponseExampleStatus.APPROVED })
   })
 
-  it('rejects capture when a standard mode is disabled after receipt issuance', async () => {
-    const capture = await buildCaptureInput({ chatMode: 'explainer' })
+  it.each([
+    'explainer',
+    'writing-coach',
+  ])('rejects capture when %s is disabled after receipt issuance', async (chatMode) => {
+    const capture = await buildCaptureInput({ chatMode })
     await prisma.chatbot.update({
       where: { id: capture.chatbot.id },
       data: {
+        systemPrompts: { [chatMode]: { prompt: 'Synthetic guidance' } },
         standardModeConfig: {
           tutorEnabled: true,
           explainerEnabled: false,

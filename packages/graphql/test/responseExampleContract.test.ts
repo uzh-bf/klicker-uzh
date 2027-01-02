@@ -39,7 +39,7 @@ describe('response-example mode eligibility', () => {
     ).toEqual(['tutor'])
   })
 
-  it('does not infer response-example support from Writing Coach configuration', () => {
+  it('offers Writing Coach when it is the only enabled standard mode', () => {
     expect(
       extractChatbotModes(null, {
         tutorEnabled: false,
@@ -47,7 +47,7 @@ describe('response-example mode eligibility', () => {
         quizzerEnabled: false,
         writingCoachEnabled: true,
       })
-    ).toEqual([])
+    ).toEqual(['writing-coach'])
   })
 
   it('offers Quizzer without a knowledge-base retrieval binding', () => {

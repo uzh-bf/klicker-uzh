@@ -625,6 +625,46 @@ describe('POST owner preview chat', () => {
     expect(mocks.createResponseExampleSearchTool).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { bindingMode: 'writing-coach', liveEnabled: true, kbId: originalKbId },
+    { bindingMode: 'tutor', liveEnabled: true, kbId: undefined },
+    { bindingMode: 'writing-coach', liveEnabled: false, kbId: undefined },
+  ])('scopes Writing Coach capture with a $bindingMode binding and live opt-in $liveEnabled', async ({
+    bindingMode,
+    liveEnabled,
+    kbId,
+  }) => {
+    const [binding] = createChatbot().mcpConfigurations as Record<
+      string,
+      unknown
+    >[]
+    mocks.findChatbot.mockResolvedValue(
+      createChatbot({
+        standardModeConfig: {
+          ...defaultStandardModeConfig,
+          writingCoachEnabled: liveEnabled,
+        },
+        draftConfig: {
+          standardModeConfig: {
+            ...defaultStandardModeConfig,
+            writingCoachEnabled: true,
+          },
+        },
+        mcpConfigurations: [{ ...binding, chatMode: bindingMode }],
+      })
+    )
+    setRequestOptions({ selectedMode: 'writing-coach' })
+
+    const response = await POST(request(), {
+      params: Promise.resolve({ chatbotId: 'chatbot-id' }),
+    })
+    expect(response.status).toBe(200)
+    await response.text()
+    expect(mocks.issuePreviewResponseExampleReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ chatMode: 'writing-coach', kbId })
+    )
+  })
+
   it('appends an eligible receipt before the stream finishes', async () => {
     mocks.issuePreviewResponseExampleReceipt.mockResolvedValue({
       token: 'signed-receipt',
