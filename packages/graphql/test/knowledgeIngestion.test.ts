@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { Hatchet } from '@hatchet-dev/typescript-sdk'
 import { prisma as prismaClient } from '@klicker-uzh/prisma'
 import {
+  AuditLogType,
   KBIngestionOperation,
   KBIngestionStatus,
   KBResourceStatus,
   KBResourceType,
+  PermissionLevel,
   type PrismaClient,
 } from '@klicker-uzh/prisma/client'
 import { EventEmitter } from 'events'
@@ -39,29 +41,6 @@ function createDeferred<T>() {
     resolve = resolvePromise
   })
   return { promise, resolve }
-}
-
-function withKbResourceSnapshotPause(
-  ctx: ContextWithUser,
-  kbId: string,
-  onSnapshot: () => void,
-  continueSnapshot: Promise<void>
-): ContextWithUser {
-  const prisma = ctx.prisma.$extends({
-    query: {
-      kBResource: {
-        async findMany({ args, query }) {
-          const resources = await query(args)
-          if (args.where?.kbId === kbId) {
-            onSnapshot()
-            await continueSnapshot
-          }
-          return resources
-        },
-      },
-    },
-  })
-  return { ...ctx, prisma: prisma as unknown as PrismaClient }
 }
 
 /**
@@ -178,6 +157,57 @@ describe('Integration tests for knowledge base ingestion', () => {
       resourceVersion: 1,
       status: 'QUEUED',
     })
+    await expect(
+      prisma.auditLogEntry.count({
+        where: { type: AuditLogType.KB_MODIFIED, objectId: created.id },
+      })
+    ).resolves.toBe(0)
+  })
+
+  it('attributes each delegated ingestion once, including only new bulk attempts', async () => {
+    const kb = await createKb({ name: 'Teaching team' }, userOneCtx)
+    await prisma.permission.create({
+      data: {
+        userId: userTwoCtx.user.sub,
+        kbId: kb.id,
+        permissionLevel: PermissionLevel.WRITE,
+      },
+    })
+    const sources = await Promise.all(
+      ['a', 'b', 'c'].map((title) =>
+        createAddedUrlResource(
+          prisma,
+          kb.id,
+          title,
+          `https://example.com/${title}`
+        )
+      )
+    )
+    vi.spyOn(userTwoCtx.tasks.ingestKBResource, 'runNoWait').mockResolvedValue(
+      {} as never
+    )
+
+    await ingestKbResource({ id: sources[0]!.id }, userTwoCtx)
+    const ingestAll = () => ingestAllKbResources({ kbId: kb.id }, userTwoCtx)
+    await expect(ingestAll()).resolves.toMatchObject({ queuedCount: 2 })
+    await expect(ingestAll()).resolves.toMatchObject({ queuedCount: 0 })
+
+    const entries = await prisma.auditLogEntry.findMany({
+      where: { type: AuditLogType.KB_MODIFIED, objectId: kb.id },
+      select: { sourceUserId: true, message: true },
+    })
+    const runs = await prisma.kBIngestionRun.findMany({
+      where: { resource: { kbId: kb.id } },
+      select: { id: true },
+    })
+    expect(runs).toHaveLength(sources.length)
+    expect(entries).toHaveLength(runs.length)
+    for (const run of runs) {
+      expect(entries).toContainEqual({
+        sourceUserId: userTwoCtx.user.sub,
+        message: expect.stringContaining(run.id),
+      })
+    }
   })
 
   it('claims a new attempt while preserving active serving metadata', async () => {
@@ -365,38 +395,31 @@ describe('Integration tests for knowledge base ingestion', () => {
         kBResource: {
           findFirst: kbResource.findFirst.bind(kbResource),
         },
-        $transaction: async <T>(
-          callback: (tx: {
-            kBResource: {
-              updateMany: (
-                args: Parameters<typeof kbResource.updateMany>[0]
-              ) => Promise<{ count: number }>
-            }
-            kBIngestionRun: {
-              create: (
-                args: Parameters<typeof prisma.kBIngestionRun.create>[0]
-              ) => Promise<unknown>
-            }
-          }) => Promise<T>
-        ) => {
-          await prisma.kBResource.update({
-            where: { id: resource.id },
-            data: {
-              ingestionAttemptId: newerAttemptId,
-              statusMessage: 'Newer same-status attempt',
+        $transaction: async <T>(callback: (tx: unknown) => Promise<T>) =>
+          callback({
+            $queryRaw: vi.fn(async () => [
+              { id: created.id, ownerId: userOneCtx.user.sub },
+            ]),
+            derivedPermission: {
+              findFirst: vi.fn(async () => null),
             },
-          })
-          return prisma.$transaction(async (tx) =>
-            callback({
-              kBResource: {
-                updateMany: async (args) => tx.kBResource.updateMany(args),
+            kBResource: {
+              findFirst: kbResource.findFirst.bind(kbResource),
+              findUniqueOrThrow: vi.fn(async () => resource),
+              updateMany: async (
+                args: Parameters<typeof kbResource.updateMany>[0]
+              ) => {
+                await prisma.kBResource.update({
+                  where: { id: resource.id },
+                  data: {
+                    ingestionAttemptId: newerAttemptId,
+                    statusMessage: 'Newer same-status attempt',
+                  },
+                })
+                return kbResource.updateMany(args)
               },
-              kBIngestionRun: {
-                create: async (args) => tx.kBIngestionRun.create(args),
-              },
-            })
-          )
-        },
+            },
+          }),
       },
     } as unknown as ContextWithUser
 
@@ -772,25 +795,19 @@ describe('Integration tests for knowledge base ingestion', () => {
       'Concurrent resource',
       'https://example.com/concurrent-resource'
     )
-    const snapshotRead = createDeferred<void>()
-    const releaseSnapshot = createDeferred<void>()
-    const bulkCtx = withKbResourceSnapshotPause(
-      userOneCtx,
-      created.id,
-      snapshotRead.resolve,
-      releaseSnapshot.promise
-    )
+    const dispatchStarted = createDeferred<void>()
+    const releaseDispatch = createDeferred<void>()
     const runNoWait = vi
       .spyOn(userOneCtx.tasks.ingestKBResource, 'runNoWait')
-      .mockResolvedValue({} as never)
+      .mockImplementation(async () => {
+        dispatchStarted.resolve()
+        await releaseDispatch.promise
+        return {} as never
+      })
 
-    const bulk = ingestAllKbResources({ kbId: created.id }, bulkCtx)
-    await snapshotRead.promise
-    try {
-      await ingestKbResource({ id: resource.id }, userOneCtx)
-    } finally {
-      releaseSnapshot.resolve()
-    }
+    const single = ingestKbResource({ id: resource.id }, userOneCtx)
+    await dispatchStarted.promise
+    const bulk = ingestAllKbResources({ kbId: created.id }, userOneCtx)
 
     await expect(bulk).resolves.toEqual({
       queuedCount: 0,
@@ -799,6 +816,8 @@ describe('Integration tests for knowledge base ingestion', () => {
       alreadyInProgressCount: 1,
       queueFailureCount: 0,
     })
+    releaseDispatch.resolve()
+    await expect(single).resolves.toMatchObject({ status: 'QUEUED' })
     expect(runNoWait).toHaveBeenCalledTimes(1)
     await expect(
       prisma.kBIngestionRun.count({ where: { resourceId: resource.id } })

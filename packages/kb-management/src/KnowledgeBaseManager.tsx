@@ -1,7 +1,10 @@
 import { NetworkStatus, useQuery } from '@apollo/client'
+import { faShare, faUserGroup } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
-  GetUserKbsDocument,
-  type GetUserKbsQuery,
+  GetUserKbsWithSharingDocument,
+  PermissionLevel,
+  type GetUserKbsWithSharingQuery,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Button,
@@ -24,9 +27,19 @@ import { kbDomainLabelForId, useKbDomainLabels } from './kbDomainSettings'
 const PAGE_SIZE = 20
 
 type KnowledgeBaseSummary =
-  GetUserKbsQuery['getUserKbsConnection']['items'][number]
+  GetUserKbsWithSharingQuery['getUserKbsConnection']['items'][number]
 
-function KnowledgeBaseManager() {
+export type KnowledgeBaseAccessBadge = React.ComponentType<
+  Pick<KnowledgeBaseSummary, 'name' | 'permissionLevel' | 'ownerShortname'>
+>
+
+function KnowledgeBaseManager({
+  onShare,
+  accessBadge: AccessBadge,
+}: {
+  onShare?: (knowledgeBase: { id: string; name: string }) => void
+  accessBadge?: KnowledgeBaseAccessBadge
+}) {
   const t = useTranslations()
   const { labelForKey, languageLabel } = useKbDomainLabels()
   const [createOpen, setCreateOpen] = useState(false)
@@ -35,7 +48,7 @@ function KnowledgeBaseManager() {
   const [deletionTarget, setDeletionTarget] =
     useState<KnowledgeBaseSummary | null>(null)
   const { data, loading, error, fetchMore, refetch, networkStatus } = useQuery(
-    GetUserKbsDocument,
+    GetUserKbsWithSharingDocument,
     {
       variables: {
         first: PAGE_SIZE,
@@ -47,6 +60,8 @@ function KnowledgeBaseManager() {
   const connection = data?.getUserKbsConnection
   const knowledgeBases = connection?.items ?? []
   const loadingMore = networkStatus === NetworkStatus.fetchMore
+  const deletionTargetIsOwner =
+    deletionTarget?.permissionLevel === PermissionLevel.Owner
 
   const loadMore = async () => {
     if (!connection?.pageInfo.hasNextPage || loadingMore) return
@@ -167,6 +182,13 @@ function KnowledgeBaseManager() {
                   <span className="block truncate font-medium text-slate-900">
                     {kb.name}
                   </span>
+                  {AccessBadge ? (
+                    <AccessBadge
+                      name={kb.name}
+                      permissionLevel={kb.permissionLevel}
+                      ownerShortname={kb.ownerShortname}
+                    />
+                  ) : null}
                   <span className="mt-1 block truncate text-sm text-slate-600">
                     {kb.description || t('kb.noDescription')}
                   </span>
@@ -215,14 +237,33 @@ function KnowledgeBaseManager() {
                     </span>
                   ) : null}
                 </Link>
-                <div className="flex items-center justify-end border-t border-slate-200 px-3 py-2 sm:border-l sm:border-t-0 sm:py-0">
-                  <Button
-                    destructive
-                    onClick={() => setDeletionTarget(kb)}
-                    data={{ cy: `delete-knowledge-base-${kb.id}` }}
-                  >
-                    <Button.Label>{t('shared.generic.delete')}</Button.Label>
-                  </Button>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-3 py-2 empty:hidden sm:border-l sm:border-t-0 sm:py-0">
+                  {onShare &&
+                  (kb.permissionLevel === PermissionLevel.Admin ||
+                    kb.permissionLevel === PermissionLevel.Owner) ? (
+                    <Button
+                      onClick={() => onShare({ id: kb.id, name: kb.name })}
+                      data={{ cy: `share-knowledge-base-${kb.id}` }}
+                    >
+                      <Button.Icon icon={faShare} />
+                      <Button.Label>{t('manage.sharing.shareKB')}</Button.Label>
+                      {kb.numSharedUsers ? (
+                        <span className="ml-2 flex items-center gap-1 text-sm">
+                          {kb.numSharedUsers}
+                          <FontAwesomeIcon icon={faUserGroup} />
+                        </span>
+                      ) : null}
+                    </Button>
+                  ) : null}
+                  {kb.permissionLevel === PermissionLevel.Owner ? (
+                    <Button
+                      destructive
+                      onClick={() => setDeletionTarget(kb)}
+                      data={{ cy: `delete-knowledge-base-${kb.id}` }}
+                    >
+                      <Button.Label>{t('shared.generic.delete')}</Button.Label>
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -248,7 +289,7 @@ function KnowledgeBaseManager() {
           onCreated={() => refetch()}
         />
       ) : null}
-      {deletionTarget ? (
+      {deletionTarget && deletionTargetIsOwner ? (
         <DeleteKnowledgeBaseModal
           knowledgeBase={deletionTarget}
           onClose={() => setDeletionTarget(null)}

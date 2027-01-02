@@ -11,6 +11,7 @@ import PermissionListEntry from './PermissionListEntry'
 import PermissionRevocationModal from './PermissionRevocationModal'
 
 function ExistingPermissionEntries({
+  objectId,
   type,
   permissions,
   ownerPermission,
@@ -19,6 +20,7 @@ function ExistingPermissionEntries({
   onPermissionLevelChange,
   onPermissionRemoval,
 }: {
+  objectId: string
   type: ObjectType
   permissions: PermissionInfo[]
   ownerPermission?: PermissionInfo
@@ -54,6 +56,7 @@ function ExistingPermissionEntries({
   const [revocationModal, setRevocationModal] = useState<{
     open: boolean
     permissionId?: number
+    isOwn?: boolean
     username?: string
     userGroup?: string
   }>({
@@ -91,7 +94,7 @@ function ExistingPermissionEntries({
     username?: string,
     userGroup?: string
   ) => {
-    if (isOwn) {
+    if (isOwn && type !== ObjectType.Kb) {
       setModifyOwnPermissionsModal({
         open: true,
         permissionId,
@@ -101,6 +104,7 @@ function ExistingPermissionEntries({
       setRevocationModal({
         open: true,
         permissionId,
+        isOwn,
         username,
         userGroup,
       })
@@ -123,7 +127,10 @@ function ExistingPermissionEntries({
 
   // confirm permission revocation
   const confirmRevocation = async () => {
-    await onPermissionRemoval(revocationModal.permissionId!, false)
+    await onPermissionRemoval(
+      revocationModal.permissionId!,
+      revocationModal.isOwn ?? false
+    )
   }
 
   return (
@@ -174,12 +181,16 @@ function ExistingPermissionEntries({
       )}
       {revocationModal.open && (
         <PermissionRevocationModal
+          objectId={objectId}
+          permissionId={revocationModal.permissionId!}
           onClose={() =>
             setRevocationModal({ ...revocationModal, open: false })
           }
           onRevocation={confirmRevocation}
+          isOwn={revocationModal.isOwn}
           username={revocationModal.username}
           userGroup={revocationModal.userGroup}
+          objectType={type}
         />
       )}
     </>

@@ -626,6 +626,14 @@ describe('Integration tests for sharing functionalities of resources (e.g. answe
     })
     expect(pendingRequest).not.toBeNull()
 
+    // KBs and chatbots do not map to catalog request targets.
+    await expect(cancelObjectSharingRequest({}, userTwoCtx)).resolves.toBe(
+      false
+    )
+    await expect(
+      prisma.accessRequest.findUnique({ where: { id: request.id } })
+    ).resolves.not.toBeNull()
+
     // verify that such a request fails for users that have not requested access
     const failure = await cancelObjectSharingRequest(
       { answerCollectionId: AC1!.id },

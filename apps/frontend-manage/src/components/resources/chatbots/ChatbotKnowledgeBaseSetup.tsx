@@ -7,9 +7,10 @@ import {
   DetachKbFromChatbotDocument,
   GetKbResourcesWithFailureDetailDocument,
   GetUserCoursesDocument,
-  GetUserKbsDocument,
+  GetUserKbsWithPermissionLevelDocument,
   KbIngestionStatus,
   KbResourceType,
+  PermissionLevel,
   QGetChatbotsInfoWithKnowledgeBasesDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
@@ -271,9 +272,12 @@ function ChatbotKnowledgeBaseSetup({
   const [unconnectedKb, setUnconnectedKb] = useState<
     { id: string; name: string } | undefined
   >()
-  const { data, error, refetch } = useQuery(GetUserKbsDocument, {
-    variables: { first: KB_LIST_PAGE_SIZE },
-  })
+  const { data, error, refetch } = useQuery(
+    GetUserKbsWithPermissionLevelDocument,
+    {
+      variables: { first: KB_LIST_PAGE_SIZE },
+    }
+  )
   const { data: courseData } = useQuery(GetUserCoursesDocument, {
     fetchPolicy: 'cache-first',
   })
@@ -295,7 +299,11 @@ function ChatbotKnowledgeBaseSetup({
   )
   const mutating = attaching || detaching
 
-  const knowledgeBases = data?.getUserKbsConnection.items ?? []
+  // Attachment currently requires ownership of the KB as well as the bot.
+  const knowledgeBases =
+    data?.getUserKbsConnection.items.filter(
+      (kb) => kb.permissionLevel === PermissionLevel.Owner
+    ) ?? []
   // The connected knowledge base and one just created here stay selectable even
   // when they fall outside the first page of the lecturer's list.
   const selectItems = [

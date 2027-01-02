@@ -1,14 +1,13 @@
 import { useMutation } from '@apollo/client'
 import {
-  GetAnswerCollectionsInfoDocument,
-  GetCatalogCollectionInfoDocument,
-  GetCatalogObjectsDocument,
-  GetCatalogSharingRequestsDocument,
-  GetDerivedObjectPermissionsDocument,
   GetObjectPermissionsDocument,
   ObjectType,
   RevokeObjectAccessDocument,
 } from '@klicker-uzh/graphql/dist/ops'
+import {
+  invalidateSharedResource,
+  sharingRefetchQueries,
+} from './useObjectPermissions'
 
 // function to revoke the permission for a certain object
 function usePermissionRevocation({
@@ -56,6 +55,7 @@ function usePermissionRevocation({
         update: (cache, { data }) => {
           // verify that the revocation was successful
           if (!data?.revokeObjectAccess) return
+          invalidateSharedResource(cache, objectType, objectId)
 
           // update the listed permissions to reflect the revocation
           cache.updateQuery(
@@ -79,29 +79,12 @@ function usePermissionRevocation({
             }
           )
         },
-        // TODO: evaluate if more evolved and type-dependent cache updates are helpful here performance-wise
-        refetchQueries: [
-          { query: GetCatalogSharingRequestsDocument },
-          {
-            query: GetDerivedObjectPermissionsDocument,
-            variables: { objectId: String(objectId), objectType },
-          },
-          {
-            query: GetCatalogObjectsDocument,
-            variables: { catalogCollectionId },
-          },
-          ...(objectType === ObjectType.CatalogCollection
-            ? [
-                {
-                  query: GetCatalogCollectionInfoDocument,
-                  variables: { catalogCollectionId: objectId },
-                },
-              ]
-            : []),
-          ...(objectType === ObjectType.AnswerCollection
-            ? [{ query: GetAnswerCollectionsInfoDocument }]
-            : []),
-        ],
+        refetchQueries: sharingRefetchQueries({
+          objectId,
+          objectType,
+          catalogCollectionId,
+          revoke: true,
+        }),
       })
 
       if (res.data?.revokeObjectAccess) {
