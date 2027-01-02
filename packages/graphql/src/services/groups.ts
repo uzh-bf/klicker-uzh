@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { ElementInstanceOptions, ResponseInput } from '@/ops.js'
 import * as DB from '@klicker-uzh/prisma/client'
+import { Prisma } from '@klicker-uzh/prisma/client'
 import type {
   ElementInstanceResults,
   ElementStackInput,
@@ -25,6 +27,10 @@ import {
 import { v4 as uuidv4 } from 'uuid'
 import type { Context, ContextWithUser } from '../lib/context.js'
 import {
+  lockParticipantGroups,
+  refreshParticipantGroupScores,
+} from '../lib/groupScores.js'
+import {
   splitGroupsFinal,
   splitGroupsRunning,
 } from '../lib/randomizedGroups.js'
@@ -37,7 +43,7 @@ import {
 } from './activities.js'
 import { splitActivityInstances } from './liveQuizzes.js'
 import { sendTeamsNotification } from './notifications.js'
-import { upsertDailyTimelineEntry } from './participants.js'
+import { recordCourseAward } from './participants.js'
 import {
   type RespondToElementStackInput,
   updateCaseStudyResults,
@@ -624,133 +630,128 @@ export async function joinParticipantGroup(
   { courseId, code }: { courseId: string; code: number },
   ctx: ContextWithUser
 ) {
-  // find participantgroup with code
-  const participantGroup = await ctx.prisma.participantGroup.findUnique({
-    where: {
-      courseId_code: { courseId, code },
-    },
-    include: {
-      course: true,
-      participants: { include: { leaderboards: true } },
-    },
+  const result = await ctx.prisma.$transaction(async (prisma) => {
+    // Serialize new group membership with leaderboard publication changes.
+    await prisma.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "Participation"
+      WHERE "courseId" = ${courseId}::uuid
+        AND "participantId" = ${ctx.user.sub}::uuid
+      FOR NO KEY UPDATE
+    `)
+    const lockedGroups = await prisma.$queryRaw<{ id: string }[]>(
+      Prisma.sql`
+        SELECT "id"
+        FROM "ParticipantGroup"
+        WHERE "courseId" = ${courseId}::uuid AND "code" = ${code}
+        FOR UPDATE
+      `
+    )
+
+    const lockedGroup = lockedGroups[0]
+    if (!lockedGroup) return 'FAILURE'
+
+    const participantGroup = await prisma.participantGroup.findUnique({
+      where: { id: lockedGroup.id },
+      include: { course: true, participants: true },
+    })
+
+    // if no participant group exists in this course with the provided code, return failure
+    if (!participantGroup || !participantGroup.course) {
+      return 'FAILURE'
+    }
+
+    // if the group is full, return full
+    if (
+      participantGroup.participants.length >=
+      participantGroup.course.maxGroupSize
+    ) {
+      return 'FULL'
+    }
+
+    // otherwise update the participant group with the current participant and return it
+    await prisma.participantGroup.update({
+      where: { id: participantGroup.id },
+      data: { participants: { connect: { id: ctx.user.sub } } },
+    })
+    await refreshParticipantGroupScores(prisma, { id: participantGroup.id })
+
+    return participantGroup.id
   })
 
-  // if no participant group exists in this course with the provided code, return failure
-  if (!participantGroup || !participantGroup.course) {
-    return 'FAILURE'
+  if (result !== 'FAILURE' && result !== 'FULL') {
+    ctx.emitter.emit('invalidate', { typename: 'ParticipantGroup', id: result })
   }
-
-  // if the group is full, return full
-  if (
-    participantGroup.participants.length >= participantGroup.course.maxGroupSize
-  ) {
-    return 'FULL'
-  }
-
-  // fetch the current participants score
-  const lbEntry = await ctx.prisma.leaderboardEntry.findFirst({
-    where: {
-      participantId: ctx.user.sub,
-      courseId: courseId,
-      type: DB.LeaderboardType.COURSE,
-    },
-  })
-
-  const numGroupMembersOld = participantGroup.participants.length
-  const aggregateScore =
-    participantGroup.averageMemberScore * numGroupMembersOld +
-    (lbEntry?.score ?? 0)
-  const aggregateCount = numGroupMembersOld + 1
-  const averageMemberScore = Math.round(aggregateScore / aggregateCount)
-
-  // otherwise update the participant group with the current participant and return it
-  const updatedParticipantGroup = await ctx.prisma.participantGroup.update({
-    where: { courseId_code: { courseId, code } },
-    data: {
-      participants: { connect: { id: ctx.user.sub } },
-      averageMemberScore: averageMemberScore,
-    },
-    include: { participants: true, course: true },
-  })
-
-  return updatedParticipantGroup.id
+  return result
 }
 
 export async function leaveParticipantGroup(
-  { groupId, courseId }: { groupId: string; courseId: string },
+  { groupId }: { groupId: string; courseId: string },
   ctx: ContextWithUser
 ) {
-  // find participantgroup with corresponding id
-  const participantGroup = await ctx.prisma.participantGroup.findUnique({
-    where: { id: groupId },
-    include: { participants: { include: { leaderboards: true } } },
-  })
+  const result = await ctx.prisma.$transaction(async (prisma) => {
+    const lockedGroups = await prisma.$queryRaw<{ id: string }[]>(
+      Prisma.sql`
+        SELECT "id"
+        FROM "ParticipantGroup"
+        WHERE "id" = ${groupId}::uuid
+        FOR UPDATE
+      `
+    )
 
-  // if no participant group with the provided id exists in this course or at all, return null
-  if (!participantGroup) return null
+    if (lockedGroups.length === 0) return null
 
-  // if the participant is the only one in the group, delete the group
-  if (participantGroup.participants.length === 1) {
-    const deletedGroup = await ctx.prisma.participantGroup.delete({
+    const participantGroup = await prisma.participantGroup.findUnique({
       where: { id: groupId },
+      include: { participants: true },
     })
 
+    // if no participant group with the provided id exists in this course or at all, return null
+    if (!participantGroup) return null
+
+    // if the participant is the only one in the group, delete the group
+    if (participantGroup.participants.length === 1) {
+      const deletedGroup = await prisma.participantGroup.delete({
+        where: { id: groupId },
+      })
+
+      return deletedGroup
+    }
+
+    // otherwise update the participant group with the current participant and return it
+    await prisma.participantGroup.update({
+      where: { id: groupId },
+      data: {
+        participants: {
+          disconnect: {
+            id: ctx.user.sub,
+          },
+        },
+      },
+    })
+    await refreshParticipantGroupScores(prisma, { id: groupId })
+
+    const updatedParticipantGroup =
+      await prisma.participantGroup.findUniqueOrThrow({
+        where: { id: groupId },
+        include: { participants: true, course: true },
+      })
+
+    return {
+      ...updatedParticipantGroup,
+      score:
+        updatedParticipantGroup.averageMemberScore +
+        updatedParticipantGroup.groupActivityScore,
+    }
+  })
+
+  if (result) {
     // invalidate graphql response cache
     ctx.emitter.emit('invalidate', {
       typename: 'ParticipantGroup',
       id: groupId,
     })
-
-    return deletedGroup
   }
-
-  // compute new average member score for the group without the participant that is leaving
-  const aggregate = participantGroup.participants.reduce(
-    (acc, participant) => {
-      // skip the participant that is about to leave
-      if (participant.id === ctx.user.sub) return acc
-
-      const matchingLeaderboard = participant.leaderboards.find(
-        (lb) =>
-          lb.courseId === courseId && lb.type === DB.LeaderboardType.COURSE
-      )
-      return {
-        sum: acc.sum + (matchingLeaderboard?.score ?? 0),
-        count: acc.count + 1,
-      }
-    },
-    {
-      sum: 0,
-      count: 0,
-    }
-  )
-  const averageMemberScore = Math.round(aggregate.sum / aggregate.count)
-
-  // otherwise update the participant group with the current participant and return it
-  const updatedParticipantGroup = await ctx.prisma.participantGroup.update({
-    where: {
-      id: groupId,
-    },
-    data: {
-      participants: {
-        disconnect: {
-          id: ctx.user.sub,
-        },
-      },
-      averageMemberScore: averageMemberScore,
-    },
-    include: {
-      participants: true,
-      course: true,
-    },
-  })
-
-  return {
-    ...updatedParticipantGroup,
-    score:
-      updatedParticipantGroup.averageMemberScore +
-      updatedParticipantGroup.groupActivityScore,
-  }
+  return result
 }
 
 export async function renameParticipantGroup(
@@ -795,7 +796,11 @@ export async function getParticipantGroups(
           participants: {
             include: {
               leaderboards: {
-                where: { courseId, type: DB.LeaderboardType.COURSE },
+                where: {
+                  courseId,
+                  type: DB.LeaderboardType.COURSE,
+                  participation: { isActive: true },
+                },
               },
             },
           },
@@ -1137,67 +1142,39 @@ export const handleUpdateGroupAverageScores: HatchetHandlers['handleUpdateGroupA
       '[INFO] [UpdateGroupAverageScores] Updating average group scores for all participant groups in ongoing / future courses...'
     )
 
-    const groupsWithParticipants =
-      await globalCtx.prisma.participantGroup.findMany({
-        where: { course: { endDate: { gt: new Date() } } },
-        include: {
-          participants: {
-            include: {
-              leaderboards: {
-                where: { type: DB.LeaderboardType.COURSE },
-              },
-            },
-          },
-        },
-      })
-
-    await executionCtx.logger.info(
-      `[INFO] [UpdateGroupAverageScores] Found ${groupsWithParticipants.length} participant groups in ongoing or future courses`
-    )
+    // Bound both the number of row locks and connection use during a sweep.
+    const batchSize = 50
+    const asOf = new Date()
+    let afterId: string | undefined
 
     try {
-      await Promise.all(
-        groupsWithParticipants.map((group) => {
-          const aggregate = group.participants.reduce(
-            (acc, participant) => {
-              const matchingLeaderboard = participant.leaderboards.find(
-                (item) => item.courseId === group.courseId
-              )
-              return {
-                sum: acc.sum + (matchingLeaderboard?.score ?? 0),
-                count: acc.count + 1,
-              }
-            },
-            {
-              sum: 0,
-              count: 0,
-            }
-          )
+      while (true) {
+        const groups = await globalCtx.prisma.participantGroup.findMany({
+          where: {
+            course: { endDate: { gt: asOf } },
+            ...(afterId ? { id: { gt: afterId } } : {}),
+          },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: batchSize,
+        })
+        if (groups.length === 0) break
 
-          if (aggregate.count === 0) return Promise.resolve()
-
-          // compute the average score of all participants in the group
-          // if it has not changed, exit early
-          // if the group consists of only one participant, the member score should be zero
-          const averageMemberScore =
-            aggregate.count > 1
-              ? Math.round(aggregate.sum / aggregate.count)
-              : 0
-
-          if (averageMemberScore === group.averageMemberScore)
-            return Promise.resolve()
-
+        const changed = await globalCtx.prisma.$transaction((prisma) =>
+          refreshParticipantGroupScores(prisma, {
+            id: { in: groups.map(({ id }) => id) },
+          })
+        )
+        for (const id of changed) {
           globalCtx.emitter.emit('invalidate', {
             typename: 'ParticipantGroup',
-            id: group.id,
+            id,
           })
+        }
 
-          return globalCtx.prisma.participantGroup.update({
-            where: { id: group.id },
-            data: { averageMemberScore },
-          })
-        })
-      )
+        if (groups.length < batchSize) break
+        afterId = groups.at(-1)!.id
+      }
 
       // send a heartbeat to the uptime monitor
       if (typeof process.env.HEARTBEAT_DAILY_GROUP_SCORES === 'string') {
@@ -1205,9 +1182,10 @@ export const handleUpdateGroupAverageScores: HatchetHandlers['handleUpdateGroupA
       }
     } catch (e) {
       await executionCtx.logger.error(
-        `[ERROR] [UpdateGroupAverageScores] Failed to update average group scores with error: ${e || 'missing'}`
+        '[ERROR] [UpdateGroupAverageScores] Failed to update average group scores'
       )
-      return false
+      // Hatchet retries thrown errors. Already committed pages are idempotent.
+      throw e
     }
 
     await executionCtx.logger.info(
@@ -2310,99 +2288,106 @@ export async function gradeGroupActivitySubmission(
   return updatedInstance
 }
 
+class StaleGroupGrading extends Error {}
+
 export async function finalizeGroupActivityGrading(
   { id }: { id: string },
   ctx: ContextWithUser
 ) {
-  // find the group activity and all instances
+  const activityInstances = {
+    orderBy: { id: 'asc' },
+    include: {
+      group: {
+        select: {
+          participants: { select: { id: true }, orderBy: { id: 'asc' } },
+        },
+      },
+    },
+  } as const
   const groupActivity = await ctx.prisma.groupActivity.findUnique({
     where: { id },
-    include: { activityInstances: true },
+    include: { activityInstances },
   })
 
   if (!groupActivity) return null
 
-  const solvedInstances =
-    groupActivity.activityInstances.filter((instance) => instance.decisions) ??
-    []
+  const solvedInstances = groupActivity.activityInstances.filter(
+    (instance) => instance.decisions
+  )
 
   // check that all instances with decisions have results
   if (!solvedInstances.every((instance) => instance.results)) {
     return null
   }
 
-  // update the status of the group activity and set resultsComputedAt on group activity instances
-  const updatedGroupActivity = await ctx.prisma.groupActivity.update({
-    where: { id },
-    data: {
-      status: DB.PublicationStatus.GRADED,
-      activityInstances: {
-        updateMany: {
-          where: {
-            id: {
-              in: solvedInstances.map((instance) => instance.id),
-            },
-          },
-          data: {
-            resultsComputedAt: new Date(),
-          },
-        },
-      },
-    },
-    include: {
-      activityInstances: {
-        include: {
-          group: {
-            include: {
-              participants: {
-                include: {
-                  leaderboards: {
-                    where: {
-                      type: DB.LeaderboardType.COURSE,
-                      courseId: groupActivity.courseId,
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  })
+  // The graded status and the awards must commit together. Only the
+  // transaction that marks the activity graded may distribute its rewards.
+  const grading = ctx.prisma.$transaction(async (prisma) => {
+    const claimed = await prisma.groupActivity.updateMany({
+      where: { id, status: { not: DB.PublicationStatus.GRADED } },
+      data: { status: DB.PublicationStatus.GRADED },
+    })
+    if (!claimed.count)
+      return prisma.groupActivity.findUnique({ where: { id } })
 
-  if (
-    updatedGroupActivity.activityInstances.length === 0 ||
-    updatedGroupActivity.activityInstances.some(
-      (instance) => instance.decisions && !instance.results
+    const gradedInstances = groupActivity.activityInstances.filter(
+      (instance) => instance.results
     )
-  ) {
-    return updatedGroupActivity
-  }
-
-  // distribute points and achievements to the participants
-  const gradedInstances = updatedGroupActivity.activityInstances.filter(
-    (instance) => instance.results
-  )
-
-  // create a map between participants and achievements
-  const participantAchievementMap = gradedInstances.reduce<
-    Record<string, { leaderboard: boolean; achievements: number[] }>
-  >((acc, instance) => {
-    instance.group.participants.forEach((participant) => {
-      acc[participant.id] = {
-        achievements: [9],
-        leaderboard: participant.leaderboards.length > 0,
+    const passedByParticipant = new Map<string, boolean>()
+    for (const instance of gradedInstances) {
+      for (const { id } of instance.group.participants) {
+        passedByParticipant.set(id, instance.results!.passed)
       }
-      if (instance.results!.passed) {
-        acc[participant.id]!.achievements.push(8)
-      }
+    }
+
+    // Lock enrollments before groups, then write instance rows. Removing
+    // the last member locks the group and cascades to its instances.
+    const hasPoints = [...passedByParticipant.values()].some(Boolean)
+    const enrolled = await prisma.$queryRaw<
+      Pick<DB.Participation, 'id' | 'participantId'>[]
+    >`
+      SELECT "id", "participantId" FROM "Participation"
+      WHERE "courseId" = ${groupActivity.courseId}::uuid
+        AND "participantId" = ANY(${[...passedByParticipant.keys()]}::uuid[])
+      ORDER BY "id" ${hasPoints ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.empty}
+    `
+    const participationIds = new Map(
+      enrolled.map(({ id, participantId }) => [participantId, id])
+    )
+    await lockParticipantGroups(
+      prisma,
+      groupActivity.activityInstances.map(({ groupId }) => groupId)
+    )
+
+    const updatedGroupActivity = await prisma.groupActivity.update({
+      where: { id },
+      data: {
+        activityInstances: {
+          updateMany: {
+            where: {
+              id: { in: solvedInstances.map((instance) => instance.id) },
+            },
+            data: { resultsComputedAt: new Date() },
+          },
+        },
+      },
+      include: { activityInstances },
     })
 
-    return acc
-  }, {})
+    // The first read only identified the locks. Never pay out against a
+    // changed roster or result. The status and timestamps roll back too.
+    const gradingInput = (
+      instance: (typeof groupActivity.activityInstances)[number]
+    ) => pick(instance, ['id', 'groupId', 'group', 'decisions', 'results'])
+    if (
+      !isDeepStrictEqual(
+        groupActivity.activityInstances.map(gradingInput),
+        updatedGroupActivity.activityInstances.map(gradingInput)
+      )
+    ) {
+      throw new StaleGroupGrading()
+    }
 
-  await ctx.prisma.$transaction(async (prisma) => {
     // increment groupActivityScore on participantGroup
     for (const instance of gradedInstances) {
       await prisma.participantGroup.update({
@@ -2411,16 +2396,9 @@ export async function finalizeGroupActivityGrading(
       })
     }
 
-    // award the achievements to the participants
-    for (const [participantId, results] of Object.entries(
-      participantAchievementMap
-    )) {
-      // keep track of the total number of points and XP awarded (for student timeline update)
-      let pointsAwarded: number | undefined = undefined
-      let xpAwarded: number | undefined = undefined
-
-      for (const id of results.achievements) {
-        // create the participant achievement instance
+    for (const [participantId, passed] of passedByParticipant) {
+      // Everyone earns participation (9). Passing also earns achievement 8.
+      for (const id of passed ? [9, 8] : [9]) {
         await prisma.participantAchievementInstance.upsert({
           where: {
             participantId_achievementId: {
@@ -2440,62 +2418,35 @@ export async function finalizeGroupActivityGrading(
             },
           },
         })
-
-        // participants with achievement id 9 should get 250 xp
-        if (id === 9) {
-          await prisma.participant.update({
-            where: { id: participantId },
-            data: { xp: { increment: 250 } },
-          })
-
-          xpAwarded = (xpAwarded ?? 0) + 250
-        }
-
-        // participants with achievement id 8 should get 1000 xp and 500 points in the leaderboard
-        if (id === 8) {
-          await prisma.participant.update({
-            where: { id: participantId },
-            data: { xp: { increment: 1000 } },
-          })
-
-          // update total number of XP awarded
-          xpAwarded = (xpAwarded ?? 0) + 1000
-
-          // if the student is part of the leaderboard, increment the score by 500
-          if (results.leaderboard) {
-            await prisma.leaderboardEntry.update({
-              where: {
-                type_participantId_courseId: {
-                  type: 'COURSE',
-                  participantId,
-                  courseId: updatedGroupActivity.courseId,
-                },
-              },
-              data: {
-                score: {
-                  increment: 500,
-                },
-              },
-            })
-
-            // update total number of points awarded
-            pointsAwarded = (pointsAwarded ?? 0) + 500
-          }
-        }
       }
 
-      // update the student timeline entry with the awarded points and / or XP
-      await upsertDailyTimelineEntry({
-        prisma,
-        participantId,
-        courseId: updatedGroupActivity.courseId,
-        pointsAwarded,
-        xpAwarded,
+      const xpAwarded = passed ? 1250 : 250
+      await prisma.participant.update({
+        where: { id: participantId },
+        data: { xp: { increment: xpAwarded } },
       })
+
+      const participationId = participationIds.get(participantId)
+      if (participationId !== undefined) {
+        await recordCourseAward({
+          prisma,
+          participationId,
+          participantId,
+          courseId: updatedGroupActivity.courseId,
+          pointsAwarded: passed ? 500 : undefined,
+          xpAwarded,
+        })
+      }
     }
+    return updatedGroupActivity
   })
 
-  return updatedGroupActivity
+  // The lecturer UI handles a non-finalized activity as a nullable result.
+  // Catch only after rollback, and propagate unexpected database errors.
+  return grading.catch((error: unknown) => {
+    if (error instanceof StaleGroupGrading) return null
+    throw error
+  })
 }
 
 export async function getCourseGroups(

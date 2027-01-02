@@ -11,6 +11,7 @@ import {
   gradeQuestionSelection,
 } from '@klicker-uzh/grading'
 import * as DB from '@klicker-uzh/prisma/client'
+import { Prisma } from '@klicker-uzh/prisma/client'
 import type {
   CaseStudyElementData,
   CaseStudySolutionsObject,
@@ -57,17 +58,15 @@ import {
   PrismaTransactionClient,
 } from '@klicker-uzh/util'
 import dayjs from 'dayjs'
+import { GraphQLError } from 'graphql'
 import { max, mean, median, min, quantileSeq, round, std } from 'mathjs'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { toLowerCase } from 'remeda'
 import type { Context } from '../lib/context.js'
 import { computeFsrsResult, type FsrsResult } from '../lib/spacedRepetition.js'
-import type {
-  CaseStudyCaseResponse,
-  CaseStudyElementOptions,
-  ResponseInput,
-} from '../ops.js'
-import { upsertDailyTimelineEntry } from './participants.js'
+import type { CaseStudyElementOptions, ResponseInput } from '../ops.js'
+import { recordCourseAward } from './participants.js'
 
 type ExistingInstanceType = DB.ElementInstance & {
   elementStack?: {
@@ -196,7 +195,7 @@ function computeUpdatedInstanceStatistics({
   answerIncorrect,
   instanceInPracticeQuiz,
 }: {
-  participation: DB.Participation | null
+  participation: Pick<DB.Participation, 'id'> | null
   existingResponse: DB.QuestionResponse | null
   newAverageInstanceTime?: number
   answerCorrect: boolean
@@ -311,6 +310,46 @@ export function combineStackStatus({
   return prevStatus
 }
 // #endregion
+
+// A registered microlearning submission is one attempt across all elements.
+// Other activities keep their existing per-element transactions.
+type ResponseContext =
+  | Context
+  | { user: Context['user']; microLearningTx: PrismaTransactionClient }
+
+function inResponseTransaction<T>(
+  ctx: ResponseContext,
+  write: (prisma: PrismaTransactionClient) => Promise<T>
+) {
+  return 'microLearningTx' in ctx
+    ? write(ctx.microLearningTx)
+    : ctx.prisma.$transaction(write)
+}
+
+// Serialize awards for this course without blocking foreign-key checks when
+// another activity creates the student's first daily timeline.
+async function lockParticipation(
+  prisma: PrismaTransactionClient,
+  courseId: string,
+  participantId: string
+) {
+  const [locked] = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT "id" FROM "Participation"
+    WHERE "courseId" = ${courseId}::uuid AND "participantId" = ${participantId}::uuid
+    FOR NO KEY UPDATE
+  `
+  return locked?.id
+}
+
+// Serialize updates to shared totals while still allowing foreign-key checks.
+async function lockElementInstance(
+  prisma: PrismaTransactionClient,
+  id: number
+) {
+  await prisma.$queryRaw`
+    SELECT "id" FROM "ElementInstance" WHERE "id" = ${id} FOR NO KEY UPDATE
+  `
+}
 
 // ! Flashcard Response Logic
 // #region
@@ -609,10 +648,10 @@ async function respondToFlashcard(
     courseId: string
     response: FlashcardCorrectness
     answerTime: number
-    participation: (DB.Participation & { participant: DB.Participant }) | null
+    participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
   // create result from flashcard response
   const result = {
@@ -629,7 +668,7 @@ async function respondToFlashcard(
   const answerPartial = response === FlashcardCorrectness.PARTIAL
   const answerIncorrect = response === FlashcardCorrectness.INCORRECT
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await inResponseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateFlashcardInstance({
       prisma,
       id,
@@ -707,7 +746,7 @@ async function respondToFlashcard(
     }
 
     // create question detail response
-    createFlashcardResponseDetail({
+    await createFlashcardResponseDetail({
       prisma,
       id,
       response,
@@ -954,10 +993,10 @@ async function respondToContent(
     id: number
     courseId: string
     answerTime: number
-    participation: (DB.Participation & { participant: DB.Participant }) | null
+    participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
   // context elements can only be "read" when submitted
   const result = {
@@ -969,7 +1008,7 @@ async function respondToContent(
     return result
   }
 
-  const transactionResult = await ctx.prisma.$transaction(async (prisma) => {
+  const transactionResult = await inResponseTransaction(ctx, async (prisma) => {
     const existingInstance = await getValidateContentInstance({
       prisma,
       id,
@@ -1103,18 +1142,34 @@ type CaseStudyEvaluationReturnType = Pick<
   SharedEvaluationProps | 'assessments' | 'studySolutions'
 >
 
+function stackInCourse(courseId: string) {
+  // Use the activity's course because the stack's courseId is optional.
+  return {
+    OR: [
+      { type: 'PRACTICE_QUIZ', practiceQuiz: { courseId } },
+      { type: 'MICROLEARNING', microLearning: { courseId } },
+    ],
+  } satisfies Prisma.ElementStackWhereInput
+}
+
 async function getValidateElementInstance({
   prisma,
   id,
+  stackId,
+  courseId,
   participantId,
 }: {
   prisma: PrismaTransactionClient
   id: number
+  stackId: number
+  courseId: string
   participantId?: string
 }) {
   const existingInstance = await prisma.elementInstance.findUnique({
     where: {
       id,
+      elementStackId: stackId,
+      elementStack: stackInCourse(courseId),
     },
     include: {
       elementStack: true,
@@ -1132,18 +1187,40 @@ async function getValidateElementInstance({
   return existingInstance
 }
 
+function questionGrade(
+  type: DB.ElementType,
+  correctness: number | null,
+  multiplier?: number
+) {
+  const pointsMultiplier = multiplier ?? 1
+  const percentile = correctness ?? 0
+  const score =
+    type === DB.ElementType.NUMERICAL || type === DB.ElementType.FREE_TEXT
+      ? percentile * POINTS_PER_INSTANCE * pointsMultiplier
+      : computeSimpleAwardedPoints({
+          points: POINTS_PER_INSTANCE,
+          pointsPercentage: correctness,
+          pointsMultiplier,
+        })
+
+  return {
+    score,
+    xp: computeAwardedXp({ pointsPercentage: correctness }),
+    percentile,
+    pointsMultiplier,
+  }
+}
+
 function evaluateChoicesElementResponse({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: ChoicesElementData
   results: ElementResultsChoices
   anonymousResults: ElementResultsChoices
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }): ChoicesEvaluationReturnType | null {
   return {
     elementType: elementData.type,
@@ -1154,16 +1231,7 @@ function evaluateChoicesElementResponse({
       results: results.choices,
       anonymousResults: anonymousResults.choices,
     }),
-    score: computeSimpleAwardedPoints({
-      points: POINTS_PER_INSTANCE,
-      pointsPercentage: correctness,
-      pointsMultiplier: multiplier,
-    }),
-    xp: computeAwardedXp({
-      pointsPercentage: correctness,
-    }),
-    percentile: correctness ?? 0,
-    pointsMultiplier: multiplier ?? 1,
+    ...grade,
     explanation: elementData.explanation,
   }
 }
@@ -1172,14 +1240,12 @@ function evaluateNumericalElementResponse({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: NumericalElementData
   results: ElementResultsOpen
   anonymousResults: ElementResultsOpen
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }): NumericalEvaluationReturnType | null {
   return {
     elementType: DB.ElementType.NUMERICAL,
@@ -1189,14 +1255,7 @@ function evaluateNumericalElementResponse({
       results,
       anonymousResults,
     }),
-    score: correctness
-      ? correctness * POINTS_PER_INSTANCE * (multiplier ?? 1)
-      : 0,
-    xp: computeAwardedXp({
-      pointsPercentage: correctness,
-    }),
-    percentile: correctness ?? 0,
-    pointsMultiplier: multiplier ?? 1,
+    ...grade,
     explanation: elementData.explanation,
     solutionRanges: elementData.options.solutionRanges ?? [],
     exactSolutions: elementData.options.exactSolutions ?? [],
@@ -1207,14 +1266,12 @@ function evaluateFreeTextElementResponse({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: FreeTextElementData
   results: ElementResultsOpen
   anonymousResults: ElementResultsOpen
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }): FreeTextEvaluationReturnType | null {
   return {
     elementType: DB.ElementType.FREE_TEXT,
@@ -1224,14 +1281,7 @@ function evaluateFreeTextElementResponse({
       results,
       anonymousResults,
     }),
-    score: correctness
-      ? correctness * POINTS_PER_INSTANCE * (multiplier ?? 1)
-      : 0,
-    xp: computeAwardedXp({
-      pointsPercentage: correctness,
-    }),
-    percentile: correctness ?? 0,
-    pointsMultiplier: multiplier ?? 1,
+    ...grade,
     explanation: elementData.explanation,
     solutions: elementData.options.solutions ?? [],
   }
@@ -1241,14 +1291,12 @@ function evaluateSelectionElementResponse({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: SelectionElementData
   results: ElementResultsSelection
   anonymousResults: ElementResultsSelection
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }): SelectionEvaluationReturnType | null {
   return {
     elementType: DB.ElementType.SELECTION,
@@ -1259,14 +1307,7 @@ function evaluateSelectionElementResponse({
       anonymousResults,
       answerOptions: elementData.options.answerCollection!,
     }),
-    score: correctness
-      ? Math.round(correctness * POINTS_PER_INSTANCE * (multiplier ?? 1))
-      : 0,
-    xp: computeAwardedXp({
-      pointsPercentage: correctness,
-    }),
-    percentile: correctness ?? 0,
-    pointsMultiplier: multiplier ?? 1,
+    ...grade,
     explanation: elementData.explanation,
     answerSolutionIds: elementData.options.answerCollectionSolutionIds ?? [],
   }
@@ -1276,14 +1317,12 @@ function evaluateCaseStudyElementResponse({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: CaseStudyElementData
   results: ElementResultsCaseStudy
   anonymousResults: ElementResultsCaseStudy
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }): CaseStudyEvaluationReturnType | null {
   return {
     elementType: DB.ElementType.CASE_STUDY,
@@ -1298,14 +1337,7 @@ function evaluateCaseStudyElementResponse({
       caseId: c.id,
       solutions: elementData.options.hasSampleSolution ? c.solutions! : [],
     })),
-    score: correctness
-      ? Math.round(correctness * POINTS_PER_INSTANCE * (multiplier ?? 1))
-      : 0,
-    xp: computeAwardedXp({
-      pointsPercentage: correctness,
-    }),
-    percentile: correctness ?? 0,
-    pointsMultiplier: multiplier ?? 1,
+    ...grade,
     explanation: elementData.explanation,
   }
 }
@@ -1314,14 +1346,12 @@ function computeQuestionEvaluation({
   elementData,
   results,
   anonymousResults,
-  correctness,
-  multiplier,
+  grade,
 }: {
   elementData: ElementData
   results: ElementInstanceResults
   anonymousResults: ElementInstanceResults
-  correctness: number | null
-  multiplier?: number
+  grade: ReturnType<typeof questionGrade>
 }) {
   if (
     (elementData.type === DB.ElementType.SC ||
@@ -1334,8 +1364,7 @@ function computeQuestionEvaluation({
       elementData,
       results,
       anonymousResults,
-      correctness,
-      multiplier,
+      grade,
     })
   } else if (
     elementData.type === DB.ElementType.NUMERICAL &&
@@ -1346,8 +1375,7 @@ function computeQuestionEvaluation({
       elementData,
       results,
       anonymousResults,
-      correctness,
-      multiplier,
+      grade,
     })
   } else if (
     elementData.type === DB.ElementType.FREE_TEXT &&
@@ -1358,8 +1386,7 @@ function computeQuestionEvaluation({
       elementData,
       results,
       anonymousResults,
-      correctness,
-      multiplier,
+      grade,
     })
   } else if (
     elementData.type === DB.ElementType.SELECTION &&
@@ -1370,8 +1397,7 @@ function computeQuestionEvaluation({
       elementData,
       results,
       anonymousResults,
-      correctness,
-      multiplier,
+      grade,
     })
   } else if (
     elementData.type === DB.ElementType.CASE_STUDY &&
@@ -1382,8 +1408,7 @@ function computeQuestionEvaluation({
       elementData,
       results,
       anonymousResults,
-      correctness,
-      multiplier,
+      grade,
     })
   } else {
     return null
@@ -1846,125 +1871,76 @@ export function updateCaseStudyResults({
   }
 }
 
-function updateQuestionResults({
-  existingInstance,
-  participation,
-  response,
-  caseStudySolutions,
-}: {
-  existingInstance: DB.ElementInstance
-  participation: (DB.Participation & { participant: DB.Participant }) | null
+// Grade the immutable answer once. The personal history and the class
+// distribution each apply that answer to their own current counts.
+function prepareQuestionAnswer(
+  instance: DB.ElementInstance,
   response: ResponseInput
-  caseStudySolutions?: CaseStudySolutionsObject
-}): {
-  correctness: number | null
-  results: ElementInstanceResults
-  modified: boolean
-} {
-  let correctness: number | null
-  const elementData = existingInstance.elementData
-  const previousResults = participation
-    ? existingInstance.results
-    : existingInstance.anonymousResults
-
-  if (
-    (elementData.type === DB.ElementType.SC ||
-      elementData.type === DB.ElementType.MC ||
-      elementData.type === DB.ElementType.KPRIM) &&
-    'choices' in previousResults
-  ) {
-    correctness = elementData.options.hasSampleSolution
-      ? evaluateChoicesAnswerCorrectness({ elementData, response })
-      : 1
-
-    const res = updateChoicesResults({
-      previousResults,
-      response,
-    })
-
-    return {
-      ...res,
-      correctness,
+) {
+  const { elementData } = instance
+  switch (elementData.type) {
+    case DB.ElementType.SC:
+    case DB.ElementType.MC:
+    case DB.ElementType.KPRIM:
+      return {
+        correctness: elementData.options.hasSampleSolution
+          ? evaluateChoicesAnswerCorrectness({ elementData, response })
+          : 1,
+        apply: (previousResults: ElementInstanceResults) =>
+          'choices' in previousResults
+            ? updateChoicesResults({ previousResults, response })
+            : null,
+      }
+    case DB.ElementType.NUMERICAL:
+    case DB.ElementType.FREE_TEXT: {
+      const correctness = !elementData.options.hasSampleSolution
+        ? 1
+        : elementData.type === DB.ElementType.NUMERICAL
+          ? evaluateNumericalAnswerCorrectness({ elementData, response })
+          : evaluateFreeTextAnswerCorrectness({ elementData, response })
+      const update =
+        elementData.type === DB.ElementType.NUMERICAL
+          ? updateNumericalResults
+          : updateFreeTextResults
+      return {
+        correctness,
+        apply: (previousResults: ElementInstanceResults) =>
+          'responses' in previousResults
+            ? update({
+                previousResults,
+                elementData,
+                response,
+                correct: correctness === 1,
+              })
+            : null,
+      }
     }
-  } else if (
-    elementData.type === DB.ElementType.NUMERICAL &&
-    'responses' in previousResults
-  ) {
-    correctness = elementData.options.hasSampleSolution
-      ? evaluateNumericalAnswerCorrectness({ elementData, response })
-      : 1
-
-    const res = updateNumericalResults({
-      previousResults,
-      elementData,
-      response,
-      correct: correctness === 1,
-    })
-
-    return {
-      ...res,
-      correctness,
+    case DB.ElementType.SELECTION:
+      return {
+        correctness: evaluateSelectionAnswerCorrectness({
+          elementData,
+          response,
+        }),
+        apply: (previousResults: ElementInstanceResults) =>
+          'selections' in previousResults
+            ? updateSelectionResults({ previousResults, response })
+            : null,
+      }
+    case DB.ElementType.CASE_STUDY: {
+      const solutions = convertCaseStudySolutionsObject({ instance })
+      return {
+        correctness: evaluateCaseStudyAnswerCorrectness({
+          elementData,
+          response,
+        }),
+        apply: (previousResults: ElementInstanceResults) =>
+          'assessments' in previousResults
+            ? updateCaseStudyResults({ previousResults, response, solutions })
+            : null,
+      }
     }
-  } else if (
-    elementData.type === DB.ElementType.FREE_TEXT &&
-    'responses' in previousResults
-  ) {
-    correctness = elementData.options.hasSampleSolution
-      ? evaluateFreeTextAnswerCorrectness({ elementData, response })
-      : 1
-
-    const res = updateFreeTextResults({
-      previousResults,
-      elementData,
-      response,
-      correct: correctness === 1,
-    })
-
-    return {
-      ...res,
-      correctness,
-    }
-  } else if (
-    elementData.type === DB.ElementType.SELECTION &&
-    'selections' in previousResults
-  ) {
-    correctness = elementData.options.hasSampleSolution
-      ? evaluateSelectionAnswerCorrectness({ elementData, response })
-      : 1
-
-    const res = updateSelectionResults({
-      previousResults,
-      response,
-    })
-
-    return {
-      ...res,
-      correctness,
-    }
-  } else if (
-    elementData.type === DB.ElementType.CASE_STUDY &&
-    'assessments' in previousResults
-  ) {
-    correctness = elementData.options.hasSampleSolution
-      ? evaluateCaseStudyAnswerCorrectness({ elementData, response })
-      : 1
-
-    const res = updateCaseStudyResults({
-      previousResults,
-      response,
-      solutions: caseStudySolutions,
-    })
-
-    return {
-      ...res,
-      correctness,
-    }
-  }
-
-  return {
-    correctness: null,
-    results: previousResults,
-    modified: true,
+    default:
+      return null
   }
 }
 
@@ -1978,7 +1954,7 @@ function computeAwardedPointsAndXP({
   score: number
   xp: number
   existingResponse: DB.QuestionResponse | null
-  participation: DB.Participation | null
+  participation: Pick<DB.Participation, 'id'> | null
   instance: DB.ElementInstance
 }): {
   pointsAwarded: number | null
@@ -1988,11 +1964,11 @@ function computeAwardedPointsAndXP({
   xpAwarded: number
   newXpFrom: Date
 } {
-  const participationActive = participation?.isActive ?? false
+  const hasParticipation = participation !== null
 
   // award points and xp based on the previous response being outside the timeframe
   if (existingResponse) {
-    // update points (only if participation is active)
+    // update points for registered course participants
     const pointsOutsideTimeframe =
       !existingResponse.lastAwardedAt ||
       dayjs(existingResponse.lastAwardedAt).isBefore(
@@ -2006,7 +1982,7 @@ function computeAwardedPointsAndXP({
     let lastAwardedAt: Date | undefined
     let newPointsFrom: Date | undefined
 
-    if (participationActive) {
+    if (hasParticipation) {
       pointsAwarded = pointsOutsideTimeframe ? score : 0
       lastAwardedAt =
         pointsOutsideTimeframe || !existingResponse.lastAwardedAt
@@ -2050,9 +2026,9 @@ function computeAwardedPointsAndXP({
     }
   }
 
-  // no previous response exists -> award points and xp based on the current response and if participation is active
-  const lastAwardedAt = participationActive ? new Date() : undefined
-  const newPointsFrom = participationActive
+  // no previous response exists -> award points and xp based on the current response and if participation exists
+  const lastAwardedAt = hasParticipation ? new Date() : undefined
+  const newPointsFrom = hasParticipation
     ? dayjs(lastAwardedAt)
         .add(
           instance?.options.resetTimeDays ?? POINTS_AWARD_TIMEFRAME_DAYS,
@@ -2065,7 +2041,7 @@ function computeAwardedPointsAndXP({
     .toDate()
 
   return {
-    pointsAwarded: participationActive ? score : null,
+    pointsAwarded: hasParticipation ? score : null,
     newPointsFrom,
     lastAwardedAt,
     xpAwarded: xp,
@@ -2074,194 +2050,11 @@ function computeAwardedPointsAndXP({
   }
 }
 
-function computeAggregatedResponsesChoices({
-  instance,
-  existingResponse,
-  response,
-}: {
-  instance: DB.ElementInstance
-  existingResponse: DB.QuestionResponse | null
-  response: ResponseInput
-}): ElementResultsChoices {
-  let newAggResponses = (existingResponse?.aggregatedResponses ??
-    getInitialInstanceResults(instance.elementData)) as ElementResultsChoices
-
-  // update aggregated responses for choices
-  newAggResponses.choices = (
-    response as SingleQuestionResponseChoices
-  ).choices.reduce((acc, choiceResponse) => {
-    acc[choiceResponse.ix] = (acc[choiceResponse.ix] ?? 0) + 1
-    return acc
-  }, newAggResponses.choices)
-  newAggResponses.total = newAggResponses.total + 1
-
-  return newAggResponses
-}
-
-function computeAggregatedResponsesOpen({
-  instance,
-  existingResponse,
-  responseValue,
-  correctness,
-}: {
-  instance: DB.ElementInstance
-  existingResponse: DB.QuestionResponse | null
-  responseValue: string
-  correctness: number
-}) {
-  let newAggResponses = (existingResponse?.aggregatedResponses ??
-    getInitialInstanceResults(instance.elementData)) as ElementResultsOpen
-
-  // update aggregated responses for open questions
-  const MD5 = createHash('md5')
-  MD5.update(responseValue)
-  const hashedValue = MD5.digest('hex')
-
-  if (Object.keys(newAggResponses.responses).includes(hashedValue)) {
-    newAggResponses.responses = {
-      ...newAggResponses.responses,
-      [hashedValue]: {
-        ...newAggResponses.responses[hashedValue]!,
-        count: newAggResponses.responses[hashedValue]!.count + 1,
-      },
-    }
-  } else {
-    newAggResponses.responses = {
-      ...newAggResponses.responses,
-      [hashedValue]: {
-        value: responseValue,
-        count: 1,
-        correct: correctness === 1,
-      },
-    }
-  }
-  newAggResponses.total = newAggResponses.total + 1
-
-  return newAggResponses
-}
-
-function computeAggregatedResponsesSelection({
-  instance,
-  existingResponse,
-  responseSelection,
-}: {
-  instance: DB.ElementInstance
-  existingResponse: DB.QuestionResponse | null
-  responseSelection: number[]
-}) {
-  if (!('answerCollection' in instance.elementData.options)) {
-    throw new Error('Answer collection is missing in selection element')
-  }
-
-  const newAggResponses = (existingResponse?.aggregatedResponses ??
-    getInitialInstanceResults(instance.elementData)) as ElementResultsSelection
-
-  // increment all entries that are in response selection
-  const updatedSelections = { ...newAggResponses.selections }
-  responseSelection.forEach((ix) => {
-    if (ix in updatedSelections && typeof updatedSelections[ix] === 'number') {
-      updatedSelections[ix] = updatedSelections[ix] + 1
-    }
-  })
-
-  newAggResponses.selections = updatedSelections
-  newAggResponses.total = newAggResponses.total + 1
-  return newAggResponses
-}
-
-function computeAggregatedResponsesCaseStudy({
-  instance,
-  existingResponse,
-  responseAssessment,
-  solutions,
-}: {
-  instance: DB.ElementInstance
-  existingResponse: DB.QuestionResponse | null
-  responseAssessment: CaseStudyCaseResponse[]
-  solutions?: CaseStudySolutionsObject
-}) {
-  // check that all data required for results initialization is provided in instance
-  if (
-    !('items' in instance.elementData.options) ||
-    !('cases' in instance.elementData.options) ||
-    !('criteria' in instance.elementData.options)
-  ) {
-    throw new Error(
-      'Items, cases, or criteria are missing in case study element'
-    )
-  }
-
-  // initialize aggregated responses either empty or with previous values
-  const newAggResponses = (existingResponse?.aggregatedResponses ??
-    getInitialInstanceResults(instance.elementData)) as ElementResultsCaseStudy
-
-  const updatedResults = updateCaseStudyResults({
-    previousResults: newAggResponses,
-    response: { assessment: responseAssessment },
-    solutions,
-  })
-
-  return updatedResults.results
-}
-
-function computeAggregatedResponsesQuestion({
-  instance,
-  existingResponse,
-  response,
-  correctness,
-  caseStudySolutions,
-}: {
-  instance: DB.ElementInstance
-  existingResponse: DB.QuestionResponse | null
-  response: ResponseInput
-  correctness?: number | null
-  caseStudySolutions?: CaseStudySolutionsObject
-}): ElementInstanceResults | null {
-  if (
-    instance.elementType === DB.ElementType.SC ||
-    instance.elementType === DB.ElementType.MC ||
-    instance.elementType === DB.ElementType.KPRIM
-  ) {
-    return computeAggregatedResponsesChoices({
-      instance,
-      existingResponse,
-      response,
-    })
-  } else if (
-    instance.elementType === DB.ElementType.NUMERICAL ||
-    instance.elementType === DB.ElementType.FREE_TEXT
-  ) {
-    return computeAggregatedResponsesOpen({
-      instance,
-      existingResponse,
-      responseValue:
-        instance.elementType === DB.ElementType.NUMERICAL
-          ? String(parseFloat(response.value!))
-          : toLowerCase(response.value!.trim()),
-      correctness: correctness ?? 0,
-    })
-  } else if (instance.elementType === DB.ElementType.SELECTION) {
-    return computeAggregatedResponsesSelection({
-      instance,
-      existingResponse,
-      responseSelection: response.selection!,
-    })
-  } else if (instance.elementType === DB.ElementType.CASE_STUDY) {
-    return computeAggregatedResponsesCaseStudy({
-      instance,
-      existingResponse,
-      responseAssessment: response.assessment!,
-      solutions: caseStudySolutions,
-    })
-  }
-
-  return null
-}
-
 async function upsertQuestionResponse({
   prisma,
   id,
   participantId,
+  participationId,
   courseId,
   response,
   correctness,
@@ -2280,6 +2073,7 @@ async function upsertQuestionResponse({
   prisma: PrismaTransactionClient
   id: number
   participantId: string
+  participationId: number
   courseId: string
   response: ResponseInput
   correctness: number
@@ -2303,6 +2097,7 @@ async function upsertQuestionResponse({
         : DB.ResponseCorrectness.PARTIAL
 
   await prisma.questionResponse.upsert({
+    select: { id: true },
     where: {
       participantId_elementInstanceId: {
         participantId,
@@ -2322,31 +2117,12 @@ async function upsertQuestionResponse({
       lastResponse: response as SingleQuestionResponse,
       lastResponseCorrectness: responseCorrectness,
       aggregatedResponses: newAggResponses,
-      participant: {
-        connect: { id: participantId },
-      },
-      elementInstance: {
-        connect: { id },
-      },
-      practiceQuiz: practiceQuizId
-        ? { connect: { id: practiceQuizId } }
-        : undefined,
-      microLearning: microLearningId
-        ? { connect: { id: microLearningId } }
-        : undefined,
-      course: {
-        connect: {
-          id: courseId,
-        },
-      },
-      participation: {
-        connect: {
-          courseId_participantId: {
-            courseId,
-            participantId,
-          },
-        },
-      },
+      participantId,
+      participationId,
+      elementInstanceId: id,
+      practiceQuizId,
+      microLearningId,
+      courseId,
 
       // compute and store new correctness parameters
       ...combineNewCorrectnessParams({
@@ -2392,7 +2168,7 @@ async function createQuestionResponseDetail({
   prisma,
   id,
   participantId,
-  courseId,
+  participationId,
   response,
   score,
   pointsAwarded,
@@ -2404,7 +2180,7 @@ async function createQuestionResponseDetail({
   prisma: PrismaTransactionClient
   id: number
   participantId: string
-  courseId: string
+  participationId: number
   response: ResponseInput
   score: number
   pointsAwarded: number | null
@@ -2414,32 +2190,18 @@ async function createQuestionResponseDetail({
   microLearningId?: string
 }) {
   await prisma.questionResponseDetail.create({
+    select: { id: true },
     data: {
       score,
       pointsAwarded,
       xpAwarded,
       timeSpent: answerTime,
       response: response as SingleQuestionResponse,
-      participant: {
-        connect: { id: participantId },
-      },
-      elementInstance: {
-        connect: { id },
-      },
-      practiceQuiz: practiceQuizId
-        ? { connect: { id: practiceQuizId } }
-        : undefined,
-      microLearning: microLearningId
-        ? { connect: { id: microLearningId } }
-        : undefined,
-      participation: {
-        connect: {
-          courseId_participantId: {
-            courseId,
-            participantId,
-          },
-        },
-      },
+      participantId,
+      participationId,
+      elementInstanceId: id,
+      practiceQuizId,
+      microLearningId,
     },
   })
 }
@@ -2465,58 +2227,10 @@ async function incrementParticipantXp({
   })
 }
 
-async function updateLeaderboardOnQuestionResponse({
-  prisma,
-  participantId,
-  courseId,
-  pointsAwarded,
-}: {
-  prisma: PrismaTransactionClient
-  participantId: string
-  courseId: string
-  pointsAwarded: number
-}) {
-  await prisma.leaderboardEntry.upsert({
-    where: {
-      type_participantId_courseId: {
-        type: 'COURSE',
-        courseId,
-        participantId,
-      },
-    },
-    create: {
-      type: 'COURSE',
-      score: pointsAwarded,
-      participant: {
-        connect: {
-          id: participantId,
-        },
-      },
-      course: {
-        connect: {
-          id: courseId,
-        },
-      },
-      participation: {
-        connect: {
-          courseId_participantId: {
-            courseId,
-            participantId,
-          },
-        },
-      },
-    },
-    update: {
-      score: {
-        increment: pointsAwarded,
-      },
-    },
-  })
-}
-
 export async function respondToQuestion(
   {
     id,
+    stackId,
     courseId,
     response,
     answerTime,
@@ -2524,209 +2238,121 @@ export async function respondToQuestion(
     skipTracking,
   }: {
     id: number
+    stackId: number
     courseId: string
     response: ResponseInput
     answerTime: number
-    participation: (DB.Participation & { participant: DB.Participant }) | null
+    participation: Pick<DB.Participation, 'id'> | null
     skipTracking?: boolean
   },
-  ctx: Context
+  ctx: ResponseContext
 ) {
-  const result = await ctx.prisma.$transaction(async (prisma) => {
+  return inResponseTransaction(ctx, async (prisma) => {
+    const participantId =
+      participation && ctx.user?.role === DB.UserRole.PARTICIPANT
+        ? ctx.user.sub
+        : undefined
+
+    if (!skipTracking && !('microLearningTx' in ctx)) {
+      if (participantId && participation) {
+        const lockedId = await lockParticipation(
+          prisma,
+          courseId,
+          participantId
+        )
+        if (lockedId !== participation.id) return null
+      } else {
+        // Anonymous answers have only the shared aggregate to update.
+        await lockElementInstance(prisma, id)
+      }
+    }
+
     const existingInstance = await getValidateElementInstance({
       prisma,
       id,
-      participantId:
-        ctx.user?.role === DB.UserRole.PARTICIPANT ? ctx.user?.sub : undefined,
+      stackId,
+      courseId,
+      participantId,
     })
+    if (!existingInstance?.elementData) return null
 
-    // if the instance does not exist or the elementData is not defined, return early
-    if (!existingInstance || !existingInstance?.elementData) {
-      return null
-    }
-
-    const existingResponse =
-      existingInstance.responses &&
-      existingInstance.responses.length > 0 &&
-      existingInstance.responses[0]
-        ? existingInstance.responses[0]
-        : null
-
-    // conver the case study solutions to object form for more efficient access
-    const caseStudySolutions =
-      existingInstance.elementType === DB.ElementType.CASE_STUDY
-        ? convertCaseStudySolutionsObject({
+    const existingResponse = existingInstance.responses?.[0] ?? null
+    const answer = prepareQuestionAnswer(existingInstance, response)
+    if (!answer) return null
+    const grade = questionGrade(
+      existingInstance.elementData.type,
+      answer.correctness,
+      existingInstance.options.pointsMultiplier
+    )
+    const { percentile, score } = grade
+    const awards =
+      participantId && participation
+        ? computeAwardedPointsAndXP({
+            score,
+            xp: grade.xp,
+            existingResponse,
+            participation,
             instance: existingInstance,
           })
         : undefined
 
-    // evaluate response correctness and compute updated instance results
-    const { correctness, results, modified } = updateQuestionResults({
-      existingInstance,
-      participation,
-      response,
-      caseStudySolutions,
-    })
-
-    if (!modified || results === null) {
-      return null
-    }
-
-    // average answer time computations if participant is logged in
-    const { newAverageResponseTime, newAverageInstanceTime } = participation
-      ? computeNewAverageTimes({
-          existingInstance,
-          existingResponse,
-          answerTime,
-        })
-      : {
-          newAverageInstanceTime: undefined,
-          newAverageResponseTime: answerTime,
-        }
-
-    // compute updated instance statistics
-    const instanceInPracticeQuiz =
-      !!existingInstance.elementStack?.practiceQuizId
-    const statisticsUpdate = computeUpdatedInstanceStatistics({
-      participation,
-      existingResponse: existingResponse, // this is safe because we only use it inside the function if the participation is defined
-      newAverageInstanceTime,
-      answerCorrect: correctness === 1,
-      answerPartial: (correctness ?? 0) < 1 && (correctness ?? 0) > 0,
-      answerIncorrect: correctness === 0,
-      instanceInPracticeQuiz,
-    })
-
-    // update the element instance
-    const updatedInstance = !skipTracking
-      ? await prisma.elementInstance.update({
-          where: { id },
-          data: {
-            results: participation ? results : undefined,
-            anonymousResults: participation ? undefined : results,
-            instanceStatistics: statisticsUpdate,
-          },
-          include: {
-            elementStack: true,
-          },
-        })
-      : existingInstance
-
-    // compute question evaluation
-    const questionEval = computeQuestionEvaluation({
-      elementData: existingInstance.elementData,
-      results: updatedInstance.results,
-      anonymousResults: updatedInstance.anonymousResults,
-      correctness,
-      multiplier: updatedInstance.options.pointsMultiplier,
-    })
-
-    // processing of percentile into status of instance
-    const percentile = questionEval?.percentile ?? 0
-    const status =
-      percentile === 0
-        ? StackFeedbackStatus.INCORRECT
-        : percentile === 1
-          ? StackFeedbackStatus.CORRECT
-          : StackFeedbackStatus.PARTIAL
-
-    // if participant is not logged in, return early and return the evaluation
-    if (
-      !questionEval ||
-      !participation ||
-      !ctx.user?.sub ||
-      ctx.user.role !== DB.UserRole.PARTICIPANT
-    ) {
-      return {
-        ...updatedInstance,
-        evaluation: questionEval
-          ? {
-              ...questionEval,
-              pointsAwarded: undefined,
-              newPointsFrom: undefined,
-              xpAwarded: undefined,
-              newXpFrom: undefined,
-            }
-          : undefined,
-        status,
-      }
-    }
-
-    // compute the awarded points & XP and all associated dates
-    const {
-      pointsAwarded,
-      newPointsFrom,
-      lastAwardedAt,
-      lastXpAwardedAt,
-      xpAwarded,
-      newXpFrom,
-    } = computeAwardedPointsAndXP({
-      score: questionEval.score ?? 0,
-      xp: questionEval.xp ?? 0,
-      existingResponse,
-      participation,
-      instance: updatedInstance,
-    })
-
-    // create a question response detail
-    if (!skipTracking) {
-      // compute updated aggregated responses
-      const newAggResponses = computeAggregatedResponsesQuestion({
-        instance: updatedInstance,
+    if (participantId && participation && awards && !skipTracking) {
+      const personal = answer.apply(
+        existingResponse?.aggregatedResponses ??
+          getInitialInstanceResults(existingInstance.elementData)
+      )
+      if (!personal?.modified) return null
+      const { pointsAwarded, lastAwardedAt, lastXpAwardedAt, xpAwarded } =
+        awards
+      const { newAverageResponseTime } = computeNewAverageTimes({
+        existingInstance,
         existingResponse,
-        response,
-        correctness,
-        caseStudySolutions,
+        answerTime,
       })
-
-      if (!newAggResponses) {
-        throw new Error(
-          `Failed to compute aggregated responses for question type ${updatedInstance.elementType}`
-        )
-      }
-
       const resultFsrs = computeFsrsResult({
         elementData: existingInstance.elementData,
         existingResponse,
         correctness: percentile,
       })
 
+      // Use the locked enrollment and the validated activity keys directly.
       await createQuestionResponseDetail({
         prisma,
         id,
-        participantId: ctx.user.sub,
-        courseId,
+        participantId,
+        participationId: participation.id,
         response,
-        score: questionEval.score ?? 0,
+        score,
         pointsAwarded,
         xpAwarded,
         answerTime,
         practiceQuizId:
-          updatedInstance.elementStack?.practiceQuizId ?? undefined,
+          existingInstance.elementStack?.practiceQuizId ?? undefined,
         microLearningId:
-          updatedInstance.elementStack?.microLearningId ?? undefined,
+          existingInstance.elementStack?.microLearningId ?? undefined,
       })
 
       // upsert the question response
       await upsertQuestionResponse({
         prisma,
         id,
-        participantId: ctx.user.sub,
+        participantId,
+        participationId: participation.id,
         courseId,
         response,
         correctness: percentile,
-        score: questionEval.score ?? 0,
+        score,
         pointsAwarded,
         lastAwardedAt: lastAwardedAt ?? new Date(),
         xpAwarded,
         lastXpAwardedAt: lastXpAwardedAt ?? new Date(),
         newAverageResponseTime,
         existingResponse,
-        newAggResponses,
+        newAggResponses: personal.results,
         practiceQuizId:
-          updatedInstance.elementStack?.practiceQuizId ?? undefined,
+          existingInstance.elementStack?.practiceQuizId ?? undefined,
         microLearningId:
-          updatedInstance.elementStack?.microLearningId ?? undefined,
+          existingInstance.elementStack?.microLearningId ?? undefined,
         resultFsrs,
       })
 
@@ -2734,30 +2360,16 @@ export async function respondToQuestion(
       if (xpAwarded > 0) {
         await incrementParticipantXp({
           prisma,
-          participantId: ctx.user.sub,
+          participantId,
           xpAwarded,
         })
       }
 
-      // create or increment the leaderboard entry, if the participant has an active participation in the course
-      // active participation has already been checked during computation of pointsAwarded
-      if (typeof pointsAwarded === 'number' && pointsAwarded !== null) {
-        await updateLeaderboardOnQuestionResponse({
+      if (xpAwarded > 0 || pointsAwarded !== null) {
+        await recordCourseAward({
           prisma,
-          participantId: ctx.user.sub,
-          courseId,
-          pointsAwarded,
-        })
-      }
-
-      // if either XP or points are awarded, update the daily student timeline entry
-      if (
-        xpAwarded > 0 ||
-        (typeof pointsAwarded === 'number' && pointsAwarded !== null)
-      ) {
-        await upsertDailyTimelineEntry({
-          prisma,
-          participantId: ctx.user.sub,
+          participationId: participation.id,
+          participantId,
           courseId,
           xpAwarded,
           pointsAwarded: pointsAwarded ?? undefined,
@@ -2765,20 +2377,104 @@ export async function respondToQuestion(
       }
     }
 
+    let current = existingInstance
+    if (participantId && !skipTracking) {
+      // Only the aggregate update needs a shared lock. Another student can
+      // finish while we record personal history, points, XP and the timeline.
+      await lockElementInstance(prisma, id)
+      const latest = await getValidateElementInstance({
+        prisma,
+        id,
+        stackId,
+        courseId,
+      })
+      if (
+        !latest ||
+        latest.elementId !== existingInstance.elementId ||
+        latest.elementType !== existingInstance.elementType ||
+        latest.elementStackId !== existingInstance.elementStackId ||
+        latest.elementStack?.practiceQuizId !==
+          existingInstance.elementStack?.practiceQuizId ||
+        latest.elementStack?.microLearningId !==
+          existingInstance.elementStack?.microLearningId ||
+        !isDeepStrictEqual(latest.elementData, existingInstance.elementData) ||
+        !isDeepStrictEqual(latest.options, existingInstance.options)
+      ) {
+        throw new Error('The question changed during submission')
+      }
+      current = latest
+    }
+
+    const shared = answer.apply(
+      participation ? current.results : current.anonymousResults
+    )
+    if (!shared?.modified) {
+      if (participantId && !skipTracking)
+        throw new Error('The question results changed during submission')
+      return null
+    }
+    const evaluation = computeQuestionEvaluation({
+      elementData: current.elementData,
+      results:
+        participation && !skipTracking ? shared.results : current.results,
+      anonymousResults:
+        !participation && !skipTracking
+          ? shared.results
+          : current.anonymousResults,
+      grade,
+    })
+    if (!evaluation) throw new Error('Unexpected question result format')
+
+    // Both rows are covered by the same transaction and instance lock.
+    // Direct updates avoid reloading the stack and statistics on this path.
+    let updatedInstance: DB.ElementInstance = current
+    if (!skipTracking) {
+      updatedInstance = await prisma.elementInstance.update({
+        where: { id },
+        data: participation
+          ? { results: shared.results }
+          : { anonymousResults: shared.results },
+      })
+      await prisma.instanceStatistics.update({
+        where: { elementInstanceId: id },
+        data: computeUpdatedInstanceStatistics({
+          participation,
+          existingResponse,
+          newAverageInstanceTime: participation
+            ? computeNewAverageTimes({
+                existingInstance: current,
+                existingResponse,
+                answerTime,
+              }).newAverageInstanceTime
+            : undefined,
+          answerCorrect: answer.correctness === 1,
+          answerPartial:
+            (answer.correctness ?? 0) < 1 && (answer.correctness ?? 0) > 0,
+          answerIncorrect: answer.correctness === 0,
+          instanceInPracticeQuiz: !!current.elementStack?.practiceQuizId,
+        }).update,
+        select: { elementInstanceId: true },
+      })
+    }
+
     return {
       ...updatedInstance,
+      elementStack: current.elementStack,
       evaluation: {
-        ...questionEval,
-        pointsAwarded,
-        newPointsFrom,
-        xpAwarded,
-        newXpFrom,
+        ...evaluation,
+        pointsAwarded: awards?.pointsAwarded,
+        newPointsFrom: awards?.newPointsFrom,
+        xpAwarded: awards?.xpAwarded,
+        newXpFrom: awards?.newXpFrom,
       },
-      status,
+      status:
+        percentile === 0
+          ? StackFeedbackStatus.INCORRECT
+          : percentile === 1
+            ? StackFeedbackStatus.CORRECT
+            : StackFeedbackStatus.PARTIAL,
     }
   })
-
-  return result
 }
 // #endregion
 
@@ -2806,13 +2502,17 @@ interface ElementResponseInput {
 
 async function respondToElement({
   ctx,
+  participation,
   response,
+  stackId,
   courseId,
   answerTime,
   skipTracking = false,
 }: {
-  ctx: Context
+  ctx: ResponseContext
+  participation: Pick<DB.Participation, 'id'> | null
   response: ElementResponseInput
+  stackId: number
   courseId: string
   answerTime: number
   skipTracking?: boolean
@@ -2821,21 +2521,6 @@ async function respondToElement({
   score: number | null
   evaluation: InstanceEvaluation | null
 }> {
-  const participation =
-    ctx.user?.sub && ctx.user.role === DB.UserRole.PARTICIPANT
-      ? await ctx.prisma.participation.findUnique({
-          where: {
-            courseId_participantId: {
-              courseId,
-              participantId: ctx.user.sub,
-            },
-          },
-          include: {
-            participant: true,
-          },
-        })
-      : null
-
   if (response.type === DB.ElementType.FLASHCARD) {
     const result = await respondToFlashcard(
       {
@@ -2910,6 +2595,7 @@ async function respondToElement({
     const result = await respondToQuestion(
       {
         id: response.instanceId,
+        stackId,
         courseId,
         response: { choices: response.choicesResponse },
         answerTime,
@@ -2939,6 +2625,7 @@ async function respondToElement({
     const result = await respondToQuestion(
       {
         id: response.instanceId,
+        stackId,
         courseId,
         response: { value: String(response.numericalResponse) },
         answerTime,
@@ -2968,6 +2655,7 @@ async function respondToElement({
     const result = await respondToQuestion(
       {
         id: response.instanceId,
+        stackId,
         courseId,
         response: { value: response.freeTextResponse },
         answerTime,
@@ -2997,6 +2685,7 @@ async function respondToElement({
     const result = await respondToQuestion(
       {
         id: response.instanceId,
+        stackId,
         courseId,
         response: {
           selection: response.selectionResponse?.filter(
@@ -3030,6 +2719,7 @@ async function respondToElement({
     const result = await respondToQuestion(
       {
         id: response.instanceId,
+        stackId,
         courseId,
         response: {
           assessment: response.caseStudyResponse,
@@ -3073,7 +2763,169 @@ export interface RespondToElementStackInput {
   isOwner?: boolean
 }
 
+// A class can submit one practice question simultaneously. Queue before
+// acquiring connections, leaving room in the default ten-connection pool
+// for other work. Live votes never pass through the stack service.
+const MAX_CONCURRENT_STACK_SUBMISSIONS = 6
+// Allow two 501-student bursts, without retaining requests indefinitely.
+const MAX_WAITING_STACK_SUBMISSIONS = 1024
+const STACK_WAIT_MS = 10_000
+const waitingStackSubmissions = new Set<() => void>()
+let activeStackSubmissions = 0
+
+function stackBusy() {
+  return new GraphQLError('Stack submission queue is busy', {
+    extensions: { code: 'STACK_SUBMISSION_BUSY' },
+  })
+}
+
+function waitForStackSlot(res: Context['res']) {
+  if (waitingStackSubmissions.size >= MAX_WAITING_STACK_SUBMISSIONS)
+    throw stackBusy()
+
+  return new Promise<boolean>((resolve, reject) => {
+    function cleanup() {
+      waitingStackSubmissions.delete(start)
+      clearTimeout(timer)
+      res?.off('close', cancel)
+    }
+    function start() {
+      cleanup()
+      resolve(true)
+    }
+    function cancel() {
+      cleanup()
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(stackBusy())
+    }, STACK_WAIT_MS)
+    res?.once('close', cancel)
+    waitingStackSubmissions.add(start)
+  })
+}
+
 export async function respondToElementStack(
+  input: RespondToElementStackInput,
+  ctx: Context
+) {
+  // Queueing must not turn a submission received before the deadline into
+  // a late answer. Use server time, never the client's answer duration.
+  const receivedAt = Date.now()
+  if (ctx.res?.destroyed) return null
+  if (activeStackSubmissions < MAX_CONCURRENT_STACK_SUBMISSIONS) {
+    activeStackSubmissions++
+  } else if (!(await waitForStackSlot(ctx.res))) {
+    return null
+  }
+  try {
+    if (ctx.res?.destroyed) return null
+    if (Date.now() - receivedAt >= STACK_WAIT_MS) throw stackBusy()
+    return await submitElementStack(input, ctx, receivedAt)
+  } finally {
+    // Hand the slot directly to the oldest waiter, including on rollback.
+    const [next] = waitingStackSubmissions
+    if (next) next()
+    else activeStackSubmissions--
+  }
+}
+
+// The mutation returns null for an invalid stack. Exit the transaction by
+// throwing first, so an earlier answer cannot consume the student's attempt.
+class InvalidMicroLearningAnswer extends Error {}
+
+async function submitElementStack(
+  input: RespondToElementStackInput,
+  ctx: Context,
+  receivedAt: number
+) {
+  const { stackId, courseId, responses, isOwner } = input
+  // Validate the whole submission before writing the first answer. An
+  // instance cannot be credited through a different course or stack.
+  const participantId =
+    ctx.user?.role === DB.UserRole.PARTICIPANT && !isOwner
+      ? ctx.user.sub
+      : undefined
+  const stack = await ctx.prisma.elementStack.findUnique({
+    where: { id: stackId, ...stackInCourse(courseId) },
+    select: {
+      microLearning: { select: { scheduledEndAt: true } },
+      elements: { select: { id: true, elementType: true } },
+    },
+  })
+  if (!stack) return null
+  const types = new Map(
+    stack.elements.map(({ id, elementType }) => [id, elementType])
+  )
+  if (responses.some(({ instanceId, type }) => types.get(instanceId) !== type))
+    return null
+
+  if (
+    participantId &&
+    stack.microLearning &&
+    (dayjs(receivedAt).isAfter(dayjs(stack.microLearning.scheduledEndAt)) ||
+      new Set(responses.map((response) => response.instanceId)).size !==
+        responses.length)
+  ) {
+    return null
+  }
+
+  const participation =
+    ctx.user?.sub && ctx.user.role === DB.UserRole.PARTICIPANT
+      ? await ctx.prisma.participation.findUnique({
+          where: {
+            courseId_participantId: {
+              courseId,
+              participantId: ctx.user.sub,
+            },
+          },
+          select: { id: true },
+        })
+      : null
+
+  if (!participantId || !participation || !stack.microLearning) {
+    return recordStackResponses(input, participation, ctx)
+  }
+
+  return ctx.prisma
+    .$transaction(async (prisma) => {
+      const lockedId = await lockParticipation(prisma, courseId, participantId)
+      if (lockedId !== participation.id) return null
+
+      // A request waiting for the lock must see the previous commit, including
+      // when the two submissions contain different subsets of this stack.
+      const answered = await prisma.questionResponse.findFirst({
+        where: {
+          participantId,
+          elementInstanceId: { in: stack.elements.map(({ id }) => id) },
+        },
+        select: { id: true },
+      })
+      if (answered) return null
+
+      // Group grading updates XP before the balance and daily timeline. A
+      // zero-XP answer can touch both before a later answer awards XP, so
+      // take the participant lock once for a multi-question attempt.
+      if (responses.length > 1) {
+        await prisma.$queryRaw`
+          SELECT 1 FROM "Participant"
+          WHERE "id" = ${participantId}::uuid FOR NO KEY UPDATE
+        `
+      }
+
+      return recordStackResponses(input, participation, {
+        user: ctx.user,
+        microLearningTx: prisma,
+      })
+    })
+    .catch((error: unknown) => {
+      if (error instanceof InvalidMicroLearningAnswer) return null
+      throw error
+    })
+}
+
+async function recordStackResponses(
   {
     stackId,
     courseId,
@@ -3081,36 +2933,9 @@ export async function respondToElementStack(
     stackAnswerTime,
     isOwner,
   }: RespondToElementStackInput,
-  ctx: Context
+  participation: Pick<DB.Participation, 'id'> | null,
+  ctx: ResponseContext
 ) {
-  // if the element stack is part of a microlearning and the student has already responses to it, ignore this submission
-  if (ctx.user?.sub && ctx.user.role === DB.UserRole.PARTICIPANT) {
-    const stack = await ctx.prisma.elementStack.findUnique({
-      where: { id: stackId },
-      include: {
-        microLearning: true,
-        elements: {
-          include: {
-            responses: {
-              where: {
-                participantId: ctx.user.sub,
-              },
-            },
-          },
-        },
-      },
-    })
-
-    if (
-      !isOwner &&
-      stack?.microLearning &&
-      (stack.elements.some((element) => element.responses.length > 0) ||
-        dayjs().isAfter(dayjs(stack.microLearning.scheduledEndAt)))
-    ) {
-      return null
-    }
-  }
-
   let stackScore: number | undefined = undefined
   let stackFeedback = StackFeedbackStatus.UNANSWERED
   const evaluationsArr: InstanceEvaluation[] = []
@@ -3119,14 +2944,35 @@ export async function respondToElementStack(
   // answer time for the entire stack through the number of responses
   const elementAnswerTime = round(stackAnswerTime / responses.length)
 
-  for (const response of responses) {
+  // A stack transaction holds question locks until commit. Take them in
+  // a consistent order across students and return feedback in input order.
+  const entries = responses.entries()
+  const ordered =
+    'microLearningTx' in ctx
+      ? Array.from(entries).sort(([, a], [, b]) => a.instanceId - b.instanceId)
+      : entries
+  for (const [index, response] of ordered) {
+    // Unlike graded questions, these elements read their totals only once.
+    if (
+      'microLearningTx' in ctx &&
+      (response.type === DB.ElementType.FLASHCARD ||
+        response.type === DB.ElementType.CONTENT)
+    ) {
+      await lockElementInstance(ctx.microLearningTx, response.instanceId)
+    }
     const { grading, score, evaluation } = await respondToElement({
       ctx,
+      participation,
       response,
+      stackId,
       courseId,
       answerTime: elementAnswerTime,
       skipTracking: isOwner,
     })
+
+    if ('microLearningTx' in ctx && grading === null) {
+      throw new InvalidMicroLearningAnswer()
+    }
 
     // update stack status
     if (grading) {
@@ -3144,7 +2990,7 @@ export async function respondToElementStack(
 
     // add evaluation to the array
     if (evaluation) {
-      evaluationsArr.push(evaluation)
+      evaluationsArr[index] = evaluation
     }
   }
 
@@ -3152,7 +2998,7 @@ export async function respondToElementStack(
     id: stackId,
     status: stackFeedback,
     score: stackScore,
-    evaluations: evaluationsArr,
+    evaluations: evaluationsArr.filter(Boolean),
   }
 }
 // #endregion
@@ -3833,8 +3679,7 @@ function getPreviousEvaluationChoices({
     elementData,
     results,
     anonymousResults,
-    correctness,
-    multiplier,
+    grade: questionGrade(elementData.type, correctness, multiplier),
   })
 
   // if evaluation cannot be computed, return early
@@ -3890,8 +3735,7 @@ function getPreviousEvaluationNumerical({
     elementData,
     results,
     anonymousResults,
-    correctness,
-    multiplier,
+    grade: questionGrade(elementData.type, correctness, multiplier),
   })
 
   // if evaluation cannot be computed, return early
@@ -3957,8 +3801,7 @@ function getPreviousEvaluationFreeText({
     elementData,
     results,
     anonymousResults,
-    correctness,
-    multiplier,
+    grade: questionGrade(elementData.type, correctness, multiplier),
   })
 
   // if evaluation cannot be computed, return early
@@ -4018,8 +3861,7 @@ function getPreviousEvaluationSelection({
     elementData,
     results,
     anonymousResults,
-    correctness,
-    multiplier,
+    grade: questionGrade(elementData.type, correctness, multiplier),
   })
 
   // if evaluation cannot be computed, return early
@@ -4075,8 +3917,7 @@ function getPreviousEvaluationCaseStudy({
     elementData,
     results,
     anonymousResults,
-    correctness,
-    multiplier,
+    grade: questionGrade(elementData.type, correctness, multiplier),
   })
 
   // if evaluation cannot be computed, return early

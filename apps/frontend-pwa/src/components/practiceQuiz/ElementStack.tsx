@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@apollo/client'
+import { ApolloError, useMutation, useQuery } from '@apollo/client'
 import {
   type CaseStudyCaseResponse,
   type ElementStack as ElementStackType,
@@ -17,7 +17,7 @@ import StudentElement, {
 } from '@klicker-uzh/shared-components/src/StudentElement'
 import type { ChoicesResponse } from '@klicker-uzh/types'
 import { useLocalStorage } from '@uidotdev/usehooks'
-import { Button, H2, UserNotification } from '@uzh-bf/design-system'
+import { Button, H2, toast, UserNotification } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import {
   type ReactNode,
@@ -502,8 +502,24 @@ function ElementStack({
           }
         ),
       },
+    }).catch((error: unknown) => {
+      if (
+        !(error instanceof ApolloError) ||
+        !error.graphQLErrors.some(
+          ({ extensions }) => extensions?.code === 'STACK_SUBMISSION_BUSY'
+        )
+      ) {
+        throw error
+      }
+      toast({
+        type: 'error',
+        message: t('pwa.practiceQuiz.submissionBusy'),
+        options: { duration: 8000 },
+      })
+      return null
     })
 
+    if (!result) return
     if (!result.data || !result.data?.respondToElementStack) {
       console.error('Error submitting response')
       return
@@ -562,6 +578,7 @@ function ElementStack({
     setStepStatus,
     stack.id,
     studentResponse,
+    t,
     totalSteps,
   ])
 

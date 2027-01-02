@@ -403,11 +403,16 @@ function instrumentPrisma({
           return query(args)
         },
       },
-      timelineEntry: {
-        async upsert({ args, query }) {
-          if (failTimelineUpsert) throw failTimelineUpsert
-          return query(args)
-        },
+      async $executeRaw({ args, query }) {
+        if (
+          failTimelineUpsert &&
+          'sql' in args &&
+          typeof args.sql === 'string' &&
+          args.sql.includes('"TimelineEntry"')
+        ) {
+          throw failTimelineUpsert
+        }
+        return query(args)
       },
     },
   })

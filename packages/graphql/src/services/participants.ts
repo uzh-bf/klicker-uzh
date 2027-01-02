@@ -879,60 +879,63 @@ export async function getPracticeQuizList(ctx: ContextWithUser) {
   return courses
 }
 
-// helper function to upsert daily timeline entry
-export async function upsertDailyTimelineEntry({
+// Callers lock the enrollment before awarding points. Publication controls
+// ranking only. A first award, including zero points, creates a private balance.
+export async function recordCourseAward({
   prisma,
+  participationId,
   participantId,
   courseId,
   xpAwarded,
   pointsAwarded,
 }: {
   prisma: PrismaTransactionClient
+  participationId: number
   participantId: string
   courseId: string
   xpAwarded?: number
   pointsAwarded?: number
 }) {
-  // find course participation of participant
-  const participation = await prisma.participation.findUnique({
-    where: {
-      courseId_participantId: {
-        courseId,
-        participantId,
-      },
-    },
-  })
+  const balance =
+    typeof pointsAwarded === 'number'
+      ? await prisma.leaderboardEntry.upsert({
+          where: {
+            type_participantId_courseId: {
+              type: 'COURSE',
+              courseId,
+              participantId,
+            },
+          },
+          create: {
+            type: 'COURSE',
+            courseId,
+            participantId,
+            score: pointsAwarded,
+          },
+          update: { score: { increment: pointsAwarded } },
+          select: { id: true },
+        })
+      : null
 
-  // return early if participation does not exist
-  if (!participation) {
-    return
-  }
-
+  const now = new Date()
   await prisma.timelineEntry.upsert({
+    select: { id: true },
     where: {
       participationId_courseId_timestamp_type: {
-        participationId: participation.id,
+        participationId,
         courseId,
-        timestamp: new Date(),
+        timestamp: now,
         type: DB.TimelineEntryType.DAILY,
       },
     },
     create: {
       type: DB.TimelineEntryType.DAILY,
-      timestamp: new Date(),
-      collectedPoints: participation.isActive ? pointsAwarded : 0,
+      timestamp: now,
+      collectedPoints: pointsAwarded,
       collectedXp: xpAwarded,
-      computedAt: new Date(),
-      course: {
-        connect: {
-          id: courseId,
-        },
-      },
-      participation: {
-        connect: {
-          id: participation.id,
-        },
-      },
+      computedAt: now,
+      courseId,
+      participationId,
     },
     update: {
       collectedPoints:
@@ -941,9 +944,18 @@ export async function upsertDailyTimelineEntry({
           : undefined,
       collectedXp:
         typeof xpAwarded === 'number' ? { increment: xpAwarded } : undefined,
-      computedAt: new Date(),
+      computedAt: now,
     },
   })
+
+  // Link a first balance after the timeline write so concurrent awards can
+  // still check their participation foreign key.
+  if (balance) {
+    await prisma.participation.updateMany({
+      where: { id: participationId, courseLeaderboardId: null },
+      data: { courseLeaderboardId: balance.id },
+    })
+  }
 }
 
 // cronjob function to aggregate daily timeline entries into weekly ones once per day (for the ongoing and last week)
@@ -1143,9 +1155,7 @@ async function updateWeeklyTimelineEntriesFromDailys({
       }
     }
 
-    acc[participationId]!.collectedPoints += entry.participation?.isActive
-      ? entry.collectedPoints
-      : 0
+    acc[participationId]!.collectedPoints += entry.collectedPoints
     acc[participationId]!.collectedXp += entry.collectedXp
 
     return acc

@@ -1358,7 +1358,7 @@ export default {
       liveQuizGamifiedCourseNoParticipation:
         'Dieses Live Quiz ist Teil eines gamifizierten Kurses. Da Sie diesem Kurs nicht beigetreten sind, werden Sie nur im Rahmen dieses Quizzes Punkte sammeln. Ihre Punkte erscheinen auf dem Quiz-Leaderboard. Sollten Sie dies nicht wünschen, <logout>melden Sie sich bitte ab</logout> und treten Sie dem Quiz erneut über den Link bei.',
       liveQuizCourseParticipationInactive:
-        'Dieses Live Quiz ist Teil eines gamifizierten Kurses, aber Sie nehmen derzeit nicht an der Gamifizierung teil. Um dem Leaderboard beizutreten und Punkte in diesem Quiz zu sammeln, treten Sie dem <link>Leaderboard auf der Kursübersicht</link> bei und kehren Sie zum Quiz zurück.',
+        'Auch ohne Eintrag in der Rangliste sammeln Sie Punkte. Wenn Sie Ihre Platzierung und Punkte zeigen möchten, treten Sie der <link>Kursrangliste</link> bei.',
       liveQuizGamifiedAssessment:
         'Diese Live Quiz ist gamifiziert und gleichzeitig Teil eines Assessment-Kurses. Um nicht mit Ihrem Pseudonym auf dem Leaderboard zu erscheinen, gehen Sie bitte in die Profileinstellungen und stellen Sie die Anzeigeoption Ihres Profils entsprechend um.',
       rank: 'Rang',
@@ -1459,9 +1459,7 @@ export default {
       joinLeaderboardNotice: `
 🎊 Herzlich willkommen, {username}, zum Kurs "{courseName}" 🎊
 
-Du nimmst derzeit **nicht** an der Kursrangliste teil. Das bedeutet, dass Du an allen Aktivitäten teilnehmen kannst, aber keine Punkte sammeln, nicht in der Rangliste aufgeführt werden und nicht für Erfolge und Auszeichnungen in Frage kommst. Wenn Du an den spielerischen Aktivitäten in diesem Kurs teilnehmen möchtest, **klicke auf die Schaltfläche** unten, um teilzunehmen. Du kannst die Kursrangliste jederzeit verlassen, wobei alle gesammelten Punkte **gelöscht** werden.
-
-Andere Teilnehmende sehen nur Dein öffentliches **Teilnehmendenprofil**, einschließlich Deines Pseudonyms und der Gesamtpunktzahl/Erfolge in den Ranglisten. Du kannst Dein Profil vor anderen Teilnehmern verbergen, aber trotzdem an der Rangliste teilnehmen, wenn Du dies wünschst (siehe [hier](/editProfile)).
+Die Teilnahme an der Rangliste ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deine Platzierung, Punkte und Erfolge. Deinen Benutzernamen sehen sie nur, wenn beide Profile öffentlich sind. Du kannst jederzeit austreten und wieder beitreten. Deine Punkte und persönlichen Statistiken bleiben erhalten.
 `,
       activityPreview:
         'Sie sehen eine Vorschau der Aktivität {activity} "{name}" (Anzeigename "{displayName}"). Bitte beachten Sie, dass diese Vorschau als Test-Ansicht für Dozierende konzipiert wurde. Während die meisten Interaktionsfunktionalitäten unterstützt werden, werden keine eingereichten Antworten gespeichert oder in der Auswertungsansicht angezeigt.',
@@ -1626,7 +1624,7 @@ Während der Beantwortung können eingeloggte Teilnehmende persönliche Lesezeic
 
 Einige Kurse setzen Gruppenaktivitäten ein, die nur kollaborativ gelöst werden können. Dozierende können eine zufällige Gruppenzuteilung aktivieren und eine bevorzugte Gruppengrösse vorgeben. Sobald die Gruppen gebildet und eine Gruppenaktivität publiziert ist, werden Hinweise auf die Gruppenmitglieder verteilt. Die Gruppe kann die Aktivität innerhalb eines begrenzten Zeitfensters gemeinsam lösen (eine Abgabe pro Gruppe). Gruppenbildung und Gruppenaktivitäten stehen nur Teilnehmenden mit KlickerUZH‑Account zur Verfügung.
 
-Innerhalb einer Gruppe können Sie Ihre Punkte mit Ihren Mitstudierenden vergleichen; als Gruppe können Sie sich zudem mit anderen Gruppen messen. Die Gesamtpunktzahl Ihrer Gruppe setzt sich zusammen aus Punkten aus Gruppenaktivitäten und den aggregierten Punkten aller Gruppenmitglieder.
+Innerhalb einer Gruppe können Sie veröffentlichte Punkte mit Ihren Mitstudierenden vergleichen; als Gruppe können Sie sich zudem mit anderen Gruppen messen. Die Gesamtpunktzahl Ihrer Gruppe setzt sich zusammen aus Punkten aus Gruppenaktivitäten und den durchschnittlichen persönlichen Punkten der Gruppenmitglieder. Der Durchschnitt umfasst alle Gruppenmitglieder, unabhängig von ihrer Teilnahme am Kurs-Leaderboard.
 
 #### Kurse, Leaderboards und Errungenschaften
 
@@ -1754,11 +1752,18 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
         'Sie haben bisher keine Fragen gebookmarked. Klicken Sie hierfür einfach auf das Lesezeichen-Symbol auf einer Frage.',
       awards: 'Auszeichnungen',
       open: 'offen',
+      joinLeaderboardTitle: 'Der Rangliste für {name} beitreten',
+      joinLeaderboardDescription:
+        'Die Teilnahme ist freiwillig. Auch ohne Rangliste kannst du alle Kursaktivitäten nutzen, Punkte sammeln und deine persönlichen Statistiken ansehen. Wenn du beitrittst, sehen andere Teilnehmende deine Platzierung, Punkte und Erfolge. Deinen Benutzernamen {username} sehen sie nur, wenn beide Profile öffentlich sind. Du kannst jederzeit austreten und wieder beitreten. Deine bisherigen Punkte zählen sofort. Rangabhängige Auszeichnungen werden nicht rückwirkend vergeben. Deine Auswahl für Forschung und Learning Analytics bleibt davon unberührt.',
+      joinLeaderboardConfirm: 'Der Rangliste beitreten',
+      joinLeaderboardError:
+        'Der Beitritt zur Rangliste ist fehlgeschlagen. Bitte versuche es erneut.',
+      leaveLeaderboardError:
+        'Der Austritt aus der Rangliste ist fehlgeschlagen. Bitte versuche es erneut.',
       leaveLeaderboardTitle: 'Leaderboard verlassen',
-      leaveLeaderboardConfirmation:
-        'Möchten Sie das Leaderboard wirklich verlassen?',
+      leaveLeaderboardConfirmation: 'Möchtest du die Kursrangliste verlassen?',
       leaveLeaderboardInformation:
-        'Wenn Sie das Kurs-Leaderboard verlassen, werden Interaktionen mit Kursaktivitäten und Ihre gesammelten Punkte gelöscht. Sie können dem Leaderboard jederzeit wieder beitreten, beginnen dann aber von Neuem.',
+        'Nach dem Austritt erscheinst du nicht mehr in der Kursrangliste. Deine Punkte und persönlichen Statistiken bleiben erhalten und du kannst weiterhin Punkte sammeln. Du kannst jederzeit wieder beitreten; deine bisherigen Punkte zählen sofort.',
       noGamificationOrDescription:
         'Willkommen im Kurs {courseName}! Für diesen KlickerUZH-Kurs wurde die Gamifizierung deaktiviert und es wird kein Leaderboard angezeigt. KlickerUZH listet dennoch alle kursbezogenen Aktivitäten in den entsprechenden Abschnitten der App für einen direkten Zugriff.',
       groupActivityEndedToast:
@@ -1793,6 +1798,8 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       flashcardYesResponse: 'Ja',
       resetAnswers: 'Antworten zurücksetzen',
       markAllAsRead: 'Alle als gelesen markieren',
+      submissionBusy:
+        'KlickerUZH ist ausgelastet. Deine Antworten sind noch da, wurden aber nicht übermittelt. Bitte versuche es erneut.',
       read: 'Gelesen',
       feedbackTransmitted: 'Ihr Feedback wurde erfolgreich übermittelt.',
       feedbackRequired: 'Bitte fügen Sie einen Inhalt zu Ihrem Feedback hinzu',
@@ -1833,7 +1840,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       infoStack: 'Informationselement',
       scheduledAvailableFrom: 'Das Übungs-Quiz {name} ist ab {date} verfügbar.',
       inactiveParticipation:
-        'Du hast das Übungs-Quiz <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Teil der Leaderboards in diesem Kurs bist, werden deine Punkte nicht gespeichert. Um in Zukunft Punkte zu sammeln, tritt dem Leaderboard auf der Kursübersicht bei.',
+        'Deine Punkte aus <it>{name}</it> bleiben auch ohne Eintrag in der Rangliste erhalten. Du kannst der Rangliste in der Kursübersicht beitreten.',
       missingParticipation:
         'Du hast das Übungs-Quiz <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Mitglied dieses Kurses bist, werden deine Punkte und Erfahrungspunkte nicht gespeichert. Um in Zukunft sowohl Punkte als auch XP zu sammeln, tritt jetzt dem Kurs bei.',
       correctAnswerOptions: 'Richtige Antwortoptionen',
@@ -1846,7 +1853,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       solvedMicrolearning:
         'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert.',
       inactiveParticipation:
-        'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Teil der Leaderboards in diesem Kurs bist, werden deine Punkte nicht gespeichert. Um in Zukunft Punkte zu sammeln, tritt dem Leaderboard auf der Kursübersicht bei.',
+        'Deine Punkte aus <it>{name}</it> bleiben auch ohne Eintrag in der Rangliste erhalten. Du kannst der Rangliste in der Kursübersicht beitreten.',
       missingParticipation:
         'Du hast das Microlearning <it>{name}</it> erfolgreich absolviert. Da du allerdings nicht Mitglied dieses Kurses bist, werden deine Punkte und Erfahrungspunkte nicht gespeichert. Um in Zukunft sowohl Punkte als auch XP zu sammeln, tritt jetzt dem Kurs bei.',
       availableFrom: 'Verfügbar ab {date}',
@@ -2079,7 +2086,7 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
       alreadySubmittedAt:
         'Deine Gruppe hat ihre Lösungen bereits eingereicht (am {date}).<br></br> Die Bewertung wird später veröffentlicht und separat kommuniziert.',
       joinLeaderboard:
-        'Damit im Rahmen der Gruppenaktivität Punkte gesammelt werden können, müssen Sie dem Kurs-Leaderboard beitreten. Wechseln Sie hierfür auf das andere Tab und bestätigen Sie die Teilnahme.',
+        'Dein individueller Eintrag ist ausgeblendet, solange du nicht am Kurs-Leaderboard teilnimmst. Deine Punkte zählen weiterhin zum Gruppendurchschnitt. Deine Gruppenmitgliedschaft und gemeinsam in Gruppenaktivitäten gesammelte Punkte bleiben unverändert.',
       singleParticipantAutomaticAssignment:
         'Sie sind der einzige Teilnehmer in Ihrer Gruppe. Sobald die Frist für die Gruppenbildung abgelaufen ist am {groupFormationDeadline} oder der Dozent die Gruppenbildung manuell gestoppt hat, werden Sie automatisch einer zufälligen Gruppe zugewiesen.',
       maxNumberOfGroupMembers:

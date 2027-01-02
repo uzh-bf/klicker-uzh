@@ -23,6 +23,10 @@ import type {
   ContextWithUser,
   PrismaTransactionContextWithUser,
 } from '../lib/context.js'
+import {
+  lockParticipantGroups,
+  refreshParticipantGroupScores,
+} from '../lib/groupScores.js'
 import * as EmailService from '../services/email.js'
 import { seedDemoSelectionAndCaseStudyElements } from './demoQuestions.js'
 import { sendTeamsNotification } from './notifications.js'
@@ -707,43 +711,44 @@ export async function deleteParticipantAccount(ctx: ContextWithUser) {
   // Assessment records must remain available for grading and retention duties.
   if (process.env.ASSESSMENT_MODE === 'true') return false
 
-  const participant = await ctx.prisma.participant.findUnique({
-    where: { id: ctx.user.sub },
-    include: {
-      participantGroups: {
-        include: {
-          participants: true,
-        },
+  const groupIds = await ctx.prisma.$transaction(async (prisma) => {
+    // Match join and award ordering before deleting memberships by cascade.
+    await prisma.$queryRaw`
+      SELECT "id" FROM "Participation"
+      WHERE "participantId" = ${ctx.user.sub}::uuid
+      ORDER BY "id" FOR NO KEY UPDATE
+    `
+    const participant = await prisma.participant.findUnique({
+      where: { id: ctx.user.sub },
+      select: {
+        participantGroups: { select: { id: true } },
       },
-    },
+    })
+    if (!participant) return null
+
+    const ids = participant.participantGroups.map(({ id }) => id)
+    await lockParticipantGroups(prisma, ids)
+    await prisma.participant.delete({ where: { id: ctx.user.sub } })
+    if (ids.length === 0) return ids
+
+    // Removing the account also removes its private contribution to each group.
+    await prisma.participantGroup.deleteMany({
+      where: { id: { in: ids }, participants: { none: {} } },
+    })
+    await refreshParticipantGroupScores(prisma, { id: { in: ids } })
+    return ids
   })
 
-  if (!participant) return false
+  if (!groupIds) return false
 
+  groupIds.forEach((id) => {
+    ctx.emitter.emit('invalidate', { typename: 'ParticipantGroup', id })
+  })
   ctx.res.cookie(cookieName(COOKIE_NAMES.PARTICIPANT_TOKEN), 'logoutString', {
     ...COOKIE_SETTINGS,
     maxAge: 0,
   })
 
-  // if a participant group is empty after the participant leaves it, delete the group as well
-  let deletionPromises: any[] = []
-  for (const group of participant.participantGroups) {
-    if (group.participants.length === 1) {
-      deletionPromises.push(
-        ctx.prisma.participantGroup.delete({
-          where: { id: group.id },
-        })
-      )
-    }
-  }
-
-  deletionPromises.push(
-    ctx.prisma.participant.delete({
-      where: { id: ctx.user.sub },
-    })
-  )
-
-  await ctx.prisma.$transaction(deletionPromises)
   return true
 }
 
