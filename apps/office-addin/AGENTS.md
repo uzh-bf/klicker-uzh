@@ -14,7 +14,7 @@ records the package-specific invariants that are easy to miss.
 ## Invariants
 
 - Accept only the URL contract implemented and tested in `src/content/evaluation-url.ts`.
-- Keep `sandbox="allow-scripts allow-same-origin allow-forms"` restrictive.
+- Keep `sandbox="allow-scripts allow-same-origin allow-forms allow-popups"`. The pre-start evaluation opens activity details in a new tab. Keep that tab sandboxed and retain `referrerpolicy="no-referrer"` on the iframe.
 - Store the URL under `embeddedUrl`; Office scopes document settings to this content-add-in instance and document.
 - Preserve one-time migration from `selectedURL<slideId>` until old presentations no longer need it.
 - Keep TypeScript in browser/bundler mode with explicit `office-js` global types.
