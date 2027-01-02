@@ -88,6 +88,16 @@ export async function claimAuditOutboxEvents(
   )
 }
 
+// A row has a lease owner only while it is LEASED; the deliveryState check
+// constraint enforces that, so matching the owner also matches the state. The
+// state is left out of the filter on purpose: with it, PostgreSQL plans these
+// single-row updates on a deliveryState index and reads every leased row,
+// including index entries of rows that have since moved on, instead of going
+// through the primary key.
+function leasedBy(eventId: string, workerId: string) {
+  return { eventId, leaseOwner: workerId }
+}
+
 export async function markAuditOutboxDelivered(
   client: ClaimClient,
   eventId: string,
@@ -97,7 +107,7 @@ export async function markAuditOutboxDelivered(
   assertWorkerId(workerId)
   const updated = await client.$transaction((tx) =>
     tx.assessmentAuditOutboxEvent.updateMany({
-      where: { eventId, deliveryState: 'LEASED', leaseOwner: workerId },
+      where: leasedBy(eventId, workerId),
       data: {
         deliveryState: 'DELIVERED_UNSEALED',
         deliveredAt,
@@ -120,7 +130,7 @@ export async function releaseAuditOutboxForRetry(
   assertWorkerId(workerId)
   const updated = await client.$transaction((tx) =>
     tx.assessmentAuditOutboxEvent.updateMany({
-      where: { eventId, deliveryState: 'LEASED', leaseOwner: workerId },
+      where: leasedBy(eventId, workerId),
       data: {
         deliveryState: 'PENDING',
         nextAttemptAt,
@@ -147,7 +157,7 @@ export async function quarantineAuditOutboxEvent(
   }
   const updated = await client.$transaction((tx) =>
     tx.assessmentAuditOutboxEvent.updateMany({
-      where: { eventId, deliveryState: 'LEASED', leaseOwner: workerId },
+      where: leasedBy(eventId, workerId),
       data: {
         deliveryState: 'QUARANTINED',
         quarantinedAt,

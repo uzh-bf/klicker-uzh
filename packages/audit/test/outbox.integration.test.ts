@@ -3,11 +3,15 @@ import { prisma, requireDisposableDatabase } from '@klicker-uzh/prisma'
 import {
   AUDIT_OUTBOX_LEASE_MILLISECONDS,
   type AuditEventDraft,
+  AuditOutboxLeaseLostError,
   type AuditTransactionClient,
   claimAuditOutboxEvents,
   createTrustedAuditContext,
   emitAuditEvents,
+  markAuditOutboxDelivered,
+  quarantineAuditOutboxEvent,
   recordStandaloneAuditEvents,
+  releaseAuditOutboxForRetry,
   runInAuditTransaction,
 } from '../src/index.js'
 
@@ -432,6 +436,91 @@ describe('transactional assessment audit outbox', () => {
       })
     } finally {
       await cleanup(userId, liveQuizId)
+    }
+  })
+
+  it('lets only the current lease owner settle a leased event', async () => {
+    const liveQuizId = randomUUID()
+    const correlationId = randomUUID()
+    const owner = 'audit-test-worker-1'
+    const other = 'audit-test-worker-2'
+
+    try {
+      await recordStandaloneAuditEvents(
+        prisma,
+        trustedContext(liveQuizId, randomUUID(), correlationId),
+        ['delivered', 'retried', 'quarantined'].map((outcome) => ({
+          eventType: 'ASSESSMENT_ACTION_REJECTED' as const,
+          producerOperationId: `${correlationId}:${outcome}`,
+          payload: {
+            actionType: 'START_ASSESSMENT' as const,
+            reasonCode: 'NOT_AUTHORIZED' as const,
+          },
+        }))
+      )
+      const settledAt = new Date(Date.now() + 30_000)
+      const claimed = (
+        await claimAuditOutboxEvents(prisma, owner, settledAt)
+      ).filter((row) => row.liveQuizId === liveQuizId)
+      expect(claimed).toHaveLength(3)
+      const [delivered, retried, quarantined] = claimed.map(
+        (row) => row.eventId
+      ) as [string, string, string]
+      const settle = (workerId: string) => [
+        () => markAuditOutboxDelivered(prisma, delivered, workerId, settledAt),
+        () => releaseAuditOutboxForRetry(prisma, retried, workerId, settledAt),
+        () =>
+          quarantineAuditOutboxEvent(
+            prisma,
+            quarantined,
+            workerId,
+            'TEST_REASON',
+            settledAt
+          ),
+      ]
+      const states = async () =>
+        Object.fromEntries(
+          (
+            await prisma.assessmentAuditOutboxEvent.findMany({
+              where: { liveQuizId },
+              select: { eventId: true, deliveryState: true },
+            })
+          ).map((row) => [row.eventId, row.deliveryState])
+        )
+
+      for (const attempt of settle(other)) {
+        await expect(attempt()).rejects.toBeInstanceOf(
+          AuditOutboxLeaseLostError
+        )
+      }
+      expect(await states()).toEqual({
+        [delivered]: 'LEASED',
+        [retried]: 'LEASED',
+        [quarantined]: 'LEASED',
+      })
+
+      for (const attempt of settle(owner)) {
+        await attempt()
+      }
+      const settled = {
+        [delivered]: 'DELIVERED_UNSEALED',
+        [retried]: 'PENDING',
+        [quarantined]: 'QUARANTINED',
+      }
+      expect(await states()).toEqual(settled)
+
+      // A settled event is no longer leased, so its former owner cannot
+      // settle it a second time.
+      for (const attempt of settle(owner)) {
+        await expect(attempt()).rejects.toBeInstanceOf(
+          AuditOutboxLeaseLostError
+        )
+      }
+      expect(await states()).toEqual(settled)
+    } finally {
+      await prisma.assessmentAuditOutboxEvent.deleteMany({
+        where: { liveQuizId },
+      })
     }
   })
 

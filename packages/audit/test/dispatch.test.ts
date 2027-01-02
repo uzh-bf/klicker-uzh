@@ -209,4 +209,46 @@ describe('assessment audit dispatcher', () => {
     expect(repository.retries).toEqual([])
     expect(releaseForRetry).not.toHaveBeenCalled()
   })
+
+  it('stops claiming once the run budget is spent and finishes the batch in flight', async () => {
+    const row = outboxRow()
+    const repository = new MemoryRepository([row])
+    repository.claim = async () => [row]
+    let clock = Date.parse('2026-08-11T08:00:10.000Z')
+
+    await expect(
+      dispatchAssessmentAuditOutbox({
+        repository,
+        sink: {
+          append: async () => {
+            clock += 400
+            return { outcome: 'CREATED', durableReceiptId: 'receipt' }
+          },
+        },
+        workerId: 'worker-1',
+        now: () => new Date(clock),
+        runBudgetMilliseconds: 1_000,
+      })
+    ).resolves.toMatchObject({ batches: 3, claimed: 3, delivered: 3 })
+  })
+
+  it('ends the run after a batch that delivers nothing and only releases retries', async () => {
+    const row = outboxRow()
+    const repository = new MemoryRepository([row])
+    const claim = vi.fn(async () => [row])
+    repository.claim = claim
+
+    await expect(
+      dispatchAssessmentAuditOutbox({
+        repository,
+        sink: {
+          append: async () => {
+            throw new Error('ServerBusy')
+          },
+        },
+        workerId: 'worker-1',
+      })
+    ).resolves.toMatchObject({ batches: 1, delivered: 0, retried: 1 })
+    expect(claim).toHaveBeenCalledTimes(1)
+  })
 })
