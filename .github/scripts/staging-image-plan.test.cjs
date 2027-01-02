@@ -350,7 +350,7 @@ test('the consolidated workflow separates preview, priority and ordinary cancell
   assert.match(workflow.concurrency.group, /github\.workflow/)
 })
 
-test('finite scan policy is validated before builds and isolated from ordinary scans', () => {
+test('preview evidence and admission are separate and staging retains its own policy', () => {
   const workflow = YAML.parse(fs.readFileSync(CONSOLIDATED, 'utf8'))
   const planStep = workflow.jobs['preview-plan'].steps.find((step) =>
     step.run?.includes('preview-image-plan.cjs validate')
@@ -363,13 +363,41 @@ test('finite scan policy is validated before builds and isolated from ordinary s
     planStep.env.PREVIEW_IMAGE_SCAN_POLICY_JSON,
     '${{ inputs.scanExceptionPolicyJson }}'
   )
-  const preview = workflow.jobs['preview-scan'].steps.find((step) =>
-    step.run?.includes('preview-image-receipt.cjs scan')
+  const evidenceJob = workflow.jobs['preview-scan']
+  assert.ok(
+    evidenceJob.steps.some((step) =>
+      step.run?.includes('preview-image-receipt.cjs produce')
+    )
+  )
+  assert.ok(
+    !evidenceJob.steps.some((step) =>
+      step.run?.includes('preview-image-receipt.cjs decide')
+    )
+  )
+  const admission = workflow.jobs['preview-admission']
+  assert.ok(admission.needs.includes('preview-scan'))
+  const decision = admission.steps.find((step) =>
+    step.run?.includes('preview-image-receipt.cjs decide')
   )
   assert.equal(
-    preview.env.PREVIEW_IMAGE_SCAN_POLICY_JSON,
-    '${{ inputs.scanExceptionPolicyJson }}'
+    decision.env.PREVIEW_ADMISSION_SELECTION,
+    '${{ inputs.admissionSelectionJson }}'
   )
+  assert.ok(
+    workflow.jobs['preview-finalize'].needs.includes('preview-admission')
+  )
+  for (const id of [
+    'preview-evidence-operation',
+    'preview-operation-admission',
+  ]) {
+    const job = workflow.jobs[id]
+    assert.ok(Object.values(job.permissions).every((scope) => scope === 'read'))
+    assert.ok(
+      !job.steps.some((step) =>
+        step.uses?.startsWith('docker/build-push-action')
+      )
+    )
+  }
   assert.ok(
     workflow.jobs.scan.steps.some((step) =>
       step.run?.includes('image-scan-receipt.cjs check')

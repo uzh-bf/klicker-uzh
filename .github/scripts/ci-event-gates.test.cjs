@@ -1406,6 +1406,32 @@ test('preview publications keep their correlation and cannot cancel source CI', 
     workflow.name + '-preview-' + inputs.correlationId
   )
   assert.equal(evaluate(workflow['run-name']), inputs.correlationId)
+  for (const operation of ['scan', 'evaluate']) {
+    inputs.evidenceRequestJson = JSON.stringify({
+      parent: 'a'.repeat(64),
+      operation,
+    })
+    const evidence = workflow.jobs['preview-evidence-operation']
+    assert.equal(evaluate(workflow.jobs['preview-plan'].if), false)
+    assert.equal(evaluate(evidence.if), true)
+    for (const action of ['docker/login-action', 'aquasecurity/setup-trivy']) {
+      const step = evidence.steps.find((step) =>
+        step.uses?.startsWith(action + '@')
+      )
+      assert.equal(evaluate(step.if), operation === 'scan')
+    }
+    assert.equal(
+      evaluate(workflow['run-name']),
+      `${inputs.correlationId}:${operation}:${'a'.repeat(64)}`
+    )
+    assert.equal(
+      evaluate(workflow.concurrency.group),
+      workflow.name + '-preview-' + inputs.correlationId
+    )
+  }
+  inputs.evidenceRequestJson = ''
+  assert.equal(evaluate(workflow.jobs['preview-plan'].if), true)
+  assert.equal(evaluate(workflow.jobs['preview-evidence-operation'].if), false)
   for (const id of [
     'plan',
     'build-migrator',

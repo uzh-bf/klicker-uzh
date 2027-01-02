@@ -163,6 +163,17 @@ it('staging rejects any preview exception annotation', () => {
   assert.equal(decision.ok, false)
 })
 
+it('staging refuses preview evidence even when its decision permits warnings', () => {
+  const decision = validateScanReceipt(
+    {
+      schemaVersion: 'klicker.preview-scan-evidence/v2',
+      decision: { result: 'allow-with-warnings' },
+    },
+    { digest: APP_DIGEST }
+  )
+  assert.equal(decision.ok, false)
+})
+
 function admissionArgs(jobRounds, receipts) {
   return {
     candidateSha: CANDIDATE_SHA,
