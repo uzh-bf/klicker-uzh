@@ -4,6 +4,7 @@ import type {
   KnowledgeGraphResponse,
 } from '@klicker-uzh/types'
 import { createRequire } from 'node:module'
+import { assertCurrentChatbotKnowledgeAccess } from './chatbotKnowledgeAccess'
 
 export type PublishedKnowledgeGraph = {
   kbId: string
@@ -84,16 +85,28 @@ export async function getPublishedKnowledgeGraphForChatbot(
   chatbotId: string,
   kbId?: string
 ): Promise<PublishedKnowledgeGraph> {
-  const bindings = await client.kBChatbot.findMany({
+  const enabledBindings = await client.kBChatbot.findMany({
     where: {
       chatbotId,
       isEnabled: true,
-      kb: { deletedAt: null, knowledgeGraphEnabled: true },
+      kb: { deletedAt: null },
     },
-    select: { kbId: true, kb: { select: { name: true } } },
+    select: {
+      kbId: true,
+      kb: { select: { name: true, knowledgeGraphEnabled: true } },
+    },
     orderBy: { kbId: 'asc' },
   })
 
+  // The access check compares the complete enabled scope. Graph availability
+  // only determines which of those knowledge bases can appear in the map.
+  if (enabledBindings.length > 0) {
+    await assertCurrentChatbotKnowledgeAccess(
+      { chatbotId, kbIds: enabledBindings.map((binding) => binding.kbId) },
+      { client }
+    )
+  }
+  const bindings = enabledBindings.filter(({ kb }) => kb.knowledgeGraphEnabled)
   const choices = bindings.map((binding) => ({
     id: binding.kbId,
     name: binding.kb.name,

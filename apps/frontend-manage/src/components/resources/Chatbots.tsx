@@ -1,14 +1,13 @@
 import type { ParsedUrlQuery } from 'node:querystring'
 import { useMutation, useQuery } from '@apollo/client'
 import {
-  AttachKbToChatbotDocument,
+  AttachKbToChatbotWithKnowledgeBasesDocument,
   type ChatModelCapability,
   GetChatbotPublishingCapabilityDocument,
   GetChatModelRegistryDocument,
   GetKbWithPermissionLevelDocument,
   GetUserCoursesDocument,
-  PermissionLevel,
-  QGetChatbotsInfoWithKnowledgeBasesDocument,
+  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Button, H2, Select, toast } from '@uzh-bf/design-system'
 import { useRouter } from 'next/router'
@@ -40,7 +39,7 @@ function Chatbots() {
   const [navigationState, setNavigationState] =
     useState<ChatbotNavigationState>(cleanNavigationState)
   const { data, loading } = useQuery(
-    QGetChatbotsInfoWithKnowledgeBasesDocument,
+    QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
     {
       fetchPolicy: 'network-only',
     }
@@ -56,8 +55,8 @@ function Chatbots() {
   })
   // A knowledge base page links here with `createForKb` to create a chatbot
   // that uses it. The id is kept in state because workspace navigation drops
-  // the parameter from the URL, and only a knowledge base the lecturer owns
-  // opens the creation flow; an unknown id is ignored.
+  // the parameter from the URL. The KB lookup requires current Read access,
+  // including direct and group grants. Ignore unknown or inaccessible IDs.
   const requestedCreateForKbId =
     typeof router.query?.createForKb === 'string'
       ? router.query.createForKb
@@ -71,12 +70,10 @@ function Chatbots() {
     skip: !createForKbId,
   })
   const kbForNewChatbot =
-    createForKbId &&
-    createForKbData?.getKb.id === createForKbId &&
-    createForKbData.getKb.permissionLevel === PermissionLevel.Owner
+    createForKbId && createForKbData?.getKb.id === createForKbId
       ? createForKbData.getKb
       : undefined
-  const [attachKb] = useMutation(AttachKbToChatbotDocument)
+  const [attachKb] = useMutation(AttachKbToChatbotWithKnowledgeBasesDocument)
   const {
     data: publishingCapabilityData,
     loading: publishingCapabilityLoading,
@@ -264,7 +261,9 @@ function Chatbots() {
     try {
       await attachKb({
         variables: { kbId, chatbotId },
-        refetchQueries: [{ query: QGetChatbotsInfoWithKnowledgeBasesDocument }],
+        refetchQueries: [
+          { query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument },
+        ],
         awaitRefetchQueries: true,
       })
     } catch (error) {

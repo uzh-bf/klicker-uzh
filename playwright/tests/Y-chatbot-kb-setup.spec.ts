@@ -2,8 +2,11 @@ import { expect, type Page } from '@playwright/test'
 import { getPrisma } from '../global-setup.js'
 import { test } from '../util/fixtures.js'
 import { selectOption } from '../util/fixtures/activities.js'
-import { mockGrowthBookFeatureFlags } from '../util/fixtures/manage.js'
-import { URL_MANAGE, USER_ID_TEST } from '../util/constants.js'
+import {
+  getGraphqlOperationName,
+  mockGrowthBookFeatureFlags,
+} from '../util/fixtures/manage.js'
+import { URL_MANAGE, USER_ID_TEST, USER_ID_TEST3 } from '../util/constants.js'
 
 const PREFIX = 'E2E KB Setup'
 const CHATBOT_NAME = `${PREFIX} Chatbot`
@@ -161,39 +164,117 @@ test.describe('Chatbot knowledge base setup', () => {
     ).toHaveAttribute('data-published', 'false')
   })
 
-  test('creates a chatbot that uses the knowledge base from the knowledge base page', async ({
+  for (const role of ['Owner', 'Read'] as const) {
+    test(`creates a chatbot from the knowledge base page with ${role} access`, async ({
+      page,
+    }) => {
+      const prisma = await getPrisma()
+      const kb = await prisma.kB.create({
+        data: {
+          name: KB_NAME,
+          ownerId: role === 'Owner' ? USER_ID_TEST : USER_ID_TEST3,
+          directPermissions:
+            role === 'Read'
+              ? { create: { userId: USER_ID_TEST, permissionLevel: 'READ' } }
+              : undefined,
+        },
+      })
+      try {
+        const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
+        await page.goto(`${manageUrl}/resources/knowledgeBases/${kb.id}`)
+        await expect(page.getByTestId('knowledge-base-detail')).toBeVisible()
+        if (role === 'Read') {
+          await expect(page.getByTestId('add-kb-resource')).toHaveCount(0)
+          await expect(
+            page.getByTestId('share-knowledge-base-detail')
+          ).toHaveCount(0)
+        }
+        await page.getByTestId('kb-chatbot-settings').locator('summary').click()
+        await page.getByTestId('kb-create-chatbot').click()
+
+        const chatbotNameField = page.getByTestId('create-chatbot-name')
+        await expect(chatbotNameField).toBeVisible()
+        await chatbotNameField.fill(CHATBOT_NAME)
+        await selectOption(
+          page,
+          '[data-cy="create-chatbot-course"]',
+          'Testkurs'
+        )
+        await page.getByTestId('submit-create-chatbot').click()
+
+        // The new chatbot opens on its Knowledge view with the knowledge base
+        // already connected, and the creation request is not repeated on reload.
+        await expect(
+          page.getByTestId('chatbot-enabled-knowledge-base')
+        ).toHaveText(KB_NAME)
+        const url = new URL(page.url())
+        expect(url.searchParams.get('view')).toBe('knowledge')
+        expect(url.searchParams.get('createForKb')).toBeNull()
+
+        // Revisit in the same Apollo session before reloading either page.
+        const chatbotId = url.searchParams.get('chatbotId')
+        expect(chatbotId).toBeTruthy()
+        await page.getByTestId('chatbot-kb-open').click()
+        await page.getByTestId('kb-chatbot-settings').locator('summary').click()
+        await expect(
+          page.getByTestId(`kb-linked-chatbot-${chatbotId}`)
+        ).toBeVisible()
+        await page.getByTestId('kb-back-to-chatbot').click()
+        await expect(
+          page.getByTestId('chatbot-enabled-knowledge-base')
+        ).toBeVisible()
+        await page.reload()
+        await expect(
+          page.getByTestId('chatbot-enabled-knowledge-base')
+        ).toHaveText(KB_NAME)
+        await expect(chatbotNameField).toHaveCount(0)
+
+        await expect(
+          prisma.kBChatbot.findFirst({
+            where: {
+              kbId: kb.id,
+              chatbot: { ownerId: USER_ID_TEST },
+              isEnabled: true,
+            },
+          })
+        ).resolves.toBeTruthy()
+      } finally {
+        await prisma.kB.delete({ where: { id: kb.id } })
+      }
+    })
+  }
+
+  test('keeps a shared KB readable without chatbot controls in a read-only session', async ({
     page,
   }) => {
     const prisma = await getPrisma()
     const kb = await prisma.kB.create({
-      data: { name: KB_NAME, ownerId: USER_ID_TEST },
+      data: {
+        name: KB_NAME,
+        ownerId: USER_ID_TEST3,
+        directPermissions: {
+          create: { userId: USER_ID_TEST, permissionLevel: 'READ' },
+        },
+      },
     })
-    const manageUrl = process.env.URL_MANAGE ?? URL_MANAGE
-
-    await page.goto(`${manageUrl}/resources/knowledgeBases/${kb.id}`)
-    await page.getByTestId('kb-chatbot-settings').locator('summary').click()
-    await page.getByTestId('kb-create-chatbot').click()
-
-    const chatbotNameField = page.getByTestId('create-chatbot-name')
-    await expect(chatbotNameField).toBeVisible()
-    await chatbotNameField.fill(CHATBOT_NAME)
-    await selectOption(page, '[data-cy="create-chatbot-course"]', 'Testkurs')
-    await page.getByTestId('submit-create-chatbot').click()
-
-    // The new chatbot opens on its Knowledge view with the knowledge base
-    // already connected, and the creation request is not repeated on reload.
-    await expect(page.getByTestId('chatbot-enabled-knowledge-base')).toHaveText(
-      KB_NAME
-    )
-    const url = new URL(page.url())
-    expect(url.searchParams.get('view')).toBe('knowledge')
-    expect(url.searchParams.get('createForKb')).toBeNull()
-
-    await page.reload()
-    await expect(page.getByTestId('chatbot-enabled-knowledge-base')).toHaveText(
-      KB_NAME
-    )
-    await expect(chatbotNameField).toHaveCount(0)
+    try {
+      await page.route('**/api/graphql*', async (route) => {
+        if (getGraphqlOperationName(route.request()) !== 'ManageUserProfile') {
+          return route.fallback()
+        }
+        const response = await route.fetch()
+        const profile = await response.json()
+        profile.data.userScope = 'READ_ONLY'
+        await route.fulfill({ response, json: profile })
+      })
+      await page.goto(
+        `${process.env.URL_MANAGE ?? URL_MANAGE}/resources/knowledgeBases/${kb.id}`
+      )
+      await expect(page.getByTestId('knowledge-base-detail')).toBeVisible()
+      await expect(page.getByTestId('kb-chatbot-settings')).toHaveCount(0)
+    } finally {
+      await prisma.kB.delete({ where: { id: kb.id } })
+    }
   })
 
   test('offers no way back for a chatbot the lecturer does not own', async ({

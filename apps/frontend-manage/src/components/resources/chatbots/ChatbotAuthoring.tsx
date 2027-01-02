@@ -6,7 +6,7 @@ import {
   ChatbotStatus,
   LocaleType,
   MSaveChatbotRevisionDocument,
-  QGetChatbotsInfoWithKnowledgeBasesDocument,
+  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
 import { CHATBOT_STANDARD_MODE_SCOPE_NOTE_MAX_LENGTH } from '@klicker-uzh/types'
@@ -158,7 +158,13 @@ const MEETING_CLOCK_LABELS = {
  * the authoring and publication review summaries.
  */
 export function formatCustomModeSettings(
-  t: ReturnType<typeof useTranslations<never>>,
+  t: (
+    key:
+      | 'manage.resources.chatbotCustomModeReplyLanguage'
+      | 'manage.resources.chatbotCustomModeMeetingClock'
+      | (typeof REPLY_LANGUAGE_LABELS)[ReplyLanguageOption]
+      | (typeof MEETING_CLOCK_LABELS)[MeetingClockOption]
+  ) => string,
   mode: {
     replyLanguage?: ReplyLanguageOption | null
     meetingClock?: MeetingClockOption | null
@@ -565,7 +571,7 @@ function CustomModesEditor({
                   },
                 },
                 refetchQueries: [
-                  { query: QGetChatbotsInfoWithKnowledgeBasesDocument },
+                  { query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument },
                 ],
                 awaitRefetchQueries: true,
               })
@@ -1261,7 +1267,8 @@ function ChatbotAuthoring({
                           },
                           refetchQueries: [
                             {
-                              query: QGetChatbotsInfoWithKnowledgeBasesDocument,
+                              query:
+                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
                             },
                           ],
                           awaitRefetchQueries: true,
@@ -1467,7 +1474,8 @@ function ChatbotAuthoring({
                           },
                           refetchQueries: [
                             {
-                              query: QGetChatbotsInfoWithKnowledgeBasesDocument,
+                              query:
+                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
                             },
                           ],
                           awaitRefetchQueries: true,
@@ -1872,7 +1880,8 @@ function ChatbotAuthoring({
                           },
                           refetchQueries: [
                             {
-                              query: QGetChatbotsInfoWithKnowledgeBasesDocument,
+                              query:
+                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
                             },
                           ],
                           awaitRefetchQueries: true,

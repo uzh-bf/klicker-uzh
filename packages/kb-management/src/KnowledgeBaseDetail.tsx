@@ -21,11 +21,13 @@ import type { KnowledgeBaseAccessBadge } from './KnowledgeBaseManager'
 function KnowledgeBaseDetail({
   kbId,
   backLink,
+  canAuthorChatbots,
   advanced = false,
   onShare,
   accessBadge: AccessBadge,
 }: {
   kbId: string
+  canAuthorChatbots: boolean
   // Advanced mode adds usage and quota figures, resource search and filters,
   // the bulk ingestion action, the indexed sources and the knowledge graph
   // panel. The simple page keeps what a lecturer needs to describe the
@@ -46,6 +48,7 @@ function KnowledgeBaseDetail({
     GetKbWithPermissionLevelDocument,
     {
       variables: { id: kbId },
+      fetchPolicy: 'network-only',
     }
   )
 
@@ -107,6 +110,8 @@ function KnowledgeBaseDetail({
   const canManageAccess =
     permissionLevel === PermissionLevel.Admin ||
     permissionLevel === PermissionLevel.Owner
+  const canUseInChatbot =
+    canAuthorChatbots && (canWrite || permissionLevel === PermissionLevel.Read)
   const isOwner = permissionLevel === PermissionLevel.Owner
   const formatFileSize = (sizeBytes: number) => {
     if (sizeBytes < 1024) return `${format.number(sizeBytes)} B`
@@ -288,7 +293,7 @@ function KnowledgeBaseDetail({
         }}
       />
       {advanced ? <KnowledgeBaseImportedSourceList kbId={kbId} /> : null}
-      {isOwner ? (
+      {canUseInChatbot ? (
         <KnowledgeBaseChatbotBindings kbId={kbId} onChanged={refreshMetrics} />
       ) : null}
       {advanced && isOwner ? <KnowledgeGraphPanel kbId={kbId} /> : null}

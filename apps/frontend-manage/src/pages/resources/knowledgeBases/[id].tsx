@@ -1,7 +1,8 @@
 import { useQuery } from '@apollo/client'
 import {
+  ManageUserProfileDocument,
   ObjectType,
-  QGetChatbotsInfoWithKnowledgeBasesDocument,
+  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { KnowledgeBaseDetail } from '@klicker-uzh/kb-management'
 import type { GetStaticPropsContext } from 'next'
@@ -12,7 +13,10 @@ import AiBetaUnavailable from '../../../components/AiBetaUnavailable'
 import Layout from '../../../components/Layout'
 import ObjectSharingModalWrapper from '../../../components/sharing/ObjectSharingModalWrapper'
 import SharedResourceAccess from '../../../components/sharing/SharedResourceAccess'
-import { useAiFeaturesEnabled } from '../../../lib/hooks/useAiFeaturesEnabled'
+import {
+  useAiFeaturesEnabled,
+  useChatbotAuthoringAccess,
+} from '../../../lib/hooks/useAiFeaturesEnabled'
 import {
   AiSettingsModeSwitch,
   useAiSettingsMode,
@@ -21,6 +25,15 @@ import {
 function KnowledgeBasePage({ kbId }: { kbId: string }) {
   const t = useTranslations()
   const aiFeaturesEnabled = useAiFeaturesEnabled()
+  // Layout refreshes this profile on every visit.
+  const { data: profile } = useQuery(ManageUserProfileDocument, {
+    fetchPolicy: 'cache-only',
+    ssr: false,
+  })
+  const { canAuthorChatbots } = useChatbotAuthoringAccess(
+    profile?.userProfile?.catalyst,
+    profile?.userScope
+  )
   const [settingsMode, setSettingsMode] = useAiSettingsMode()
   const router = useRouter()
   const [sharingTarget, setSharingTarget] = useState<{
@@ -32,23 +45,24 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
       ? router.query.chatbotId
       : undefined
   const { data: chatbotData } = useQuery(
-    QGetChatbotsInfoWithKnowledgeBasesDocument,
-    { skip: !requestedChatbotId || !aiFeaturesEnabled }
+    QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+    { skip: !requestedChatbotId || !aiFeaturesEnabled || !canAuthorChatbots }
   )
   // The way back is offered only for one of the lecturer's own chatbots and is
   // built from that chatbot, never from the raw query parameter.
   const chatbot = chatbotData?.getChatbotsInfo?.find(
     ({ id }) => id === requestedChatbotId
   )
-  const backLink = chatbot
-    ? {
-        href: `/resources/chatbots?chatbotId=${encodeURIComponent(chatbot.id)}&view=knowledge`,
-        label: t('manage.resources.backToChatbotSetup'),
-        message: t('manage.resources.chatbotKnowledgeBaseBanner', {
-          name: chatbot.name,
-        }),
-      }
-    : undefined
+  const backLink =
+    canAuthorChatbots && chatbot
+      ? {
+          href: `/resources/chatbots?chatbotId=${encodeURIComponent(chatbot.id)}&view=knowledge`,
+          label: t('manage.resources.backToChatbotSetup'),
+          message: t('manage.resources.chatbotKnowledgeBaseBanner', {
+            name: chatbot.name,
+          }),
+        }
+      : undefined
 
   return (
     <Layout displayName={t('kb.title')}>
@@ -63,6 +77,7 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
           <KnowledgeBaseDetail
             kbId={kbId}
             backLink={backLink}
+            canAuthorChatbots={canAuthorChatbots}
             advanced={settingsMode === 'advanced'}
             onShare={setSharingTarget}
             accessBadge={SharedResourceAccess}

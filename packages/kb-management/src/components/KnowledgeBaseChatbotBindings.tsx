@@ -1,17 +1,17 @@
 import { useMutation, useQuery } from '@apollo/client'
 import {
-  AttachKbToChatbotDocument,
+  AttachKbToChatbotWithKnowledgeBasesDocument,
   ChatbotStatus,
-  DetachKbFromChatbotDocument,
-  QGetKbChatbotBindingsWithKnowledgeBasesDocument,
-  QGetChatbotsInfoWithKnowledgeBasesDocument,
+  DetachKbFromChatbotByBindingDocument,
+  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+  QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Button,
   SelectField,
   Skeleton,
-  UserNotification,
   toast,
+  UserNotification,
 } from '@uzh-bf/design-system'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
@@ -30,16 +30,17 @@ function KnowledgeBaseChatbotBindings({
     string | undefined
   >()
   const { data, loading, error } = useQuery(
-    QGetKbChatbotBindingsWithKnowledgeBasesDocument,
+    QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
     {
       variables: { kbId },
+      fetchPolicy: 'network-only',
     }
   )
   const [attachKb, { loading: attaching }] = useMutation(
-    AttachKbToChatbotDocument
+    AttachKbToChatbotWithKnowledgeBasesDocument
   )
   const [detachKb, { loading: detaching }] = useMutation(
-    DetachKbFromChatbotDocument
+    DetachKbFromChatbotByBindingDocument
   )
   const bindings = data?.getKbChatbotBindings ?? []
   const selectedBinding = bindings.find(
@@ -52,6 +53,7 @@ function KnowledgeBaseChatbotBindings({
     ({ id }) => id !== kbId
   )
   const replacing = replacementKb != null
+  const replacementKbName = replacementKb?.name
   const mutating = attaching || detaching
   const summary = loading
     ? t('shared.generic.loading')
@@ -63,10 +65,12 @@ function KnowledgeBaseChatbotBindings({
 
   const refetchQueries = [
     {
-      query: QGetKbChatbotBindingsWithKnowledgeBasesDocument,
+      query: QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
       variables: { kbId },
     },
-    { query: QGetChatbotsInfoWithKnowledgeBasesDocument },
+    {
+      query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+    },
   ]
 
   const handleAttach = async () => {
@@ -109,13 +113,9 @@ function KnowledgeBaseChatbotBindings({
   return (
     <details className="mt-6" data-cy="kb-chatbot-settings">
       <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-2">
-        <span
-          className="font-semibold text-slate-900"
-          role="heading"
-          aria-level={2}
-        >
+        <h2 className="font-semibold text-slate-900">
           {t('kb.chatbotsTitle')}
-        </span>
+        </h2>
         <span className="text-sm text-slate-600" data-cy="kb-chatbot-summary">
           {summary}
         </span>
@@ -125,8 +125,7 @@ function KnowledgeBaseChatbotBindings({
       </summary>
       <section className="mt-3" data-cy="kb-chatbot-bindings">
         <p className="text-sm text-slate-600">{t('kb.chatbotsDescription')}</p>
-        {/* The chatbots page validates this id against the lecturer's own
-            knowledge bases before offering to connect it. */}
+        {/* The chatbots page checks that the lecturer can read this KB. */}
         <Link
           href={`/resources/chatbots?createForKb=${encodeURIComponent(kbId)}`}
           className="mt-2 inline-block text-sm font-medium text-primary-100 hover:underline"
@@ -188,9 +187,13 @@ function KnowledgeBaseChatbotBindings({
               <UserNotification
                 type="warning"
                 className={{ root: 'mt-3' }}
-                message={t('kb.chatbotReplacementWarning', {
-                  kbName: replacementKb?.name ?? '',
-                })}
+                message={
+                  replacementKbName
+                    ? t('kb.chatbotReplacementWarning', {
+                        kbName: replacementKbName,
+                      })
+                    : t('kb.chatbotReplacementHiddenWarning')
+                }
                 data={{ cy: 'kb-chatbot-replacement-warning' }}
               />
             ) : null}

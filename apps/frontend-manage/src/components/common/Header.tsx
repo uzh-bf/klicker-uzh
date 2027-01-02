@@ -10,7 +10,6 @@ import {
   GetUserCoursesDocument,
   GetUserRunningLiveQuizzesDocument,
   type ManageUserProfileQuery,
-  UserLoginScope,
   UserRole,
 } from '@klicker-uzh/graphql/dist/ops'
 import { publicUrls } from '@klicker-uzh/shared-components/src/deployment/publicUrls'
@@ -28,7 +27,7 @@ import { useRouter } from 'next/router'
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { useManageAiCapability } from '../featureFlags/ManageFeatureFlagProvider'
+import { useChatbotAuthoringAccess } from '../../lib/hooks/useAiFeaturesEnabled'
 import SupportModal from './SupportModal'
 
 type UserProfile = NonNullable<ManageUserProfileQuery['userProfile']>
@@ -44,17 +43,8 @@ function Header({
   const t = useTranslations()
   const [showSupportModal, setShowSupportModal] = useState(false)
   const learningAnalyticsEnabled = useFeatureFlag('learning-analytics')
-  const { state: aiCapability, betaEnabled } = useManageAiCapability()
-  const showBroaderAi =
-    aiCapability === 'enabled' || aiCapability === 'temporarilyUnavailable'
-  const aiBetaEnabled = useFeatureFlag('ai-beta')
-  const canAuthorChatbots =
-    showBroaderAi &&
-    aiBetaEnabled &&
-    betaEnabled &&
-    user?.catalyst === true &&
-    (userScope === UserLoginScope.FullAccess ||
-      userScope === UserLoginScope.AccountOwner)
+  const { aiCapability, showBroaderAi, canAuthorChatbots } =
+    useChatbotAuthoringAccess(user?.catalyst, userScope)
 
   const { data: pendingRequestData } = useQuery(
     CountCatalogSharingRequestsDocument
