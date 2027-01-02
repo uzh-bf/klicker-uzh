@@ -42,15 +42,40 @@ recorded them.
 canonical data for that participant; `false` excludes all of it. Returning to
 `true` makes all stored canonical data eligible for future exports again.
 `learningAnalyticsConsent = true` allows eligible individual learning analytics
-to include all stored activity history after a course has been recomputed
-strictly after the current choice; `false` excludes individual learning
-analytics. The privacy policy also makes Learning Analytics voluntary at course
+to use attempts from the current interval, starting at
+`learningAnalyticsChoiceAt`. A refusal or pending withdrawal excludes the
+participant. Progress and activity scores use attempt details so that a retry
+after opting in can count independently of previous attempts. Lifetime
+correctness counters that cross the choice boundary cannot establish exact
+first and last correctness for the eligible interval. Those computations stop
+until the missing attempt-level information is available.
+
+Daily, weekly, monthly and course summaries record the effective choice
+timestamp in `ParticipantAnalytics.sourceChoiceAt`. Aggregate and activity
+computations reuse a summary only if this timestamp matches the participant’s
+current eligible choice. An older interval or a missing timestamp excludes
+the row, even if the participant later opts in on the same day. Recomputing
+the period replaces its totals and source timestamp together.
+
+The privacy policy also makes Learning Analytics voluntary at course
 level, but no course-level activation setting exists in this schema yet;
 `Course.areAnalyticsValid` records only whether previously computed data are
 still valid and must not be reused as that setting. The course-level choice is
 owned by a later layer.
 
 An analytics withdrawal request is created only on a true-to-false transition.
+The account boundary also owns the shared analytics eligibility generation:
+`AnalyticsEligibilityGeneration` holds one row (`id = 0`) whose counter
+advances whenever a participant joins or leaves the eligible cohort, and
+stored course analytics are marked invalid in the same transaction so they can
+only be reused after a recomputation under the new choice set. The counter
+advances under the learning-analytics advisory-lock key pair in
+`packages/graphql/src/lib/learningAnalytics.ts`, which every analytics writer
+must also acquire before it revalidates a generation it captured earlier. A
+first recorded decline, a renewal that keeps an ineligible choice, and a
+research-only change leave the cohort unchanged and therefore do not advance
+it. While the Python analytics writers remain contained, the counter is the
+contract they have to honour on reactivation.
 The migration initializes existing accounts with
 `learningAnalyticsConsent = false` and records no choice, so legacy analytics
 data for an account whose first recorded choice is false is not represented by
