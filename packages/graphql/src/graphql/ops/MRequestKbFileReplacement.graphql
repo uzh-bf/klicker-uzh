@@ -4,6 +4,9 @@ mutation RequestKbFileReplacement(
   $fileName: String!
   $contentType: String!
   $sizeBytes: Int!
+  $transferAttestationVersion: String!
+  $rightsConfirmed: Boolean!
+  $personalDataConfirmed: Boolean!
 ) {
   requestKbFileReplacement(
     kbId: $kbId
@@ -11,6 +14,9 @@ mutation RequestKbFileReplacement(
     fileName: $fileName
     contentType: $contentType
     sizeBytes: $sizeBytes
+    transferAttestationVersion: $transferAttestationVersion
+    rightsConfirmed: $rightsConfirmed
+    personalDataConfirmed: $personalDataConfirmed
   ) {
     uploadSasURL
     containerName

@@ -5,6 +5,7 @@
       "profile": "manage",
       "specs": [
         "Y-ai-beta-availability.spec.ts",
+        "Y-kb-management-ux.spec.ts",
         "Y-chatbot-kb-setup.spec.ts",
         "Y-question-generation-failure-gallery.spec.ts",
         "Y-question-generation-review.spec.ts"
@@ -51,7 +52,6 @@
         "Y-chat-knowledge-graph.spec.ts",
         "Y-chat-workspace-panel.spec.ts",
         "Y-kb-domain-selection.spec.ts",
-        "Y-kb-management-ux.spec.ts",
         "Y-manage-assistant.spec.ts",
         "Y-response-examples.spec.ts"
       ]

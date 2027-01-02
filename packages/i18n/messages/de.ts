@@ -2310,6 +2310,18 @@ Da die KlickerUZH-App noch nicht im iOS-App-Store verfügbar ist, folgen Sie die
     fileRejected: 'Wählen Sie eine unterstützte Datei mit maximal 25 MB.',
     filesRejected:
       'Diese Dateien wurden übersprungen: {files}. Verwenden Sie PDF-, TXT- oder MD-Dateien mit maximal 25 MB.',
+    materialConfirmationTitle:
+      'Nutzungsrechte und personenbezogene Daten prüfen',
+    materialConfirmationDescription:
+      'Die Berechtigung zur Ablage im LMS deckt die Nutzung in einer KI-gestützten Wissensbasis und in Antworten nicht automatisch ab. Prüfen Sie Lizenzbedingungen, Quellenangaben sowie Beschränkungen von Nutzerkreis und Nutzungsdauer. Die Materialien dürfen keine personenbezogenen Daten enthalten.',
+    rightsConfirmation:
+      'Ich bin berechtigt, dieses Material in der KI-gestützten Wissensbasis und in Antworten zu verwenden, und halte die geltenden Nutzungsbedingungen und Beschränkungen ein.',
+    personalDataConfirmation:
+      'Ich habe die ausgewählten Materialien geprüft. Sie enthalten keine personenbezogenen Daten.',
+    transferNoticeExpired:
+      'Der Hinweis zur Materialübertragung wurde geändert. Laden Sie die Seite neu und bestätigen Sie den aktualisierten Hinweis, bevor Sie Ihr Material übermitteln.',
+    materialConfirmationRequired:
+      'Bestätigen Sie beide Erklärungen, um die Übertragung zu starten.',
     replaceFile: 'Datei ersetzen',
     replaceFileTitle: 'Datei ersetzen',
     replaceAndIngest: 'Ersetzen und verarbeiten',
