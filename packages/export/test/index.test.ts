@@ -547,6 +547,22 @@ describe('@klicker-uzh/export', () => {
     expect(out[11]).toBe(3) // instancePointsMultiplier
   })
 
+  it('keeps participant and invitation rows on their own worksheets', async () => {
+    const course = createCourseExportResult('Course A')
+    course.data.participantRows.push(['participant-1'])
+    course.data.invitationRows.push(['invitation-1'])
+    const path = await writeCombinedWorkbook([course], await createTempDir())
+
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.readFile(path)
+    expect(workbook.getWorksheet('Course A PART')?.getCell('A2').text).toBe(
+      'participant-1'
+    )
+    expect(workbook.getWorksheet('Course A INV')?.getCell('A2').text).toBe(
+      'invitation-1'
+    )
+  })
+
   it('freezes the header row and enables filters on workbook sheets', async () => {
     const outputDir = await createTempDir()
     const outputPath = await writeCombinedWorkbook(

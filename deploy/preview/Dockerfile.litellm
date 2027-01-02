@@ -1,10 +1,14 @@
 FROM ghcr.io/berriai/litellm@sha256:7d6ae6c8d73d1b6aea4cb75d07c4a8a953f0809b0764522b8eab693734c5e905
 
-# The preview proxy uses no LiteLLM database. Keep dependency updates inside the
-# upstream package constraints.
+# The preview proxy uses no LiteLLM database. The 1.114 proxy runtime supports
+# pypdf 7. Keep the loader, locales and compatibility library on the same glibc.
 RUN apk add --no-cache \
+      'glibc-2.44=2.44-r35' \
+      'glibc-2.44-locale-posix=2.44-r35' \
+      'ld-linux-2.44=2.44-r35' \
+      'libcrypt1-2.44=2.44-r35' \
       'libexpat1=2.10.0-r0' \
-      'nodejs-26=26.13.1-r0' \
+      'nodejs-26=26.15.1-r0' \
       'openssl-4.0=4.0.4-r0' \
       'openssl-4.0-libcrypto=4.0.4-r0' \
       'openssl-4.0-libssl=4.0.4-r0' \
@@ -15,10 +19,10 @@ RUN apk add --no-cache \
       'ddtrace==4.15.6' \
       'dnspython==2.9.2' \
       'filelock==4.2.1' \
-      'litellm[proxy]==1.112.0' \
+      'litellm[proxy]==1.114.0' \
       'oauthlib==4.0.1' \
       'pyasn1==0.6.5' \
-      'pypdf==6.21.4' \
+      'pypdf==7.2.0' \
  && PYTHONPATH=/usr/share/python-wheels/pip-26.2.2-py3-none-any.whl python -m pip check \
  && mkdir -m 0700 /home/klicker-proxy \
  && chown 65532:65532 /home/klicker-proxy

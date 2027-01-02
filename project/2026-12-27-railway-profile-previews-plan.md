@@ -76,7 +76,19 @@ One build of a frontend should work for two independent previews. The five appli
 
 The source batch ends at a reviewed draft update with focused tests, standard checks and source CI. Use the existing task checkout and its managed build tools. If the engine is offline or space is insufficient, preserve retained data and complete independent verification. The operator may choose the legacy build contract for rollback. Never activate an isolated build with incomplete bindings. Paid deployment, publication, DNS, credential changes, data reset, merge and release remain outside this batch.
 
+### Preview image dependency repair
+
+Update the shared HTTP client and database driver resolutions, limit the ZIP reader override to its spreadsheet consumer, and update the Azurite and LiteLLM helper recipes. Keep existing package age rules, staging warnings and mandatory preview scans. Check the dependency graph, spreadsheet streaming and round trips, Prisma, authentication and workers. Exercise storage and the proxy with synthetic data, including the PDF reader on a supported proxy release.
+
+Use one draft against `v3-ai` for the source repair. Check the diff, repository hooks, independent review and source CI. A new publication and hosted verification require separate decisions. A source check cannot qualify a registry image. Keep the operator changes local and verify request limits and pending changes independently with synthetic responses.
+
 ## Progress
+
+1 January 2027. The API and student MCP now resolve `ws@8.23.4` under the unchanged 14-day policy. A local subscription delivered two events and closed cleanly. Local ARM64 and translated AMD64 scans found no remaining WebSocket findings in either production dependency tree. A new publication still requires separate approval and scans of the resulting images.
+
+The ExcelJS streaming reader intermittently missed workbook metadata with both ZIP versions. Klicker uses the regular workbook reader. Verify worksheet contents through that API and check the ZIP parser separately against the same exported files.
+
+31 December 2026. The frozen installation, workspace checks, full build and initial spreadsheet tests passed. Local Linux checks covered the production dependency trees, Auth bundle, traced fixtures and both non-root helper processes. Further scans flagged WebSocket advisories in the API and student MCP.
 
 29 December 2026. Reused one standalone build per frontend across two local HTTPS domains with separate disposable databases. The same browser required fresh lecturer and participant logins on the second domain. Both runs checked scoped session cookies, Control, Chat, encrypted GraphQL subscriptions, private server rendering and the QR destination before and after hydration. On the second domain, a course opened Chat in the drawer and passed the current page context. All original package files matched their pre-test hashes. This exercise used a local gateway, synthetic accounts and a stand-in for Blob assets. It made no model requests and did not qualify any hosted environment.
 
