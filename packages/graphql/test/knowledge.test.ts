@@ -1120,6 +1120,7 @@ describe('Integration tests for knowledge base CRUD', () => {
         chatbotId: chatbot.id,
         chatbotName: chatbot.name,
         chatbotStatus: chatbot.status,
+        canAttach: true,
         enabledKbId: kb.id,
         enabledKbName: kb.name,
         enabledKbs: [
@@ -1579,6 +1580,14 @@ describe('Integration tests for knowledge base CRUD', () => {
     expect(revoked?.knowledgeBaseOptions).toEqual([
       { id: kb.id, name: kb.name, available: false },
     ])
+    await expect(
+      getKbChatbotBindings({ kbId: kb.id }, userOneCtx)
+    ).resolves.toEqual([
+      expect.objectContaining({ chatbotId: chatbot.id, canAttach: false }),
+    ])
+    await expect(
+      attachKbToChatbot({ kbId: kb.id, chatbotId: chatbot.id }, userOneCtx)
+    ).rejects.toMatchObject({ extensions: { code: 'KB_OWNER_READ_REQUIRED' } })
 
     await prisma.permission.create({
       data: {
@@ -1591,6 +1600,11 @@ describe('Integration tests for knowledge base CRUD', () => {
       where: { kbId: kb.id, userId: userTwoCtx.user.sub },
     })
     const [restored] = (await getChatbotsInfo(userOneCtx)) ?? []
+    await expect(
+      getKbChatbotBindings({ kbId: kb.id }, userOneCtx)
+    ).resolves.toEqual([
+      expect.objectContaining({ chatbotId: chatbot.id, canAttach: true }),
+    ])
     expect(restored?.enabledKnowledgeBases).toEqual([
       expect.objectContaining({
         id: kb.id,

@@ -822,15 +822,32 @@ async function lockChatbotForCleanup(
   `
 }
 
-async function lockKbOrThrow(prisma: DB.Prisma.TransactionClient, id: string) {
+async function lockKbForBindingChangeOrThrow(
+  prisma: DB.Prisma.TransactionClient,
+  id: string,
+  requiredOwnerId?: string
+) {
+  // Both attachment and soft deletion lock the KB before the chatbot. Allow
+  // group deletion to recreate a surviving grant while a chatbot admin waits
+  // for that group. NO KEY UPDATE permits the required foreign-key check.
+  const ownerFilter =
+    requiredOwnerId === undefined
+      ? DB.Prisma.empty
+      : DB.Prisma.sql`AND "ownerId" = CAST(${requiredOwnerId} AS UUID)`
   const lockedKb = await prisma.$queryRaw<
-    Array<{ id: string; name: string; ownerId: string }>
+    Array<{
+      id: string
+      name: string
+      ownerId: string
+      activeGraphBuildId: string | null
+    }>
   >`
-    SELECT "id", "name", "ownerId"
+    SELECT "id", "name", "ownerId", "activeGraphBuildId"
     FROM "public"."KB"
     WHERE "id" = CAST(${id} AS UUID)
       AND "deletedAt" IS NULL
-    FOR UPDATE
+      ${ownerFilter}
+    FOR NO KEY UPDATE
   `
   if (lockedKb.length === 0) {
     throw new GraphQLError('KB not found')
@@ -843,7 +860,7 @@ async function lockReadableKbOrThrow(
   id: string,
   userId: string
 ) {
-  const lockedKb = await lockKbOrThrow(prisma, id)
+  const lockedKb = await lockKbForBindingChangeOrThrow(prisma, id)
   const permissionLevel = await getLiveKbPermissionLevel(
     prisma,
     lockedKb.ownerId,
@@ -1753,21 +1770,30 @@ export async function getKbChatbotBindings(
 
   const chatbotOwnerIds = [...new Set(chatbots.map(({ ownerId }) => ownerId))]
   const bindingKbIds = [
-    ...new Set(
-      chatbots.flatMap(({ knowledgeBases }) =>
+    ...new Set([
+      kbId,
+      ...chatbots.flatMap(({ knowledgeBases }) =>
         knowledgeBases.map(({ kb }) => kb.id)
-      )
-    ),
+      ),
+    ]),
   ]
   const relevantUserIds = [...new Set([ctx.user.sub, ...chatbotOwnerIds])]
-  const knowledgeBases =
-    bindingKbIds.length === 0
-      ? []
-      : await getKnowledgeBasesWithLivePermissions(ctx.prisma, {
-          where: { id: { in: bindingKbIds } },
-          userIds: relevantUserIds,
-        })
+  const knowledgeBases = await getKnowledgeBasesWithLivePermissions(
+    ctx.prisma,
+    {
+      where: { id: { in: bindingKbIds } },
+      userIds: relevantUserIds,
+    }
+  )
   const knowledgeBaseById = new Map(knowledgeBases.map((kb) => [kb.id, kb]))
+  const targetKb = knowledgeBaseById.get(kbId)
+  if (
+    !targetKb ||
+    targetKb.deletedAt !== null ||
+    !hasKbRead(targetKb, ctx.user.sub)
+  ) {
+    throw new GraphQLError('KB not found')
+  }
 
   return chatbots.map((chatbot) => {
     const enabledKbs = chatbot.knowledgeBases.map((binding) => {
@@ -1796,6 +1822,7 @@ export async function getKbChatbotBindings(
       chatbotId: chatbot.id,
       chatbotName: chatbot.name,
       chatbotStatus: chatbot.status,
+      canAttach: hasKbRead(targetKb, chatbot.ownerId),
       enabledKbs,
       enabledKbId: onlyEnabledKb?.id ?? null,
       enabledKbName: onlyEnabledKb?.name ?? null,
@@ -1922,6 +1949,7 @@ export async function attachKbToChatbot(
       chatbotId,
       chatbotName: chatbot.name,
       chatbotStatus: chatbot.status,
+      canAttach: true,
       enabledKbId: kbId,
       enabledKbName: kb.name,
       enabledKbs: [
@@ -2222,11 +2250,11 @@ export async function deleteKb({ id }: { id: string }, ctx: ContextWithUser) {
   await assertManageAiEnabled(ctx)
   const { kb, deletionInputs } = await ctx.prisma.$transaction(
     async (prisma) => {
-      await lockKbAccessOrThrow(prisma, id, ctx.user.sub, 'OWNER')
-      const graphState = await prisma.kB.findUniqueOrThrow({
-        where: { id },
-        select: { activeGraphBuildId: true },
-      })
+      const graphState = await lockKbForBindingChangeOrThrow(
+        prisma,
+        id,
+        ctx.user.sub
+      )
       if (graphState.activeGraphBuildId) {
         throw new GraphQLError('KB cannot be deleted while a graph build runs')
       }

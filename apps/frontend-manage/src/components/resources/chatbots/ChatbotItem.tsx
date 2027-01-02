@@ -3,13 +3,21 @@ import { KnowledgeBaseMaterialsReadiness } from '@klicker-uzh/kb-management'
 import { Badge } from '@uzh-bf/design-system'
 import { useTranslations } from 'next-intl'
 import { twMerge } from 'tailwind-merge'
+import SharedResourceAccess from '../../sharing/SharedResourceAccess'
 import { getChatbotStatusTranslationKey } from './chatbotStatus'
 
 // The list only reads these fields, so its items do not have to carry the whole
 // chatbot entity.
 type ChatbotListItem = Pick<
   Chatbot,
-  'courses' | 'enabledKnowledgeBases' | 'id' | 'name' | 'status'
+  | 'courses'
+  | 'enabledKnowledgeBases'
+  | 'id'
+  | 'name'
+  | 'status'
+  | 'ownerShortname'
+  | 'isShared'
+  | 'permissionLevel'
 >
 
 function ChatbotItem({
@@ -24,17 +32,18 @@ function ChatbotItem({
   const t = useTranslations()
   const courseNames = chatbot.courses?.map((course) => course.name) ?? []
   const knowledgeBase = chatbot.enabledKnowledgeBases?.[0]
-  const knowledgeBaseLabel = !knowledgeBase
-    ? t('manage.resources.chatbotListNoKnowledgeBase')
-    : !knowledgeBase.id || !knowledgeBase.name
-      ? t('manage.resources.chatbotListKnowledgeBaseRedacted')
-      : !knowledgeBase.available
-        ? t('manage.resources.chatbotListKnowledgeBaseUnavailable', {
-            kbName: knowledgeBase.name,
-          })
-        : t('manage.resources.chatbotListKnowledgeBase', {
-            kbName: knowledgeBase.name,
-          })
+  function getKnowledgeBaseLabel() {
+    if (!knowledgeBase) return t('manage.resources.chatbotListNoKnowledgeBase')
+    if (!knowledgeBase.id || !knowledgeBase.name) {
+      return t('manage.resources.chatbotListKnowledgeBaseRedacted')
+    }
+    return t(
+      knowledgeBase.available
+        ? 'manage.resources.chatbotListKnowledgeBase'
+        : 'manage.resources.chatbotListKnowledgeBaseUnavailable',
+      { kbName: knowledgeBase.name }
+    )
+  }
 
   return (
     <button
@@ -56,6 +65,15 @@ function ChatbotItem({
             {t(getChatbotStatusTranslationKey(chatbot.status))}
           </Badge>
         </div>
+        {chatbot.isShared ? (
+          <div data-cy="chatbot-shared">
+            <SharedResourceAccess
+              name={chatbot.name}
+              permissionLevel={chatbot.permissionLevel}
+              ownerShortname={chatbot.ownerShortname}
+            />
+          </div>
+        ) : null}
         <div className="text-sm text-gray-500">
           {courseNames.length > 0
             ? t('manage.resources.linkedCoursesList', {
@@ -64,7 +82,7 @@ function ChatbotItem({
             : t('manage.resources.noLinkedCourses')}
         </div>
         <div className="text-sm text-gray-500" data-cy="chatbot-list-materials">
-          {knowledgeBaseLabel}
+          {getKnowledgeBaseLabel()}
         </div>
         {knowledgeBase?.materialsReadiness ? (
           <KnowledgeBaseMaterialsReadiness

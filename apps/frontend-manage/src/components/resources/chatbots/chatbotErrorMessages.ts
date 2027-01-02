@@ -111,10 +111,15 @@ export function isChatbotRevisionConflict(error: unknown) {
   return getGraphQLErrorCode(error) === 'CHATBOT_EDIT_CONFLICT'
 }
 
+export class ChatbotRevisionUnavailableError extends Error {}
+
 export function getChatbotMutationErrorKey(
   error: unknown,
   mutation: ChatbotMutation
 ): ChatbotErrorMessageKey {
+  if (error instanceof ChatbotRevisionUnavailableError) {
+    return errorMessageKeys.FORBIDDEN
+  }
   const code = getGraphQLErrorCode(error)
   if (code && Object.hasOwn(errorMessageKeys, code)) {
     return errorMessageKeys[code as ChatbotErrorCode]

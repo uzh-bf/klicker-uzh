@@ -1,21 +1,22 @@
-import { useApolloClient } from '@apollo/client'
+import { useApolloClient, useMutation } from '@apollo/client'
 import {
   type Chatbot,
   type ChatbotAuthoringRevision,
-  type QGetChatbotsInfoWithKnowledgeBaseMetadataQuery,
+  type MSaveChatbotRevisionMutationVariables,
+  type QGetChatbotsInfoWithSharingQuery,
   ChatbotStatus,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+  MSaveChatbotRevisionDocument,
+  QGetChatbotsInfoWithSharingDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Button, UserNotification } from '@uzh-bf/design-system'
 import { type FormikValues, useFormikContext } from 'formik'
 import { useTranslations } from 'next-intl'
 import { useCallback, useEffect, useState } from 'react'
+import { ChatbotRevisionUnavailableError } from './chatbotErrorMessages'
 import { getChatbotStatusTranslationKey } from './chatbotStatus'
 
 type RevisionChatbot = NonNullable<
-  NonNullable<
-    QGetChatbotsInfoWithKnowledgeBaseMetadataQuery['getChatbotsInfo']
-  >[number]
+  NonNullable<QGetChatbotsInfoWithSharingQuery['getChatbotsInfo']>[number]
 >
 type StandardModeRevisionConfig = NonNullable<
   NonNullable<ChatbotAuthoringRevision['standardModeConfig']>
@@ -215,6 +216,29 @@ function ChatbotRevisionStatusNotice({
   )
 }
 
+function useChatbotRevisionSave() {
+  const [mutate, { loading }] = useMutation(MSaveChatbotRevisionDocument, {
+    // A revoked grant returns a null revision. Refetching in that case would
+    // remove the chatbot from the list and unmount the editor with its draft.
+    refetchQueries: ({ data }) =>
+      data?.saveChatbotRevision
+        ? [{ query: QGetChatbotsInfoWithSharingDocument }]
+        : [],
+    awaitRefetchQueries: true,
+  })
+
+  const saveRevision = useCallback(
+    async (variables: MSaveChatbotRevisionMutationVariables) => {
+      const { data } = await mutate({ variables })
+      if (!data?.saveChatbotRevision)
+        throw new ChatbotRevisionUnavailableError()
+    },
+    [mutate]
+  )
+
+  return { saveRevision, loading }
+}
+
 function useChatbotRevisionReload() {
   const client = useApolloClient()
   const [loading, setLoading] = useState(false)
@@ -223,7 +247,7 @@ function useChatbotRevisionReload() {
     setLoading(true)
     try {
       await client.refetchQueries({
-        include: [QGetChatbotsInfoWithKnowledgeBaseMetadataDocument],
+        include: [QGetChatbotsInfoWithSharingDocument],
       })
     } finally {
       setLoading(false)
@@ -310,4 +334,5 @@ export {
   isChatbotRevisionEditable,
   isChatbotRevisionPending,
   useChatbotRevisionReload,
+  useChatbotRevisionSave,
 }

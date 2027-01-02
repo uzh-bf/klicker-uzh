@@ -1,12 +1,9 @@
-import { useMutation } from '@apollo/client'
 import { useFeatureFlag } from '@klicker-uzh/feature-flags/react'
 import {
   type ChatbotCustomModeInput,
   ChatbotCustomModeMeetingClock,
   ChatbotStatus,
   LocaleType,
-  MSaveChatbotRevisionDocument,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { Markdown } from '@klicker-uzh/markdown'
 import { CHATBOT_STANDARD_MODE_SCOPE_NOTE_MAX_LENGTH } from '@klicker-uzh/types'
@@ -71,6 +68,7 @@ import {
   isChatbotRevisionPending,
   type RevisionChatbot,
   useChatbotRevisionReload,
+  useChatbotRevisionSave,
 } from './chatbotRevision'
 import type {
   ChatbotNavigationState,
@@ -497,6 +495,79 @@ function SetupStepFooter({
   )
 }
 
+function CustomModesSummary({ modes }: CustomModeFormValues) {
+  const t = useTranslations()
+  return modes.length === 0 ? (
+    <p
+      className="text-sm text-gray-900"
+      data-cy="chatbot-review-custom-modes-empty"
+    >
+      {t('manage.resources.chatbotCustomModesNone')}
+    </p>
+  ) : (
+    <ul className="space-y-3 wrap-anywhere">
+      {modes.map((mode, index) => (
+        <li
+          key={mode.key}
+          className="text-sm"
+          data-cy={`chatbot-review-custom-mode-${index}`}
+        >
+          <div className="font-medium text-gray-900">{mode.name}</div>
+          {mode.description ? (
+            <div className="mt-1 whitespace-pre-wrap text-gray-700">
+              {mode.description}
+            </div>
+          ) : null}
+          {mode.welcomeMessage ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModeWelcomeMessage')}
+              </span>
+              <div className="whitespace-pre-wrap">{mode.welcomeMessage}</div>
+            </div>
+          ) : null}
+          {mode.starterPrompts.length > 0 ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModeStarterPrompts')}
+              </span>
+              <div className="whitespace-pre-wrap">
+                {mode.starterPrompts
+                  .map((prompt, promptIndex) => `${promptIndex + 1}. ${prompt}`)
+                  .join('\n')}
+              </div>
+            </div>
+          ) : null}
+          {mode.personaText ? (
+            <div className="mt-1 text-gray-700">
+              <span className="font-medium text-gray-600">
+                {t('manage.resources.chatbotCustomModePersonaText')}
+              </span>
+              <div className="whitespace-pre-wrap">{mode.personaText}</div>
+            </div>
+          ) : null}
+          <div
+            className="mt-1 text-gray-700"
+            data-cy={`chatbot-review-custom-mode-reasoning-${index}`}
+          >
+            {t(
+              mode.showReasoning
+                ? 'manage.resources.chatbotCustomModeReasoningShown'
+                : 'manage.resources.chatbotCustomModeReasoningHidden'
+            )}
+          </div>
+          <div
+            className="mt-1 text-gray-700"
+            data-cy={`chatbot-review-custom-mode-settings-${index}`}
+          >
+            {formatCustomModeSettings(t, mode)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function CustomModesEditor({
   chatbot,
   disabled,
@@ -524,7 +595,7 @@ function CustomModesEditor({
     : CHATBOT_CUSTOM_MODE_PERSONA_MAX_LENGTH
   const starterPromptMax = CHATBOT_CUSTOM_MODE_STARTER_PROMPT_MAX_COUNT
   const starterPromptMaxLength = CHATBOT_CUSTOM_MODE_STARTER_PROMPT_MAX_LENGTH
-  const [saveRevision] = useMutation(MSaveChatbotRevisionDocument)
+  const { saveRevision } = useChatbotRevisionSave()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const nextClientKey = useRef(0)
@@ -536,16 +607,23 @@ function CustomModesEditor({
         <h5 className="font-semibold text-gray-900">
           {t('manage.resources.chatbotCustomModesTitle')}
         </h5>
-        <p className="mt-1 text-sm text-gray-600">
-          {t('manage.resources.chatbotCustomModesDescription', {
-            count: CHATBOT_CUSTOM_MODE_MAX_COUNT,
-          })}
-        </p>
+        {!disabled ? (
+          <p className="mt-1 text-sm text-gray-600">
+            {t('manage.resources.chatbotCustomModesDescription', {
+              count: CHATBOT_CUSTOM_MODE_MAX_COUNT,
+            })}
+          </p>
+        ) : null}
       </div>
       {disabled ? (
-        <UserNotification>
-          {t('manage.resources.chatbotCustomModesReadonly')}
-        </UserNotification>
+        <>
+          <CustomModesSummary modes={initialValues.modes} />
+          {chatbot.isEditor ? (
+            <UserNotification>
+              {t('manage.resources.chatbotCustomModesReadonly')}
+            </UserNotification>
+          ) : null}
+        </>
       ) : (
         <Formik<CustomModeFormValues>
           validateOnMount
@@ -563,17 +641,11 @@ function CustomModesEditor({
             setSaveSuccess(false)
             try {
               await saveRevision({
-                variables: {
-                  chatbotId: chatbot.id,
-                  expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
-                  input: {
-                    customModeConfig: { modes: getCustomModeInputs(values) },
-                  },
+                chatbotId: chatbot.id,
+                expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
+                input: {
+                  customModeConfig: { modes: getCustomModeInputs(values) },
                 },
-                refetchQueries: [
-                  { query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument },
-                ],
-                awaitRefetchQueries: true,
               })
               resetForm({ values })
               setSaveSuccess(true)
@@ -1000,7 +1072,7 @@ function ChatbotAuthoring({
   onNavigationStateChange: (state: ChatbotNavigationState) => void
 }) {
   const t = useTranslations()
-  const [saveRevision] = useMutation(MSaveChatbotRevisionDocument)
+  const { saveRevision } = useChatbotRevisionSave()
   const [metadataError, setMetadataError] = useState<string | null>(null)
   const [metadataSuccess, setMetadataSuccess] = useState(false)
   const [modeError, setModeError] = useState<string | null>(null)
@@ -1027,7 +1099,8 @@ function ChatbotAuthoring({
   const revisionValues = getChatbotRevisionValues(chatbot)
   const revisionVersion = getChatbotRevisionVersion(chatbot)
   const revisionPending = isChatbotRevisionPending(chatbot)
-  const metadataEditable = isChatbotRevisionEditable(chatbot)
+  const metadataEditable =
+    chatbot.isEditor === true && isChatbotRevisionEditable(chatbot)
   const modeEditable = metadataEditable
   const disclaimerEditable = metadataEditable
   const disclaimer = chatbot.disclaimerSummary
@@ -1253,25 +1326,15 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              metadata: {
-                                name: normalizedValues.name,
-                                description:
-                                  normalizedValues.description || null,
-                                avatar: revisionValues.avatar,
-                              },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            metadata: {
+                              name: normalizedValues.name,
+                              description: normalizedValues.description || null,
+                              avatar: revisionValues.avatar,
                             },
                           },
-                          refetchQueries: [
-                            {
-                              query:
-                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values: normalizedValues })
                         setMetadataSuccess(true)
@@ -1373,7 +1436,11 @@ function ChatbotAuthoring({
                   </Formik>
                 ) : (
                   <UserNotification>
-                    {t('manage.resources.chatbotMetadataReadonly')}
+                    {t(
+                      chatbot.isEditor
+                        ? 'manage.resources.chatbotMetadataReadonly'
+                        : 'manage.resources.chatbotSetupReadOnly'
+                    )}
                   </UserNotification>
                 )}
               </section>
@@ -1456,29 +1523,20 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              standardModeConfig: values,
-                              ...(customForm && includeCustomModes
-                                ? {
-                                    customModeConfig: {
-                                      modes: getCustomModeInputs(
-                                        customForm.values as CustomModeFormValues
-                                      ),
-                                    },
-                                  }
-                                : {}),
-                            },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            standardModeConfig: values,
+                            ...(customForm && includeCustomModes
+                              ? {
+                                  customModeConfig: {
+                                    modes: getCustomModeInputs(
+                                      customForm.values as CustomModeFormValues
+                                    ),
+                                  },
+                                }
+                              : {}),
                           },
-                          refetchQueries: [
-                            {
-                              query:
-                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values })
                         if (customForm && includeCustomModes) {
@@ -1700,6 +1758,19 @@ function ChatbotAuthoring({
                   </Formik>
                 ) : (
                   <>
+                    {standardModeConfig.scopeNote ? (
+                      <div className="space-y-1">
+                        <h5 className="font-semibold text-gray-900">
+                          {t('manage.resources.chatbotFraming')}
+                        </h5>
+                        <p
+                          className="whitespace-pre-wrap wrap-anywhere text-sm text-gray-900"
+                          data-cy="chatbot-framing-readonly"
+                        >
+                          {standardModeConfig.scopeNote}
+                        </p>
+                      </div>
+                    ) : null}
                     <div className="space-y-3">
                       <StandardModeCard
                         description={t(
@@ -1769,7 +1840,11 @@ function ChatbotAuthoring({
                       {t('manage.resources.chatbotModeQuizzerCapabilityNote')}
                     </p>
                     <UserNotification>
-                      {t('manage.resources.chatbotModesReadonly')}
+                      {t(
+                        chatbot.isEditor
+                          ? 'manage.resources.chatbotModesReadonly'
+                          : 'manage.resources.chatbotSetupReadOnly'
+                      )}
                     </UserNotification>
                   </>
                 )}
@@ -1868,23 +1943,14 @@ function ChatbotAuthoring({
                       }
                       try {
                         await saveRevision({
-                          variables: {
-                            chatbotId: chatbot.id,
-                            expectedRevisionVersion: revisionVersion,
-                            input: {
-                              disclaimer: {
-                                title: normalizedValues.title,
-                                introText: normalizedValues.introText,
-                              },
+                          chatbotId: chatbot.id,
+                          expectedRevisionVersion: revisionVersion,
+                          input: {
+                            disclaimer: {
+                              title: normalizedValues.title,
+                              introText: normalizedValues.introText,
                             },
                           },
-                          refetchQueries: [
-                            {
-                              query:
-                                QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-                            },
-                          ],
-                          awaitRefetchQueries: true,
                         })
                         resetForm({ values: normalizedValues })
                         onSaved?.('disclaimer')
@@ -2041,7 +2107,11 @@ function ChatbotAuthoring({
                 ) : (
                   <>
                     <UserNotification>
-                      {t('manage.resources.chatbotDisclaimerReadonly')}
+                      {t(
+                        chatbot.isEditor
+                          ? 'manage.resources.chatbotDisclaimerReadonly'
+                          : 'manage.resources.chatbotSetupReadOnly'
+                      )}
                     </UserNotification>
                     <ChatbotDisclaimerPreview
                       title={revisionValues.disclaimerTitle ?? ''}
@@ -2173,83 +2243,9 @@ function ChatbotAuthoring({
                       </Button.Label>
                     </Button>
                   </div>
-                  {customModeConfig.modes.length === 0 ? (
-                    <p
-                      className="text-sm text-gray-900"
-                      data-cy="chatbot-review-custom-modes-empty"
-                    >
-                      {t('manage.resources.chatbotCustomModesNone')}
-                    </p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {customModeConfig.modes.map((mode, index) => (
-                        <li
-                          key={mode.key}
-                          className="text-sm"
-                          data-cy={`chatbot-review-custom-mode-${index}`}
-                        >
-                          <div className="font-medium text-gray-900">
-                            {mode.name}
-                          </div>
-                          {mode.description ? (
-                            <div className="mt-1 text-gray-700">
-                              {mode.description}
-                            </div>
-                          ) : null}
-                          {mode.welcomeMessage ? (
-                            <div className="mt-1 text-gray-700">
-                              <span className="font-medium text-gray-600">
-                                {t(
-                                  'manage.resources.chatbotCustomModeWelcomeMessage'
-                                )}
-                              </span>
-                              <div className="whitespace-pre-wrap">
-                                {mode.welcomeMessage}
-                              </div>
-                            </div>
-                          ) : null}
-                          {mode.starterPrompts.length > 0 ? (
-                            <div className="mt-1 text-gray-700">
-                              <span className="font-medium text-gray-600">
-                                {t(
-                                  'manage.resources.chatbotCustomModeStarterPrompts'
-                                )}
-                              </span>
-                              <div className="whitespace-pre-wrap">
-                                {mode.starterPrompts
-                                  .map(
-                                    (prompt, promptIndex) =>
-                                      `${promptIndex + 1}. ${prompt}`
-                                  )
-                                  .join('\n')}
-                              </div>
-                            </div>
-                          ) : null}
-                          {mode.personaText ? (
-                            <div className="mt-1 whitespace-pre-wrap text-gray-600">
-                              {mode.personaText}
-                            </div>
-                          ) : null}
-                          <div
-                            className="mt-1 text-gray-700"
-                            data-cy={`chatbot-review-custom-mode-reasoning-${index}`}
-                          >
-                            {t(
-                              mode.showReasoning
-                                ? 'manage.resources.chatbotCustomModeReasoningShown'
-                                : 'manage.resources.chatbotCustomModeReasoningHidden'
-                            )}
-                          </div>
-                          <div
-                            className="mt-1 text-gray-700"
-                            data-cy={`chatbot-review-custom-mode-settings-${index}`}
-                          >
-                            {formatCustomModeSettings(t, mode)}
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {!embedded ? (
+                    <CustomModesSummary modes={customModeConfig.modes} />
+                  ) : null}
                 </div>
 
                 <div

@@ -2,7 +2,7 @@
 type: App Guide
 title: Chat Platform
 description: The apps/chat island — app router, zustand, assistant-ui, route-handler auth guards, and the model registry.
-timestamp: '2026-09-01'
+timestamp: '2026-12-29'
 tags:
   - frontend
   - chat
@@ -1671,29 +1671,45 @@ message write. Chat may create a short-lived thread and assistant lifecycle clai
 preflight, but it marks the attempt failed and discards that new thread before returning `503`. MCP
 configs without the reserved keys retain the existing optional/fail-open behavior.
 
-The current-v3 Doc Query binding is the same reserved policy plus a `kb_id` on
-the chatbot MCP configuration: `{ "required": true, "toolAlias": "doc_query",
-"kb_id": "<UUID>" }`. The target server name is exactly `KB`. Enabled `KB`
-configurations must contain at most one binding per stored mode, with one server
-ID and one normalized UUID across the chatbot. The selected effective mode must
-resolve exactly one matching binding; Quizzer may safely inherit Tutor's
+The Doc Query binding on the `KB` server requires `required: true`,
+`toolAlias: "doc_query"` and exactly one of `kb_id` (one UUID) or `kb_ids`
+(1–32 distinct UUIDs). All enabled bindings must agree on the server, the
+parameter form and the normalized set of KBs. Each stored mode may have at
+most one binding. See `apps/chat/src/services/mcpScope.ts:resolveMcpScope`.
+The selected mode can use one matching binding. Quizzer may inherit Tutor's
 restricted `doc_query` binding under ADR 0021. An approved custom mode inherits
 the required `doc_query` binding of Tutor or Explainer for the same server,
 retagged to the selected mode key, while an enabled exact binding for the custom
-mode itself takes precedence. A selected mode with no enabled `KB`
-configuration is not a scope violation: it resolves no retrieval scope, no
-scope token, and no KB server target, and serves without grounding. Scope
-isolation still requires one server ID and one normalized UUID across the
-chatbot's enabled `KB` configurations.
-Any malformed, missing, duplicate, conflicting, or misplaced `kb_id` fails as
+mode itself takes precedence. A mode with no effective `KB` binding serves
+without retrieval or a scope token.
+
+Any malformed, missing, duplicate, conflicting, or misplaced KB scope fails as
 `503 REQUIRED_MCP_UNAVAILABLE` before provider or message work. A valid binding
 keeps the opaque bearer transport credential in `Authorization` and adds a
 five-minute ES256 token only in `X-Doc-Query-Scope-Token`. Its claims contain
-`kb_id`, `chatbot_id`, the owning thread as `sub`, and a request `jti`; issuer,
+`kb_id` (a string for one KB or an array for several), `chatbot_id`, the
+owning thread as `sub`, and a request `jti`. Issuer,
 audience, key ID, and private key come from `DOC_QUERY_SCOPE_ISSUER`,
 `DOC_QUERY_SCOPE_AUDIENCE`, `DOC_QUERY_SCOPE_KID`, and
 `DOC_QUERY_SCOPE_PRIVATE_KEY`. Chatbots without an enabled `KB` binding and
 non-KB MCP servers retain their existing behavior.
+
+[KB and chatbot grants](./adr/0058-share-knowledge-bases-and-chatbots.md)
+are independent. Connecting a KB requires chatbot Write for the editor and
+KB Read for both the editor and the chatbot owner. For each protected retrieval,
+`apps/chat/src/lib/server/chatbotKnowledgeAccess.ts:assertCurrentChatbotKnowledgeAccess`
+checks the requested scope against the complete set of enabled bindings and
+the bot owner's current access. Losing the owner's last KB grant pauses
+retrieval, including in an open chat. Restoring access reactivates the
+selection. Existing answers remain readable under the thread's access rules.
+
+The [partial unique index](./data-and-migrations.md#schema-level-gotchas)
+`KBChatbot_one_enabled_per_chatbot_key` permits one enabled KB per chatbot.
+A multi-ID tool scope alone cannot authorize more bindings. Manage hides KB
+details from a collaborator without Read. An editor can still disconnect
+that binding by its ID. `packages/graphql/src/services/knowledge.ts:detachKbFromChatbot`
+disables retrieval when the selection is removed. Earlier disabled bindings
+stay disabled until an editor explicitly reconnects one.
 
 `attachKbToChatbot` keeps the stored retrieval rows aligned with the mode keys
 the chatbot has approved. It upserts the required `doc_query` row for Tutor and

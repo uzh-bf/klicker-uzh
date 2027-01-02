@@ -10,7 +10,8 @@ import {
   GetUserKbsWithPermissionLevelDocument,
   KbIngestionStatus,
   KbResourceType,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+  ObjectType,
+  QGetChatbotsInfoWithSharingDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   CreateKnowledgeBaseModal,
@@ -29,13 +30,12 @@ import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { useFormatter, useTranslations } from 'next-intl'
 import { type RefObject, useEffect, useRef, useState } from 'react'
+import ObjectSharingModalWrapper from '../../sharing/ObjectSharingModalWrapper'
 
 // The largest page the knowledge-base list accepts in one request.
 const KB_LIST_PAGE_SIZE = 50
 
-const refetchQueries = [
-  { query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument },
-]
+const refetchQueries = [{ query: QGetChatbotsInfoWithSharingDocument }]
 
 // The select value that stands for answering without a knowledge base.
 const NO_KNOWLEDGE_BASE = 'no-knowledge-base'
@@ -110,7 +110,7 @@ function KnowledgeBaseCard({
     else stopPolling()
     if (previousActiveCount.current > 0 && activeCount === 0) {
       void apolloClient.refetchQueries({
-        include: [QGetChatbotsInfoWithKnowledgeBaseMetadataDocument],
+        include: [QGetChatbotsInfoWithSharingDocument],
       })
     }
     previousActiveCount.current = activeCount
@@ -246,6 +246,7 @@ function KnowledgeBaseCard({
 
 function ChatbotKnowledgeBaseSetup({
   chatbotId,
+  isOwner,
   chatbotStatus,
   courseIds,
   connectedKnowledgeBase,
@@ -255,6 +256,7 @@ function ChatbotKnowledgeBaseSetup({
   readOnly = false,
 }: {
   chatbotId: string
+  isOwner: boolean
   chatbotStatus: ChatbotStatus
   courseIds: string[]
   connectedKnowledgeBase?: ConnectedKnowledgeBase
@@ -271,6 +273,10 @@ function ChatbotKnowledgeBaseSetup({
   const apolloClient = useApolloClient()
   const [selectedKbId, setSelectedKbId] = useState<string | undefined>()
   const [createOpen, setCreateOpen] = useState(false)
+  const [newKbToShare, setNewKbToShare] = useState<{
+    id: string
+    name: string
+  }>()
   // The knowledge base that materials are being added to, either the
   // connected one or one just created here.
   const [addResourceKb, setAddResourceKb] = useState<
@@ -492,6 +498,13 @@ function ChatbotKnowledgeBaseSetup({
     apolloClient.cache.evict({ fieldName: 'getUserKbsConnection' })
     apolloClient.cache.gc()
 
+    // A new KB belongs to its creator. On a shared chatbot the owner
+    // needs an explicit grant before an editor can select it.
+    if (!isOwner) {
+      setNewKbToShare(createdKb)
+      return
+    }
+
     if (!(await attach(id))) {
       setUnconnectedKb({ ...createdKb, available: true })
       setSelectedKbId(id)
@@ -516,7 +529,7 @@ function ChatbotKnowledgeBaseSetup({
   const refreshMaterials = () =>
     apolloClient.refetchQueries({
       include: [
-        QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+        QGetChatbotsInfoWithSharingDocument,
         GetKbResourcesWithFailureDetailDocument,
       ],
     })
@@ -527,9 +540,7 @@ function ChatbotKnowledgeBaseSetup({
         {redactedKnowledgeBase ? (
           <UserNotification
             type="warning"
-            message={t(
-              'manage.resources.chatbotKnowledgeBaseRedactedUnavailable'
-            )}
+            message={t('manage.resources.chatbotSummaryMaterialsRedacted')}
             data={{ cy: 'chatbot-kb-redacted-unavailable' }}
           />
         ) : unavailableKnowledgeBase ? (
@@ -646,6 +657,11 @@ function ChatbotKnowledgeBaseSetup({
           <Button.Label>{t('kb.create')}</Button.Label>
         </Button>
       </div>
+      {!isOwner ? (
+        <p className="text-sm text-gray-600">
+          {t('manage.resources.chatbotKnowledgeBaseShareFirst')}
+        </p>
+      ) : null}
       {unconnectedKb ? (
         <UserNotification
           type="error"
@@ -693,6 +709,23 @@ function ChatbotKnowledgeBaseSetup({
           onCreated={handleCreated}
           proposedLanguage={proposedLanguage}
           proposedName={connectOnSelect ? proposedKnowledgeBaseName : undefined}
+        />
+      ) : null}
+      {newKbToShare && !createOpen ? (
+        <ObjectSharingModalWrapper
+          objectUuid={newKbToShare.id}
+          objectName={newKbToShare.name}
+          objectType={ObjectType.Kb}
+          onClose={() => {
+            setNewKbToShare(undefined)
+            if (
+              !knowledgeBaseOptions?.some(({ id }) => id === newKbToShare.id)
+            ) {
+              void apolloClient.refetchQueries({
+                include: [QGetChatbotsInfoWithSharingDocument],
+              })
+            }
+          }}
         />
       ) : null}
       {addResourceKb ? (

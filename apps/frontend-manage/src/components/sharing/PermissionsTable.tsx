@@ -55,7 +55,7 @@ function PermissionsTable({
             <th
               key={title}
               className={twMerge(
-                'px-4 py-3 text-center text-sm font-bold text-gray-700 first:text-left',
+                'px-1.5 py-3 text-center text-sm font-bold text-gray-700 first:text-left sm:px-4',
                 index === activeColumnIndex ? 'bg-blue-50' : ''
               )}
             >
@@ -70,9 +70,11 @@ function PermissionsTable({
             key={action}
             className="border-t border-gray-200 hover:bg-gray-50"
           >
-            <td className="px-4 py-3 text-sm text-gray-900">{action}</td>
+            <td className="px-1.5 py-3 text-sm text-gray-900 sm:px-4">
+              {action}
+            </td>
             {permissions.map((hasPermission, index) => (
-              <td key={index} className="px-4 py-3 text-center">
+              <td key={index} className="px-1.5 py-3 text-center sm:px-4">
                 <FontAwesomeIcon
                   icon={hasPermission ? faCheckCircle : faCircleXmark}
                   className={`text-lg ${

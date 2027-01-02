@@ -1,16 +1,17 @@
 import * as DB from '@klicker-uzh/prisma/client'
 import {
-  type ActivityLogModificationFieldType,
+  ActivityLogModificationFieldType,
   ActivityType,
-  type CatalogObject,
-  type ObjectSharingRequest,
+  CatalogObject,
+  ObjectSharingRequest,
 } from '@klicker-uzh/types'
 import {
   getPositiveObjectPermission,
   isSharedObjectPermissionLevel,
   MISSING_CATALOG_COLLECTION_ID,
-  type PrismaTransactionClient,
+  PrismaTransactionClient,
   recomputeDerivedPermissions,
+  type SharedObjectIdentity,
   updateAccessRequestInstances,
 } from '@klicker-uzh/util'
 import { GraphQLError } from 'graphql'
@@ -1028,7 +1029,7 @@ export async function requestCatalogObject(
         existingPermission: boolean
         existingRequest: boolean
       }
-    | undefined
+    | undefined = undefined
 
   if (typeof answerCollectionId !== 'undefined') {
     // fetch the answer collection including potential pending permission requests
@@ -1867,20 +1868,38 @@ export async function resolveObjectSharingRequest(
 
 // ! Permission Levels and Permission Revocation
 // #region
-// Take the object lock before checking the current grants. NO KEY UPDATE
-// serializes grant writers and content edits while allowing foreign-key
-// checks during permission recomputation.
-async function lockKbForSharing(
+function sharingResource(
+  kbId?: string,
+  chatbotId?: string
+): SharedObjectIdentity | undefined {
+  if (kbId !== undefined)
+    return { objectType: DB.ObjectType.KB, objectId: kbId }
+  if (chatbotId !== undefined) {
+    return { objectType: DB.ObjectType.CHATBOT, objectId: chatbotId }
+  }
+}
+
+async function lockResourceForSharing(
   prisma: PrismaTransactionClient,
-  kbId: string,
+  { objectType, objectId }: SharedObjectIdentity,
   userId: string
 ) {
-  const [kb] = await prisma.$queryRaw<Array<{ ownerId: string }>>`
-    SELECT "ownerId" FROM "public"."KB"
-    WHERE "id" = CAST(${kbId} AS UUID) AND "deletedAt" IS NULL
-    FOR NO KEY UPDATE
-  `
-  if (!kb || kb.ownerId === userId) return kb ?? null
+  // Take the object lock before checking current grants. NO KEY UPDATE
+  // serializes grant writers and content edits while allowing foreign-key
+  // checks during permission recomputation.
+  const isKb = objectType === DB.ObjectType.KB
+  const [object] = isKb
+    ? await prisma.$queryRaw<Array<{ ownerId: string }>>`
+        SELECT "ownerId" FROM "public"."KB"
+        WHERE "id" = CAST(${objectId} AS UUID) AND "deletedAt" IS NULL
+        FOR NO KEY UPDATE
+      `
+    : await prisma.$queryRaw<Array<{ ownerId: string }>>`
+        SELECT "ownerId" FROM "public"."Chatbot"
+        WHERE "id" = CAST(${objectId} AS UUID)
+        FOR NO KEY UPDATE
+      `
+  if (!object || object.ownerId === userId) return object ?? null
 
   // Leaving or deleting an Admin group can also remove sharing authority.
   // Lock those groups in a stable order before reading current membership.
@@ -1888,15 +1907,17 @@ async function lockKbForSharing(
     SELECT "id" FROM "public"."UserGroup"
     WHERE "id" IN (
       SELECT "userGroupId" FROM "public"."Permission"
-      WHERE "kbId" = CAST(${kbId} AS UUID) AND "permissionLevel" = 'ADMIN'
+      WHERE ("kbId" = CAST(${isKb ? objectId : null} AS UUID)
+        OR "chatbotId" = CAST(${isKb ? null : objectId} AS UUID))
+        AND "permissionLevel" = 'ADMIN'
     )
     ORDER BY "id" FOR SHARE
   `
   const level = await getPositiveObjectPermission(
-    { objectType: DB.ObjectType.KB, objectId: kbId, userId },
+    { objectType, objectId, userId },
     prisma
   )
-  return level === DB.PermissionLevel.ADMIN ? kb : null
+  return level === DB.PermissionLevel.ADMIN ? object : null
 }
 
 async function lockGroupForMemberRemoval(
@@ -1924,6 +1945,7 @@ export async function changeObjectPermissionLevel(
     microLearningId,
     groupActivityId,
     kbId,
+    chatbotId,
   }: {
     permissionId: number
     permissionLevel: DB.PermissionLevel
@@ -1937,16 +1959,17 @@ export async function changeObjectPermissionLevel(
     microLearningId?: string
     groupActivityId?: string
     kbId?: string
+    chatbotId?: string
   },
   ctx: ContextWithUser
 ) {
-  if (typeof kbId !== 'undefined') {
+  const aiObject = sharingResource(kbId, chatbotId)
+  if (aiObject) {
     if (propagation || !isSharedObjectPermissionLevel(permissionLevel)) {
       return false
     }
-
     const callerPermission = await getPositiveObjectPermission(
-      { objectType: DB.ObjectType.KB, objectId: kbId, userId: ctx.user.sub },
+      { ...aiObject, userId: ctx.user.sub },
       ctx.prisma
     )
     if (
@@ -1971,6 +1994,7 @@ export async function changeObjectPermissionLevel(
       microLearningId,
       groupActivityId,
       kbId,
+      chatbotId,
     },
   })
 
@@ -1980,7 +2004,7 @@ export async function changeObjectPermissionLevel(
 
   // fetch the user group of the updated permission
   const userGroup =
-    typeof kbId === 'undefined' && previousPermission.userGroupId !== null
+    !aiObject && previousPermission.userGroupId !== null
       ? await ctx.prisma.userGroup.findUnique({
           where: { id: previousPermission.userGroupId },
           include: { members: true, admins: true },
@@ -1991,8 +2015,8 @@ export async function changeObjectPermissionLevel(
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
       if (
-        kbId !== undefined &&
-        !(await lockKbForSharing(prisma, kbId, ctx.user.sub))
+        aiObject &&
+        !(await lockResourceForSharing(prisma, aiObject, ctx.user.sub))
       ) {
         return false
       }
@@ -2010,6 +2034,7 @@ export async function changeObjectPermissionLevel(
           microLearningId,
           groupActivityId,
           kbId,
+          chatbotId,
         },
         data: {
           permissionLevel,
@@ -2043,8 +2068,14 @@ export async function changeObjectPermissionLevel(
       // A group permission applies to its current members. Recompute the
       // whole KB so membership changes made before this transaction cannot
       // leave a removed member behind.
-      if (typeof kbId !== 'undefined' && updatedPermission.userId === null) {
-        await recomputeDerivedPermissions({ kbId }, prisma)
+      if (
+        (kbId !== undefined || chatbotId !== undefined) &&
+        updatedPermission.userId === null
+      ) {
+        await recomputeDerivedPermissions(
+          kbId !== undefined ? { kbId } : { chatbotId: chatbotId! },
+          prisma
+        )
       }
 
       for (const affectedUserId of affectedUserIds) {
@@ -2109,11 +2140,14 @@ export async function changeObjectPermissionLevel(
             prisma
           )
         } else if (
-          typeof kbId !== 'undefined' &&
+          (kbId !== undefined || chatbotId !== undefined) &&
           updatedPermission.userId !== null
         ) {
           await recomputeDerivedPermissions(
-            { kbId, userId: affectedUserId },
+            {
+              ...(kbId !== undefined ? { kbId } : { chatbotId: chatbotId! }),
+              userId: affectedUserId,
+            },
             prisma
           )
         }
@@ -2130,6 +2164,7 @@ export async function changeObjectPermissionLevel(
         microLearningId,
         groupActivityId,
         kbId,
+        chatbotId,
       })
       if (objectType && objectId) {
         await prisma.auditLogEntry.create({
@@ -2156,6 +2191,7 @@ export async function changeObjectPermissionLevel(
               microLearningId,
               groupActivityId,
               kbId,
+              chatbotId,
             }
           )}`
         )
@@ -2192,6 +2228,7 @@ export async function revokeObjectAccess(
     microLearningId,
     groupActivityId,
     kbId,
+    chatbotId,
   }: {
     permissionId: number
     catalogCollectionId?: string
@@ -2203,12 +2240,14 @@ export async function revokeObjectAccess(
     microLearningId?: string
     groupActivityId?: string
     kbId?: string
+    chatbotId?: string
   },
   ctx: ContextWithUser
 ) {
-  if (typeof kbId !== 'undefined') {
+  const aiObject = sharingResource(kbId, chatbotId)
+  if (aiObject) {
     const callerPermission = await getPositiveObjectPermission(
-      { objectType: DB.ObjectType.KB, objectId: kbId, userId: ctx.user.sub },
+      { ...aiObject, userId: ctx.user.sub },
       ctx.prisma
     )
     if (
@@ -2232,6 +2271,7 @@ export async function revokeObjectAccess(
       microLearningId,
       groupActivityId,
       kbId,
+      chatbotId,
     },
     include: {
       user: {
@@ -2243,7 +2283,7 @@ export async function revokeObjectAccess(
   })
 
   const userGroup =
-    typeof kbId === 'undefined' &&
+    !aiObject &&
     typeof permission?.userGroupId !== 'undefined' &&
     permission?.userGroupId !== null
       ? await ctx.prisma.userGroup.findUnique({
@@ -2260,24 +2300,26 @@ export async function revokeObjectAccess(
   const deletedPermission = await ctx.prisma.$transaction(
     async (prisma) => {
       if (
-        kbId !== undefined &&
-        !(await lockKbForSharing(prisma, kbId, ctx.user.sub))
+        aiObject &&
+        !(await lockResourceForSharing(prisma, aiObject, ctx.user.sub))
       ) {
         return null
       }
 
       const deleted = await prisma.permission.delete({
-        where:
-          typeof kbId !== 'undefined'
-            ? { id: permissionId, kbId }
-            : { id: permissionId },
+        where: aiObject
+          ? { id: permissionId, kbId, chatbotId }
+          : { id: permissionId },
       })
 
       // A group permission applies to its current members. Recompute the
-      // whole KB so the deletion removes every member grant, including users
+      // whole object so the deletion removes every member grant, including users
       // who joined or left while this request was in flight.
-      if (typeof kbId !== 'undefined' && permission.userId === null) {
-        await recomputeDerivedPermissions({ kbId }, prisma)
+      if (aiObject && permission.userId === null) {
+        await recomputeDerivedPermissions(
+          kbId !== undefined ? { kbId } : { chatbotId: chatbotId! },
+          prisma
+        )
       }
 
       // add an audit log entry for the revoked permission
@@ -2291,6 +2333,7 @@ export async function revokeObjectAccess(
         microLearningId,
         groupActivityId,
         kbId,
+        chatbotId,
       })
       if (objectType && objectId) {
         await prisma.auditLogEntry.create({
@@ -2317,6 +2360,7 @@ export async function revokeObjectAccess(
               microLearningId,
               groupActivityId,
               kbId,
+              chatbotId,
             }
           )}`
         )
@@ -2395,9 +2439,12 @@ export async function revokeObjectAccess(
             },
             prisma
           )
-        } else if (typeof kbId !== 'undefined' && permission.userId !== null) {
+        } else if (aiObject && permission.userId !== null) {
           await recomputeDerivedPermissions(
-            { kbId, userId: affectedUserId },
+            {
+              ...(kbId !== undefined ? { kbId } : { chatbotId: chatbotId! }),
+              userId: affectedUserId,
+            },
             prisma
           )
         }
@@ -2719,6 +2766,43 @@ export async function getKnowledgeBasePermissions(
       isOwn: kb.owner.id === ctx.user.sub,
     },
     permissions: mapDirectPermissions(kb.directPermissions, ctx.user.sub),
+  }
+}
+
+export async function getChatbotPermissions(
+  { id }: { id: string },
+  ctx: ContextWithUser
+) {
+  const chatbot = await ctx.prisma.chatbot.findUnique({
+    where: { id },
+    include: {
+      directPermissions: {
+        where: { permissionLevel: { not: DB.PermissionLevel.OWNER } },
+        include: {
+          user: { select: { id: true, shortname: true, email: true } },
+          userGroup: { select: { id: true, name: true } },
+        },
+      },
+      owner: { select: { id: true, shortname: true, email: true } },
+    },
+  })
+
+  if (!chatbot) {
+    return { isOwner: false, ownerPermission: undefined, permissions: [] }
+  }
+
+  return {
+    isOwner: chatbot.ownerId === ctx.user.sub,
+    ownerPermission: {
+      permissionId: -1,
+      userId: chatbot.owner.id,
+      username: chatbot.owner.shortname,
+      userEmail: chatbot.owner.email,
+      permissionLevel: DB.PermissionLevel.OWNER,
+      propagation: false,
+      isOwn: chatbot.owner.id === ctx.user.sub,
+    },
+    permissions: mapDirectPermissions(chatbot.directPermissions, ctx.user.sub),
   }
 }
 
@@ -4755,14 +4839,16 @@ async function shareElementForBatch(
   }
 }
 
-async function shareKnowledgeBaseObject(
+async function shareAiObject(
   {
-    kbId,
+    objectId,
+    objectType,
     permissionLevel,
     propagation,
     target,
   }: {
-    kbId: string
+    objectId: string
+    objectType: typeof DB.ObjectType.KB | typeof DB.ObjectType.CHATBOT
     permissionLevel: DB.PermissionLevel
     propagation: boolean
     target: ResolvedSharingTarget
@@ -4775,17 +4861,30 @@ async function shareKnowledgeBaseObject(
 
   const permission = await ctx.prisma.$transaction(
     async (prisma) => {
-      const kb = await lockKbForSharing(prisma, kbId, ctx.user.sub)
-      if (!kb || (target.kind === 'USER' && target.id === kb.ownerId)) {
+      const object = await lockResourceForSharing(
+        prisma,
+        { objectType, objectId },
+        ctx.user.sub
+      )
+      if (!object || (target.kind === 'USER' && target.id === object.ownerId)) {
         return null
       }
+      const isKb = objectType === DB.ObjectType.KB
+      const selector = isKb ? { kbId: objectId } : { chatbotId: objectId }
 
       const newPermission =
         target.kind === 'USER'
           ? await prisma.permission.upsert({
-              where: { kbId_userId: { kbId, userId: target.id } },
+              where: isKb
+                ? { kbId_userId: { kbId: objectId, userId: target.id } }
+                : {
+                    chatbotId_userId: {
+                      chatbotId: objectId,
+                      userId: target.id,
+                    },
+                  },
               create: {
-                kbId,
+                ...selector,
                 userId: target.id,
                 permissionLevel,
                 propagation: false,
@@ -4793,9 +4892,21 @@ async function shareKnowledgeBaseObject(
               update: { permissionLevel, propagation: false },
             })
           : await prisma.permission.upsert({
-              where: { kbId_userGroupId: { kbId, userGroupId: target.id } },
+              where: isKb
+                ? {
+                    kbId_userGroupId: {
+                      kbId: objectId,
+                      userGroupId: target.id,
+                    },
+                  }
+                : {
+                    chatbotId_userGroupId: {
+                      chatbotId: objectId,
+                      userGroupId: target.id,
+                    },
+                  },
               create: {
-                kbId,
+                ...selector,
                 userGroupId: target.id,
                 permissionLevel,
                 propagation: false,
@@ -4804,23 +4915,23 @@ async function shareKnowledgeBaseObject(
             })
 
       await recomputeDerivedPermissions(
-        target.kind === 'USER' ? { kbId, userId: target.id } : { kbId },
+        target.kind === 'USER' ? { ...selector, userId: target.id } : selector,
         prisma
       )
 
       await prisma.auditLogEntry.create({
         data: {
           type: DB.AuditLogType.PERMISSION_GRANTED,
-          objectType: DB.ObjectType.KB,
-          objectId: kbId,
+          objectType,
+          objectId,
           sourceUserId: ctx.user.sub,
           targetUserId: target.kind === 'USER' ? target.id : undefined,
           targetUserGroupId:
             target.kind === 'USER_GROUP' ? target.id : undefined,
           message:
             target.kind === 'USER'
-              ? `Direct permission with level ${permissionLevel} granted for ${DB.ObjectType.KB} (ID ${kbId}) by owner / admin ${ctx.user.sub} to user ${target.id}.`
-              : `Direct permission with level ${permissionLevel} granted for ${DB.ObjectType.KB} (ID ${kbId}) by owner / admin ${ctx.user.sub} to user group ${target.id}.`,
+              ? `Direct permission with level ${permissionLevel} granted for ${objectType} (ID ${objectId}) by owner / admin ${ctx.user.sub} to user ${target.id}.`
+              : `Direct permission with level ${permissionLevel} granted for ${objectType} (ID ${objectId}) by owner / admin ${ctx.user.sub} to user group ${target.id}.`,
         },
       })
 
@@ -4866,6 +4977,7 @@ export async function shareObject(
     microLearningId,
     groupActivityId,
     kbId,
+    chatbotId,
   }: {
     permissionLevel: DB.PermissionLevel
     shortnameOrEmail?: string | null
@@ -4880,6 +4992,7 @@ export async function shareObject(
     microLearningId?: string
     groupActivityId?: string
     kbId?: string
+    chatbotId?: string
   },
   ctx: ContextWithUser
 ) {
@@ -4892,10 +5005,11 @@ export async function shareObject(
     return null
   }
 
-  if (typeof kbId !== 'undefined') {
-    return await shareKnowledgeBaseObject(
+  const aiObject = sharingResource(kbId, chatbotId)
+  if (aiObject) {
+    return await shareAiObject(
       {
-        kbId,
+        ...aiObject,
         permissionLevel,
         propagation,
         target: resolvedTarget.target,

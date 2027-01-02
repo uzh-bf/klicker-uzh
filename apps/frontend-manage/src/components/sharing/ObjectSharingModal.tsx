@@ -8,7 +8,7 @@ import GrantedPermissionsTable from './GrantedPermissionsTable'
 import PermissionsTable from './PermissionsTable'
 import PropagatedPermissionsTable from './PropagatedPermissionsTable'
 import useDerivedObjectPermissions from './useDerivedObjectPermissions'
-import useObjectPermissions from './useObjectPermissions'
+import useObjectPermissions, { isAiResource } from './useObjectPermissions'
 import useObjectSharing from './useObjectSharing'
 import usePermissionLevelChange from './usePermissionLevelChange'
 import usePermissionRevocation from './usePermissionRevocation'
@@ -80,7 +80,7 @@ function ObjectSharingModal({
   })
 
   async function closeIfManagementLost() {
-    if (objectType !== ObjectType.Kb || isOwner) return
+    if (!isAiResource(objectType) || isOwner) return
     // Sharing can also update an existing group grant. Keep the dialog open
     // only if the server confirms the caller still has management access.
     if (!(await recheckManagementAccess())) onClose()
@@ -130,13 +130,13 @@ function ObjectSharingModal({
       dataCloseButton={{ cy: 'close-share-object' }}
       className={{ content: 'h-max max-w-5xl pb-0' }}
     >
-      <div>
+      <div className="wrap-anywhere">
         {t.rich(`manage.sharing.infoSharing${objectType}`, {
           objectName,
           b: (text) => <b>{text}</b>,
         })}
       </div>
-      <div className="my-4">
+      <div className="my-4 min-w-0 overflow-x-auto pb-1">
         <PermissionsTable objectType={objectType} />
       </div>
 

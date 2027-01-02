@@ -56,11 +56,12 @@ function GrantedPermissionsTable({
   }) => Promise<boolean>
 }) {
   const t = useTranslations()
-  const ownershipTransferAvailable = isOwner && type !== ObjectType.Kb
+  const ownershipTransferAvailable =
+    isOwner && type !== ObjectType.Kb && type !== ObjectType.Chatbot
 
   return (
     <>
-      <div className="flex flex-row justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <H3>{t('manage.sharing.grantedPermissions')}</H3>
         {ownershipTransferAvailable && (
           <Button
@@ -76,58 +77,60 @@ function GrantedPermissionsTable({
           </Button>
         )}
       </div>
-      <table className="mt-1 w-full border-collapse overflow-hidden rounded-lg border-b shadow-sm">
-        <thead>
-          <tr className="bg-gray-50">
-            <th className="px-4 py-3 text-left text-sm font-bold text-gray-700">
-              {t('shared.generic.shortname')} ({t('shared.generic.email')})
-            </th>
-            <th className="px-4 py-3 text-left text-sm font-bold text-gray-700">
-              {t('shared.generic.userGroup')}
-            </th>
-            <th className="w-40 px-4 py-3 text-left text-sm font-bold text-gray-700">
-              {t('shared.generic.permissionLevel')}
-            </th>
-            {showPropagationSetting ? (
-              <th className="w-24 px-2 text-center text-sm font-bold text-gray-700">
-                {t('shared.generic.propagation')}
+      <div className="min-w-0 overflow-x-auto pb-1">
+        <table className="mt-1 w-full border-collapse overflow-hidden rounded-lg border-b shadow-sm">
+          <thead>
+            <tr className="bg-gray-50">
+              <th className="px-4 py-3 text-left text-sm font-bold text-gray-700">
+                {t('shared.generic.shortname')} ({t('shared.generic.email')})
               </th>
-            ) : null}
-            <th className="w-10" />
-          </tr>
-        </thead>
-
-        <tbody>
-          {permissionsLoading ? (
-            <tr>
-              <td
-                colSpan={showPropagationSetting ? 5 : 4}
-                className="py-4 text-center"
-              >
-                <Loader />
-              </td>
+              <th className="px-4 py-3 text-left text-sm font-bold text-gray-700">
+                {t('shared.generic.userGroup')}
+              </th>
+              <th className="w-40 px-4 py-3 text-left text-sm font-bold text-gray-700">
+                {t('shared.generic.permissionLevel')}
+              </th>
+              {showPropagationSetting ? (
+                <th className="w-24 px-2 text-center text-sm font-bold text-gray-700">
+                  {t('shared.generic.propagation')}
+                </th>
+              ) : null}
+              <th className="w-10" />
             </tr>
-          ) : (
-            <>
-              <ExistingPermissionEntries
-                objectId={objectId}
-                type={type}
-                permissions={permissions ?? []}
-                ownerPermission={ownerPermission}
-                changeLoading={changeLoading}
-                showPropagationSetting={showPropagationSetting}
-                onPermissionLevelChange={onPermissionLevelChange}
-                onPermissionRemoval={onPermissionRemoval}
-              />
-              <DirectSharingForm
-                type={type}
-                showPropagationSetting={showPropagationSetting}
-                shareObjectCallback={shareObjectCallback}
-              />
-            </>
-          )}
-        </tbody>
-      </table>
+          </thead>
+
+          <tbody>
+            {permissionsLoading ? (
+              <tr>
+                <td
+                  colSpan={showPropagationSetting ? 5 : 4}
+                  className="py-4 text-center"
+                >
+                  <Loader />
+                </td>
+              </tr>
+            ) : (
+              <>
+                <ExistingPermissionEntries
+                  objectId={objectId}
+                  type={type}
+                  permissions={permissions ?? []}
+                  ownerPermission={ownerPermission}
+                  changeLoading={changeLoading}
+                  showPropagationSetting={showPropagationSetting}
+                  onPermissionLevelChange={onPermissionLevelChange}
+                  onPermissionRemoval={onPermissionRemoval}
+                />
+                <DirectSharingForm
+                  type={type}
+                  showPropagationSetting={showPropagationSetting}
+                  shareObjectCallback={shareObjectCallback}
+                />
+              </>
+            )}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }

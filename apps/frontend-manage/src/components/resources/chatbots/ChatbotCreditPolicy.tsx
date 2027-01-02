@@ -1,10 +1,4 @@
-import { useMutation } from '@apollo/client'
-import {
-  ChatbotStatus,
-  CreditResetPeriod,
-  MSaveChatbotRevisionDocument,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-} from '@klicker-uzh/graphql/dist/ops'
+import { ChatbotStatus, CreditResetPeriod } from '@klicker-uzh/graphql/dist/ops'
 import {
   Button,
   FormikNumberField,
@@ -32,6 +26,7 @@ import {
   isChatbotRevisionEditable,
   isChatbotRevisionPending,
   type RevisionChatbot,
+  useChatbotRevisionSave,
 } from './chatbotRevision'
 import type { ChatbotNavigationState } from './chatbotWorkspace'
 
@@ -127,11 +122,12 @@ function ChatbotCreditPolicy({
   embedded?: boolean
 }) {
   const t = useTranslations()
-  const [saveRevision] = useMutation(MSaveChatbotRevisionDocument)
+  const { saveRevision } = useChatbotRevisionSave()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saveSuccess, setSaveSuccess] = useState(false)
   const clearSaveSuccess = useCallback(() => setSaveSuccess(false), [])
-  const editable = isChatbotRevisionEditable(chatbot)
+  const editable =
+    chatbot.isOwner === true && isChatbotRevisionEditable(chatbot)
   const revisionPending = isChatbotRevisionPending(chatbot)
   const formDisabled =
     !editable ||
@@ -219,28 +215,18 @@ function ChatbotCreditPolicy({
         setSaveError(null)
         setSaveSuccess(false)
         try {
-          const result = await saveRevision({
-            variables: {
-              chatbotId: chatbot.id,
-              expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
-              input: {
-                creditPolicy: {
-                  creditInitialCredits: Number(values.creditInitialCredits),
-                  creditResetPeriod: values.creditResetPeriod,
-                  creditResetAmount: Number(values.creditResetAmount),
-                  creditMaxCredits: Number(values.creditMaxCredits),
-                },
+          await saveRevision({
+            chatbotId: chatbot.id,
+            expectedRevisionVersion: getChatbotRevisionVersion(chatbot),
+            input: {
+              creditPolicy: {
+                creditInitialCredits: Number(values.creditInitialCredits),
+                creditResetPeriod: values.creditResetPeriod,
+                creditResetAmount: Number(values.creditResetAmount),
+                creditMaxCredits: Number(values.creditMaxCredits),
               },
             },
-            refetchQueries: [
-              { query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument },
-            ],
-            awaitRefetchQueries: true,
           })
-          const saved = result.data?.saveChatbotRevision
-          if (!saved) {
-            throw new Error('Credit policy update returned no chatbot')
-          }
 
           resetForm({
             values: {

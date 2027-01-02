@@ -3,8 +3,7 @@ import {
   AttachKbToChatbotWithKnowledgeBasesDocument,
   ChatbotStatus,
   DetachKbFromChatbotByBindingDocument,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-  QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
+  QGetKbChatbotBindingsWithSharingDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import {
   Button,
@@ -30,7 +29,7 @@ function KnowledgeBaseChatbotBindings({
     string | undefined
   >()
   const { data, loading, error } = useQuery(
-    QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
+    QGetKbChatbotBindingsWithSharingDocument,
     {
       variables: { kbId },
       fetchPolicy: 'network-only',
@@ -53,7 +52,11 @@ function KnowledgeBaseChatbotBindings({
     ({ id }) => id !== kbId
   )
   const replacing = replacementKb != null
-  const replacementKbName = replacementKb?.name
+  function replacementWarning() {
+    return replacementKb?.name
+      ? t('kb.chatbotReplacementWarning', { kbName: replacementKb.name })
+      : t('kb.chatbotReplacementHiddenWarning')
+  }
   const mutating = attaching || detaching
   const summary = loading
     ? t('shared.generic.loading')
@@ -65,20 +68,17 @@ function KnowledgeBaseChatbotBindings({
 
   const refetchQueries = [
     {
-      query: QGetKbChatbotBindingsWithKnowledgeBaseMetadataDocument,
+      query: QGetKbChatbotBindingsWithSharingDocument,
       variables: { kbId },
-    },
-    {
-      query: QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
     },
   ]
 
   const handleAttach = async () => {
-    if (!selectedChatbotId || mutating) return
+    if (!selectedBinding?.canAttach || mutating) return
 
     try {
       await attachKb({
-        variables: { kbId, chatbotId: selectedChatbotId },
+        variables: { kbId, chatbotId: selectedBinding.chatbotId },
         refetchQueries,
       })
     } catch (mutationError) {
@@ -163,7 +163,12 @@ function KnowledgeBaseChatbotBindings({
                   label={t('kb.chatbotSelectLabel')}
                   items={bindings.map((binding) => ({
                     value: binding.chatbotId,
-                    label: binding.chatbotName,
+                    label: binding.canAttach
+                      ? binding.chatbotName
+                      : t('kb.chatbotOwnerNeedsRead', {
+                          name: binding.chatbotName,
+                        }),
+                    disabled: !binding.canAttach,
                   }))}
                   value={selectedChatbotId}
                   onChange={setSelectedChatbotId}
@@ -173,7 +178,7 @@ function KnowledgeBaseChatbotBindings({
               </div>
               <Button
                 primary
-                disabled={!selectedChatbotId || mutating}
+                disabled={!selectedBinding?.canAttach || mutating}
                 onClick={handleAttach}
                 data={{ cy: 'attach-kb-chatbot' }}
               >
@@ -187,13 +192,7 @@ function KnowledgeBaseChatbotBindings({
               <UserNotification
                 type="warning"
                 className={{ root: 'mt-3' }}
-                message={
-                  replacementKbName
-                    ? t('kb.chatbotReplacementWarning', {
-                        kbName: replacementKbName,
-                      })
-                    : t('kb.chatbotReplacementHiddenWarning')
-                }
+                message={replacementWarning()}
                 data={{ cy: 'kb-chatbot-replacement-warning' }}
               />
             ) : null}

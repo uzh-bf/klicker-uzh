@@ -6,7 +6,12 @@ import {
   getGraphqlOperationName,
   mockGrowthBookFeatureFlags,
 } from '../util/fixtures/manage.js'
-import { URL_MANAGE, USER_ID_TEST, USER_ID_TEST3 } from '../util/constants.js'
+import {
+  LECTURER_IND_SHORTNAME,
+  URL_MANAGE,
+  USER_ID_TEST,
+  USER_ID_TEST3,
+} from '../util/constants.js'
 
 const PREFIX = 'E2E KB Setup'
 const CHATBOT_NAME = `${PREFIX} Chatbot`
@@ -277,7 +282,125 @@ test.describe('Chatbot knowledge base setup', () => {
     }
   })
 
-  test('offers no way back for a chatbot the lecturer does not own', async ({
+  test('a shared editor can recover a hidden selection and share a new KB before connecting it', async ({
+    page,
+  }) => {
+    const prisma = await getPrisma()
+    const ownerId = USER_ID_TEST3
+    const { course, visible, hidden, chatbot, grant } =
+      await prisma.$transaction(async (tx) => {
+        const course = await tx.course.create({
+          data: {
+            name: PREFIX,
+            displayName: PREFIX,
+            ownerId,
+            authType: 'SSO',
+            startDate: new Date('2025-01-01'),
+            endDate: new Date('2040-01-01'),
+            groupDeadlineDate: new Date('2030-01-01'),
+          },
+        })
+        const visible = await tx.kB.create({
+          data: {
+            ownerId,
+            name: KB_NAME,
+            directPermissions: {
+              create: { userId: USER_ID_TEST, permissionLevel: 'READ' },
+            },
+          },
+        })
+        const hidden = await tx.kB.create({
+          data: { ownerId, name: `${PREFIX} Restricted` },
+        })
+        const grant = await tx.permission.create({
+          data: {
+            userId: USER_ID_TEST,
+            permissionLevel: 'READ',
+            kbId: hidden.id,
+          },
+        })
+        const chatbot = await tx.chatbot.create({
+          data: {
+            name: CHATBOT_NAME,
+            ownerId,
+            courseId: course.id,
+            status: 'DRAFT',
+            knowledgeBases: {
+              create: [
+                { kbId: visible.id, isEnabled: false },
+                { kbId: hidden.id },
+              ],
+            },
+            directPermissions: {
+              create: { userId: USER_ID_TEST, permissionLevel: 'WRITE' },
+            },
+          },
+        })
+        return { course, visible, hidden, chatbot, grant }
+      })
+    try {
+      const manage = process.env.URL_MANAGE ?? URL_MANAGE
+      await page.goto(
+        `${manage}/resources/chatbots?chatbotId=${chatbot.id}&view=knowledge`
+      )
+      const connected = page.getByTestId('chatbot-enabled-knowledge-base')
+      await expect(connected).toHaveText(hidden.name)
+      await expect(page.getByTestId('share-chatbot')).toHaveCount(0)
+
+      await prisma.permission.delete({ where: { id: grant.id } })
+      await page.reload()
+      const unavailable = page.getByTestId('chatbot-kb-redacted-unavailable')
+      await expect(unavailable).toBeVisible()
+      await expect(page.locator('body')).not.toContainText(hidden.name)
+      await page.getByTestId('chatbot-kb-disconnect').click()
+      await expect(unavailable).toHaveCount(0)
+      await expect(connected).toHaveCount(0)
+      const enabled = { chatbotId: chatbot.id, isEnabled: true }
+      expect(await prisma.kBChatbot.count({ where: enabled })).toBe(0)
+
+      await selectOption(page, '[data-cy="chatbot-kb-select"]', visible.name)
+      await expect(connected).toHaveText(visible.name)
+      expect(
+        await prisma.kBChatbot.findMany({
+          where: enabled,
+          select: { kbId: true },
+        })
+      ).toEqual([{ kbId: visible.id }])
+
+      const newName = `${PREFIX} Shared by the editor`
+      await page.getByTestId('chatbot-kb-create').click()
+      await page.getByTestId('knowledge-base-name').fill(newName)
+      await page.getByTestId('submit-create-knowledge-base').click()
+      const recipient = page.getByTestId('new-permission-username-or-email')
+      await expect(recipient).toBeVisible()
+      const created = await prisma.kB.findFirstOrThrow({
+        where: { ownerId: USER_ID_TEST, name: newName },
+      })
+      const recipientGrant = { kbId: created.id, userId: ownerId }
+      expect(await prisma.permission.count({ where: recipientGrant })).toBe(0)
+      await recipient.fill(LECTURER_IND_SHORTNAME)
+      await page.getByTestId('new-permission-submit').click()
+      await expect(
+        page.getByTestId(`permission-${LECTURER_IND_SHORTNAME}`)
+      ).toBeVisible()
+      await page.getByTestId('close-share-object').click()
+      expect(
+        await prisma.permission.findFirst({ where: recipientGrant })
+      ).toMatchObject({
+        permissionLevel: 'READ',
+      })
+      await expect(connected).toHaveText(visible.name)
+      await selectOption(page, '[data-cy="chatbot-kb-select"]', newName)
+      await expect(connected).toHaveText(newName)
+    } finally {
+      await prisma.course.delete({ where: { id: course.id } })
+      await prisma.kB.deleteMany({
+        where: { id: { in: [hidden.id, visible.id] } },
+      })
+    }
+  })
+
+  test('offers no way back for a chatbot the lecturer cannot access', async ({
     page,
   }) => {
     const prisma = await getPrisma()

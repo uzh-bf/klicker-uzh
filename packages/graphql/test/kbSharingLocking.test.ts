@@ -6,15 +6,25 @@ import {
   type PrismaClient,
 } from '@klicker-uzh/prisma/client'
 import type { ContextWithUser } from '../src/lib/context.js'
-import { updateKb } from '../src/services/knowledge.js'
+import {
+  attachKbToChatbot,
+  deleteKb,
+  updateKb,
+} from '../src/services/knowledge.js'
 import {
   changeObjectPermissionLevel,
   createUserGroup,
+  deleteUserGroup,
   removeUserFromGroup,
   revokeObjectAccess,
   shareObject,
 } from '../src/services/sharing.js'
-import { initializePrisma, testCleanup, testInitialization } from './helpers.js'
+import {
+  initializePrisma,
+  seedCourse,
+  testCleanup,
+  testInitialization,
+} from './helpers.js'
 import { userThree, userTwo } from './userData.js'
 
 function createDeferred<T>() {
@@ -48,6 +58,11 @@ function pauseRevocation(
         },
       },
       userGroup: {
+        async delete({ args, query }) {
+          const result = await query(args)
+          await pause()
+          return result
+        },
         async update({ args, query }) {
           const result = await query(args)
           await pause()
@@ -122,7 +137,7 @@ async function waitForLockWait(
   throw new Error('Timed out waiting for the expected PostgreSQL lock wait')
 }
 
-describe('Knowledge base sharing transaction locks', () => {
+describe('Knowledge base and chatbot sharing transaction locks', () => {
   let prisma: PrismaClient
   let hatchet: Hatchet
   let emitter: EventEmitter
@@ -153,128 +168,254 @@ describe('Knowledge base sharing transaction locks', () => {
 
   afterEach(async () => await testCleanup(prisma))
 
-  it.each([
-    'grant',
-    'change',
-    'revoke',
-  ] as const)('rechecks Admin before a concurrent %s on another grant', async (operation) => {
-    const { id: kbId } = await prisma.kB.create({
-      data: { name: 'Shared access', ownerId: userOneCtx.user.sub },
-    })
-    const admin = await shareObject(
-      {
-        kbId,
-        shortnameOrEmail: userTwo.shortname,
-        permissionLevel: PermissionLevel.ADMIN,
-        propagation: false,
-      },
-      userOneCtx
-    )
-    const target = {
-      kbId,
-      shortnameOrEmail: userThree.shortname,
-      permissionLevel: PermissionLevel.READ,
-      propagation: false,
+  describe.each(['KB', 'Chatbot'] as const)('%s', (type) => {
+    async function createTarget() {
+      const data = { name: 'Shared access', ownerId: userOneCtx.user.sub }
+      if (type === 'KB') {
+        const kb = await prisma.kB.create({ data })
+        return { kbId: kb.id }
+      }
+      const course = await seedCourse({}, userOneCtx)
+      const chatbot = await prisma.chatbot.create({
+        data: { ...data, courseId: course.id },
+      })
+      return { chatbotId: chatbot.id }
     }
-    const other =
-      operation === 'grant' ? null : await shareObject(target, userOneCtx)
-    const deleted = createDeferred<number>()
-    const release = createDeferred<void>()
-    const revocation = revokeObjectAccess(
-      { kbId, permissionId: admin!.permissionId },
-      pauseRevocation(userOneCtx, deleted.resolve, release.promise)
-    )
-    let pending: Promise<unknown> | undefined
-    try {
-      const pid = await bounded(deleted.promise, 'the owner revocation')
-      if (operation === 'grant') {
-        pending = shareObject(target, userTwoCtx)
-      } else if (operation === 'change') {
-        pending = changeObjectPermissionLevel(
+
+    it.each([
+      'grant',
+      'change',
+      'revoke',
+    ] as const)('rechecks Admin before a concurrent %s on another grant', async (operation) => {
+      const identity = await createTarget()
+      const admin = await shareObject(
+        {
+          ...identity,
+          shortnameOrEmail: userTwo.shortname,
+          permissionLevel: PermissionLevel.ADMIN,
+          propagation: false,
+        },
+        userOneCtx
+      )
+      const target = {
+        ...identity,
+        shortnameOrEmail: userThree.shortname,
+        permissionLevel: PermissionLevel.READ,
+        propagation: false,
+      }
+      const other =
+        operation === 'grant' ? null : await shareObject(target, userOneCtx)
+      const deleted = createDeferred<number>()
+      const release = createDeferred<void>()
+      const revocation = revokeObjectAccess(
+        { ...identity, permissionId: admin!.permissionId },
+        pauseRevocation(userOneCtx, deleted.resolve, release.promise)
+      )
+      let pending: Promise<unknown> | undefined
+      try {
+        const pid = await bounded(deleted.promise, 'the owner revocation')
+        if (operation === 'grant') {
+          pending = shareObject(target, userTwoCtx)
+        } else if (operation === 'change') {
+          pending = changeObjectPermissionLevel(
+            {
+              ...identity,
+              permissionId: other!.permissionId,
+              permissionLevel: PermissionLevel.WRITE,
+              propagation: false,
+            },
+            userTwoCtx
+          )
+        } else {
+          pending = revokeObjectAccess(
+            { ...identity, permissionId: other!.permissionId },
+            userTwoCtx
+          )
+        }
+        await waitForLockWait(prisma, pid, `FROM "public"."${type}"`)
+        release.resolve(undefined)
+        await expect(revocation).resolves.toBe(admin!.permissionId)
+        await expect(pending).resolves.toBe(
+          operation === 'change' ? false : null
+        )
+      } finally {
+        release.resolve(undefined)
+        await Promise.allSettled([revocation, pending])
+      }
+      const grants = await prisma.permission.findMany({
+        where: { ...identity, permissionLevel: { not: PermissionLevel.OWNER } },
+        select: { id: true, permissionLevel: true },
+      })
+      expect(grants).toEqual(
+        other
+          ? [{ id: other.permissionId, permissionLevel: PermissionLevel.READ }]
+          : []
+      )
+    })
+
+    it('waits for a group member removal before using its Admin grant', async () => {
+      const identity = await createTarget()
+      const group = await createUserGroup(
+        {
+          name: 'Managers',
+          members: [{ shortnameOrEmail: userTwo.shortname }],
+        },
+        userOneCtx
+      )
+      await shareObject(
+        {
+          ...identity,
+          userGroupId: group!.id,
+          permissionLevel: PermissionLevel.ADMIN,
+          propagation: false,
+        },
+        userOneCtx
+      )
+      const removed = createDeferred<number>()
+      const release = createDeferred<void>()
+      const removal = removeUserFromGroup(
+        { groupId: group!.id, userId: userTwoCtx.user.sub },
+        pauseRevocation(userOneCtx, removed.resolve, release.promise)
+      )
+      let pending: ReturnType<typeof shareObject> | undefined
+      try {
+        const pid = await bounded(removed.promise, 'group membership removal')
+        pending = shareObject(
           {
-            kbId,
-            permissionId: other!.permissionId,
-            permissionLevel: PermissionLevel.WRITE,
+            ...identity,
+            shortnameOrEmail: userThree.shortname,
+            permissionLevel: PermissionLevel.READ,
             propagation: false,
           },
           userTwoCtx
         )
-      } else {
-        pending = revokeObjectAccess(
-          { kbId, permissionId: other!.permissionId },
-          userTwoCtx
-        )
+        await waitForLockWait(prisma, pid, 'FROM "public"."UserGroup"')
+        release.resolve(undefined)
+        await expect(removal).resolves.toBe(true)
+        await expect(pending).resolves.toBeNull()
+      } finally {
+        release.resolve(undefined)
+        await Promise.allSettled([removal, pending])
       }
-      await waitForLockWait(prisma, pid, 'FROM "public"."KB"')
-      release.resolve(undefined)
-      await expect(revocation).resolves.toBe(admin!.permissionId)
-      await expect(pending).resolves.toBe(operation === 'change' ? false : null)
-    } finally {
-      release.resolve(undefined)
-      await Promise.allSettled([revocation, pending])
-    }
-    const grants = await prisma.permission.findMany({
-      where: { kbId, permissionLevel: { not: PermissionLevel.OWNER } },
-      select: { id: true, permissionLevel: true },
+      await expect(
+        prisma.permission.count({
+          where: { ...identity, userId: userThree.id },
+        })
+      ).resolves.toBe(0)
     })
-    expect(grants).toEqual(
-      other
-        ? [{ id: other.permissionId, permissionLevel: PermissionLevel.READ }]
-        : []
-    )
   })
 
-  it('waits for a group member removal before using its Admin grant', async () => {
-    const { id: kbId } = await prisma.kB.create({
-      data: { name: 'Shared group access', ownerId: userOneCtx.user.sub },
+  it.each([
+    'attach',
+    'delete',
+  ] as const)('allows group deletion to restore a surviving grant during concurrent chatbot sharing and KB %s', async (operation) => {
+    const ownerId = userOneCtx.user.sub
+    const course = await seedCourse({}, userOneCtx)
+    const { id: chatbotId } = await prisma.chatbot.create({
+      data: { name: 'Shared chatbot', ownerId, courseId: course.id },
     })
+    const { id: kbId } = await prisma.kB.create({
+      data: { name: 'Shared KB', ownerId },
+    })
+    const server = {
+      name: 'KB',
+      url: 'http://localhost:1417/mcp',
+      authType: 'scope_token',
+      isActive: true,
+    }
+    await prisma.chatbotMCPServer.upsert({
+      where: { name: server.name },
+      create: server,
+      update: { isActive: true },
+    })
+    if (operation === 'delete') {
+      await attachKbToChatbot({ chatbotId, kbId }, userOneCtx)
+    }
     const group = await createUserGroup(
-      {
-        name: 'Managers',
-        members: [{ shortnameOrEmail: userTwo.shortname }],
-      },
+      { name: 'Managers', members: [{ shortnameOrEmail: userTwo.shortname }] },
       userOneCtx
     )
     await shareObject(
       {
         kbId,
-        userGroupId: group!.id,
-        permissionLevel: PermissionLevel.ADMIN,
+        shortnameOrEmail: userTwo.shortname,
+        permissionLevel: PermissionLevel.READ,
         propagation: false,
       },
       userOneCtx
     )
+    for (const target of [{ kbId }, { chatbotId }]) {
+      await shareObject(
+        {
+          ...target,
+          userGroupId: group!.id,
+          permissionLevel: PermissionLevel.ADMIN,
+          propagation: false,
+        },
+        userOneCtx
+      )
+    }
+
+    // Group deletion cascades through the Admin grant. Reconstructing the
+    // surviving Read permission needs a foreign-key check against the KB.
     const removed = createDeferred<number>()
     const release = createDeferred<void>()
-    const removal = removeUserFromGroup(
-      { groupId: group!.id, userId: userTwoCtx.user.sub },
+    const deletion = deleteUserGroup(
+      { groupId: group!.id },
       pauseRevocation(userOneCtx, removed.resolve, release.promise)
     )
-    let pending: ReturnType<typeof shareObject> | undefined
+    let grant: ReturnType<typeof shareObject> | undefined
+    let bindingChange: Promise<unknown> | undefined
     try {
-      const pid = await bounded(removed.promise, 'group membership removal')
-      pending = shareObject(
+      const pid = await bounded(removed.promise, 'group deletion')
+      grant = shareObject(
         {
-          kbId,
+          chatbotId,
           shortnameOrEmail: userThree.shortname,
           permissionLevel: PermissionLevel.READ,
           propagation: false,
         },
         userTwoCtx
       )
-      await waitForLockWait(prisma, pid, 'FROM "public"."UserGroup"')
+      const adminPid = await waitForLockWait(
+        prisma,
+        pid,
+        'FROM "public"."UserGroup"'
+      )
+      bindingChange =
+        operation === 'attach'
+          ? attachKbToChatbot({ chatbotId, kbId }, userOneCtx)
+          : deleteKb({ id: kbId }, userOneCtx)
+      await waitForLockWait(prisma, adminPid, 'FROM "public"."Chatbot"')
       release.resolve(undefined)
-      await expect(removal).resolves.toBe(true)
-      await expect(pending).resolves.toBeNull()
+      const [deleted, shared, result] = await bounded(
+        Promise.all([deletion, grant, bindingChange]),
+        'sharing and KB binding changes'
+      )
+      expect(deleted).toBe(true)
+      expect(shared).toBeNull()
+      expect(result).toMatchObject(
+        operation === 'attach'
+          ? { chatbotId, enabledKbId: kbId }
+          : { id: kbId, deletedAt: expect.any(Date) }
+      )
     } finally {
       release.resolve(undefined)
-      await Promise.allSettled([removal, pending])
+      await Promise.allSettled([deletion, grant, bindingChange])
     }
     await expect(
-      prisma.permission.count({
-        where: { kbId, userId: userThree.id },
-      })
+      prisma.permission.count({ where: { chatbotId, userId: userThree.id } })
     ).resolves.toBe(0)
+    await expect(
+      prisma.kBChatbot.count({ where: { kbId, chatbotId, isEnabled: true } })
+    ).resolves.toBe(operation === 'attach' ? 1 : 0)
+    if (operation === 'attach') {
+      await expect(
+        prisma.derivedPermission.findUnique({
+          where: { kbId_userId: { kbId, userId: userTwoCtx.user.sub } },
+        })
+      ).resolves.toMatchObject({ permissionLevel: PermissionLevel.READ })
+    }
   })
 
   it('lets revocation recompute finish against a concurrent shared write', async () => {

@@ -10,6 +10,10 @@ import {
   PermissionInfo,
 } from '@klicker-uzh/graphql/dist/ops'
 
+export function isAiResource(objectType: ObjectType) {
+  return objectType === ObjectType.Kb || objectType === ObjectType.Chatbot
+}
+
 // A group grant may affect the caller, including when a different admin
 // created it. Invalidate every page/filter and let active views use their
 // current variables. An inactive view must check again when reopened.
@@ -18,10 +22,12 @@ export function invalidateSharedResource(
   objectType: ObjectType,
   objectId: string | number
 ) {
+  if (!isAiResource(objectType)) return
+  cache.evict({ fieldName: 'getChatbotsInfo' })
+  cache.evict({ fieldName: 'getKbChatbotBindings' })
   if (objectType === ObjectType.Kb) {
     cache.evict({ fieldName: 'getUserKbsConnection' })
     cache.evict({ fieldName: 'getKb', args: { id: String(objectId) } })
-    cache.evict({ fieldName: 'getChatbotsInfo' })
   }
 }
 
@@ -36,7 +42,7 @@ export function sharingRefetchQueries({
   catalogCollectionId?: string
   revoke?: boolean
 }) {
-  if (objectType === ObjectType.Kb) return []
+  if (isAiResource(objectType)) return []
   return [
     { query: GetCatalogSharingRequestsDocument },
     { query: GetCatalogObjectsDocument, variables: { catalogCollectionId } },
@@ -80,8 +86,9 @@ function useObjectPermissions({
   const { data, loading, refetch } = useQuery(GetObjectPermissionsDocument, {
     variables: { objectId: String(objectId), objectType },
     skip,
-    fetchPolicy:
-      objectType === ObjectType.Kb ? 'network-only' : 'cache-and-network',
+    fetchPolicy: isAiResource(objectType)
+      ? 'network-only'
+      : 'cache-and-network',
   })
 
   return {

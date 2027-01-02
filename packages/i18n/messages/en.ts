@@ -1271,6 +1271,7 @@ export default {
       GROUP_ACTIVITY_TEMPLATE: 'Group Activity Template',
       ANSWER_COLLECTION: 'Answer Collection',
       KB: 'Knowledge base',
+      CHATBOT: 'Chatbot',
       CATALOG_COLLECTION: 'Catalog Collection',
       ELEMENT: 'Element',
       COURSE: 'Course',
@@ -2205,7 +2206,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     title: 'Knowledge Bases',
     sharingPermissions: {
       viewAndInspect:
-        'View and inspect the knowledge base and its source material',
+        'Inspect the sources and use this knowledge base in your chatbots',
       editSources: 'Maintain the source material',
       manageAccess: 'Grant, change and revoke access',
       delete: 'Delete the knowledge base and manage its lifecycle',
@@ -2448,7 +2449,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
     createdAt: 'Created',
     chatbotsTitle: 'Connected chatbots',
     chatbotsDescription:
-      'Choose which chatbot can use this knowledge base. A chatbot can use one knowledge base at a time.',
+      'A chatbot can use one knowledge base at a time. Its owner also needs Read access to this knowledge base.',
+    chatbotOwnerNeedsRead: '{name} (owner needs Read access)',
     chatbotsLoadError: 'The chatbots could not be loaded.',
     noChatbots: 'Create a chatbot before connecting a knowledge base.',
     chatbotSelectLabel: 'Chatbot',
@@ -5508,6 +5510,7 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'Graph search is {enabled, select, yes {on} other {off}}.',
       chatbotEditDetails: 'Edit details',
       chatbotEditDetailsTitle: 'Chatbot details',
+      chatbotSavedDetails: 'Saved draft details',
       chatbotChangesRequested: 'Changes requested',
       chatbotDraftVisibility:
         '{courses}. Students cannot see this chatbot yet.',
@@ -5557,6 +5560,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'The chatbot owner no longer has Read access to this knowledge base. New retrieval is paused until access is restored or the selection is replaced.',
       chatbotKnowledgeBaseUnavailableOptions:
         'Knowledge bases marked as unavailable cannot be attached because this chatbot’s owner does not have Read access.',
+      chatbotKnowledgeBaseShareFirst:
+        'New knowledge bases are private. Give the chatbot owner Read access, then select the knowledge base here.',
       chatbotKnowledgeBaseCreatedNotConnected:
         'The knowledge base “{kbName}” was created but could not be connected to this chatbot. Retry the connection to use it here.',
       chatbotKnowledgeBaseCardReusable:
@@ -5687,6 +5692,8 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       chatbotModesSaving: 'Saving…',
       chatbotModesSaveSuccess: 'Learning modes saved.',
       chatbotModesSaveError: 'Could not save learning modes. Please try again.',
+      chatbotSetupReadOnly:
+        'You have Read access to this chatbot. Ask the owner or an admin for Write access to make changes.',
       chatbotModesReadonly:
         'Learning modes cannot be edited in this chatbot status.',
       chatbotSetupDisclaimer: 'Disclaimer',
@@ -5893,9 +5900,9 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       selectedModel: 'Selected model',
       allowedModels: 'Allowed models',
       modelUnavailableHint:
-        'Advanced models need the advanced AI subscription with a cost center.',
+        'The chatbot owner needs an advanced AI subscription with a cost center to add advanced models.',
       modelUnavailableSelected:
-        'Your account cannot use this advanced model, so students cannot chat with it. Choose another model.',
+        'The chatbot owner’s account cannot use this advanced model. Choose another model for students.',
       allowedModelsAll: 'All',
       reasoningEffortsByModel: 'Reasoning efforts by model',
       reasoningEffort: 'Reasoning effort',
@@ -6410,6 +6417,10 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
       shareGROUP_ACTIVITY: 'Share Group Activity',
       shareCOURSE: 'Share Course',
       shareELEMENT: 'Share Element',
+      chatbotViewSetup: 'View setup',
+      chatbotEditSetup: 'Edit setup',
+      chatbotSubmit: 'Submit for publication',
+      shareCHATBOT: 'Share chatbot',
       shareKB: 'Share Knowledge Base',
       infoSharingANSWER_COLLECTION:
         'This view allows you to share the answer collection "<b>{objectName}</b>" with other users or user groups and change granted access rights. Depending on the assigned rights, the corresponding users can edit the content of the collection, add more users or make other changes.',
@@ -6427,8 +6438,10 @@ Since the KlickerUZH app is not yet available in the iOS App Store, follow these
         'This view allows you to share the course "<b>{objectName}</b>" with other users or user groups and change granted access rights. Depending on the assigned rights, the corresponding users can edit the metadata of the course or make other changes.',
       infoSharingELEMENT:
         'This view allows you to share the element "<b>{objectName}</b>" with other users or user groups and change granted access rights. Depending on the assigned rights, the corresponding users can edit the content of the element, add more users or make other changes.',
+      infoSharingCHATBOT:
+        'Share the setup of <b>{objectName}</b> with lecturers or user groups.',
       infoSharingKB:
-        'This view allows you to share the knowledge base "<b>{objectName}</b>" with other lecturers or user groups. Read access lets recipients inspect the knowledge base and its source material. Write access also lets them maintain the source material. Admin access also lets them grant, change and revoke access. Owners keep lifecycle and deletion controls.',
+        'This view allows you to share the knowledge base "<b>{objectName}</b>" with other lecturers or user groups. Read access lets recipients inspect the source material and use the knowledge base in their own chatbots. Write access also lets them maintain the source material. Admin access also lets them grant, change and revoke access. Owners keep lifecycle and deletion controls.',
       propagatedPermissions: 'Propagated Permissions',
       propagatedPermissionsANSWER_COLLECTION: '',
       propagatedPermissionsCATALOG_COLLECTION: '',

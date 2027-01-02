@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client'
 import {
   ManageUserProfileDocument,
   ObjectType,
-  QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
+  QGetChatbotsInfoWithSharingDocument,
 } from '@klicker-uzh/graphql/dist/ops'
 import { KnowledgeBaseDetail } from '@klicker-uzh/kb-management'
 import type { GetStaticPropsContext } from 'next'
@@ -44,12 +44,11 @@ function KnowledgeBasePage({ kbId }: { kbId: string }) {
     typeof router.query.chatbotId === 'string'
       ? router.query.chatbotId
       : undefined
-  const { data: chatbotData } = useQuery(
-    QGetChatbotsInfoWithKnowledgeBaseMetadataDocument,
-    { skip: !requestedChatbotId || !aiFeaturesEnabled || !canAuthorChatbots }
-  )
-  // The way back is offered only for one of the lecturer's own chatbots and is
-  // built from that chatbot, never from the raw query parameter.
+  const { data: chatbotData } = useQuery(QGetChatbotsInfoWithSharingDocument, {
+    skip: !requestedChatbotId || !aiFeaturesEnabled || !canAuthorChatbots,
+    fetchPolicy: 'network-only',
+  })
+  // Build the link from a currently accessible chatbot, including shared ones.
   const chatbot = chatbotData?.getChatbotsInfo?.find(
     ({ id }) => id === requestedChatbotId
   )
